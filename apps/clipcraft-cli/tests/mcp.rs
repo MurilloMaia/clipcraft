@@ -213,9 +213,14 @@ impl Sandbox {
     }
 
     fn start_mcp(&self) -> Mcp {
+        self.start_mcp_with(self.mcp_args("roots/read", "roots/write"))
+    }
+
+    /// `clipcraft-cli mcp` with these arguments (none: #358).
+    fn start_mcp_with(&self, args: Vec<String>) -> Mcp {
         let mut p = Process::new(CLI);
         self.envs(&mut p);
-        p.args(self.mcp_args("roots/read", "roots/write"))
+        p.args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -354,6 +359,34 @@ impl Mcp {
         }
     }
 
+    /// The tool list of a tool that was approved just now. `id` is its first `tools/list`, sent
+    /// before the person answered: it is answered at once with `status` alone, and the server
+    /// says when the whole list is there (`notifications/tools/list_changed`, #358). The list the
+    /// client then asks for is returned.
+    fn full_list(&mut self, id: u64, name: &str) -> Value {
+        let first = self.read(id);
+        assert_eq!(
+            first["result"]["tools"].as_array().map(Vec::len),
+            Some(1),
+            "{first}"
+        );
+        let told = |line: &str| line.contains("notifications/tools/list_changed");
+        if !self.seen.iter().any(|l| told(l)) {
+            loop {
+                let line = self
+                    .lines
+                    .recv_timeout(Duration::from_secs(30))
+                    .expect("a tools/list_changed notification");
+                self.seen.push(line.clone());
+                if told(&line) {
+                    break;
+                }
+            }
+        }
+        let again = self.send("tools/list", json!({}), name);
+        self.read(again)
+    }
+
     fn request(&mut self, method: &str, params: Value) -> Value {
         let id = self.send(method, params, "Test Agent");
         self.read(id)
@@ -413,7 +446,7 @@ fn an_ai_tool_pairs_lists_reads_and_fills_snippets_through_a_real_app() {
     // The first request asks to pair; the person approves; the same request then goes through.
     let id = mcp.send("tools/list", json!({}), "Test Agent");
     assert_eq!(sandbox.approve_when_asked(&ASKED), 1);
-    let r = mcp.read(id);
+    let r = mcp.full_list(id, "Test Agent");
     let names: Vec<&str> = r["result"]["tools"]
         .as_array()
         .expect("tools")
@@ -430,6 +463,15 @@ fn an_ai_tool_pairs_lists_reads_and_fills_snippets_through_a_real_app() {
             "capture_control",
             "cleanup_plan"
         ]
+    );
+
+    // `status` tells the person's zone, for the UTC times that history results give.
+    let r = mcp.call_tool("status", json!({}));
+    assert!(
+        r["result"]["structuredContent"]["time_zone"]
+            .as_str()
+            .is_some_and(|z| !z.is_empty()),
+        "{r}"
     );
 
     // The token is in a file of the tool's own, in the data folder, for its owner only.
@@ -572,7 +614,7 @@ fn a_tool_with_no_grant_for_a_scope_is_refused_and_logged_and_an_old_revision_is
     // Approved for status and pause only.
     let id = mcp.send("tools/list", json!({}), "Test Agent");
     assert_eq!(sandbox.approve_when_asked(&[Scope::Control]), 1);
-    let names: Vec<String> = mcp.read(id)["result"]["tools"]
+    let names: Vec<String> = mcp.full_list(id, "Test Agent")["result"]["tools"]
         .as_array()
         .unwrap()
         .iter()
@@ -614,16 +656,22 @@ fn a_tool_with_no_grant_for_a_scope_is_refused_and_logged_and_an_old_revision_is
 }
 
 #[test]
-fn the_roots_are_required_and_must_stay_out_of_the_data_folder() {
+fn the_flags_come_in_pairs_and_their_folders_must_stay_out_of_the_data_folder() {
     let sandbox = Sandbox::new("mcp-roots");
     let args = |extra: &[&str]| -> Output {
         let list: Vec<&str> = extra.to_vec();
         sandbox.cli(&list)
     };
-    // Missing: a usage error, and nothing on standard output.
-    let out = args(&["mcp"]);
-    assert_eq!(out.status.code(), Some(64), "{}", text(&out.stderr));
-    assert!(out.stdout.is_empty());
+    // One alone: a usage error, and nothing on standard output (with neither, #358, the server
+    // starts: the client's roots or a file window are used).
+    for one in [
+        &["mcp", "--automation-read-root", "/x"][..],
+        &["mcp", "--automation-write-root", "/x"],
+    ] {
+        let out = args(one);
+        assert_eq!(out.status.code(), Some(64), "{}", text(&out.stderr));
+        assert!(out.stdout.is_empty());
+    }
     // A root that is the data folder, inside it, or holds it.
     std::fs::create_dir_all(sandbox.data().join("inside")).unwrap();
     let (data, inside, root) = (
@@ -682,7 +730,7 @@ fn an_ai_tool_reads_the_history_only_with_the_grant_and_never_what_is_hidden() {
     let mut limited = sandbox.start_mcp();
     let id = limited.send("tools/list", json!({}), "Limited Agent");
     assert_eq!(sandbox.approve_when_asked(&[Scope::Control]), 1);
-    let r = limited.read(id);
+    let r = limited.full_list(id, "Limited Agent");
     assert!(
         !r["result"]["tools"].to_string().contains("history_"),
         "{r}"
@@ -709,7 +757,7 @@ fn an_ai_tool_reads_the_history_only_with_the_grant_and_never_what_is_hidden() {
     let mut mcp = sandbox.start_mcp();
     let id = mcp.send("tools/list", json!({}), "Test Agent");
     assert_eq!(sandbox.approve_when_asked(&HISTORY_ASKED), 1);
-    let r = mcp.read(id);
+    let r = mcp.full_list(id, "Test Agent");
     let names: Vec<&str> = r["result"]["tools"]
         .as_array()
         .expect("tools")
@@ -747,6 +795,24 @@ fn an_ai_tool_reads_the_history_only_with_the_grant_and_never_what_is_hidden() {
     assert!(out.get("next_cursor").is_none());
     assert_eq!(out["items"][0]["pin_title"], "Restart the API");
     assert_eq!(out["items"][0]["source_app"], "Terminal");
+    // The zone is there once; the times stay UTC. An item with no app says why.
+    assert!(
+        out["time_zone"].as_str().is_some_and(|z| !z.is_empty()),
+        "{out}"
+    );
+    assert!(
+        out["items"][0]["copied_at"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z')
+    );
+    assert!(
+        out["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| { i["source_app"].is_string() || i["source_app_reason"].is_string() })
+    );
     assert_eq!(out["items"][0]["pinned"], true);
     assert_eq!(
         r["result"]["_meta"]["io.github.murillomaia.clipcraft/untrusted-content"],
@@ -853,7 +919,7 @@ fn an_ai_tool_saves_and_changes_snippets_through_a_real_app_and_the_person_answe
     // Paired with the write grants: the three write tools are listed.
     let id = mcp.send("tools/list", json!({}), "Test Agent");
     assert_eq!(sandbox.approve_when_asked(&WRITING), 1);
-    let r = mcp.read(id);
+    let r = mcp.full_list(id, "Test Agent");
     let names: Vec<&str> = r["result"]["tools"]
         .as_array()
         .expect("tools")
@@ -873,7 +939,9 @@ fn an_ai_tool_saves_and_changes_snippets_through_a_real_app_and_the_person_answe
     assert_eq!(r["result"]["isError"], false, "{r}");
     let made = &r["result"]["structuredContent"];
     assert_eq!(made["created_folders"], 2, "{r}");
-    assert_eq!(made["folder_path"], "DevOps › K8s");
+    // The path comes back in the form the tools take, so it can be passed back as it is.
+    assert_eq!(made["folder_path"], "DevOps/K8s");
+    assert_eq!(made["folder"], json!(["DevOps", "K8s"]));
     let new_id = made["id"].as_u64().expect("an id");
     // The answer holds ids and a path, not the text.
     assert!(!r.to_string().contains("kubectl"), "{r}");
@@ -993,7 +1061,7 @@ fn an_ai_tool_exports_and_imports_snippets_only_inside_its_roots_through_a_real_
     let mut mcp = sandbox.start_mcp();
     let id = mcp.send("tools/list", json!({}), "Test Agent");
     assert_eq!(sandbox.approve_when_asked(&FILING), 1);
-    let r = mcp.read(id);
+    let r = mcp.full_list(id, "Test Agent");
     let names: Vec<&str> = r["result"]["tools"]
         .as_array()
         .expect("tools")
@@ -1115,6 +1183,80 @@ fn an_ai_tool_exports_and_imports_snippets_only_inside_its_roots_through_a_real_
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
 }
 
+/// #362: `snippet_delete` through the real processes. It is listed and says it is destructive;
+/// a call that does not fit never reaches the app; and a headless app, which has no window to ask
+/// in and so no Undo, deletes nothing, not even a snippet the tool made itself, and asks no one.
+/// What the question, the answers, Undo and a folder do needs the window and is tested in the
+/// app (`control.rs`, `ai_bridge/delete_tests.rs`).
+#[test]
+fn an_ai_tool_cannot_delete_a_snippet_in_a_headless_app_and_nothing_is_asked() {
+    let sandbox = Sandbox::new("mcp-snippet-delete");
+    sandbox.seed();
+    let _app = sandbox.start_app();
+    let mut mcp = sandbox.start_mcp();
+
+    let id = mcp.send("tools/list", json!({}), "Test Agent");
+    assert_eq!(sandbox.approve_when_asked(&WRITING), 1);
+    let r = mcp.full_list(id, "Test Agent");
+    let tools = r["result"]["tools"].as_array().expect("tools");
+    let tool = tools
+        .iter()
+        .find(|t| t["name"] == "snippet_delete")
+        .expect("snippet_delete is listed for a tool that may write snippets");
+    assert_eq!(tool["annotations"]["destructiveHint"], json!(true));
+    assert_eq!(tool["inputSchema"]["additionalProperties"], json!(false));
+    assert!(
+        tool["description"].as_str().unwrap().contains("ALWAYS"),
+        "it says it always asks"
+    );
+
+    // A snippet the tool made itself, and one the person made.
+    let r = mcp.call_tool(
+        "snippet_create",
+        json!({"title": "Mine", "content": "made by the tool", "folder": "Support"}),
+    );
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    let own = r["result"]["structuredContent"]["id"].as_u64().expect("id");
+    for args in [
+        json!({"ids": [own]}),
+        json!({"ids": [11]}),
+        json!({"folder": "Support"}),
+        json!({"ids": [999_999]}),
+    ] {
+        let r = mcp.call_tool("snippet_delete", args.clone());
+        assert_eq!(r["result"]["isError"], true, "{args}: {r}");
+        let said = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(!said.is_empty());
+    }
+    // Arguments that do not fit are invalid parameters, and never reach the app.
+    for args in [
+        json!({}),
+        json!({"ids": []}),
+        json!({"ids": [1], "folder": "Support"}),
+        json!({"ids": ["1"]}),
+        json!({"folder": "Support", "all": true}),
+    ] {
+        let r = mcp.call_tool("snippet_delete", args.clone());
+        assert_eq!(r["error"]["code"], -32602, "{args}: {r}");
+    }
+    // Nothing was deleted, and the person was not asked: no question waits.
+    let r = mcp.call_tool("snippets_list", json!({"folder": "Support"}));
+    assert_eq!(r["result"]["structuredContent"]["total"], 3, "{r}");
+    let Reply::Approved { count } = sandbox.bridge(Command::TestConfirm { allow: true }) else {
+        panic!("not an answer")
+    };
+    assert_eq!(count, 0, "a refused deletion asks no one");
+
+    // The log has a row for each call and no text or id in it.
+    let log = std::fs::read_to_string(sandbox.data().join("ai_activity.jsonl")).expect("the log");
+    assert!(log.contains("\"tool\":\"snippet_delete\""), "{log}");
+    for never in ["made by the tool", "Refund approved", "Thanks", "999999"] {
+        assert!(!log.contains(never), "{never} is in the log: {log}");
+    }
+    let out = mcp.finish();
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+}
+
 const CLIPBOARDING: [Scope; 4] = [
     Scope::Control,
     Scope::ClipboardWrite,
@@ -1136,7 +1278,7 @@ fn an_ai_tool_loads_pins_and_opens_through_a_real_app_without_pasting_or_leaking
     let mut mcp = sandbox.start_mcp();
     let id = mcp.send("tools/list", json!({}), "Test Agent");
     assert_eq!(sandbox.approve_when_asked(&CLIPBOARDING), 1);
-    let r = mcp.read(id);
+    let r = mcp.full_list(id, "Test Agent");
     let names: Vec<&str> = r["result"]["tools"]
         .as_array()
         .expect("tools")
@@ -1210,6 +1352,41 @@ fn an_ai_tool_loads_pins_and_opens_through_a_real_app_without_pasting_or_leaking
         "No such secret",
     ] {
         assert!(!log.contains(content), "{content} is in the log: {log}");
+    }
+    let out = mcp.finish();
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+}
+
+/// #358: `clipcraft-cli mcp` with no options starts and pairs, and a file tool with no path asks
+/// the app for a file window, which a run with no window cannot show.
+#[test]
+fn mcp_with_no_options_works_and_the_file_window_is_unsupported_without_a_window() {
+    let sandbox = Sandbox::new("mcp-noflags");
+    sandbox.seed();
+    let _app = sandbox.start_app();
+    let mut mcp = sandbox.start_mcp_with(vec!["mcp".to_string()]);
+    let id = mcp.send("tools/list", json!({}), "Test Agent");
+    assert_eq!(sandbox.approve_when_asked(&FILING), 1);
+    let r = mcp.full_list(id, "Test Agent");
+    let tool = |n: &str| {
+        r["result"]["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .find(|t| t["name"] == n)
+            .cloned()
+            .expect("the tool is listed")
+    };
+    assert!(
+        tool("snippets_export")["inputSchema"]
+            .get("required")
+            .is_none()
+    );
+    for tool in ["snippets_export", "snippets_import"] {
+        let r = mcp.call_tool(tool, json!({}));
+        assert_eq!(r["result"]["isError"], true, "{r}");
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("without a window"), "{text}");
     }
     let out = mcp.finish();
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));

@@ -5,7 +5,7 @@
 //! (`ocr_native`: Vision on macOS, Windows.Media.Ocr on Windows, the `tesseract` program on Linux
 //! when it is installed), never by a network service, and a picture never leaves the process but
 //! as bytes handed to that recogniser. Nothing is read unless the person asks ("Copy text") or
-//! turned on Settings → Types → "Find pictures by their text", which is off by default.
+//! turned on Settings → Content types → "Find pictures by their text", which is off by default.
 //!
 //! What this module owns, besides the [`Engine`] trait the tests fake:
 //! - the limits (a picture's size, how long one reading may take, how much text is kept);
@@ -889,7 +889,7 @@ mod tests {
     #[test]
     fn the_ignore_patterns_and_saved_secrets_apply_to_picture_text() {
         let (mut s, id) = store_with_picture();
-        s.settings.ignore_patterns = vec!["(?i)internal only".into()];
+        s.settings.add_dont_save_pattern("(?i)internal only");
         assert_eq!(
             s.ocr_record(id, Ok("INTERNAL ONLY\nplan".into())),
             Kept::Nothing

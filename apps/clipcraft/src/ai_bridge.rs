@@ -25,17 +25,21 @@
 //! is only ever put in `content`, `text`, `title`, `description` and `preview` fields, and what
 //! reaches a preview is cleaned of control, direction and invisible characters.
 
+mod deletes;
 mod files;
+pub(crate) mod window;
+pub(crate) mod withheld;
 mod writes;
 pub(crate) use clipboard::{
     Plan as ClipboardPlan, ToolMarks, keep_all, keep_text, limits as clipboard_limits,
     note as clipboard_note, pin as pin_item, plan as clipboard_plan, prepare as prepare_clipboard,
 };
+pub(crate) use deletes::{apply as apply_snippet_delete, prepare as prepare_snippet_delete};
 pub(crate) use files::{apply_delete, apply_import, deleted_reply, prepare_delete, prepare_import};
 pub(crate) use writes::{
-    AiChange, AskKind, ChangeLine, ConfirmQueue, Draft, Fact, Who, apply as apply_write,
-    ask_person, check_not_held as check_held, prepare as prepare_write, refuse as refuse_write,
-    run_without_window as run_write, test_confirm, who_of,
+    AiChange, Allowed, AskKind, ChangeLine, ConfirmQueue, Draft, Fact, Who, apply as apply_write,
+    ask_person, ask_window, check_not_held as check_held, prepare as prepare_write,
+    refuse as refuse_write, run_without_window as run_write, test_confirm, who_of,
 };
 
 use crate::store::{Store, local_datetime, now_secs};
@@ -164,7 +168,7 @@ fn judge<'a>(
     let client = client.ok_or(Refusal::NotPaired)?;
     match command {
         // Which tools to offer: any paired client may ask what it holds.
-        Command::AiGrants => Ok(client),
+        Command::AiGrants | Command::AiFileMode(_) => Ok(client),
         Command::Show | Command::Clear { .. } | Command::Copy { .. } | Command::Shutdown => {
             Err(Refusal::NotForAi)
         }
@@ -204,8 +208,9 @@ fn tool_name(command: &Command) -> Option<&'static str> {
         Command::SnippetCreate(_) => "snippet_create",
         Command::SnippetUpdate(_) => "snippet_update",
         Command::SnippetFromHistory(_) => "snippet_from_history",
-        Command::SnippetsExport(_) => "snippets_export",
-        Command::SnippetsImport(_) => "snippets_import",
+        Command::SnippetDelete(_) => "snippet_delete",
+        Command::SnippetsExport(_) | Command::SnippetsExportAsk(_) => "snippets_export",
+        Command::SnippetsImport(_) | Command::SnippetsImportAsk(_) => "snippets_import",
         Command::CleanupPlan(_) => "cleanup_plan",
         Command::HistoryDelete(_) => "history_delete",
         Command::ClipboardCopy(_) => "clipboard_copy",
@@ -358,12 +363,16 @@ impl<E: Executor> Executor for Logged<E> {
                 // The file and tidy-up tools (#319): counts only, never an id of what a request
                 // named (a deletion may name ones that were withheld), a path or a text.
                 Ok(Reply::Exported(e)) => (e.snippets, Vec::new()),
+                // The file window (#358): how many were saved; never where.
+                Ok(Reply::FileWindow(a)) => (a.snippets, Vec::new()),
                 Ok(Reply::ImportPlan(r)) => (if r.applied { r.add } else { 0 }, Vec::new()),
                 Ok(Reply::Cleanup(r)) => (
                     u32::try_from(r.groups.len()).unwrap_or(u32::MAX),
                     Vec::new(),
                 ),
                 Ok(Reply::Deleted(d)) => (d.deleted, Vec::new()),
+                // A snippet deletion (#362): how many snippets, never which.
+                Ok(Reply::SnippetsDeleted(d)) => (d.snippets, Vec::new()),
                 // The clipboard tools: how many items, and the one a pin names (never text, and
                 // never the name or id of a secret).
                 Ok(Reply::Copied { .. }) => (1, id.into_iter().collect()),
@@ -531,6 +540,21 @@ fn grants(store: &Mutex<Store>, caller: &Caller<'_>) -> Result<Reply, ErrorBody>
     }))
 }
 
+/// Keep how this tool's file tools find their files, for Settings → AI tools to show (#358). Held
+/// in memory only: the tool says it again at its next call.
+fn file_mode(
+    store: &Mutex<Store>,
+    caller: &Caller<'_>,
+    note: clipcraft_bridge::files::FileModeNote,
+) {
+    if let Some(creds) = caller.credentials {
+        store
+            .lock_or_recover()
+            .ai_file_modes
+            .insert(creds.client_id.clone(), note);
+    }
+}
+
 /// Approve every request waiting, with these scopes always (a `--headless` test only: the
 /// authorizer refuses it anywhere else, and so does the app's executor).
 fn test_approve(store: &Mutex<Store>, scopes: &[WireScope]) -> Result<Reply, ErrorBody> {
@@ -571,6 +595,15 @@ pub(crate) fn handle(
         Command::AiPair { scopes, claim } => pair_request(store, caller, scopes, claim).0,
         Command::AiPairStatus { request, claim } => Ok(pair_status(store, *request, claim)),
         Command::AiGrants => grants(store, caller),
+        Command::AiFileMode(note) => {
+            file_mode(store, caller, *note);
+            Ok(Reply::Done)
+        }
+        // In the app these go through the window (`control.rs`); a run with none cannot show one.
+        Command::SnippetsExportAsk(_) | Command::SnippetsImportAsk(_) => Err(ErrorBody::new(
+            ErrorCode::Unsupported,
+            "ClipCraft is running without a window, so it cannot show a file window",
+        )),
         Command::SnippetsList(p) => list(&store.lock_or_recover(), p),
         Command::SnippetGet { id } => get(&store.lock_or_recover(), *id),
         Command::SnippetRender { id, answers } => render(store, *id, answers, Clip::Off),
@@ -600,7 +633,7 @@ pub(crate) fn handle(
             ErrorCode::Unsupported,
             "this is done in ClipCraft's window",
         )),
-        Command::HistoryDelete(_) => Err(ErrorBody::new(
+        Command::HistoryDelete(_) | Command::SnippetDelete(_) => Err(ErrorBody::new(
             ErrorCode::Unsupported,
             "a deletion needs ClipCraft's window, where Undo is offered",
         )),
@@ -662,6 +695,95 @@ fn is_hidden(c: char) -> bool {
         )
 }
 
+/// Where folder `id` is, as the tools take a folder (#363): the path `"Folder/Sub-folder"` and the
+/// same as a list of names, which stays unambiguous for a name that has a "/" in it (the person
+/// can make one in ClipCraft; a tool cannot, and names such a folder by its id). "No folder" is
+/// an empty path and an empty list. The `›` of the screen is for the screen only.
+fn folder_ref(s: &Store, id: u64) -> (String, Vec<String>) {
+    let mut names = Vec::new();
+    if let Some(f) = s.folders.iter().find(|f| f.id == id).filter(|f| !f.loose) {
+        if let Some(p) = f.parent.and_then(|p| s.folders.iter().find(|x| x.id == p)) {
+            names.push(clean(&p.name, TITLE_CHARS));
+        }
+        names.push(clean(&f.name, TITLE_CHARS));
+    }
+    (names.join("/"), names)
+}
+
+/// A folder name as a tool sees it and compares it: as replies show it (hidden characters out,
+/// runs of spaces made one), case aside.
+fn folder_key(name: &str) -> String {
+    clean(name, TITLE_CHARS).to_lowercase()
+}
+
+/// The one folder among `candidates` called `name` (#363): the only one whose name matches with
+/// case aside, else the only one of those that matches case and all. `Err` when two cannot be
+/// told apart, so a path never picks one of them silently.
+fn pick_folder<'a>(
+    candidates: impl Iterator<Item = &'a clipcraft_model::Folder>,
+    name: &str,
+) -> Result<Option<&'a clipcraft_model::Folder>, ErrorBody> {
+    let key = folder_key(name);
+    let same: Vec<&clipcraft_model::Folder> =
+        candidates.filter(|f| folder_key(&f.name) == key).collect();
+    if same.len() <= 1 {
+        return Ok(same.first().copied());
+    }
+    let exact = clean(name, TITLE_CHARS);
+    let mut cased = same.iter().filter(|f| clean(&f.name, TITLE_CHARS) == exact);
+    match (cased.next(), cased.next()) {
+        (Some(f), None) => Ok(Some(*f)),
+        _ => Err(ambiguous_folder()),
+    }
+}
+
+fn ambiguous_folder() -> ErrorBody {
+    ErrorBody::new(
+        ErrorCode::BadRequest,
+        "that path fits more than one folder (a name with a \"/\" in it, two names that differ \
+         only in case, or a name that is also a folder id): give the folder's `folder_id`",
+    )
+}
+
+/// Can `spec`, read as a path, not say which folder it means (#363)? It does when a folder's
+/// own name holds a "/" or "›" and its path, split at those, is the same as `spec` split at them:
+/// `"Ops/Prod"` is then both the folder "Ops/Prod" and "Prod" in "Ops", or a new "Ops". A
+/// numeric `spec` that is one folder's id and another folder's name is the same.
+fn path_is_ambiguous(s: &Store, spec: &str) -> bool {
+    let levels = |names: &[String]| -> Vec<String> {
+        names
+            .iter()
+            .flat_map(|n| n.split(['/', '›']))
+            .map(folder_key)
+            .collect()
+    };
+    let wanted = levels(&[spec.to_string()]);
+    let slashed = s
+        .folders
+        .iter()
+        .filter(|f| !f.loose && shared(s, f))
+        .any(|f| {
+            let (_, names) = folder_ref(s, f.id);
+            names.iter().any(|n| n.contains(['/', '›'])) && levels(&names) == wanted
+        });
+    let by_id = spec.trim().parse::<u64>().ok().and_then(|id| {
+        s.folders
+            .iter()
+            .find(|f| f.id == id && !f.loose && shared(s, f))
+            .map(|f| f.id)
+    });
+    let id_and_name = by_id.is_some_and(|id| {
+        s.folders.iter().any(|f| {
+            f.parent.is_none()
+                && !f.loose
+                && shared(s, f)
+                && f.id != id
+                && folder_key(&f.name) == folder_key(spec)
+        })
+    });
+    slashed || id_and_name
+}
+
 fn has_hidden(text: &str) -> bool {
     text.chars().any(is_hidden)
 }
@@ -708,45 +830,83 @@ fn clean(text: &str, max: usize) -> String {
 }
 
 /// The ids of the folder `spec` names and of its sub-folders: `spec` is a folder's id, or its
-/// name, "Folder" or "Folder/Sub-folder" (case does not matter; "›" works for "/").
-fn folder_ids(s: &Store, spec: &str) -> Option<Vec<u64>> {
+/// name, "Folder" or "Folder/Sub-folder" (case does not matter; "›" works for "/"). `Ok(None)`:
+/// no such folder; `Err`: a path that fits more than one (#363).
+///
+/// A folder kept away from AI tools (#360) is not there: it is not found by id or by name, it
+/// takes no part in whether a path is ambiguous, and its sub-folders are not part of any answer.
+fn folder_ids(s: &Store, spec: &str) -> Result<Option<Vec<u64>>, ErrorBody> {
+    if path_is_ambiguous(s, spec) {
+        return Err(ambiguous_folder());
+    }
     let folders = &s.folders;
+    let visible =
+        |f: &clipcraft_model::Folder| !clipcraft_snippets::folder_tree::kept_from_ai(folders, f.id);
     let by_id = spec
         .trim()
         .parse::<u64>()
         .ok()
-        .filter(|id| folders.iter().any(|f| f.id == *id));
-    let id = by_id.or_else(|| {
-        let parts: Vec<String> = spec
-            .split(['/', '›'])
-            .map(|p| p.trim().to_lowercase())
-            .collect();
-        let named = |f: &clipcraft_model::Folder, n: &str| f.name.trim().to_lowercase() == n;
-        match parts.as_slice() {
-            [one] => folders
-                .iter()
-                .find(|f| f.parent.is_none() && !f.loose && named(f, one))
+        .filter(|id| folders.iter().any(|f| f.id == *id && visible(f)));
+    let id = match by_id {
+        Some(id) => Some(id),
+        None => {
+            let parts: Vec<&str> = spec.split(['/', '›']).collect();
+            match parts.as_slice() {
+                [one] => pick_folder(
+                    folders
+                        .iter()
+                        .filter(|f| f.parent.is_none() && !f.loose && visible(f)),
+                    one,
+                )?
                 .map(|f| f.id),
-            [top, sub] => {
-                let top = folders
-                    .iter()
-                    .find(|f| f.parent.is_none() && !f.loose && named(f, top))?;
-                folders
-                    .iter()
-                    .find(|f| f.parent == Some(top.id) && named(f, sub))
-                    .map(|f| f.id)
+                [top, sub] => {
+                    match pick_folder(
+                        folders
+                            .iter()
+                            .filter(|f| f.parent.is_none() && !f.loose && visible(f)),
+                        top,
+                    )? {
+                        Some(t) => pick_folder(
+                            folders
+                                .iter()
+                                .filter(|f| f.parent == Some(t.id) && visible(f)),
+                            sub,
+                        )?
+                        .map(|f| f.id),
+                        None => None,
+                    }
+                }
+                _ => None,
             }
-            _ => None,
         }
-    })?;
-    Some(clipcraft_snippets::folder_tree::with_children(folders, id))
+    };
+    // A sub-folder kept away on its own is not part of its parent's answer.
+    Ok(id.map(|id| {
+        clipcraft_snippets::folder_tree::with_children(folders, id)
+            .into_iter()
+            .filter(|c| !clipcraft_snippets::folder_tree::kept_from_ai(folders, *c))
+            .collect()
+    }))
 }
 
-/// A text snippet that may be shown to an AI tool: in a folder that is switched on, and not a
-/// picture.
-fn offered(s: &Store, id: u64) -> Option<(&clipcraft_model::Folder, &clipcraft_model::Snippet)> {
+/// May an AI tool know of folder `f` at all? A folder the person keeps away from AI tools (#360),
+/// or one inside such a folder, does not exist for it: not its snippets, not its name, and not
+/// as a count. Every path of the MCP server that reads folders goes through this.
+pub(crate) fn shared(s: &Store, f: &clipcraft_model::Folder) -> bool {
+    !clipcraft_snippets::folder_tree::kept_from_ai(&s.folders, f.id)
+}
+
+/// A text snippet that exists for an AI tool: in a folder that is switched on and not kept away
+/// from AI tools, not a picture, and not hidden by a rule (its title or description matches one,
+/// #360). What a tool may see of its text is a separate question, `withheld::Gate::snippet`.
+fn offered<'a>(
+    s: &'a Store,
+    gate: &withheld::Gate,
+    id: u64,
+) -> Option<(&'a clipcraft_model::Folder, &'a clipcraft_model::Snippet)> {
     s.snippet(id)
-        .filter(|(f, sn)| f.enabled && sn.image.is_none())
+        .filter(|(f, sn)| f.enabled && shared(s, f) && sn.image.is_none())
+        .filter(|(_, sn)| gate.snippet(sn) != withheld::Verdict::Hidden)
 }
 
 fn cursor_offset(cursor: Option<&str>) -> Result<usize, ErrorBody> {
@@ -768,22 +928,36 @@ fn cursor_offset(cursor: Option<&str>) -> Result<usize, ErrorBody> {
 pub(crate) fn list(s: &Store, p: &ListParams) -> Result<Reply, ErrorBody> {
     let in_folders = match p.folder.as_deref().map(str::trim).filter(|f| !f.is_empty()) {
         None => None,
-        Some(spec) => Some(folder_ids(s, spec).ok_or_else(|| not_found("folder"))?),
+        Some(spec) => Some(folder_ids(s, spec)?.ok_or_else(|| not_found("folder"))?),
     };
     let query = p
         .query
         .as_deref()
         .filter(|q| !q.trim().is_empty())
         .map(|q| clipcraft_search::Query::new(q, clipcraft_model::SearchMode::Exact));
-    let matching: Vec<(&clipcraft_model::Folder, &clipcraft_model::Snippet)> = s
+    // What a rule keeps back is never searched (no oracle, D7): a query that matches only a
+    // withheld text finds nothing, and a snippet whose title or description a rule matches is
+    // not there at all.
+    let gate = withheld::Gate::new(s);
+    let matching: Vec<(
+        &clipcraft_model::Folder,
+        &clipcraft_model::Snippet,
+        withheld::Verdict,
+    )> = s
         .folders
         .iter()
-        .filter(|f| f.enabled && in_folders.as_ref().is_none_or(|ids| ids.contains(&f.id)))
+        .filter(|f| {
+            f.enabled && shared(s, f) && in_folders.as_ref().is_none_or(|ids| ids.contains(&f.id))
+        })
         .flat_map(|f| f.snippets.iter().map(move |sn| (f, sn)))
         .filter(|(_, sn)| sn.image.is_none())
-        .filter(|(_, sn)| {
+        .map(|(f, sn)| (f, sn, gate.snippet(sn)))
+        .filter(|(_, _, v)| *v != withheld::Verdict::Hidden)
+        .filter(|(_, sn, v)| {
             query.as_ref().is_none_or(|q| {
-                q.matches(&sn.title) || q.matches(&sn.description) || q.matches(&sn.content)
+                q.matches(&sn.title)
+                    || q.matches(&sn.description)
+                    || (*v == withheld::Verdict::Open && q.matches(&sn.content))
             })
         })
         .collect();
@@ -793,19 +967,23 @@ pub(crate) fn list(s: &Store, p: &ListParams) -> Result<Reply, ErrorBody> {
         .iter()
         .skip(offset)
         .take(limit)
-        .map(|(f, sn)| SnippetItem {
+        .map(|(f, sn, v)| SnippetItem {
             id: sn.id,
             title: clean(&sn.title, TITLE_CHARS),
             folder_id: f.id,
-            folder_path: clean(
-                &clipcraft_snippets::folder_tree::path_label(&s.folders, f.id),
-                TITLE_CHARS,
-            ),
+            folder_path: folder_ref(s, f.id).0,
+            folder: folder_ref(s, f.id).1,
             description: clean(&sn.description, DESCRIPTION_CHARS),
             lang: sn.lang.map(|l| l.tag().to_string()),
             uses: sn.uses,
-            placeholders: crate::placeholders::asks(&sn.content),
-            preview: clean(&sn.content, PREVIEW_CHARS),
+            placeholders: match v {
+                withheld::Verdict::Withheld(_) => Vec::new(),
+                _ => crate::placeholders::asks(&sn.content),
+            },
+            preview: match v {
+                withheld::Verdict::Withheld(names) => withheld::marker(names),
+                _ => clean(&sn.content, PREVIEW_CHARS),
+            },
         })
         .collect();
     let next = offset.saturating_add(limit);
@@ -818,19 +996,29 @@ pub(crate) fn list(s: &Store, p: &ListParams) -> Result<Reply, ErrorBody> {
 
 /// `snippet_get`.
 pub(crate) fn get(s: &Store, id: u64) -> Result<Reply, ErrorBody> {
-    let (folder, sn) = offered(s, id).ok_or_else(|| not_found("snippet"))?;
+    let gate = withheld::Gate::new(s);
+    let (folder, sn) = offered(s, &gate, id).ok_or_else(|| not_found("snippet"))?;
+    // A text a rule keeps back is replaced by a marker, and names the rules (#360).
+    let (content, asks, hidden, names) = match gate.snippet(sn) {
+        withheld::Verdict::Withheld(names) => (withheld::marker(&names), Vec::new(), false, names),
+        _ => (
+            sn.content.clone(),
+            crate::placeholders::asks(&sn.content),
+            has_hidden(&sn.content),
+            Vec::new(),
+        ),
+    };
     Ok(Reply::Snippet(SnippetBody {
         id: sn.id,
         title: clean(&sn.title, TITLE_CHARS),
-        content: sn.content.clone(),
+        content,
         description: clean(&sn.description, DESCRIPTION_CHARS),
-        folder_path: clean(
-            &clipcraft_snippets::folder_tree::path_label(&s.folders, folder.id),
-            TITLE_CHARS,
-        ),
+        folder_path: folder_ref(s, folder.id).0,
+        folder: folder_ref(s, folder.id).1,
         lang: sn.lang.map(|l| l.tag().to_string()),
-        asks: crate::placeholders::asks(&sn.content),
-        has_hidden_characters: has_hidden(&sn.content),
+        asks,
+        has_hidden_characters: hidden,
+        withheld: names,
     }))
 }
 
@@ -847,13 +1035,34 @@ pub(crate) fn render(
     clip: Clip<'_>,
 ) -> Result<Reply, ErrorBody> {
     let s = store.lock_or_recover();
-    let (_, sn) = offered(&s, id).ok_or_else(|| not_found("snippet"))?;
+    let gate = withheld::Gate::new(&s);
+    let (_, sn) = offered(&s, &gate, id).ok_or_else(|| not_found("snippet"))?;
+    // A snippet whose text a rule keeps back is not filled in: that would hand the text over.
+    if let withheld::Verdict::Withheld(names) = gate.snippet(sn) {
+        return Err(ErrorBody::new(
+            ErrorCode::Denied,
+            format!(
+                "that snippet's text is not shared with AI tools ({})",
+                names.join(", ")
+            ),
+        ));
+    }
+    // The clipboard is filled in only if the history would hand it over too: not a detector's
+    // find, not a saved secret, nothing a pattern of Exclusions or a rule keeps back. A text an
+    // AI tool gave ClipCraft itself in this run is the tool's own: it already knows it, so it is
+    // filled in by what the text is alone (its length, the detector, the rules), never by what
+    // the person has (their items, their secrets, their kept snippets), or the answer would tell
+    // the tool about those (no oracle, D7; re-check of the 0.14.0 fixes).
     let clipboard = match clip {
         Clip::On(Some(text))
             if text.chars().count() <= MAX_CLIPBOARD_CHARS
                 && crate::store::detect_sensitive(text).is_none()
-                && s.find_secret(text).is_none()
-                && s.shows_text(text) =>
+                && !history::flagged(text)
+                && !gate.rule_blocked(text)
+                && (s.tool_texts.contains(text)
+                    || (!gate.is_kept(text)
+                        && s.find_secret(text).is_none()
+                        && s.shows_text(text))) =>
         {
             Some(text)
         }
@@ -887,7 +1096,13 @@ pub(crate) mod history;
 #[cfg(test)]
 mod clipboard_tests;
 #[cfg(test)]
+mod delete_tests;
+#[cfg(test)]
 mod file_tests;
+#[cfg(test)]
+mod kept_tests;
+#[cfg(test)]
+mod rules_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

@@ -754,3 +754,52 @@ fn an_unreadable_origin_never_costs_a_snippet_or_a_file() {
     assert!(folders[0].snippets[0].origin.is_none());
     assert!(path.exists());
 }
+
+// ---- a folder kept away from AI tools (#360)
+
+/// A folder the person keeps away from AI tools writes `share_with_ai: false` and reads it back,
+/// the file is stable, and a newer build's value that is not a boolean never costs the folder
+/// (it reads as kept away, the safe side).
+#[test]
+fn a_folder_kept_from_ai_tools_survives_a_save_and_a_load() {
+    let text = fixture("folder-before-origin.json");
+    let (mut folders, _, _) = open_file("sf-kept-before", &text);
+    assert!(folders[0].share_with_ai, "a file from before shares");
+    folders[0].share_with_ai = false;
+    let dir = test_dir("sf-kept-fresh");
+    let root = dir.join(DIR);
+    let mut st = State::default();
+    assert!(save(&root, &folders, &mut st).is_empty());
+    let written = std::fs::read_to_string(root.join("Replies.json")).unwrap();
+    assert_eq!(written.matches("share_with_ai").count(), 1);
+    assert!(written.contains("\"share_with_ai\": false"));
+    let (back, untouched, _) = open_file("sf-kept-back", &written);
+    assert!(untouched, "saving what was loaded wrote something");
+    assert!(!back[0].share_with_ai);
+
+    // A newer build's richer value: the folder loads, kept away.
+    let richer = written.replace(
+        "\"share_with_ai\": false",
+        "\"share_with_ai\": {\"mode\": \"x\"}",
+    );
+    let (back, _, _) = open_file("sf-kept-richer", &richer);
+    assert_eq!(back[0].snippets.len(), folders[0].snippets.len());
+    assert!(!back[0].share_with_ai);
+}
+
+/// Sharing again drops the field: the file is the one from before, byte for byte.
+#[test]
+fn sharing_again_writes_the_file_from_before_byte_for_byte() {
+    let text = fixture("folder-before-origin.json");
+    let (mut folders, _, _) = open_file("sf-kept-undo", &text);
+    folders[0].share_with_ai = false;
+    folders[0].share_with_ai = true;
+    let dir = test_dir("sf-kept-undo-fresh");
+    let root = dir.join(DIR);
+    let mut st = State::default();
+    assert!(save(&root, &folders, &mut st).is_empty());
+    assert_eq!(
+        std::fs::read_to_string(root.join("Replies.json")).unwrap(),
+        text
+    );
+}

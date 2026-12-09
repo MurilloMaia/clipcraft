@@ -41,7 +41,7 @@ pub fn tool_args(data: &[u8]) {
         assert!(known, "a file tool is in the catalogue");
         match files::file_call(name, args) {
             Ok(files::FileCall::Export { path, .. } | files::FileCall::Import { path, .. }) => {
-                assert!(!path.trim().is_empty());
+                assert!(path.is_none_or(|p| !p.trim().is_empty()));
             }
             Err(ArgsError::UnknownTool(_)) => panic!("a file tool was called unknown"),
             Err(ArgsError::Invalid(message)) => assert!(!message.is_empty()),
@@ -68,6 +68,7 @@ pub fn tool_args(data: &[u8]) {
                 Command::SnippetCreate(p) => assert!(p.check().is_ok()),
                 Command::SnippetUpdate(p) => assert!(p.check().is_ok()),
                 Command::SnippetFromHistory(p) => assert!(p.check().is_ok()),
+                Command::SnippetDelete(p) => assert!(p.check().is_ok()),
                 // The clipboard tools of #318.
                 Command::ClipboardCopy(p) => assert!(p.check().is_ok()),
                 Command::QueueLoad(p) => assert!(p.check().is_ok()),

@@ -85,15 +85,18 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 ## Which screen and which state
 
 - `CLIPCRAFT_START_TAB=snippets|secrets|settings:<section>` opens that screen (`general`,
-  `appearance`, `popup`, `menu`, `types`, `exclude`, `shortcuts`, `privacy`, `aitools`, `data`, `advanced`,
-  `help`, `about`).
+  `appearance`, `popup`, `menu`, `shortcuts`, `history`, `types`, `pasting`, `privacy`, `exclude`,
+  `aitools`, `data`, `help`, `about`: the fourteen sections of
+  [docs/specs/settings-ia.md](../specs/settings-ia.md), where `types` is Content types, `exclude`
+  is Exclusions and `data` is Backup & data). `advanced`, a section until 0.13.0, still works and
+  opens Backup & data, where its reset went.
 - `CLIPCRAFT_FILTER=all|text|images|files|pinned|temporary|secrets` opens History on that filter.
 - `CLIPCRAFT_SEARCH=<text>` types it into the screen's search field.
 - `CLIPCRAFT_MARKS=1` turns on "Show spaces and line breaks at the ends" and adds a link with tracking parameters and texts with blanks at their ends; `CLIPCRAFT_SELECT=marks` selects the first of those.
 - `CLIPCRAFT_COLORS=1` adds colours in each spelling, with and without opacity, newest first, and turns on the hex-without-`#` and colour-name spellings; `CLIPCRAFT_SELECT=color` selects the first.
 - `CLIPCRAFT_SMART=1` adds a Unix time, an ISO date with an offset, a number, an email address with a name, a file path and a JSON text, newest first (#226); `CLIPCRAFT_SELECT=time|number|email|path|json` selects the first of that kind.
 - `CLIPCRAFT_FILES=1` adds a copied file and a copy of three files (#221), newest first; `CLIPCRAFT_SELECT=files` selects the first.
-- `CLIPCRAFT_SHIFT_DELETES=1` turns on Settings → Advanced "⇧⏎ pastes and deletes" (#326), so the key lists and Settings → Shortcuts say "Paste and delete" for ⇧⏎.
+- `CLIPCRAFT_SHIFT_DELETES=1` turns on Settings → Shortcuts "Hold ⇧ Shift to paste it and then delete it" (#326), so the key lists and Settings → Shortcuts say "Paste and delete" for ⇧⏎.
 - `CLIPCRAFT_RICH=1` adds a text that kept HTML and RTF and one that kept HTML only (#220), newest first; `CLIPCRAFT_SELECT=rich` selects the first.
 - `CLIPCRAFT_SELECT=text|image|temp|secret|color|link` opens History on the first item of that
   kind.
@@ -125,18 +128,37 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 - `CLIPCRAFT_AI_SNIPPETS=1` marks the first two sample snippets as made by AI tools (#316), one of
   them edited since, to check the "AI" badge in the Snippets list and "Made by AI" in the editor
   (`CLIPCRAFT_START_TAB=snippets`).
+- `CLIPCRAFT_KEPT_FROM_AI=1` keeps the first sample folder away from AI tools (#360); `=duplicate`
+  also adds a folder an AI tool made with the same name beside it, with the notice about it under the
+  folder's header (and the "AI" mark in the sidebar and the header): its crossed-out
+  eye in the sidebar, "Don't share with AI tools" ticked in its options
+  (`CLIPCRAFT_OPEN_POPOVER=folder`), and the list under Settings → AI tools
+  (`CLIPCRAFT_START_TAB=settings:aitools`).
 - `CLIPCRAFT_AI_CONFIRM=1` shows the question an AI tool's change of a snippet puts to the person
   (#316): Deny has the focus, the text changes and the snippet moves to another folder.
   `CLIPCRAFT_AI_CONFIRM=import` shows the question for adding the snippets of a file, and
   `CLIPCRAFT_AI_CONFIRM=delete` the one for deleting history items (#319).
-- `CLIPCRAFT_AI_TOOLS=on|empty` sets up Settings → AI tools (#314), for
+  `CLIPCRAFT_AI_CONFIRM=batch` shows four changes from one tool as one list (#359), with the
+  "Also allow this tool's changes for 10 minutes" checkbox.
+  `CLIPCRAFT_AI_CONFIRM=snippets` shows the question for deleting two snippets, `folder` the one
+  for deleting a folder with its snippets and sub-folder, and `deletions` three deletions from one
+  tool as one list, with no trust checkbox (#362).
+- `CLIPCRAFT_AI_TOOLS=on|empty|trust` sets up Settings → AI tools (#314), for
   `CLIPCRAFT_START_TAB=settings:aitools`: `on` turns it on with two paired tools (one with a grant
   that has 1 day 2 hours left, one with 40 minutes left, others Always and Never), a pairing request
   waiting (it asks for three scopes) and four activity entries; `empty` is on with nobody paired,
-  no request and no activity. Without the hook the page shows its default: off. Nothing is
+  no request and no activity; `trust` is `on` with "Claude Desktop" allowed to save snippets and trusted
+  for ten minutes (#359). The two tools also show how their file tools find files (#358: one by its app's folders, one with the file window after a refused folder). Without the hook the page shows its default: off. Nothing is
   written: the sample data has no data folder.
+- `CLIPCRAFT_RULES=on|all` fills the one list of text rules (#360, #367) for `CLIPCRAFT_START_TAB=settings:privacy` (Text rules; Exclusions has only apps and "Skip one copy"): `on` has CPF and IBAN (AI only), a rule of your own ("Order IDs", sensitive), the Passwords check switched off, and three "Don't save" rules (the 6-digit preset, a word, a pattern); `all` adds a rule this build can't read, one whose pattern doesn't compile, and a "Don't save" pattern that doesn't compile. Without it the list shows its defaults. Nothing is written.
+- `CLIPCRAFT_OPEN_DIALOG=rules-catalogue|rules-form|rules-test` open the catalogue, the form for a new rule (filled with a pattern that matches too much, to show the warning) or "Test a text" (opened, with a text in it) of the Text rules list (#360). The `ignore-catalogue|ignore-form|ignore-test` names from when Exclusions had a list of its own still work and open the same list (the test text is a 6-digit code).
+- `CLIPCRAFT_SETTINGS_SCROLL=<points>` starts the Settings page that many points down, to picture a part below the first screen.
+- `CLIPCRAFT_AUTO_BACKUP=on|failed` turns on Settings → Backup & data → Automatic backups
+  (#328), for `CLIPCRAFT_START_TAB=settings:data`: `on` is weekly, keep 5, everything ticked, with
+  the last one two days ago; `failed` is the same with the last attempt failed. Without the hook
+  the page shows its default: off. Nothing is written.
 - `CLIPCRAFT_PASTE_BLOCKED=1|open` acts as if macOS has not allowed pasting (no Accessibility
-  permission), as after choosing an item without it: the History banner, Settings → General
+  permission), as after choosing an item without it: the History banner, Settings → Pasting
   (with "Paste automatically" on) and About show the "Not allowed to paste yet" texts (`open`:
   the banner opened by "Fix…").
 - `CLIPCRAFT_QUEUE=1` starts "Paste one by one" with the first five History items and moves to the
@@ -150,9 +172,9 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
   couldn't be created" banner.
 - `CLIPCRAFT_HISTORY=unreadable|newer` acts as if history.db couldn't be read, or was saved by
   a newer ClipCraft: the History banner with "Start fresh…", the start-up toast, and the
-  "History file" group in Settings → Advanced. Nothing is renamed: the sample data has no
+  "History file" group in Settings → Backup & data. Nothing is renamed: the sample data has no
   data folder.
-- `CLIPCRAFT_TOAST=success|info|error|undo` keeps a sample message of that kind showing.
+- `CLIPCRAFT_TOAST=success|info|error|undo` keeps a sample message of that kind showing; `temporary` shows the message of "In ClipCraft" for a sample card number (#364).
 - `CLIPCRAFT_SHOW_HINTS=1` shows the shortcut badges and the strip, as while ⌘ / Ctrl is held.
 - `CLIPCRAFT_TAB=<n>` presses Tab `n` times before the picture is taken, to show the keyboard
   focus ring.
@@ -170,10 +192,10 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
   "Save to Secrets" for the selected item when it is text, "Lower the history limit?",
   "Remove old items?", "ClipCraft is still running", "Change value…" and its "Replace the
   saved value?" question, "Set the old history aside and start fresh?", which needs
-  `CLIPCRAFT_HISTORY` too). `restore` and `import` open Settings → Backup & import's preview of a
+  `CLIPCRAFT_HISTORY` too). `restore` and `import` open Settings → Backup & data's preview of a
   made-up backup and of a made-up Maccy history; `unrecognized` opens "ClipCraft couldn't recognise this file"; `clipy-settings` opens
   "Bring Clipy's settings over" with made-up settings (it never reads Clipy's file; Settings →
-  Backup & import shows the button that opens it only on macOS when
+  Backup & data shows the button that opens it only on macOS when
   `Library/Preferences/com.clipy-app.Clipy.plist` exists in `HOME`, so point `HOME` at a
   temporary folder, never the real one); `CLIPCRAFT_START_TAB=settings:data` shows the section.
 - `CLIPCRAFT_CHANGE_SECRET=1|confirm` opens "Change value…" on the selected secret, with
@@ -321,7 +343,7 @@ done
 
 The window size is `CLIPCRAFT_SIZE`; there is no `CLIPCRAFT_WINDOW_SIZE`, and a variable the
 app doesn't read is silently ignored. The test `tour_keys_are_stable` in
-`apps/clipcraft/src/tour_catalogue.rs` lists every tour's step keys, as the table above does. A step waits
+`apps/clipcraft/src/tour_catalogue/tests/batch_a.rs` lists every tour's step keys, as the table above does. A step waits
 up to half a second for its anchor to scroll into view, so `tour …: step … has none of its
 anchors on screen` on stderr means the anchor really is missing: worth a look, except after
 Show me on the four steps whose anchor goes away then (`GONE_ONCE_SHOWN` in the tests; the
@@ -338,7 +360,7 @@ can't judge. docs/specs/tours.md §12 lists what the T11 audit looked at.
 These run in `cargo test` with no window (headless `egui::Context` and `ShelfApp`). They never
 use your data folder or the system keychain.
 
-- **A real store to protect.** `real_store(name)` (in `practice.rs` and `tour_catalogue.rs`
+- **A real store to protect.** `real_store(name)` (in `practice.rs` and `tour_catalogue/tests/`
   tests) loads a `Store` from a fresh temporary folder, gives it a memory vault, adds text
   items (one pinned), a picture, the starter snippet folders and a secret, turns on the
   settings that would wipe the clipboard, and saves it. The test then records the folder's files byte for byte

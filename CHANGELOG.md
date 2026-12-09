@@ -15,6 +15,148 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-09
+
+### Added
+- **Sensitive-text rules (#360).** Settings → Privacy & secrets → *Sensitive text* is now a list of
+  rules: the built-in card, password and secret-key checks (each can be switched off), a short
+  catalogue (CPF, CNPJ, IBAN, a card number inside a text, a phone number, each checked by its check
+  digits) and rules of your own (a name and a pattern, with checks and a warning when a pattern
+  matches most ordinary texts). A rule either makes a copy sensitive like a password, or is *AI only*:
+  the copy stays in your history and no AI tool gets it. *Test a text* shows which rule matches.
+  *Don't save text like this* in Exclusions uses the same list and matcher. For AI tools every enabled
+  rule also applies to snippets: a snippet whose text matches is listed by title with a marker, not
+  searched, rendered, exported or compared, and changing it always asks you; history items that match
+  are withheld as before. `status` names the catalogue rules that are on and counts yours.
+  `settings.json` gets `sensitive_rules` (older files read as before). Going back to ClipCraft 0.13.x
+  writes `settings.json` without it, so the rules, and the protection, would be gone.
+- **One list of text rules (#367).** Privacy & secrets → *Text rules* is now the only place for
+  rules about texts, and each rule has an action, in the order they apply: *Don't save* (a copy that
+  matches is never saved, and no other rule sees it), *Sensitive* and *AI only*. What was *Don't save
+  text like this* in Exclusions moved into it with nothing lost: every pattern and preset you had
+  (6-digit codes, long numbers, words, your own patterns) is now a Don't save rule that blocks exactly
+  the same copies, and the two presets are in the catalogue. Exclusions keeps the apps and *Skip one
+  copy*. AI tools still do not get a history item a Don't save rule matches. A Don't save rule you
+  add or set in the list also keeps a snippet whose text it matches from AI tools, as AI only does
+  (and `status` names or counts it); a rule brought over from the old list keeps your snippets shared
+  as before until you edit it or choose its action. Going back to ClipCraft 0.13.x: it still does not save what your Don't save rules say
+  (`settings.json` keeps the old `ignore_patterns` list, made from them), but it drops the Sensitive
+  and AI only rules and the catalogue when it saves, so add those again after you update.
+- **AI tools: `snippet_delete` (#362).** An AI tool can ask to delete snippets by id, or a folder with
+  its snippets and sub-folders. It always asks you, even for a snippet the tool made itself, and
+  "allow this tool's changes for 10 minutes" never covers it. The question names each snippet (title,
+  folder, a short preview) and says how many snippets and sub-folders go with a folder; Deny is
+  selected, Esc denies, no answer in 30 seconds is a no. Deletions from one tool are one list you
+  answer together, and Undo brings back the snippets, and the folder with its sub-folders, in one
+  step. A tool only deletes what it could see (the rest is answered as if it did not exist). A
+  folder that holds a folder you keep away from AI tools stays, with it, and is kept away from AI
+  tools too. The server now has 19 tools.
+- **Tell me when a copy becomes temporary (#364).** Settings → Privacy & secrets → Temporary
+  items → *When something becomes temporary, tell me*: *System notification* (the default), *In
+  ClipCraft* or *Off*. The notice says only the kind ("Card number") and the time left, never the
+  text, and has *Keep it*, *Delete now* and *Save to Secrets…* where the system has buttons;
+  clicking it opens ClipCraft on the item. A burst is one notice; a copy a password manager marked
+  confidential is not announced. On macOS the permission is asked when you choose it (or at the
+  first notice), never at launch; a build that isn't the installed app uses the message in the
+  window and says so. The menu-bar and tray icon shows a small clock in its bottom-right corner
+  while a temporary item is waiting.
+- **Snippet folders kept away from AI tools (#360).** A folder's options in Snippets have
+  *Don't share with AI tools*. The folder, its sub-folders and their snippets then do not exist for
+  an AI tool: not listed, read, searched, counted, exported, changed or saved into, and not even
+  named; the sidebar shows the folder with a crossed-out eye, and Settings → AI tools lists them
+  with *Share again*. You use them as always. Going back to ClipCraft 0.13.x loses the mark (it
+  writes the files without it), so the folders would be shared again. A folder an AI tool creates is
+  marked "AI" in the sidebar and the folder header until you rename it; if a tool creates a folder
+  with the name of one you keep away from AI tools, Snippets tells you and offers Rename or Delete.
+  `clipcraft-cli status` still counts all your snippets.
+- **MCP: the person's time zone (#361).** `status`, `history_search` and `history_get` now carry
+  `time_zone` (an IANA name such as `America/Sao_Paulo`, the zone `since` and `until` dates are
+  read in), so a client can show the times it is given. Every time stays UTC.
+- **Automatic backups (#328).** Settings → Backup & data → *Automatic backups*, off until you
+  turn it on: choose how often (every day, week or month), how many to keep, and what goes in
+  (snippets, settings, history; secrets never). Backups are the same files as *Back up now*, in
+  an `auto` folder inside the backup folder, so Restore reads them (and says which parts a backup
+  leaves out). Only the oldest automatic backups beyond the number you chose are removed. A
+  failure is shown in Settings and tried again later.
+- **Connecting an AI tool needs no folders.** `clipcraft-cli mcp` now starts with no options. The two
+  file tools find their file in this order: the folders given by `--automation-read-root` and
+  `--automation-write-root` (unchanged), the folders the tool's own app works in (its MCP roots; never
+  your home folder, a folder that holds it, a whole drive, a hidden folder, a folder under a hidden one unless it is a git project such as a worktree, or ClipCraft's data folder), or the system's
+  Save or Open window, where you choose the file and the tool is never told where. Settings → AI tools
+  has a new "Connect an AI tool" guide with the command for Claude Code and the `mcpServers` block, each
+  with a Copy button and this computer's path to `clipcraft-cli`, and shows how each paired tool finds
+  its files. (#358)
+- **AI tools: answer several changes at once, and trust a tool for a while (#359).** When an AI
+  tool asks to change several snippets (or import files) together, the question is one list:
+  a row per change with what it does in a line, *Details* for the full before and after, *Allow*
+  and *Deny* on each row, and *Allow all* or *Deny all* (Deny all has the focus; Esc denies;
+  nothing can be allowed in the first second). Allowing them all is one Undo. Up to 30 questions
+  can wait together. Ticking *Also allow this tool's changes for 10 minutes*
+  lets that tool's next snippet changes through without a question until then (the
+  ones already on screen still wait for your answer); it shows
+  in Settings → AI tools with its end time and *Revoke*, ends when ClipCraft quits or you
+  remove the tool, never covers an import of a file or a deletion, and every change is still
+  logged and can be undone.
+
+### Changed
+- **An AI tool's copy is an item of its own.** When a tool puts a text on the clipboard and keeps it
+  in the history (`clipboard_copy`, `queue_load`), it no longer lands on an item of yours with the
+  same text (which moved it to the top): it lands only on an item a tool's copy made, or makes one.
+  So what a tool is told never depends on your own items, hidden ones and folders kept away from AI
+  tools included.
+- **MCP: folders and sources in clearer replies (#363).** `folder_path` in `snippets_list`,
+  `snippet_get` and the write tools now has the form the tools take (`"python/io"`, not the
+  screen's `"python › io"`), and a new `folder` list (`["python", "io"]`) is unambiguous for a
+  folder name that has a `/` in it. A tool still cannot make such a folder: a `/` in a path
+  always starts the next level, and a path that could mean such a folder (or two folders whose
+  names differ only in case) is refused with a request for the `folder_id`. `history_search` and `history_get` always send `source_app`, as
+  `null` with a `source_app_reason` (`unknown` or `unnamed`) when the app has no name. A client
+  that split `folder_path` on ` › ` should read `folder` instead.
+- **Settings is regrouped: fourteen sections under four headings.** The sidebar (and the section
+  menu of the narrow window) now reads App (General, Appearance, Pop-up, Menu bar or Tray menu,
+  Shortcuts), Copy and paste (History & clearing, Content types, Pasting), Privacy and access
+  (Privacy & secrets, Exclusions, AI tools) and Data and help (Backup & data, Help, About). Things
+  that were spread out are together: the history's limit, order, automatic deletion and "Clear
+  history…" with its two options are in **History & clearing**; paste automatically, formatting,
+  what goes between several items and `{cursor}` are in **Pasting**; confidential copies are in
+  Privacy & secrets; the ⌥ and ⇧ keys while choosing are in Shortcuts; "Check for updates
+  automatically" is in About beside the button; "Export history…" and "Restore factory
+  settings…" are in **Backup & data**. "Types" is now Content types, "Exclude apps" is Exclusions,
+  "Backup & import" is Backup & data, and Advanced is gone (everything in it moved). No setting
+  changed its meaning and `settings.json` is the same; the tours point at the new places, and
+  `CLIPCRAFT_START_TAB=settings:advanced` still works. The map is in
+  [docs/specs/settings-ia.md](docs/specs/settings-ia.md).
+- **Lower idle CPU.** While the clipboard has not changed, the watcher no longer reads it, decodes a
+  picture on it or hashes it every half second: on macOS and Windows it skips the read when the
+  system's change counter is the same (one full read at least every 30 s, and at once when a
+  setting it depends on changes). Linux reads as before. (#346)
+
+### Fixed
+- **Undo of a deleted history item never removes another item.** Undoing the deletion of an item
+  removed every other item with the same text (when the history keeps one copy of each), even one
+  that was there before, pinned or named; now it replaces only a copy made after the deletion.
+- **A folder kept away from AI tools stays kept when it is merged.** Restoring a backup or importing
+  your own snippets file merges a folder into one of the same name you already have; when the file's
+  folder was kept away from AI tools and yours was not, yours is now kept away too (its snippets
+  never become shared by the merge), and the preview and the result say so.
+- **AI tools cannot keep guessing a Secret through snippet writes.** `snippet_update`,
+  `snippet_create` and `snippets_import` refuse a text that is the value of one of your Secrets,
+  which told a tool its guess was right. After three such refusals (an import counts once)
+  ClipCraft takes no more snippet changes or imports from that tool until it restarts, says so in a
+  message (with the tool's name, never the value), and the refusals are in the activity log. An
+  import whose file holds a Secret's value is always put to you, even while you allow the tool's
+  changes for a while.
+- `tools/list` no longer waits up to 25 seconds for you to approve a new tool, which made
+  `claude mcp list` report a timeout: until you approve it answers at once with `status` alone, and the
+  tool is told to list again when you do. (#358)
+- **The tray menu shows snippet folders as a tree.** A sub-folder was listed beside its parent as
+  "Folder › Sub-folder". Now each folder is a menu named by its own name, holding its snippets
+  and then its sub-folders as menus, in the order of the Snippets sidebar. (#365)
+- **A tour's card no longer jumps between two places.** When the row a step points at sat
+  where the card fitted beside it only at its shorter, docked height, the card moved beside
+  the row, grew, docked again, and so on every frame. The docked height no longer decides
+  where the next frame puts it.
+
 ## [0.13.1] - 2026-12-08
 
 0.13.0 was tagged but never published: its release build stopped on a wrong check of the Linux

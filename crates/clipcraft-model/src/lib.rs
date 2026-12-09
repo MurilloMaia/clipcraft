@@ -19,6 +19,7 @@
 
 pub mod ai_tools;
 mod app_ref;
+pub mod auto_backup;
 mod clip;
 pub mod dates;
 pub mod files;
@@ -27,6 +28,7 @@ pub mod fuzz_api;
 pub mod hash;
 mod lang;
 pub mod rich;
+pub mod rules;
 mod settings;
 mod settings_file;
 mod snippet;
@@ -40,7 +42,7 @@ pub use lang::Lang;
 pub use rich::Rich;
 pub use settings::{
     ClearEvery, ConfidentialAction, Highlight, OpenMode, PopupPosition, SearchMode,
-    SensitiveAction, SortBy, ThemeChoice, TrayIconMark, TrayIconStyle,
+    SensitiveAction, SortBy, TemporaryNotice, ThemeChoice, TrayIconMark, TrayIconStyle,
 };
 pub use settings_file::Settings;
-pub use snippet::{Folder, ORIGIN_AI, Origin, Snippet};
+pub use snippet::{Folder, ORIGIN_AI, Origin, Snippet, lenient_origin, lenient_shared};

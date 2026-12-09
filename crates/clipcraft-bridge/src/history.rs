@@ -116,6 +116,9 @@ pub struct HistoryItem {
     /// The app it was copied from, when ClipCraft knew it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_app: Option<String>,
+    /// Why `source_app` is missing (`unknown` or `unnamed`); nothing when it is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_app_reason: Option<String>,
     /// The language it is shown as code in, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
@@ -142,6 +145,10 @@ pub struct HistoryPage {
     /// be more matches than `total` says.
     #[serde(default)]
     pub incomplete: bool,
+    /// The person's time zone (IANA name), the one to show the UTC times in. Empty from an app
+    /// that does not tell it.
+    #[serde(default)]
+    pub time_zone: String,
 }
 
 /// One item's text, cut to the length asked for.
@@ -151,6 +158,8 @@ pub struct HistoryBody {
     pub copied_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_app: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_app_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
     pub pinned: bool,
@@ -164,7 +173,16 @@ pub struct HistoryBody {
     pub truncated: bool,
     /// The text holds control, invisible or direction characters (it is not tidier than it looks).
     pub has_hidden_characters: bool,
+    /// The person's time zone (IANA name); see [`HistoryPage::time_zone`].
+    #[serde(default)]
+    pub time_zone: String,
 }
+
+/// Why an item has no `source_app`: ClipCraft did not see which app the copy came from (the copy
+/// was made by ClipCraft itself, when no app was in front, or before ClipCraft noted the app).
+pub const SOURCE_UNKNOWN: &str = "unknown";
+/// The app was seen but the system gave it no name.
+pub const SOURCE_UNNAMED: &str = "unnamed";
 
 #[cfg(test)]
 mod tests {

@@ -128,7 +128,7 @@ pub fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// What happened to the last copy (shown in Settings → Exclude apps, and for a few seconds in
+/// What happened to the last copy (shown in Settings → Exclusions, and for a few seconds in
 /// the status bar).
 #[derive(Clone, Debug, Default)]
 pub struct LastCopy {
@@ -229,15 +229,23 @@ pub struct Store {
     pub copy_source: Option<AppRef>,
     /// Skip the next copy ("Ignore next copy" in the menu).
     pub ignore_next: bool,
-    /// What happened to the last copy (for the Exclude apps page).
+    /// What happened to the last copy (for the Exclusions page).
     pub last_copy: LastCopy,
     /// The newest copy the tray icon may react to (#232); not saved.
     pub copy_feedback: crate::feedback::Last,
+    /// Copies that became temporary by themselves and haven't been announced yet (#364); the
+    /// window takes them (`temp_notice::drain`). Never the text. Not saved.
+    pub temp_events: Vec<crate::temp_notice::TempEvent>,
     /// Clients asking to pair with AI tools, waiting for an answer in Settings (#314); not saved.
     pub ai_pairing: clipcraft_model::ai_tools::PairingQueue,
     /// Changes of snippets an AI tool asked for and the person has not answered yet (#316); not
     /// saved.
     pub ai_confirm: crate::ai_bridge::ConfirmQueue,
+    /// The automatic backup in hand and how the last one went (#328); not saved.
+    pub auto_run: crate::auto_backup::Run,
+    /// How each paired tool's file tools find their files, by client id, as the tool last said
+    /// (#358); not saved.
+    pub ai_file_modes: HashMap<String, clipcraft_bridge::files::FileModeNote>,
     /// What the clipboard tools of AI tools added and pinned, for their limits (#318); not saved.
     pub ai_marks: crate::ai_bridge::ToolMarks,
     /// What AI tools asked for, kept 7 days in `ai_activity.jsonl` (#314).
@@ -249,9 +257,14 @@ pub struct Store {
     history_open: bool,
     /// Asks history.db's full-text index (#234); None without a history database.
     pub(crate) text_index: Option<Arc<crate::text_index::TextIndex>>,
-    /// Compiled "ignore text matching" patterns, and the settings text they were built from.
-    ignore_rx: Vec<regex::Regex>,
-    ignore_rx_src: String,
+    /// Compiled "ignore text matching" patterns (the matcher the sensitive-text rules share,
+    /// #360), and the settings text they were built from.
+    /// The sensitive-text rules, compiled, and the settings text they were built from.
+    rules_cache: Option<(String, std::sync::Arc<crate::rules::RuleSet>)>,
+    /// The texts AI tools put on the clipboard or in the history themselves in this run (#360),
+    /// so that what a tool is told about them never depends on the folders kept away from AI
+    /// tools (`ai_bridge::withheld`). In memory only.
+    pub(crate) tool_texts: crate::ai_bridge::withheld::ToolTexts,
     /// Data files that are there but couldn't be read at start (permission denied, an I/O
     /// error), with the system's words: this session uses the defaults in their place and never
     /// writes them, so the next save can't replace what is in them.
@@ -323,15 +336,18 @@ impl Store {
             ignore_next: false,
             last_copy: LastCopy::default(),
             copy_feedback: crate::feedback::Last::default(),
+            temp_events: Vec::new(),
             ai_pairing: clipcraft_model::ai_tools::PairingQueue::default(),
             ai_confirm: crate::ai_bridge::ConfirmQueue::default(),
+            auto_run: crate::auto_backup::Run::default(),
+            ai_file_modes: HashMap::new(),
             ai_marks: crate::ai_bridge::ToolMarks::default(),
             ai_activity: crate::ai_activity::ActivityLog::default(),
             disk: Arc::default(),
             text_index: None,
             history_open: false,
-            ignore_rx: Vec::new(),
-            ignore_rx_src: String::new(),
+            rules_cache: None,
+            tool_texts: Default::default(),
             unreadable: Vec::new(),
             snippets_in_files: true,
             snippet_aside: Vec::new(),
@@ -820,7 +836,11 @@ impl Store {
             )));
         }
         if self.may_write("settings.json") {
-            files.push(JsonFile::Settings(Box::new(self.settings.clone())));
+            // The old `ignore_patterns` key is written from the "Don't save" rules, so an older
+            // ClipCraft reading the file still does not save what it did not save before (#367).
+            let mut settings = self.settings.clone();
+            settings.sync_ignore_patterns();
+            files.push(JsonFile::Settings(Box::new(settings)));
         }
         // Only names and dates; the values are in the system's secure store.
         if self.may_write("secrets.json") {
@@ -1003,7 +1023,7 @@ impl Store {
 
     /// Does the history show this text as an item of its own: a text item that is neither hidden
     /// (sensitive) nor temporary? An MCP render (#315) hands the clipboard over only then, so a
-    /// copy the history never kept (from an app in Exclude apps, marked confidential or
+    /// copy the history never kept (from an app in Exclusions, marked confidential or
     /// short-lived by its app, made while saving was paused) is never handed over either.
     pub(crate) fn shows_text(&self, text: &str) -> bool {
         self.clips
@@ -1540,6 +1560,19 @@ impl Store {
     /// text alone). The text decides everything else, as it always did: the hash (so the same
     /// text copied plain and copied formatted is one item), the detection and the search.
     pub fn add_text_rich(&mut self, text: String, confidential: bool, rich: Option<Rich>) -> bool {
+        self.add_text_among(text, confidential, rich, &|_| true)
+    }
+
+    /// [`Store::add_text_rich`], where a copy of a text already in the history lands only on an
+    /// item `lands_on` allows (an AI tool's copy lands only on an item the tool made, #360); with
+    /// none allowed, it is a new item.
+    pub(crate) fn add_text_among(
+        &mut self,
+        text: String,
+        confidential: bool,
+        rich: Option<Rich>,
+        lands_on: &dyn Fn(&Clip) -> bool,
+    ) -> bool {
         if text.trim().is_empty() || !self.settings.save_text {
             return false;
         }
@@ -1555,11 +1588,7 @@ impl Store {
             return true;
         }
         let hash = hash_text(&text);
-        let sensitive = if self.settings.detect_sensitive {
-            detect_sensitive(&text)
-        } else {
-            None
-        };
+        let sensitive = self.sensitive_for(&text);
         if sensitive.is_some() && self.settings.sensitive_action == SensitiveAction::Ignore {
             return false;
         }
@@ -1575,7 +1604,11 @@ impl Store {
             .filter(|_| self.settings.keep_formatting && sensitive.is_none() && !confidential)
             .and_then(Rich::checked);
         let now = now_secs();
-        if let Some(pos) = self.clips.iter().position(|c| c.hash == hash) {
+        if let Some(pos) = self
+            .clips
+            .iter()
+            .position(|c| c.hash == hash && lands_on(c))
+        {
             if !self.settings.save_duplicates {
                 // Already in the history; leave it where it is. A copy with formatting gives an
                 // item that has none its formatting, and changes nothing else.
@@ -1607,6 +1640,21 @@ impl Store {
                 return true;
             }
         }
+        self.insert_text_clip(text, hash, sensitive, confidential, rich, now);
+        true
+    }
+
+    /// The new item of [`Store::add_text_rich`]: put first, temporary if it is sensitive and the
+    /// settings say so. Its id.
+    fn insert_text_clip(
+        &mut self,
+        text: String,
+        hash: u64,
+        sensitive: Option<Sensitive>,
+        confidential: bool,
+        rich: Option<Rich>,
+        now: u64,
+    ) -> u64 {
         let ttl = self.settings.sensitive_ttl_secs as u64;
         let expires_at = match (sensitive, self.settings.sensitive_action) {
             _ if confidential && self.settings.confidential == ConfidentialAction::Temporary => {
@@ -1645,10 +1693,27 @@ impl Store {
                 ocr_failed: None,
             },
         );
+        // Said to the person (#364) unless the system marked the copy confidential: a password
+        // manager's copy is on purpose.
+        if let (Some(kind), Some(at), false) = (sensitive, expires_at, confidential) {
+            self.note_temporary(id, kind, at);
+        }
         self.trim();
         self.enforce_rich_budget();
         self.touch();
-        true
+        id
+    }
+
+    /// Note that item `id` became temporary by itself (#364), for the window to say. Capped, so
+    /// a script copying secrets all day cannot grow it.
+    fn note_temporary(&mut self, id: u64, kind: Sensitive, expires_at: u64) {
+        if self.temp_events.len() < crate::temp_notice::MAX_PENDING {
+            self.temp_events.push(crate::temp_notice::TempEvent {
+                id,
+                kind,
+                expires_at,
+            });
+        }
     }
 
     /// Keep `text` as a temporary item (hidden, gone after the temporary time) whatever
@@ -1659,6 +1724,16 @@ impl Store {
     /// is left as it is (it is not made hidden behind the person's back). True when the text is
     /// now a temporary item.
     pub fn add_temporary_text(&mut self, text: String) -> bool {
+        self.add_temporary_among(text, &|_| true)
+    }
+
+    /// [`Store::add_temporary_text`], landing only on an item `lands_on` allows (see
+    /// [`Store::add_text_among`]).
+    pub(crate) fn add_temporary_among(
+        &mut self,
+        text: String,
+        lands_on: &dyn Fn(&Clip) -> bool,
+    ) -> bool {
         if self.paused
             || text.trim().is_empty()
             || !self.settings.save_text
@@ -1674,7 +1749,11 @@ impl Store {
         let hash = hash_text(&text);
         let now = now_secs();
         let expires_at = Some(now + self.settings.sensitive_ttl_secs as u64);
-        if let Some(pos) = self.clips.iter().position(|c| c.hash == hash) {
+        if let Some(pos) = self
+            .clips
+            .iter()
+            .position(|c| c.hash == hash && lands_on(c))
+        {
             if self.clips[pos].sensitive.is_none() || self.clips[pos].expires_at.is_none() {
                 return false;
             }
@@ -1892,8 +1971,7 @@ impl Store {
         }
         let sensitive = match files {
             Some(_) => None,
-            None if self.settings.detect_sensitive => detect_sensitive(text),
-            None => None,
+            None => self.sensitive_for(text),
         };
         if sensitive.is_some() && self.settings.sensitive_action == SensitiveAction::Ignore {
             return ImportVerdict::LooksSecret;
@@ -2194,21 +2272,38 @@ impl Store {
         changed
     }
 
-    /// Does the text match one of the "ignore text matching" patterns in Settings?
+    /// Does the text match a "Don't save" rule (#367, once "Don't save text like this")? The same
+    /// matcher as the other text rules, asked about the whole text, as before. Not tied to
+    /// "Spot sensitive text automatically": that switch is for the Sensitive rules only.
     pub fn ignored_by_pattern(&mut self, text: &str) -> bool {
-        let src = self.settings.ignore_patterns.join("\n");
-        if src != self.ignore_rx_src {
-            self.ignore_rx = self
-                .settings
-                .ignore_patterns
-                .iter()
-                .filter(|p| !p.trim().is_empty())
-                .filter_map(|p| regex::Regex::new(p.trim()).ok())
-                .collect();
-            self.ignore_rx_src = src;
+        self.rules().dont_save(text)
+    }
+
+    /// The sensitive-text rules in force, compiled once for as long as the list stays as it is.
+    pub(crate) fn rules(&mut self) -> std::sync::Arc<crate::rules::RuleSet> {
+        let key = serde_json::to_string(&self.settings.sensitive_rules).unwrap_or_default();
+        match &self.rules_cache {
+            Some((k, set)) if *k == key => set.clone(),
+            _ => {
+                let set = std::sync::Arc::new(crate::rules::RuleSet::new(&self.settings));
+                self.rules_cache = Some((key, set.clone()));
+                set
+            }
         }
-        let t = text.trim();
-        self.ignore_rx.iter().any(|r| r.is_match(t))
+    }
+
+    /// What makes a copy of `text` sensitive, if anything (#360): the built-in checks the list
+    /// leaves on, then the rules whose action is Sensitive (decision D2). Nothing at all while
+    /// "Spot sensitive text automatically" is off. A rule whose action is "AI only" never
+    /// shows here: it only keeps a text from AI tools.
+    pub(crate) fn sensitive_for(&mut self, text: &str) -> Option<Sensitive> {
+        if !self.settings.detect_sensitive {
+            return None;
+        }
+        let rules = self.rules();
+        detect_sensitive(text)
+            .filter(|found| rules.builtin_allows(*found))
+            .or_else(|| rules.for_copy(text).map(Sensitive::Rule))
     }
 
     pub fn note_recent_app(&mut self, app: &AppRef) {
@@ -3042,6 +3137,49 @@ pub(crate) mod tests {
         let fresh = dir.join("fresh");
         std::fs::create_dir_all(&fresh).unwrap();
         assert!(!Store::load_from(Some(fresh)).folders.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #367: an old settings.json with "Don't save text like this" loads as rules, is saved with
+    /// both the rules and the old `ignore_patterns` key, and loads again as the same rules; the
+    /// key alone (what an older build keeps) still holds every pattern.
+    #[test]
+    fn the_old_ignore_patterns_are_saved_as_rules_and_as_the_old_key() {
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
+            .join(format!("dont-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("settings.json"),
+            r#"{"max_history": 321, "ignore_patterns": ["^\\d{6}$", "(?i)password"]}"#,
+        )
+        .unwrap();
+        let mut s = Store::load_from(Some(dir.clone()));
+        assert_eq!(s.settings.max_history, 321);
+        assert!(!s.add_text("482913".into()) && !s.add_text("My Password".into()));
+        s.touch();
+        s.save().unwrap();
+        let file: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(
+            file["ignore_patterns"],
+            serde_json::json!(["^\\d{6}$", "(?i)password"]),
+            "an older build still has them"
+        );
+        assert_eq!(file["sensitive_rules"][0]["id"], "six_digits");
+        assert_eq!(file["sensitive_rules"][0]["action"], "dont_save");
+        assert_eq!(file["sensitive_rules"][1]["pattern"], "(?i)password");
+        // Loaded again: the same two rules, not four.
+        let mut back = Store::load_from(Some(dir.clone()));
+        assert_eq!(back.settings.sensitive_rules, s.settings.sensitive_rules);
+        assert!(!back.add_text("482913".into()));
+        // The person takes the code rule away in this version: the old key follows.
+        back.settings.sensitive_rules.0.remove(0);
+        back.touch();
+        back.save().unwrap();
+        let file: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(file["ignore_patterns"], serde_json::json!(["(?i)password"]));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -4908,6 +5046,39 @@ pub(crate) mod tests {
         assert_eq!(kept.popup_last_pos, Some((10.5, 2.0)));
     }
 
+    /// #364: the notice defaults to the system's, an older file reads as the default, a choice
+    /// this build doesn't know (a later version's) reads as the default too and doesn't set the
+    /// file aside, and the default is left out of the file so an older build sees nothing new.
+    #[test]
+    fn the_temporary_notice_setting_reads_leniently_and_defaults_to_the_system() {
+        use clipcraft_model::TemporaryNotice as N;
+        assert_eq!(Settings::default().temporary_notice, N::System);
+        let old = Settings::from_file(br#"{"max_history": 77}"#).unwrap();
+        assert_eq!(old.temporary_notice, N::System, "a file from before it");
+        for (stored, want) in [("Off", N::Off), ("InApp", N::InApp), ("System", N::System)] {
+            let file = format!(r#"{{"temporary_notice":"{stored}","max_history":9}}"#);
+            let st = Settings::from_file(file.as_bytes()).unwrap();
+            assert_eq!((st.temporary_notice, st.max_history), (want, 9));
+        }
+        for odd in [r#""Banner""#, "7", "null", r#"{"a":1}"#] {
+            let file = format!(r#"{{"temporary_notice":{odd},"max_history":9}}"#);
+            let st = Settings::from_file(file.as_bytes()).expect("not set aside");
+            assert_eq!((st.temporary_notice, st.max_history), (N::System, 9));
+        }
+        let text = |n: N| {
+            let st = Settings {
+                temporary_notice: n,
+                ..Settings::default()
+            };
+            String::from_utf8(serde_json::to_vec(&st).unwrap()).unwrap()
+        };
+        assert!(
+            !text(N::System).contains("temporary_notice"),
+            "left out at its default"
+        );
+        assert!(text(N::Off).contains(r#""temporary_notice":"Off""#));
+    }
+
     #[test]
     fn secrets_round_trip_in_memory() {
         let mut s = Store::empty(None);
@@ -5131,7 +5302,7 @@ pub(crate) mod tests {
         s.settings.save_text = false;
         assert!(!s.add_temporary_text("text is off".into()));
         s.settings.save_text = true;
-        s.settings.ignore_patterns = vec!["^private ".into()];
+        s.settings.add_dont_save_pattern("^private ");
         assert!(!s.add_temporary_text("private thing".into()));
         assert!(!s.add_temporary_text("   ".into()));
         assert!(s.clips.is_empty());
@@ -5192,7 +5363,7 @@ pub(crate) mod tests {
     #[test]
     fn ignore_rules_and_copy_counts() {
         let mut s = Store::empty(None);
-        s.settings.ignore_patterns = vec![r"^\d{6}$".into()];
+        s.settings.add_dont_save_pattern(r"^\d{6}$");
         assert!(!s.add_text("123456".into()), "six-digit code is ignored");
         assert!(s.add_text("1234567".into()));
         s.add_text("hello".into());

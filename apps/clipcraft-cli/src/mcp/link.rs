@@ -62,10 +62,16 @@ fn exchange(data_dir: &std::path::Path, request: &Request) -> Result<Reply, Link
 /// How long to wait for the app's answer: longer for a change the person may be asked about.
 fn wait_secs(command: &Command) -> u64 {
     // A change the person is asked about waits for them: an update, adding a file's snippets
-    // (a plan asks no one) and deleting history items.
+    // (a plan asks no one), deleting snippets and deleting history items.
     if matches!(
         command,
-        Command::SnippetUpdate(_) | Command::HistoryDelete(_)
+        Command::SnippetsExportAsk(_) | Command::SnippetsImportAsk(_)
+    ) {
+        // The person chooses a file in a window (and, to add, answers a question after it).
+        connect::FILE_WINDOW_WAIT_SECS
+    } else if matches!(
+        command,
+        Command::SnippetUpdate(_) | Command::SnippetDelete(_) | Command::HistoryDelete(_)
     ) || matches!(&command, Command::SnippetsImport(p) if !p.dry_run)
     {
         connect::ASKING_WAIT_SECS

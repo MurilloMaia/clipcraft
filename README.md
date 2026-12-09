@@ -57,7 +57,7 @@ account and no server.
   (also `{date:long}`, `{date+7d}`), `{clipboard}`, a value you type first (`{ask:Name}`) and
   where the cursor ends up (`{cursor}`). Import and export them, or bring them over from
   [Clipy](https://github.com/Clipy/Clipy) on macOS.
-- **Backup, restore and import.** Settings → Backup & import saves a backup to a folder you
+- **Backup, restore and import.** Settings → Backup & data saves a backup to a folder you
   choose, restores one after showing what will change, and imports from Clipy, Maccy, and text,
   CSV or JSON files. See [Backup, restore and import](#backup-restore-and-import).
 - **Paste several items.** Pick items with <kbd>Shift</kbd>-click or <kbd>⌘</kbd>-click, then paste
@@ -123,11 +123,21 @@ ClipCraft holds everything you copy, so it is built to keep that to itself.
   only your own account can open. It can never read your history or your secrets back
   ([From a script](#from-a-script)); an AI tool can read history only with a grant you give it.
 - **You decide what is saved.** Pause saving with one switch, skip the next copy, exclude
-  apps, add your own ignore patterns, clear the history on a schedule or when you quit.
+  apps, add your own rules for texts that are never saved, clear the history on a schedule or when you quit.
 - **Hide it while you share your screen.** An option in Settings → Privacy & secrets keeps
   the window and the pop-up out of screen sharing and recordings (and your own screenshots) on
   macOS and Windows. It is off by default. Linux has no way to do this, so it is shown there as
   unavailable.
+- **Rules for sensitive text.** Settings → Privacy & secrets lists what ClipCraft treats as
+  sensitive: the built-in card, password and key checks, a short catalogue (CPF, CNPJ, IBAN, a card
+  number in a text, a phone number, 6-digit codes, long numbers) and rules of your own. Each rule
+  has one of three actions: **Don't save** (a copy that matches is never saved), **Sensitive** (it
+  becomes temporary or hidden, like a password) or **AI only** (it stays in your history, and no AI
+  tool gets it). Whatever the action, an AI tool gets no history item and no snippet text a rule
+  matches (a Don't save rule brought over from the old list keeps snippets shared as before until
+  you edit it).
+- **Folders kept from AI tools.** Mark a snippet folder "Don't share with AI tools" and, for
+  any tool, it and its snippets do not exist, not even their names.
 - **AI tools only if you invite them.** Settings → AI tools is off until you turn it
   on, and even then a tool has to ask to be paired and you approve it in the app. For each
   paired tool you set what it may do, one by one, to **Always**, **Never** or **a limited
@@ -138,11 +148,13 @@ ClipCraft holds everything you copy, so it is built to keep that to itself.
   give it **Read history** can it also search and read the text of your
   history, and then what it reads is sent to that tool's provider; even then it is never given
   a secret, a hidden or temporary item, text that looks like a password, a key or a card number,
-  a picture, a copy of files, a copy from the apps in Exclude apps, or text a "Don't save text
-  like this" rule matches, and it is not told that such items exist. Three more grants, each on
+  a picture, a copy of files, a copy from the apps in Exclusions, or text a "Don't save"
+  rule matches, and it is not told that such items exist. Three more grants, each on
   Never until you change it, let a tool put text on your clipboard or load "paste one by one"
-  (it never pastes or types for you), export and import snippets inside two folders you name,
-  and pin history items or delete the ones you allow, with Undo. What each tool asked for is listed in the app
+  (it never pastes or types for you), export and import snippets in a file you choose in the
+  system's Save or Open window (or inside folders you name), and pin history items or delete the
+  ones you allow, with Undo. With "Save snippets" it can also ask to delete snippets, which always
+  waits for your yes. What each tool asked for is listed in the app
   for 7 days (which tool, when, how many items, the text it searched for, never the content of
   an item) and you can delete it. ClipCraft answers for its own boundaries: what it hands out,
   and to whom. Once you let a tool have something, what that tool and its provider do with it
@@ -318,50 +330,57 @@ output, for an assistant in a chat app or a code editor. It speaks only the curr
 running: with ClipCraft closed, every call answers "Open ClipCraft". Nothing is shared until you
 turn on Settings → AI tools and approve the tool there.
 
-1. Find the program. It comes with every download, next to the app (the table under
-   [From a script](#from-a-script) says where it is on each system), and building from source makes
-   it too: `cargo build --release -p clipcraft-cli` gives `target/release/clipcraft-cli`.
-2. Make two empty folders of your own, one for reading and one for writing files. They are required
-   (`--automation-read-root` and `--automation-write-root`): the two tools that touch files
-   (`snippets_import` reads in the first, `snippets_export` writes in the second) can reach nothing
-   outside them, and only with the grant "Use files in its folders". Each must be an
-   existing folder that is not ClipCraft's data folder, inside it, or one that holds it.
-3. Add the server to the tool's MCP settings, with the full path of the program (the example is
-   the macOS app's; use yours). For tools that read an `mcpServers` file (Claude Desktop, Cursor and
-   others):
+Add `clipcraft-cli mcp` to your tool, then approve it in ClipCraft. That is all: no folders to make and
+no options to give.
+
+1. **Add the command.** Settings → AI tools → **Connect an AI tool** shows it ready to copy, with the
+   path of the program on this computer (it comes with every download, next to the app; building from
+   source makes it too: `cargo build --release -p clipcraft-cli`). For Claude Code:
+   `claude mcp add clipcraft -- /Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli mcp` (the
+   path is the macOS app's; use yours). For tools that read an `mcpServers` file (Claude Desktop,
+   Cursor and others):
 
    ```json
    {
      "mcpServers": {
        "clipcraft": {
          "command": "/Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli",
-         "args": [
-           "mcp",
-           "--automation-read-root", "/Users/you/clipcraft-mcp/read",
-           "--automation-write-root", "/Users/you/clipcraft-mcp/write"
-         ]
+         "args": ["mcp"]
        }
      }
    }
    ```
-
-   For Claude Code: `claude mcp add clipcraft --
-   /Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli mcp --automation-read-root
-   /Users/you/clipcraft-mcp/read --automation-write-root /Users/you/clipcraft-mcp/write`.
-4. Turn on **Settings → AI tools → Allow AI tools**. The first time the tool uses ClipCraft it asks to
-   connect and ClipCraft opens that page: choose what it may do (status and pause and read snippets,
-   which start on one hour, and read history, which starts on Never; each can be Never, an hour, a
-   day, a week or Always) and **Approve**. The other grants are set afterwards, on the same page,
-   in the tool's own entry. The tool then keeps a token of its own
+2. **Approve the tool.** Turn on **Settings → AI tools → Allow AI tools**. The first time the tool uses
+   ClipCraft it asks to connect and ClipCraft opens that page: choose what it may do (status and
+   pause and read snippets, which start on one hour, and read history, which starts on Never; each can
+   be Never, an hour, a day, a week or Always) and **Approve**. The other grants are set afterwards, on
+   the same page, in the tool's own entry. The tool then keeps a token of its own
    (`mcp-clients.json` in the data folder, for your account only); ClipCraft keeps only a hash of
    it. **Remove** in Settings ends the pairing at once.
+
+While the tool waits for your approval it lists only `status`, and lists everything once you approve.
+
+**Files.** Only two tools use a file, `snippets_export` and `snippets_import`, and only with the grant "Use
+files in its folders". They find the file in this order: (1) the folders you gave with `--automation-read-root`
+and `--automation-write-root` (see Advanced); (2) the folders the tool's own app works in, when it
+offers them (the project open in Claude Code or VS Code, for example; never your home folder, a folder
+that holds it, a whole drive, a hidden folder, or ClipCraft's data folder); (3) otherwise ClipCraft shows
+**the system's Save or Open window**, you choose the file, and the tool is told only that it was
+saved or that you cancelled, never where. Settings → AI tools shows which of the three each tool uses.
+No window opens during a practice tour or while another ClipCraft dialog is open, and one at a time per tool.
+
+**Advanced: folders by option.** To keep the file tools inside two folders of your own, add both
+`--automation-read-root <folder>` and `--automation-write-root <folder>` (existing folders, neither
+overlapping ClipCraft's data folder), for example
+`claude mcp add clipcraft -- /path/to/clipcraft-cli mcp --automation-read-root ~/clipcraft-mcp/read --automation-write-root ~/clipcraft-mcp/write`.
+Older settings that pass both keep working exactly as before.
 
 The tools: `status` (saving or paused, counts, and what this tool may do), `snippets_list`
 (by folder or text, a page of up to 50), `snippet_get`, `snippet_render` (fills `{ask:Label}`
 fields from the answers the tool gives; `{clipboard}` is filled only if you also gave it "Read
 history", and what it could not fill is reported), `capture_control` (pause, resume or skip
 the next copy) and, with "Read history", `history_search` and `history_get` (below). A tool sees
-only the tools its access allows: there are 18 in all, and the rest are described below. Text that
+only the tools its access allows: there are 19 in all, and the rest are described below. Text that
 comes from a snippet or the history is marked as
 data the model should not obey; that lowers the chance a model follows what it says, and does
 not prevent it.
@@ -378,15 +397,25 @@ on Never) a tool has `history_pin` (it never replaces a title you gave, and it u
 pinned itself) and `history_delete` (up to 20 items it could read: ClipCraft shows them to you
 first, deletes only if you allow it, and Undo brings them back for a few seconds).
 
+**Deleting snippets.** With "Save snippets" a tool also has `snippet_delete` (up to 50 snippets by
+id, or one folder with its snippets and sub-folders). It **always asks you**, even for a snippet the
+tool made itself: ClipCraft shows each snippet (title, folder and a short preview) and, for a folder,
+how many snippets and sub-folders go with it, **Deny** is selected, Esc denies and no answer in 30
+seconds is a no. Several deletions from one tool are one list you answer together, and "allow this
+tool's changes for 10 minutes" never covers a deletion. Undo (⌘Z, or the toast) brings back the
+snippets, and the folder with its sub-folders, for a few seconds. A tool only deletes what it could
+see: other snippets and folders are answered as if they were not there.
+
 **Files and tidy-up.** With "Use files in its folders" (it starts on Never) a tool has
-`snippets_export` (it also needs "Read snippets"; your text snippets go to a new `.json` file in the
-write folder, never over a file that is there, and never the history, secrets, shortcuts or
-pictures) and `snippets_import` (it also needs "Save snippets"; a ClipCraft export, the snippets of
-a backup or Clipy's XML from the read folder, 1 MiB at most: the tool gets a plan first, and adding
+`snippets_export` (it also needs "Read snippets"; your text snippets go to a new `.json` file, never
+over a file you did not choose to replace in the system's Save window, and never the history, secrets,
+shortcuts or pictures) and `snippets_import` (it also needs "Save snippets"; a ClipCraft export, the snippets of
+a backup or Clipy's XML, 1 MiB at most: the tool gets a plan first, and adding
 asks you in ClipCraft, writes a safety backup, marks the snippets as made by AI and can be undone).
-A path with `..`, a link that leads out of the two folders and anything in ClipCraft's data folder
-are refused. `cleanup_plan` (with "Read snippets") only suggests: copies of a snippet, empty
-folders, snippets never used. No tool deletes a snippet or a folder.
+With folders (options or the tool's app), a path with `..`, a link that leads out of them and anything in
+ClipCraft's data folder are refused. `cleanup_plan` (with "Read snippets") only suggests: copies of a snippet, empty
+folders, snippets never used; it changes nothing, and deleting what it suggests is
+`snippet_delete`, which always asks you (above).
 
 **What "Read history" shares.** It is its own switch for each tool (Always, Never or a limited
 time; it starts on Never, and when a limited time ends the answer is Never again).
@@ -403,8 +432,8 @@ not be shared is answered like one that is not there, and the counts and the pag
   window at a time and each word on its own, so it is stricter than what decides whether to
   hide something when it is copied;
 - pictures, including the text read from them, and copies of files;
-- copies from the apps in Exclude apps (they were never saved, and what an app you added later
-  copied before is withheld too), and text a "Don't save text like this" rule matches;
+- copies from the apps in Exclusions (they were never saved, and what an app you added later
+  copied before is withheld too), and text a "Don't save" rule matches;
 - a pinned item whose title looks like a key or a card number, and a text over 256 KiB.
 
 "Pause saving" stops new copies; it does not stop a tool from reading what is already there.
@@ -512,28 +541,39 @@ system's data directory:
 | `settings.json` | Your settings |
 | `secrets.json` | Secret names, dates and fingerprints only, never the values |
 | `fingerprint.key` | The random key for those fingerprints, readable only by you |
-| `backups/` | Your backups, unless you chose another folder |
+| `backups/` | Your backups, unless you chose another folder; the automatic ones (if you turn them on) are in `backups/auto/` |
 | `control.sock` | While ClipCraft runs, on macOS and Linux: the socket `clipcraft-cli` talks to (on Windows, `control.pipe` names the pipe) |
 | `ai_activity.jsonl` | What AI tools asked for in the last 7 days, if you use Settings → AI tools (never an item's content) |
 | `mcp-clients.json` | The tokens of the AI tools you paired, written by `clipcraft-cli mcp`; ClipCraft itself keeps only their hashes, in `settings.json` |
 
 Secret values are in the system keychain under the service name `ClipCraft`. Settings →
-Privacy & secrets shows the folder and can export or clear the history; Settings → Advanced →
-"Restore factory settings…" resets as much as you choose.
+Backup & data shows how much room the folder takes, exports the history, and "Restore factory
+settings…" there resets as much as you choose; Settings → History & clearing clears the history.
 
 `CLIPCRAFT_DATA_DIR=<folder>` makes ClipCraft use another folder. It is meant for testing and
 development.
 
 ### Backup, restore and import
 
-Settings → **Backup & import** has three parts.
+Settings → **Backup & data** has these parts.
 
 - **Back up.** *Back up now* writes `clipcraft-backup-<date>.json` to the folder shown there
   (by default `backups` in the data folder; *Choose folder…* picks another, such as one your
   cloud drive syncs) and shows when the last one was made. A backup holds your settings, snippets
   with their pictures, the text of your history and the *names* of your secrets. Secret values
-  stay in the system keychain and are never in a file. ClipCraft never deletes a backup and
-  never reuses a name. It does not back up by itself yet.
+  stay in the system keychain and are never in a file. ClipCraft never reuses a name and never
+  deletes a backup you made yourself.
+- **Automatic backups.** Off until you turn them on. Then you choose how often (every day, week
+  or month), how many to keep (the oldest are removed beyond that), and what goes in with three
+  boxes: snippets, settings, history. Secrets never go in, not even their names, and with
+  nothing ticked it can't be turned on. They are the same files as *Back up now*
+  (`clipcraft-auto-<mark>-<date>.json`, in an `auto` folder inside the backup folder; the mark
+  is this computer's), so *Restore from a
+  backup…* reads them and says which parts a backup leaves out. One is made when you turn the
+  switch on and then once a period (once, not once per missed period, if the computer was off);
+  a failure is shown in Settings and tried again an hour later. Only files named
+  `clipcraft-auto-<mark>-<date>.json` with this computer's mark in the `auto` folder are ever
+  removed, so two computers sharing a synced backup folder never remove each other's.
 - **Restore.** *Restore from a backup…* reads the file and shows what it will do: snippets and
   history to add, how many are already here, which settings differ, and which secrets this
   computer doesn't have. A restore only **adds**. Nothing you have is replaced or removed, and
@@ -558,7 +598,7 @@ Settings → **Backup & import** has three parts.
 | CSV file | `.csv` or `.tsv` | a header row with `title` and `content` columns (and optionally `folder`) gives snippets; without a header two columns are title and text, one column is history |
 | JSON file | any `.json` | a list of texts; a list of objects (`title` + `text`/`content` and optionally `folder`: snippets; with `copied` or `pinned`: history); ClipCraft's *Export history* file |
 
-Imported history follows the rules copied text follows: *Don't save text like this*, the value of
+Imported history follows the rules copied text follows: the *Don't save* rules, the value of
 a saved secret, text that looks like a password or key (kept hidden and temporary, or left out,
 as Settings says) and the history limit. An item already in the history is never added again, so
 reading the same file twice adds nothing. A file larger than 256 MB (a Maccy database, 1 GB) is
@@ -569,7 +609,7 @@ refused. History is never synced between computers; to move it, back up and rest
 If `history.db` is damaged, locked, unreadable, or was saved by a newer ClipCraft, ClipCraft
 says so when it starts and leaves the file exactly as it is. History then works for that
 session only, and new copies aren't saved. A banner in History offers **Start fresh…** (also
-in Settings → Advanced → "Set the old history aside and start fresh…"). After you confirm, it
+in Settings → Backup & data → "Set the old history aside and start fresh…"). After you confirm, it
 renames `history.db`, `history.db-wal` and `history.db-shm` to
 `history.db.unreadable-<number>` (with the same endings), deletes nothing, and starts a new
 history with what you copied in that session.

@@ -1,4 +1,4 @@
-//! Settings → Backup & import (#217): back up now, restore from a backup, and import from other
+//! Settings → Backup & data (#217): back up now, restore from a backup, and import from other
 //! clipboard managers, each with a dialog that says what will happen before anything does.
 //!
 //! The logic is in `backup.rs` (files, safety backups, restore), `sources.rs` (the formats) and
@@ -12,6 +12,7 @@ use crate::sources::{self, ImportSource, Parsed};
 use crate::store::{self, Settings, now_secs};
 use crate::sync::LockExt;
 use crate::theme::{self as th, Step, Weight};
+use crate::tour_ui::TourAnchor as _;
 use crate::transfer::{self, HistoryPlan, Plan};
 use crate::widgets::{self as w, Kind, StatusKind};
 use eframe::egui::{self, RichText};
@@ -130,6 +131,13 @@ fn snippet_lines(p: &Plan) -> Vec<String> {
     if s.skipped > 0 {
         v.push(tf("{} already here: left as they are.", &[&s.skipped]));
     }
+    if s.kept_now > 0 {
+        v.push(tn(
+            s.kept_now,
+            "{} folder you already have will be kept away from AI tools, as it is in the file.",
+            "{} folders you already have will be kept away from AI tools, as they are in the file.",
+        ));
+    }
     if s.file_shortcuts() > 0 {
         v.push(tn(
             s.file_shortcuts(),
@@ -229,8 +237,10 @@ impl ShelfApp {
         });
         note(
             ui,
-            "ClipCraft never deletes your backups. A folder that iCloud Drive, Dropbox or Syncthing already syncs works well.",
+            "ClipCraft never deletes the backups you make yourself, or the ones it makes before a restore. Only the automatic backups below are removed, oldest first, when there are more than you chose to keep. A folder that iCloud Drive, Dropbox or Syncthing already syncs works well.",
         );
+
+        self.auto_backup_section(ui, st, &ctx);
 
         group(ui, "Restore");
         note(
@@ -283,11 +293,187 @@ impl ShelfApp {
         }
 
         group(ui, "Export");
+        self.export_history_button(ui);
         note(
             ui,
-            "Export history… is in Privacy & secrets, and each folder of snippets exports from the Snippets screen.",
+            "Each folder of snippets exports from the Snippets screen.",
         );
         self.storage_section(ui);
+
+        group(ui, "Start over");
+        if w::button_icon(
+            ui,
+            Kind::Secondary,
+            Some(Icon::Undo),
+            "Restore factory settings…",
+        )
+        .tour_anchor(crate::tour_ui::Anchor::SettingsRow(
+            crate::tours::SettingKey::FactoryReset,
+        ))
+        .clicked()
+        {
+            self.dialogs.reset = Some(crate::onboarding::ResetDialog {
+                level: crate::onboarding::ResetLevel::Settings,
+                confirm: String::new(),
+            });
+        }
+        note(ui, "Choose how much to reset; you can save a backup first.");
+        // Only while history.db couldn't be read or is from a newer ClipCraft (#137).
+        if self.store.lock_or_recover().history_can_be_set_aside() {
+            group(ui, "History file");
+            note(
+                ui,
+                "The saved history can't be used, so new copies aren't saved. Set it aside to start a new one: the old file is kept and renamed, and nothing is deleted.",
+            );
+            if w::button_icon(
+                ui,
+                Kind::Secondary,
+                Some(Icon::History),
+                "Set the old history aside and start fresh…",
+            )
+            .clicked()
+            {
+                self.ask_set_history_aside();
+            }
+        }
+    }
+
+    /// "Export history…": pick a file and write the history to it as JSON. Never while
+    /// practising (the page is read-only then, too).
+    fn export_history_button(&mut self, ui: &mut egui::Ui) {
+        if w::button_icon(
+            ui,
+            Kind::Secondary,
+            Some(crate::icons::Icon::Export),
+            "Export history…",
+        )
+        .tour_anchor(crate::tour_ui::Anchor::SettingsRow(
+            crate::tours::SettingKey::ExportHistory,
+        ))
+        .clicked()
+            && !self.practising()
+            && let Some(path) = rfd::FileDialog::new()
+                .set_file_name("history.json")
+                .save_file()
+        {
+            let done = crate::settings_ui::export_history(&self.store, &path);
+            self.history_exported(ui.ctx(), done);
+        }
+    }
+
+    /// Automatic backups (#328): the switch, how often, how many to keep, what goes in, and when
+    /// the last one was made. The work itself is `auto_backup.rs`.
+    fn auto_backup_section(&mut self, ui: &mut egui::Ui, st: &mut Settings, ctx: &egui::Context) {
+        use crate::settings_ui::{pick_named, row};
+        use clipcraft_model::auto_backup::{BackupEvery, MAX_KEEP};
+        group(ui, "Automatic backups");
+        note(
+            ui,
+            "ClipCraft can save a backup for you from time to time, in the folder “auto” inside your backup folder, in the same form as “Back up now”. It never includes the secrets' values or their names. Restore reads these backups like any other.",
+        );
+        let a = &mut st.auto_backup;
+        let mut on = a.enabled;
+        // Nothing ticked: there is nothing to save, so it can't be turned on.
+        let can_turn_on = a.has_content();
+        row(ui, "Back up automatically", |ui| {
+            ui.add_enabled_ui(on || can_turn_on, |ui| {
+                w::switch(ui, &mut on, "Back up automatically");
+            });
+        });
+        if on != a.enabled && (!on || can_turn_on) {
+            a.enabled = on;
+        }
+        if !can_turn_on {
+            w::status(
+                ui,
+                StatusKind::Info,
+                t("Choose at least one thing to include to turn this on."),
+            );
+        }
+        {
+            row(ui, "How often", |ui| {
+                pick_named(
+                    ui,
+                    Some(t("How often")),
+                    &mut a.every,
+                    &[
+                        (BackupEvery::Daily, "Every day"),
+                        (BackupEvery::Weekly, "Every week"),
+                        (BackupEvery::Monthly, "Every month"),
+                    ],
+                    160.0,
+                );
+            });
+            row(ui, "Backups to keep", |ui| {
+                let mut counts = vec![1, 2, 3, 5, 7, 10, 14, 20, 30, MAX_KEEP];
+                if !counts.contains(&a.keep) {
+                    counts.push(a.keep);
+                    counts.sort_unstable();
+                }
+                let labels: Vec<String> = counts.iter().map(u32::to_string).collect();
+                let options: Vec<(u32, &str)> = counts
+                    .iter()
+                    .copied()
+                    .zip(labels.iter().map(String::as_str))
+                    .collect();
+                pick_named(ui, Some(t("Backups to keep")), &mut a.keep, &options, 160.0);
+            });
+        }
+        note(
+            ui,
+            "When there are more automatic backups than this, the oldest are removed.",
+        );
+        ui.add_space(4.0);
+        line(ui, t("Include"), true);
+        // While it is on, the last thing ticked stays ticked: a backup of nothing is no backup.
+        let ticked = usize::from(a.snippets) + usize::from(a.settings) + usize::from(a.history);
+        let only = |on: bool| a.enabled && ticked == 1 && on;
+        let (lock_s, lock_t, lock_h) = (only(a.snippets), only(a.settings), only(a.history));
+        ui.add_enabled_ui(!lock_s, |ui| {
+            w::checkbox(ui, &mut a.snippets, "Snippets", None);
+        });
+        ui.add_enabled_ui(!lock_t, |ui| {
+            w::checkbox(ui, &mut a.settings, "Settings", None);
+        });
+        ui.add_enabled_ui(!lock_h, |ui| {
+            w::checkbox(ui, &mut a.history, "History", None);
+        });
+        if a.enabled && ticked == 1 {
+            note(ui, "Turn automatic backups off to untick the last one.");
+        }
+        let last = a.last;
+        let (error, dir) = {
+            let s = self.store.lock_or_recover();
+            (
+                s.auto_run.error.clone(),
+                crate::auto_backup::auto_dir(&s, &st.backup_folder),
+            )
+        };
+        ui.add_space(4.0);
+        let line_text = if last == 0 {
+            t("No automatic backup yet.").to_string()
+        } else {
+            tf("Last automatic backup: {}", &[&store::shown_date(last)])
+        };
+        line(ui, &line_text, true);
+        if let Some(e) = &error {
+            w::status(ui, StatusKind::Danger, e);
+        }
+        if let Some(d) = &dir
+            && w::button_icon(
+                ui,
+                Kind::Secondary,
+                Some(crate::icons::Icon::Folder),
+                "Show automatic backups",
+            )
+            .clicked()
+            && !crate::platform::open_folder(d)
+        {
+            self.toasts.info(
+                ctx,
+                t("There is no automatic backup yet: the folder is made with the first one."),
+            );
+        }
     }
 
     /// "Back up now": save to the folder, and say where.
@@ -762,6 +948,20 @@ fn restore_body(ui: &mut egui::Ui, r: &mut RestoreState) {
             t("There are no snippets or history in this backup."),
             false,
         );
+    }
+    // An automatic backup can leave parts out (#328): say which, so nobody expects them back.
+    let mut left_out: Vec<&str> = Vec::new();
+    if !r.backup.has_snippets {
+        left_out.push(t("Snippets"));
+    }
+    if !r.backup.has_history {
+        left_out.push(t("History"));
+    }
+    if !r.plan.has_settings {
+        left_out.push(t("Settings"));
+    }
+    if !left_out.is_empty() {
+        note(ui, &tf("Not in this backup: {}.", &[&left_out.join(", ")]));
     }
     if r.plan.has_settings {
         ui.add_space(4.0);

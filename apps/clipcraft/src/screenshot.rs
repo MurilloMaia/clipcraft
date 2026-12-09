@@ -28,7 +28,7 @@ pub(crate) struct CheckRun {
     pub(crate) watchdog_armed: bool,
     /// Check pictures only: CLIPCRAFT_GALLERY=1 draws the components gallery instead of the app.
     pub(crate) gallery: bool,
-    /// Check pictures only: CLIPCRAFT_TOAST=success|info|error|undo keeps that toast showing.
+    /// Check pictures only: CLIPCRAFT_TOAST=success|info|error|temporary|undo keeps that toast showing.
     pub(crate) demo_toast: Option<String>,
 }
 
@@ -178,10 +178,54 @@ pub(crate) fn start_watchdog(finish: Arc<Finish>) {
 /// The error the CLIPCRAFT_BANNER check pictures show.
 const SAMPLE_ERROR: &str = "sample error";
 
-/// What `CLIPCRAFT_AI_TOOLS=on|empty` sets up (see docs/dev/testing.md).
+/// What `CLIPCRAFT_RULES=on|all` sets up (see docs/dev/testing.md).
+fn sample_rules(s: &mut Store, mode: &str) {
+    use clipcraft_model::rules::{RuleAction, RuleEntry, SensitiveRule};
+    if !matches!(mode, "on" | "all") {
+        return;
+    }
+    let r = &mut s.settings.sensitive_rules;
+    r.set_builtin("password", false);
+    r.0.push(RuleEntry::Rule(SensitiveRule::catalog(
+        "cpf",
+        RuleAction::AiOnly,
+    )));
+    r.0.push(RuleEntry::Rule(SensitiveRule::catalog(
+        "iban",
+        RuleAction::AiOnly,
+    )));
+    r.0.push(RuleEntry::Rule(SensitiveRule::custom(
+        "u-1".into(),
+        "Order IDs",
+        "Our order numbers",
+        r"ACME-\d{6}",
+        RuleAction::Sensitive,
+    )));
+    if mode == "all" {
+        r.0.push(RuleEntry::Rule(SensitiveRule::custom(
+            "u-2".into(),
+            "Broken",
+            "",
+            "ACME-(",
+            RuleAction::Sensitive,
+        )));
+        r.0.push(RuleEntry::Unread(
+            serde_json::json!({"id": "ssn", "kind": "smart"}),
+        ));
+    }
+    // What the old "Don't save text like this" list held: a preset, a word and a pattern.
+    for p in [r"^\d{6}$", "(?i)password", r"\bINTERNAL-\d+"] {
+        s.settings.add_dont_save_pattern(p);
+    }
+    if mode == "all" {
+        s.settings.add_dont_save_pattern("(");
+    }
+}
+
+/// What `CLIPCRAFT_AI_TOOLS=on|empty|trust` sets up (see docs/dev/testing.md).
 fn sample_ai_tools(s: &mut Store, mode: &str) {
     use clipcraft_model::ai_tools::{Grant, Scope, activity::Entry};
-    if mode != "on" && mode != "empty" {
+    if !matches!(mode, "on" | "empty" | "trust") {
         return;
     }
     let now = crate::store::now_secs();
@@ -207,6 +251,46 @@ fn sample_ai_tools(s: &mut Store, mode: &str) {
         &[(Scope::SnippetsRead, Grant::Until(now + 40 * 60))],
         ts,
     );
+    // How their file tools find their files (#358): one asks with the window after a refused
+    // folder, the other works in its app's folders.
+    {
+        use clipcraft_bridge::files::{FileMode, FileModeNote, RootRefusal};
+        let ids: Vec<(String, String)> = ai
+            .clients
+            .iter()
+            .map(|c| (c.name.clone(), c.id.clone()))
+            .collect();
+        for (name, id) in ids {
+            let note = if name == "Cursor" {
+                FileModeNote {
+                    mode: FileMode::Roots,
+                    refused: None,
+                }
+            } else {
+                FileModeNote {
+                    mode: FileMode::Window,
+                    refused: Some(RootRefusal::TooBroad),
+                }
+            };
+            s.ai_file_modes.insert(id, note);
+        }
+    }
+    if mode == "trust" {
+        // "Claude Desktop" may save snippets, and the person allowed its changes for ten minutes
+        // (#359).
+        if let Some(c) = s
+            .settings
+            .ai_tools
+            .clients
+            .iter_mut()
+            .find(|c| c.id == "c1")
+        {
+            c.set_grant(Scope::SnippetsWrite, Grant::Always);
+        }
+        s.ai_confirm.trust("c1", now);
+        // No waiting request and no activity, so that the card is on the first screen.
+        return;
+    }
     let _ = s.request_ai_pairing(
         "Claude Code",
         &[
@@ -271,10 +355,49 @@ fn sample_ai_snippets(s: &mut Store) {
 
 /// What `CLIPCRAFT_AI_CONFIRM` sets up (#316, #319): the question an AI tool puts to the person.
 /// `1` (or anything else) is a change of a snippet, with a text that changes and a move to
-/// another folder; `import` is the snippets of a file; `delete` is history items.
+/// another folder; `import` is the snippets of a file; `delete` is history items; `batch` is
+/// four changes from one tool as one list. `snippets` (#362) is the deletion of two snippets,
+/// `folder` the deletion of a folder with its snippets and sub-folder, `deletions` three deletions
+/// from one tool as one list.
 fn sample_ai_confirm(s: &mut Store, what: &str) {
     use crate::ai_bridge::{AskKind, ChangeLine, Draft, Fact};
     let draft = match what.trim() {
+        // Several changes from one tool, as one list (#359).
+        "batch" => {
+            let rows = [
+                ("Parse CSV", "python/io", "Text", 3, 4),
+                ("Read JSON", "python/io", "Folder", 0, 0),
+                ("Write file", "python/io", "Folder", 0, 0),
+                ("Retry helper", "python/net", "Text", 12, 14),
+            ];
+            for (title, folder, what, before, after) in rows {
+                let lines = if what == "Folder" {
+                    vec![ChangeLine {
+                        what: "Folder",
+                        before: "Python".into(),
+                        after: folder.replace('/', " › "),
+                        block: false,
+                    }]
+                } else {
+                    let text = |n: usize| (1..=n).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
+                    vec![ChangeLine {
+                        what: "Text",
+                        before: text(before),
+                        after: text(after),
+                        block: true,
+                    }]
+                };
+                s.ai_confirm.sample(Draft {
+                    client: "Claude Desktop".into(),
+                    client_id: "c1".into(),
+                    title: title.into(),
+                    folder: "Python".into(),
+                    lines,
+                    ..Draft::default()
+                });
+            }
+            return;
+        }
         "import" => Draft {
             kind: AskKind::Import,
             client: "Claude Desktop".into(),
@@ -294,6 +417,46 @@ fn sample_ai_confirm(s: &mut Store, what: &str) {
             .into(),
             ..Draft::default()
         },
+        "snippets" => delete_snippets_draft("Parse CSV", "Python › io", 2),
+        "folder" => {
+            let counts = format!(
+                "{}, {}",
+                crate::i18n::tn(3, "{} snippet", "{} snippets"),
+                crate::i18n::tn(1, "{} folder", "{} folders")
+            );
+            let texts = [
+                ("Folder", format!("Python › Old imports\n{}", crate::i18n::tf("With it: {}", &[&counts]))),
+                ("Snippet", "Python › Old imports › Imports A\nimport csv\nimport json".to_string()),
+                ("Snippet", "Python › Old imports › Imports B\nimport os\nimport sys".to_string()),
+                ("Snippet", "Python › Old imports › Imports C\nfrom pathlib import Path".to_string()),
+            ];
+            Draft {
+                kind: AskKind::DeleteSnippets,
+                client: "Claude Desktop".into(),
+                client_id: "c1".into(),
+                title: "Python › Old imports".into(),
+                facts: texts
+                    .into_iter()
+                    .map(|(what, text)| Fact {
+                        what,
+                        text,
+                        block: true,
+                    })
+                    .collect(),
+                deletes: Some((3, 2)),
+                ..Draft::default()
+            }
+        }
+        "deletions" => {
+            for (title, folder) in [
+                ("Imports A", "Python › Old imports"),
+                ("Imports B", "Python › Old imports"),
+                ("Imports C", "Python › Old imports"),
+            ] {
+                s.ai_confirm.sample(delete_snippets_draft(title, folder, 1));
+            }
+            return;
+        }
         "delete" => Draft {
             kind: AskKind::Delete,
             client: "Claude Desktop".into(),
@@ -334,6 +497,44 @@ fn sample_ai_confirm(s: &mut Store, what: &str) {
     s.ai_confirm.sample(draft);
 }
 
+/// The question for deleting `n` snippets, the first called `title`, in `folder` (#362).
+fn delete_snippets_draft(title: &str, folder: &str, n: usize) -> crate::ai_bridge::Draft {
+    use crate::ai_bridge::{AskKind, Draft, Fact};
+    let facts = (0..n)
+        .map(|i| Fact {
+            what: "Snippet",
+            text: format!(
+                "{folder} › {}\n{}",
+                if i == 0 { title.to_string() } else { format!("{title} {}", i + 1) },
+                "import csv\nimport json\n\ndef parse(path):\n    return list(csv.reader(open(path)))"
+                    .lines()
+                    .take(2)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ),
+            block: true,
+        })
+        .collect();
+    Draft {
+        kind: AskKind::DeleteSnippets,
+        client: "Claude Desktop".into(),
+        client_id: "c1".into(),
+        title: if n == 1 {
+            title.to_string()
+        } else {
+            crate::i18n::tn(n, "{} snippet", "{} snippets")
+        },
+        folder: if n == 1 {
+            folder.to_string()
+        } else {
+            String::new()
+        },
+        facts,
+        deletes: Some((n, 0)),
+        ..Draft::default()
+    }
+}
+
 /// The store a check picture draws: sample data, never the person's own, with the hooks that
 /// change it applied.
 pub(crate) fn check_store() -> Store {
@@ -351,7 +552,7 @@ pub(crate) fn check_store() -> Store {
         s.settings.ui_scale = v;
     }
     // History as if history.db couldn't be read, or was saved by a newer ClipCraft: the
-    // banner, the toast, Settings → Advanced and "Set the old history aside…" (#137).
+    // banner, the toast, Settings → Backup & data and "Set the old history aside…" (#137).
     match crate::hooks::var("CLIPCRAFT_HISTORY").as_deref() {
         Some("unreadable") => s
             .unreadable
@@ -369,20 +570,81 @@ pub(crate) fn check_store() -> Store {
     if crate::hooks::is_set("CLIPCRAFT_PAUSED") {
         s.paused = true;
     }
-    // Settings → Advanced "⇧⏎ pastes and deletes" on, so ⇧⏎'s help says "Paste and delete" (#326).
+    // Settings → Shortcuts "Hold ⇧ Shift to paste it and then delete it" on, so ⇧⏎'s help says "Paste and delete" (#326).
     if crate::hooks::is_set("CLIPCRAFT_SHIFT_DELETES") {
         s.settings.shift_paste_deletes = true;
+    }
+    // Settings → Privacy & secrets → Text rules (#360, #367): `on` has a catalogue rule, a rule of
+    // the person's own and a switched-off built-in check, and three "Don't save" rules; `all` adds a rule this build can't read and a pattern that does
+    // not compile. Without the hook the lists show their defaults.
+    if let Some(mode) = crate::hooks::var("CLIPCRAFT_RULES") {
+        sample_rules(&mut s, mode.trim());
     }
     // Settings → AI tools (#314): `on` has two paired clients, a request waiting and some
     // activity; `empty` is on with nobody paired; anything else leaves it off.
     if let Some(mode) = crate::hooks::var("CLIPCRAFT_AI_TOOLS") {
         sample_ai_tools(&mut s, mode.trim());
     }
+    // Settings → Backup & data → Automatic backups (#328): `on` is on (weekly, keep 5, all three
+    // parts) with a last backup two days ago; `failed` is the same with the last one failed;
+    // anything else leaves it off.
+    if let Some(mode) = crate::hooks::var("CLIPCRAFT_AUTO_BACKUP") {
+        let now = crate::store::now_secs();
+        let a = &mut s.settings.auto_backup;
+        if matches!(mode.trim(), "on" | "failed") {
+            a.enabled = true;
+            a.last = now.saturating_sub(2 * 86_400);
+        }
+        if mode.trim() == "failed" {
+            s.auto_run.error =
+                Some(crate::i18n::t("The automatic backup couldn't be saved.").to_string());
+        }
+    }
     // Snippets an AI tool made show their badge (#316); the question for a change of one.
     if crate::hooks::is_set("CLIPCRAFT_AI_SNIPPETS") {
         sample_ai_snippets(&mut s);
     }
+    // The first folder is kept away from AI tools (#360): the sidebar's crossed-out eye, the
+    // checkbox in its options (`CLIPCRAFT_OPEN_POPOVER=folder`), Settings → AI tools.
+    if crate::hooks::is_set("CLIPCRAFT_KEPT_FROM_AI")
+        && let Some(f) = s.folders.iter_mut().find(|f| !f.loose)
+    {
+        f.share_with_ai = false;
+    }
+    // `=duplicate`: and an AI tool made a folder with the same name beside it (#360), which the
+    // person is warned about under the folder's header.
+    if crate::hooks::var("CLIPCRAFT_KEPT_FROM_AI").as_deref() == Some("duplicate")
+        && let Some((name, parent)) = s
+            .folders
+            .iter()
+            .find(|f| !f.loose && !f.share_with_ai)
+            .map(|f| (f.name.clone(), f.parent))
+    {
+        let id = s.new_id();
+        crate::folder_tree::add_folder(
+            &mut s.folders,
+            clipcraft_model::Folder {
+                id,
+                name,
+                enabled: true,
+                origin: Some(clipcraft_model::Origin::ai(
+                    "Claude Desktop",
+                    "c1",
+                    crate::store::now_secs(),
+                )),
+                ..clipcraft_model::Folder::default()
+            },
+            parent,
+        );
+    }
     if let Some(what) = crate::hooks::var("CLIPCRAFT_AI_CONFIRM") {
+        // The sample questions hold text a tool's question builds in the app's language, so
+        // the language the picture is drawn in is set first (the window sets it again).
+        if let Some(lang) = crate::hooks::var("CLIPCRAFT_LANG")
+            .and_then(|code| crate::i18n::Language::from_code(&code))
+        {
+            crate::i18n::set_language(lang);
+        }
         sample_ai_confirm(&mut s, &what);
     }
     // The pop-up without its preview panel (380 × 480), as Settings → Pop-up can leave it.
@@ -605,7 +867,7 @@ impl ShelfApp {
             self.toasts.current = None;
         }
         // Check pictures only: pasting blocked by macOS, as after choosing an item without the
-        // Accessibility permission (the History banner, Settings → General and About).
+        // Accessibility permission (the History banner, Settings → Pasting and About).
         if self.screenshot.is_some() && crate::hooks::is_set("CLIPCRAFT_PASTE_BLOCKED") {
             platform::force_paste_blocked();
             self.clipboard.paste_blocked = true;
@@ -753,9 +1015,19 @@ impl ShelfApp {
                     self.open_lowering_demo(ctx, d == "old-items");
                 }
                 Some("still-running") => self.dialogs.close_hint = true,
+                // #360: the list of text rules in Privacy & secrets (`rules-*`) and in Exclusions
+                // (`ignore-*`): the catalogue, the form for a rule with a pattern that matches
+                // too much, and "Test a text" opened with a text in it.
+                Some(
+                    d @ ("rules-catalogue" | "rules-form" | "rules-test" | "ignore-catalogue"
+                    | "ignore-form" | "ignore-test"),
+                ) => {
+                    self.tab = Tab::Settings;
+                    self.open_rules_demo(d);
+                }
                 // A snippet's `{ask:...}` fields (#225).
                 Some("ask") => self.open_ask_demo(),
-                // Backup & import (#217): the preview of a backup and of a Maccy history.
+                // Backup & data (#217): the preview of a backup and of a Maccy history.
                 Some(d @ ("restore" | "import")) => {
                     self.tab = Tab::Settings;
                     self.settings.section = crate::settings_ui::Section::Data;
@@ -926,8 +1198,20 @@ impl ShelfApp {
                         u.until = now + 3600.0;
                     }
                 }
-                "success" | "info" | "error" if self.toasts.current.is_none() => {
+                "success" | "info" | "error" | "temporary" if self.toasts.current.is_none() => {
                     match kind {
+                        // The message of "In ClipCraft" (#364), for a sample card number.
+                        "temporary" => {
+                            let at = crate::store::now_secs() + 42;
+                            let sample = crate::temp_notice::TempEvent {
+                                id: 0,
+                                kind: clipcraft_model::Sensitive::Card,
+                                expires_at: at,
+                            };
+                            if let Some(n) = crate::temp_notice::compose(&[sample], at - 42) {
+                                self.toasts.info(ctx, n.message());
+                            }
+                        }
                         "success" => self.toasts.success(ctx, crate::i18n::t("Copied")),
                         "info" => {
                             self.toasts

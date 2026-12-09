@@ -41,6 +41,7 @@ fn spawn_with(
                 cb,
                 first: true,
                 prev_front: None,
+                gate: Gate::default(),
             };
             loop {
                 if !w.first {
@@ -52,6 +53,7 @@ fn spawn_with(
                 if pass.is_err() {
                     eprintln!("the clipboard watcher hit a problem; going on with the next copy");
                     w.first = false;
+                    w.gate = Gate::default();
                 }
             }
         })
@@ -66,6 +68,8 @@ struct Watcher {
     first: bool,
     /// The app that was in front on the previous check (in case you switch right after copying).
     prev_front: Option<AppRef>,
+    /// When the clipboard need not be read again (#346).
+    gate: Gate,
 }
 
 impl Watcher {
@@ -108,6 +112,8 @@ impl Watcher {
                 hashes,
             )
         };
+        // Automatic backups (#328): a pass is the app's tick; this only looks at the clock.
+        crate::auto_backup::poll(&self.store, ctx);
         if !expired.is_empty() {
             // Clear the system clipboard if it still holds an expired secret.
             if let Ok(t) = self.cb.get_text()
@@ -130,80 +136,170 @@ impl Watcher {
         }
         let first = std::mem::replace(&mut self.first, false);
 
+        // The clipboard's change counter, taken before anything is read from it: the formatting
+        // read after the text is kept only when no other copy landed in between (#327), and
+        // while the counter has not moved there is nothing new to read (#346).
+        let generation = crate::clip_rich::generation();
+        let mut inputs = Inputs {
+            paused,
+            save_images,
+            save_files,
+            keep_formatting,
+            last_seen,
+        };
+        if !first
+            && self
+                .gate
+                .can_skip(generation, &inputs, std::time::Instant::now())
+        {
+            return;
+        }
+        let settled =
+            self.read_clipboard(&inputs, generation, front.as_ref(), before.as_ref(), first);
+        // The seen hash the pass itself left behind, not whatever the store holds by now: a
+        // change made by the window while the pass ran must still count as a change next time.
+        if let Some(seen) = settled {
+            inputs.last_seen = seen;
+        }
+        self.gate.record(
+            generation,
+            inputs,
+            std::time::Instant::now(),
+            settled.is_some(),
+        );
+    }
+
+    /// Read what is on the clipboard and record a new copy. `Some(seen)` when the pass found
+    /// something on the clipboard and reached a verdict on it, `seen` being the seen hash it
+    /// left (taken under the same lock as the verdict). None when a read failed for a reason
+    /// that may pass, or nothing was found: on macOS the change count moves when an app clears
+    /// the pasteboard, not when it then writes to it, so an empty read may be the moment in
+    /// between, and the next pass must look again even if the counter holds (#346).
+    fn read_clipboard(
+        &mut self,
+        inputs: &Inputs,
+        generation: Option<u64>,
+        front: Option<&AppRef>,
+        before: Option<&AppRef>,
+        first: bool,
+    ) -> Option<u64> {
+        let ctx = &self.ctx;
+        let Inputs {
+            paused,
+            save_images,
+            save_files,
+            keep_formatting,
+            last_seen,
+        } = *inputs;
+        let mut complete = true;
+
         // Files copied in a file manager come before the text beside them (Finder also puts the
         // file's name on the clipboard as text), so the copy is one Files item, not a name.
         // Only the list of paths is read: never a file (#221).
-        if save_files
-            && let Ok(list) = self.cb.get().file_list()
-            && !list.is_empty()
-        {
-            if files_hash(&list) != last_seen {
-                let marks = crate::platform::clipboard_marks();
-                let mut s = self.store.lock_or_recover();
-                if note_files_copy(
-                    &mut s,
-                    &list,
-                    &marks,
-                    front.as_ref(),
-                    before.as_ref(),
-                    paused,
-                    first,
-                ) {
-                    ctx.request_repaint();
+        if save_files {
+            match self.cb.get().file_list() {
+                Ok(list) if !list.is_empty() => {
+                    if files_hash(&list) != last_seen {
+                        let marks = crate::platform::clipboard_marks();
+                        let mut s = self.store.lock_or_recover();
+                        if note_files_copy(&mut s, &list, &marks, front, before, paused, first) {
+                            ctx.request_repaint();
+                        }
+                        return complete.then_some(s.last_seen);
+                    }
+                    return complete.then_some(last_seen);
                 }
+                Ok(_) | Err(arboard::Error::ContentNotAvailable) => {}
+                Err(_) => complete = false,
             }
-            return;
         }
 
-        // The clipboard's change counter before the text is read, so the formatting read after
-        // it is kept only when no other copy landed in between (#327).
-        let generation = crate::clip_rich::generation();
-        if let Ok(text) = self.cb.get_text()
-            && !text.is_empty()
-        {
-            if hash_text(&text) != last_seen {
-                let marks = crate::platform::clipboard_marks();
-                // The formatting beside the text (#220), read with the store unlocked, and not
-                // at all for a copy its app marked confidential or short-lived.
-                let rich = if keep_formatting && !marks.confidential && !marks.transient {
-                    crate::clip_rich::read(&mut self.cb, generation)
-                } else {
-                    None
-                };
-                let mut s = self.store.lock_or_recover();
-                if note_text_copy_rich(
-                    &mut s,
-                    text,
-                    rich,
-                    &marks,
-                    front.as_ref(),
-                    before.as_ref(),
-                    paused,
-                    first,
-                ) {
-                    ctx.request_repaint();
+        match self.cb.get_text() {
+            Ok(text) if !text.is_empty() => {
+                if hash_text(&text) != last_seen {
+                    let marks = crate::platform::clipboard_marks();
+                    // The formatting beside the text (#220), read with the store unlocked, and
+                    // not at all for a copy its app marked confidential or short-lived.
+                    let rich = if keep_formatting && !marks.confidential && !marks.transient {
+                        crate::clip_rich::read(&mut self.cb, generation)
+                    } else {
+                        None
+                    };
+                    let mut s = self.store.lock_or_recover();
+                    if note_text_copy_rich(&mut s, text, rich, &marks, front, before, paused, first)
+                    {
+                        ctx.request_repaint();
+                    }
+                    return complete.then_some(s.last_seen);
                 }
+                return complete.then_some(last_seen);
             }
-            return;
+            Ok(_) | Err(arboard::Error::ContentNotAvailable) => {}
+            Err(_) => complete = false,
         }
         if save_images && let Ok(img) = self.cb.get_image() {
             let h = hash_image(img.width, img.height, &img.bytes);
             if h != last_seen {
                 let marks = crate::platform::clipboard_marks();
                 let mut s = self.store.lock_or_recover();
-                if note_image_copy(
-                    &mut s,
-                    img,
-                    h,
-                    &marks,
-                    front.as_ref(),
-                    before.as_ref(),
-                    paused,
-                ) {
+                if note_image_copy(&mut s, img, h, &marks, front, before, paused) {
                     ctx.request_repaint();
                 }
+                return complete.then_some(s.last_seen);
             }
+            return complete.then_some(last_seen);
         }
+        None
+    }
+}
+
+/// How long the clipboard's change counter is trusted: after this, one full read, whatever the
+/// counter says. A counter that wrapped onto its old value, or an owner that changed the
+/// clipboard without bumping it, then costs a delay, never a lost copy (#346).
+const COUNTER_TRUST: Duration = Duration::from_secs(30);
+
+/// What a pass reads from the store besides the clipboard. The same clipboard under other
+/// inputs can lead to another verdict (a setting turned on, `last_seen` reset), so the skip
+/// below needs them equal too.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Inputs {
+    paused: bool,
+    save_images: bool,
+    save_files: bool,
+    keep_formatting: bool,
+    last_seen: u64,
+}
+
+/// Decides when a pass may skip reading the clipboard (#346): the system's change counter is
+/// the same as after the last complete read, nothing else the pass depends on has changed, and
+/// that read is not older than [`COUNTER_TRUST`]. Where the system has no counter (Linux), it
+/// never skips.
+#[derive(Default)]
+struct Gate {
+    done: Option<(u64, Inputs, std::time::Instant)>,
+}
+
+impl Gate {
+    fn can_skip(&self, generation: Option<u64>, inputs: &Inputs, now: std::time::Instant) -> bool {
+        // Equality, not "newer": the counter may wrap, and is only ever compared for change.
+        match (generation, &self.done) {
+            (Some(g), Some((dg, di, at))) => {
+                g == *dg && inputs == di && now.saturating_duration_since(*at) < COUNTER_TRUST
+            }
+            _ => false,
+        }
+    }
+
+    /// Remember a read taken at `generation` (read before the clipboard was touched, so a copy
+    /// that landed during the read shows as a change). An incomplete read is not remembered.
+    fn record(
+        &mut self,
+        generation: Option<u64>,
+        inputs: Inputs,
+        now: std::time::Instant,
+        complete: bool,
+    ) {
+        self.done = generation.filter(|_| complete).map(|g| (g, inputs, now));
     }
 }
 
@@ -378,7 +474,7 @@ pub(crate) fn note_image_copy(
 }
 
 /// Should a new copy be skipped? (excluded app, marked short-lived, or from another device)
-/// Also notes what happened, for the Exclude apps page. Returns (skip, confidential).
+/// Also notes what happened, for the Exclusions page. Returns (skip, confidential).
 fn decide(
     s: &mut Store,
     marks: &crate::platform::Marks,
@@ -800,7 +896,7 @@ mod file_tests {
     #[test]
     fn ignore_patterns_apply_to_paths() {
         let mut s = Store::empty(None);
-        s.settings.ignore_patterns = vec!["(?i)password".into()];
+        s.settings.add_dont_save_pattern("(?i)password");
         copy(&mut s, &["/a/ok.txt", "/a/My Passwords.csv"]);
         assert!(s.clips.is_empty());
         copy(&mut s, &["/a/ok.txt"]);
@@ -917,5 +1013,144 @@ mod rich_copy_tests {
             false
         ));
         assert!(s.clips.is_empty());
+    }
+}
+
+/// The decision to skip a pass (#346), driven with invented counters and clocks: no clipboard.
+#[cfg(test)]
+mod gate_tests {
+    use super::*;
+    use std::time::Instant;
+
+    fn inputs() -> Inputs {
+        Inputs {
+            paused: false,
+            save_images: true,
+            save_files: true,
+            keep_formatting: true,
+            last_seen: 7,
+        }
+    }
+
+    /// A gate that has completed a read at `generation`, `t0` being that moment.
+    fn read_at(generation: Option<u64>, t0: Instant) -> Gate {
+        let mut g = Gate::default();
+        g.record(generation, inputs(), t0, true);
+        g
+    }
+
+    #[test]
+    fn an_unchanged_counter_skips_the_read() {
+        let t0 = Instant::now();
+        let g = read_at(Some(41), t0);
+        assert!(g.can_skip(Some(41), &inputs(), t0 + Duration::from_millis(500)));
+    }
+
+    #[test]
+    fn a_changed_counter_reads_again_in_either_direction() {
+        let t0 = Instant::now();
+        let g = read_at(Some(41), t0);
+        let later = t0 + Duration::from_millis(500);
+        assert!(!g.can_skip(Some(42), &inputs(), later));
+        // A counter that wrapped to a lower number is a change as well.
+        assert!(!g.can_skip(Some(0), &inputs(), later));
+        let g = read_at(Some(u64::from(u32::MAX)), t0);
+        assert!(!g.can_skip(Some(0), &inputs(), later));
+    }
+
+    #[test]
+    fn nothing_is_skipped_before_a_read_or_without_a_counter() {
+        let t0 = Instant::now();
+        assert!(!Gate::default().can_skip(Some(1), &inputs(), t0));
+        // Linux: no counter, so every pass reads, as before.
+        let g = read_at(None, t0);
+        assert!(!g.can_skip(None, &inputs(), t0));
+        let g = read_at(Some(1), t0);
+        assert!(!g.can_skip(None, &inputs(), t0));
+    }
+
+    #[test]
+    fn a_failed_read_is_tried_again_with_the_same_counter() {
+        let t0 = Instant::now();
+        let mut g = read_at(Some(5), t0);
+        g.record(Some(6), inputs(), t0, false);
+        assert!(!g.can_skip(Some(6), &inputs(), t0));
+    }
+
+    #[test]
+    fn a_change_in_what_the_pass_depends_on_reads_again() {
+        let t0 = Instant::now();
+        let g = read_at(Some(5), t0);
+        let same = inputs();
+        for changed in [
+            Inputs {
+                paused: true,
+                ..same
+            },
+            Inputs {
+                save_images: false,
+                ..same
+            },
+            Inputs {
+                save_files: false,
+                ..same
+            },
+            Inputs {
+                keep_formatting: false,
+                ..same
+            },
+            // "Clear history", an expired secret and the like reset the seen hash.
+            Inputs {
+                last_seen: 0,
+                ..same
+            },
+        ] {
+            assert!(!g.can_skip(Some(5), &changed, t0), "{changed:?}");
+        }
+    }
+
+    #[test]
+    fn the_counter_is_trusted_only_for_a_while() {
+        let t0 = Instant::now();
+        let g = read_at(Some(5), t0);
+        assert!(g.can_skip(
+            Some(5),
+            &inputs(),
+            t0 + COUNTER_TRUST - Duration::from_secs(1)
+        ));
+        assert!(!g.can_skip(Some(5), &inputs(), t0 + COUNTER_TRUST));
+    }
+
+    /// A watcher loop against a clipboard that changes: every copy is read, however many idle
+    /// passes lie between, and idle passes after a read cost none.
+    #[test]
+    fn every_copy_is_read_and_idle_passes_are_not() {
+        let t0 = Instant::now();
+        let mut gate = Gate::default();
+        let mut reads = 0;
+        let mut seen = Vec::new();
+        // (counter, what is on the clipboard); the counter repeats while nothing is copied.
+        let script = [
+            (10, "a"),
+            (10, "a"),
+            (10, "a"),
+            (11, "b"),
+            (11, "b"),
+            (12, "c"),
+            (0, "d"),
+        ];
+        for (i, (counter, content)) in script.into_iter().enumerate() {
+            let now = t0 + Duration::from_millis(500 * i as u64);
+            if gate.can_skip(Some(counter), &inputs(), now) {
+                continue;
+            }
+            reads += 1;
+            if seen.last() != Some(&content) {
+                seen.push(content);
+            }
+            gate.record(Some(counter), inputs(), now, true);
+        }
+        assert_eq!(seen, ["a", "b", "c", "d"]);
+        assert_eq!(reads, 4);
     }
 }

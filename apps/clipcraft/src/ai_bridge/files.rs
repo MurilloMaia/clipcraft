@@ -19,14 +19,16 @@
 //!   (as for any import), and the person is asked before anything is added (a plan is free:
 //!   `dry_run`). Undo takes the snippets, and the folders made for them, out again.
 //! * **`cleanup_plan`** only looks: copies of a snippet, folders with nothing in them, snippets
-//!   never used. It names ids, titles and folders, never text, and changes nothing. Deleting is
-//!   not something it does or offers: a tool that wants a snippet gone has no tool for it.
+//!   never used. It names ids, titles and folders, never text, and changes nothing. It deletes
+//!   nothing and offers no deletion itself: `snippet_delete` (`deletes.rs`) is a separate tool
+//!   that asks the person.
 //! * **`history_delete`** deletes only items the tool could have read (`history::shareable`, the
 //!   rule of `history_get`: every other id is answered like one that does not exist), after the
 //!   person has seen the items and allowed it, and only the items they saw; the window deletes
 //!   them (`ShelfApp::run_control`) and offers Undo, and a deletion with no window to offer it
 //!   (a `--headless` run) is refused.
 
+use super::withheld::{Gate, Verdict};
 use super::writes::{AiChange, AskKind, Draft, Fact, Who, bad, check_not_held, refuse};
 use super::{TITLE_CHARS, clean, folder_ids, has_hidden, history, not_found};
 use crate::importer::SnippetsFile;
@@ -59,12 +61,14 @@ fn too_large(what: &str) -> ErrorBody {
 
 // ---------------------------------------------------------------------------- export
 
-/// May this snippet be written to a file? A text snippet; and not the value of a saved secret
-/// nor something that looks like a password or a key.
-fn exportable(s: &Store, sn: &Snippet) -> bool {
+/// May this snippet be written to a file? A text snippet; and not the value of a saved secret,
+/// nor something that looks like a password or a key, nor a text a rule keeps from AI tools
+/// (#360: `gate`).
+fn exportable(s: &Store, gate: &Gate, sn: &Snippet) -> bool {
     sn.image.is_none()
         && s.find_secret(&sn.content).is_none()
         && crate::store::detect_sensitive(&sn.content).is_none()
+        && gate.snippet(sn) == Verdict::Open
 }
 
 /// `snippets_export`: ClipCraft's export of the text snippets in the folders that are switched
@@ -73,12 +77,16 @@ pub(crate) fn export(store: &Mutex<Store>, p: &ExportParams) -> Result<Reply, Er
     let s = store.lock_or_recover();
     let wanted = match p.folder.as_deref().map(str::trim).filter(|f| !f.is_empty()) {
         None => None,
-        Some(spec) => Some(folder_ids(&s, spec).ok_or_else(|| not_found("folder"))?),
+        Some(spec) => Some(folder_ids(&s, spec)?.ok_or_else(|| not_found("folder"))?),
     };
     let mut withheld = 0u32;
+    let gate = Gate::new(&s);
     let mut folders: Vec<Folder> = Vec::new();
     for f in &s.folders {
-        if !f.enabled || wanted.as_ref().is_some_and(|ids| !ids.contains(&f.id)) {
+        if !f.enabled
+            || !super::shared(&s, f)
+            || wanted.as_ref().is_some_and(|ids| !ids.contains(&f.id))
+        {
             continue;
         }
         let mut copy = f.clone();
@@ -89,7 +97,7 @@ pub(crate) fn export(store: &Mutex<Store>, p: &ExportParams) -> Result<Reply, Er
             if sn.image.is_some() {
                 return false;
             }
-            let ok = exportable(&s, sn);
+            let ok = exportable(&s, &gate, sn);
             if !ok {
                 withheld += 1;
             }
@@ -148,14 +156,25 @@ fn snippet_entry(s: &Store, folder: &Folder, sn: &Snippet, now: u64) -> CleanupE
 /// What a tool is told about the snippets and folders. Only what `snippets_list` already shows
 /// (text snippets of folders that are switched on), and never a text.
 fn report(s: &Store, p: &CleanupParams, now: u64) -> CleanupReport {
+    let gate = Gate::new(s);
     let mut groups: Vec<CleanupGroup> = Vec::new();
     match p.what {
         CleanupWhat::DuplicateSnippets => {
             // The same text (blanks at the ends aside), whichever title and folder.
             let mut by_text: HashMap<&str, Vec<(&Folder, &Snippet)>> = HashMap::new();
             let mut order: Vec<&str> = Vec::new();
-            for f in s.folders.iter().filter(|f| f.enabled) {
-                for sn in f.snippets.iter().filter(|sn| sn.image.is_none()) {
+            for f in s
+                .folders
+                .iter()
+                .filter(|f| f.enabled && super::shared(s, f))
+            {
+                // A text a rule keeps from tools is never the key of a group (no oracle, D7):
+                // a tool could otherwise make a snippet of a guess and see it grouped.
+                for sn in f
+                    .snippets
+                    .iter()
+                    .filter(|sn| sn.image.is_none() && gate.snippet(sn) == Verdict::Open)
+                {
                     let key = sn.content.trim();
                     if key.is_empty() {
                         continue;
@@ -187,9 +206,16 @@ fn report(s: &Store, p: &CleanupParams, now: u64) -> CleanupReport {
             }
         }
         CleanupWhat::EmptyFolders => {
-            for f in s.folders.iter().filter(|f| f.enabled && !f.loose) {
+            for f in s
+                .folders
+                .iter()
+                .filter(|f| f.enabled && !f.loose && super::shared(s, f))
+            {
+                // A sub-folder kept away does not count: for the tool it is not there.
                 if f.snippets.is_empty()
-                    && clipcraft_snippets::folder_tree::children(&s.folders, f.id).is_empty()
+                    && !clipcraft_snippets::folder_tree::children(&s.folders, f.id)
+                        .iter()
+                        .any(|c| super::shared(s, c))
                 {
                     groups.push(CleanupGroup {
                         entries: vec![CleanupEntry {
@@ -211,10 +237,15 @@ fn report(s: &Store, p: &CleanupParams, now: u64) -> CleanupReport {
         CleanupWhat::UnusedSnippets => {
             let days = u64::from(p.days.unwrap_or(DEFAULT_UNUSED_DAYS));
             let mut found: Vec<(u64, CleanupEntry)> = Vec::new();
-            for f in s.folders.iter().filter(|f| f.enabled) {
+            for f in s
+                .folders
+                .iter()
+                .filter(|f| f.enabled && super::shared(s, f))
+            {
                 for sn in &f.snippets {
                     // A snippet with no date has no age; one with a shortcut is used by it.
                     if sn.image.is_some()
+                        || gate.snippet(sn) == Verdict::Hidden
                         || sn.uses > 0
                         || sn.created == 0
                         || !sn.hotkey.trim().is_empty()
@@ -255,22 +286,37 @@ struct ImportPlan {
     report: ImportReport,
 }
 
+/// Why a file could not be read, for the tool. The JSON parser's own words can quote a value of
+/// the file (`invalid type: string "…"`), and the file may be one the person picked in the Open
+/// window, which the tool never saw: so only the line is told, never what is on it.
+fn unreadable_file(e: &clipcraft_import::snippets_file::ImportError) -> String {
+    match e {
+        clipcraft_import::snippets_file::ImportError::Json(j) => format!(
+            "that file is not a ClipCraft or Clipy snippets file (line {})",
+            j.line()
+        ),
+        clipcraft_import::snippets_file::ImportError::Read(_) => {
+            "that file could not be read".to_string()
+        }
+        _ => "that file is not a ClipCraft or Clipy snippets file, or has no snippets".to_string(),
+    }
+}
+
 /// The text snippets of `text`, checked, and what adding them would do (nothing is changed).
 fn plan_import(s: &mut Store, p: &ImportParams) -> Result<ImportPlan, ErrorBody> {
     check_not_held(s)?;
     if p.text.len() > MAX_FILE_BYTES {
         return Err(too_large("the file"));
     }
-    let mut file = clipcraft_import::snippets_file::parse_snippets(&p.text).map_err(|e| {
-        ErrorBody::new(
-            ErrorCode::BadRequest,
-            format!("that file is not one ClipCraft can read snippets from ({e})"),
-        )
-    })?;
+    let mut file = clipcraft_import::snippets_file::parse_snippets(&p.text)
+        .map_err(|e| ErrorBody::new(ErrorCode::BadRequest, unreadable_file(&e)))?;
     // What an AI tool never adds: pictures (no tool is given the pixels either), and so anything
     // that is not text.
     let mut unusable = 0usize;
     for f in &mut file.folders {
+        // A folder a tool brings is one the tool may see: a mark a file carries is not taken.
+        f.share_with_ai = true;
+        f.origin = None;
         let before = f.snippets.len();
         f.snippets.retain(|sn| sn.image.is_none());
         unusable += before - f.snippets.len();
@@ -321,11 +367,16 @@ fn plan_import(s: &mut Store, p: &ImportParams) -> Result<ImportPlan, ErrorBody>
         history: Vec::new(),
         unusable,
     };
-    let plan = crate::transfer::preview(s, &parsed);
-    if s.folders.len() + plan.snippets.new_folders > super::writes::MAX_FOLDERS {
+    // A match against a snippet whose text a rule keeps from tools is not a match: what the plan
+    // says, and what is added after the person's yes, never depends on that text (D7).
+    let gate = Gate::new(s);
+    let plan = crate::transfer::preview_for_ai(s, &parsed, &|sn| gate.snippet(sn) != Verdict::Open);
+    // The folders kept away from AI tools are not counted: for a tool they are not there.
+    let known = crate::folder_tree::shared_with_ai(&s.folders).count();
+    if known + plan.snippets.new_folders > super::writes::MAX_FOLDERS {
         return Err(bad(format!(
             "ClipCraft has {} folders already and the file would make more than {} in all",
-            s.folders.len(),
+            known,
             super::writes::MAX_FOLDERS
         )));
     }
@@ -367,6 +418,7 @@ fn import_draft(who: &Who, p: &ImportParams, r: &ImportReport) -> Draft {
     Draft {
         kind: AskKind::Import,
         client: clean(&who.name, TITLE_CHARS),
+        client_id: who.id.clone(),
         title: clean(&p.name, TITLE_CHARS),
         facts,
         ..Draft::default()
@@ -376,13 +428,15 @@ fn import_draft(who: &Who, p: &ImportParams, r: &ImportReport) -> Draft {
 /// A snippet of the file that is the value of a saved secret is never added. This is checked only
 /// after the person's yes (`apply_import`): a plan, or a refusal before anyone is asked, would
 /// let a tool try hundreds of guesses at a secret's value per call, with nobody seeing it.
-fn check_no_secret_values(s: &Store, file: &SnippetsFile) -> Result<(), ErrorBody> {
-    let held = file
-        .folders
+fn holds_secret_values(s: &Store, file: &SnippetsFile) -> bool {
+    file.folders
         .iter()
         .flat_map(|f| &f.snippets)
-        .any(|sn| s.find_secret(&sn.content).is_some());
-    if held {
+        .any(|sn| s.find_secret(&sn.content).is_some())
+}
+
+fn check_no_secret_values(s: &Store, file: &SnippetsFile) -> Result<(), ErrorBody> {
+    if holds_secret_values(s, file) {
         return Err(refuse(
             "A snippet in the file is the value of a secret saved in ClipCraft, which is never kept as a snippet. Nothing was added.",
         ));
@@ -399,10 +453,23 @@ pub(crate) fn prepare_import(
     p: &ImportParams,
 ) -> Result<(ImportReport, Option<Draft>), ErrorBody> {
     let mut s = store.lock_or_recover();
+    stopped(&s, who, p)?;
     let plan = plan_import(&mut s, p)?;
     let adds = plan.report.add > 0 || plan.report.new_folders > 0;
+    // Every import is put to the person, trust or no trust (`AskKind::trustable`), so whether
+    // they are asked never depends on what the file holds; a saved secret's value in it is
+    // refused only after their yes (re-check of the 0.14.0 fixes).
     let draft = (!p.dry_run && adds).then(|| import_draft(who, p, &plan.report));
     Ok((plan.report, draft))
+}
+
+/// A tool whose snippet writes stopped (it kept sending saved secrets' values,
+/// `writes::SECRET_GUESSES`) adds nothing from a file either; a plan is still a plan.
+fn stopped(s: &Store, who: &Who, p: &ImportParams) -> Result<(), ErrorBody> {
+    if !p.dry_run && s.ai_confirm.writes_stopped(&who.id) {
+        return Err(refuse(super::writes::WRITES_STOPPED));
+    }
+    Ok(())
 }
 
 /// Step two: add the snippets (the window's thread, so that it can offer Undo; a `--headless`
@@ -415,6 +482,7 @@ pub(crate) fn apply_import(
     asked: bool,
 ) -> Result<(Reply, Option<AiChange>), ErrorBody> {
     let mut s = store.lock_or_recover();
+    stopped(&s, who, p)?;
     let plan = plan_import(&mut s, p)?;
     let adds = plan.report.add > 0 || plan.report.new_folders > 0;
     if p.dry_run || !adds {
@@ -425,7 +493,11 @@ pub(crate) fn apply_import(
             "Adding snippets from a file needs the person's yes in ClipCraft, and it was not asked.",
         ));
     }
-    check_no_secret_values(&s, &plan.file)?;
+    // One strike for the tool per import refused this way (`writes::SECRET_GUESSES`).
+    if let Err(e) = check_no_secret_values(&s, &plan.file) {
+        s.ai_confirm.note_secret_refusal(who);
+        return Err(e);
+    }
     let now = now_secs();
     // A safety backup first, as for any import. A store with no folder (sample data) has no
     // place for it and nothing to lose.
@@ -446,7 +518,9 @@ pub(crate) fn apply_import(
         history: Vec::new(),
         unusable: 0,
     };
-    let done = crate::transfer::apply(&mut s, parsed);
+    let gate = Gate::new(&s);
+    let done =
+        crate::transfer::apply_for_ai(&mut s, parsed, &|sn| gate.snippet(sn) != Verdict::Open);
     // What was added: everything with an id from this moment on. It is marked as the tool's
     // (never as the person's), so the list shows "Made by AI", and Undo knows what to take out.
     let mut snippets = Vec::new();
@@ -457,6 +531,10 @@ pub(crate) fn apply_import(
                 snippets.push(sn.id);
             }
         }
+    }
+    // The folders the import made say so, for the person (#360).
+    for f in s.folders.iter_mut().filter(|f| f.id >= first_new) {
+        f.origin = Some(Origin::ai(&who.name, &who.id, now));
     }
     let folders: Vec<u64> = s
         .folders
@@ -548,6 +626,7 @@ pub(crate) fn prepare_delete(
     let draft = Draft {
         kind: AskKind::Delete,
         client: clean(&who.name, TITLE_CHARS),
+        client_id: who.id.clone(),
         facts,
         ..Draft::default()
     };

@@ -1,5 +1,5 @@
-//! What the MCP server says to the app to save and change snippets (#316), and the app's answer:
-//! `snippet_create`, `snippet_update` and `snippet_from_history`.
+//! What the MCP server says to the app to save, change and delete snippets (#316, #362), and the
+//! app's answer: `snippet_create`, `snippet_update`, `snippet_from_history` and `snippet_delete`.
 //!
 //! Plain data with its serde and the limits of its fields, like [`crate::ai`]. Whether a caller
 //! may write, whether the person must say yes first, and what a folder path means are the app's
@@ -151,14 +151,62 @@ impl SnippetFromHistory {
     }
 }
 
+/// `snippet_delete` takes at most this many ids.
+pub const MAX_SNIPPET_DELETE_IDS: usize = 50;
+
+/// `snippet_delete`'s parameters (#362): snippets by id, or a folder with what is in it. Exactly
+/// one of the two.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnippetDelete {
+    /// The snippets' ids, from `snippets_list`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ids: Vec<u64>,
+    /// A folder: its id, or its path ("Support" or "Support/Mail"). It goes with its snippets
+    /// and sub-folders, when the tool may see all of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+}
+
+impl SnippetDelete {
+    /// Ids or a folder, not both, within the limits.
+    pub fn check(&self) -> Result<(), LimitError> {
+        let folder = self
+            .folder
+            .as_deref()
+            .map(str::trim)
+            .filter(|f| !f.is_empty());
+        match (self.ids.is_empty(), folder) {
+            (true, None) => Err(LimitError("give `ids` or `folder`".into())),
+            (false, Some(_)) => Err(LimitError("give `ids` or `folder`, not both".into())),
+            (false, None) if self.ids.len() > MAX_SNIPPET_DELETE_IDS => Err(LimitError(format!(
+                "`ids` has from 1 to {MAX_SNIPPET_DELETE_IDS} ids"
+            ))),
+            _ => check_optional("folder", self.folder.as_ref(), MAX_FOLDER_CHARS),
+        }
+    }
+}
+
+/// What `snippet_delete` did: counts only, never a title or a text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SnippetsDeleted {
+    /// Snippets deleted; the person can undo it for a few seconds.
+    pub snippets: u32,
+    /// Folders deleted with them (a folder goes only when everything in it goes).
+    pub folders: u32,
+}
+
 /// What a write did: ids and where, never the text.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Saved {
     /// The snippet's id.
     pub id: u64,
     pub folder_id: u64,
-    /// "Folder" or "Folder › Sub-folder", as ClipCraft shows it.
+    /// "Folder" or "Folder/Sub-folder": the form `folder` takes in the write tools.
     pub folder_path: String,
+    /// The same as a list, one name a level (unambiguous even for a name with a "/" in it).
+    #[serde(default)]
+    pub folder: Vec<String>,
     /// How many folders had to be made for it (0, 1 or 2).
     pub created_folders: u32,
 }
@@ -269,6 +317,35 @@ mod tests {
             .check()
             .is_err()
         );
+    }
+
+    #[test]
+    fn a_delete_names_ids_or_a_folder_within_the_limits() {
+        let ids = |n: usize| SnippetDelete {
+            ids: (1..=n as u64).collect(),
+            folder: None,
+        };
+        let folder = |f: &str| SnippetDelete {
+            ids: Vec::new(),
+            folder: Some(f.into()),
+        };
+        assert!(ids(1).check().is_ok());
+        assert!(ids(MAX_SNIPPET_DELETE_IDS).check().is_ok());
+        assert!(ids(MAX_SNIPPET_DELETE_IDS + 1).check().is_err());
+        assert!(ids(0).check().is_err(), "nothing named");
+        assert!(folder("Support/Mail").check().is_ok());
+        assert!(
+            folder("  ").check().is_err(),
+            "a blank folder names nothing"
+        );
+        assert!(folder(&"x".repeat(MAX_FOLDER_CHARS + 1)).check().is_err());
+        let both = SnippetDelete {
+            ids: vec![1],
+            folder: Some("A".into()),
+        };
+        assert!(both.check().is_err(), "ids or a folder, never both");
+        assert!(serde_json::from_str::<SnippetDelete>(r#"{"ids":[1],"all":true}"#).is_err());
+        assert!(serde_json::from_str::<SnippetDelete>(r#"{"ids":["1"]}"#).is_err());
     }
 
     #[test]

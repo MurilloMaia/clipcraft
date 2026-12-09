@@ -771,7 +771,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "ab_glyph",
  "arboard",
@@ -803,6 +803,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "objc2-user-notifications 0.3.2",
  "objc2-vision",
  "plist",
  "regex",
@@ -822,11 +823,12 @@ dependencies = [
  "winit",
  "wl-clipboard-rs",
  "x11rb 0.14.0",
+ "zbus",
 ]
 
 [[package]]
 name = "clipcraft-bridge"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -835,7 +837,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-cli"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "clipcraft-bridge",
  "dirs 7.0.0",
@@ -850,11 +852,11 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-color"
-version = "0.13.1"
+version = "0.14.0"
 
 [[package]]
 name = "clipcraft-i18n"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "rust-i18n",
  "serde",
@@ -864,7 +866,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-import"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "base64",
  "clipcraft-i18n",
@@ -879,7 +881,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-model"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "base64",
  "clipcraft-color",
@@ -896,7 +898,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-search"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "clipcraft-model",
  "regex",
@@ -904,7 +906,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-selection"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -912,7 +914,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-snippets"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "clipcraft-i18n",
  "clipcraft-model",
@@ -925,9 +927,10 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-text"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "jiff",
+ "regex",
  "serde",
  "serde_json",
 ]
@@ -3494,6 +3497,8 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e"
 dependencies = [
+ "bitflags 2.13.2",
+ "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
 ]

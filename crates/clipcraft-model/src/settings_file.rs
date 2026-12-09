@@ -6,7 +6,7 @@
 
 use crate::{
     AppRef, ClearEvery, ConfidentialAction, Highlight, Lang, OpenMode, PopupPosition, SearchMode,
-    SensitiveAction, SortBy, ThemeChoice, TrayIconMark, TrayIconStyle,
+    SensitiveAction, SortBy, TemporaryNotice, ThemeChoice, TrayIconMark, TrayIconStyle,
 };
 use serde::{Deserialize, Serialize};
 
@@ -131,7 +131,21 @@ pub struct Settings {
     pub popup_image_height: u32,
     // Ignore
     pub exclude_all_except: bool,
+    /// "Don't save text like this" as ClipCraft 0.13 and before kept it. Since #367 the rules
+    /// are `sensitive_rules` entries with the action `dont_save`; this key is read once (every
+    /// pattern in it becomes such a rule, see [`Settings::migrate_ignore_patterns`]) and written
+    /// back derived from those rules, so an older build still does not save what it did not
+    /// before. Nothing else reads it.
     pub ignore_patterns: Vec<String>,
+    /// Settings → Privacy & secrets → Sensitive text (#360, added in 0.14): the rules that make a
+    /// copy sensitive or keep a text from AI tools. Left out of the file while nothing is stored
+    /// (the built-in checks on, nothing else), so a settings file from before it is written back
+    /// unchanged. An older build ignores the key and, saving, drops it (docs/specs/sensitive-text-rules.md §9).
+    #[serde(
+        default,
+        skip_serializing_if = "crate::rules::SensitiveRules::is_default"
+    )]
+    pub sensitive_rules: crate::rules::SensitiveRules,
     pub clear_system_clipboard: bool,
     // Appearance
     pub accent: crate::theme::Accent,
@@ -191,7 +205,7 @@ pub struct Settings {
     pub color_names: bool,
     /// Smart details (#226): read a text that is one date and time, number, email address or
     /// file path, and show its parts in the details with a copy for each. On by default; each
-    /// has its own switch under Settings → Types → Recognise. Added after 0.10: older settings
+    /// has its own switch under Settings → Content types → Dates, numbers and addresses. Added after 0.10: older settings
     /// files get true.
     pub smart_time: bool,
     pub smart_number: bool,
@@ -228,6 +242,39 @@ pub struct Settings {
         skip_serializing_if = "crate::ai_tools::AiTools::is_default"
     )]
     pub ai_tools: crate::ai_tools::AiTools,
+    /// Settings → Backup & data → Automatic backups (#328, added in 0.14): off by default.
+    /// Left out of the file while it is the default, so a settings file from before it is
+    /// written back unchanged; an older build ignores the key. A part this build can't read reads
+    /// as its default. Not carried over by a restore.
+    #[serde(
+        deserialize_with = "crate::auto_backup::lenient",
+        skip_serializing_if = "crate::auto_backup::AutoBackup::is_default"
+    )]
+    pub auto_backup: crate::auto_backup::AutoBackup,
+    /// Settings → Privacy & secrets → Temporary items → "When something becomes temporary, tell
+    /// me" (#364, added in 0.14). A system notification by default, also for a settings file
+    /// from before it. Left out of the file while it is the default; a choice this build can't
+    /// read (a later version's) reads as the default.
+    #[serde(
+        deserialize_with = "lenient_temporary_notice",
+        skip_serializing_if = "is_default_notice"
+    )]
+    pub temporary_notice: TemporaryNotice,
+}
+
+fn is_default_notice(n: &TemporaryNotice) -> bool {
+    *n == TemporaryNotice::default()
+}
+
+fn lenient_temporary_notice<'de, D>(deserializer: D) -> Result<TemporaryNotice, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value
+        .as_str()
+        .and_then(TemporaryNotice::from_stored)
+        .unwrap_or_default())
 }
 
 fn lenient_tray_icon_style<'de, D>(deserializer: D) -> Result<TrayIconStyle, D::Error>
@@ -287,7 +334,7 @@ impl Settings {
     }
 
     /// What counts as a colour (#219): the codes with `#` and the functions always, the two
-    /// spellings that take ordinary words only when Settings → Types says so.
+    /// spellings that take ordinary words only when Settings → Content types says so.
     pub fn color_options(&self) -> clipcraft_color::Options {
         clipcraft_color::Options {
             bare_hex: self.color_bare_hex,
@@ -315,7 +362,32 @@ impl Settings {
             v.auto_paste = true;
             v.settings_rev = 2;
         }
+        v.migrate_ignore_patterns();
         Some(v)
+    }
+
+    /// Every pattern of the old `ignore_patterns` joins the rules as a "Don't save" rule unless
+    /// one has it already (#367), then the key is made what the rules say. Reading a file twice
+    /// changes nothing the second time; a pattern an older build added to the key meanwhile
+    /// comes back as a rule, so nothing the person asked not to save is ever saved.
+    pub fn migrate_ignore_patterns(&mut self) {
+        for p in std::mem::take(&mut self.ignore_patterns) {
+            self.sensitive_rules.add_dont_save(&p);
+        }
+        self.sync_ignore_patterns();
+    }
+
+    /// Make `ignore_patterns` what the enabled "Don't save" rules say: call it before the
+    /// settings are written.
+    pub fn sync_ignore_patterns(&mut self) {
+        self.ignore_patterns = self.sensitive_rules.dont_save_patterns();
+    }
+
+    /// Never save a copy that matches `pattern` (tests and the sample data): the rule, and the
+    /// old key made to match.
+    pub fn add_dont_save_pattern(&mut self, pattern: &str) {
+        self.sensitive_rules.add_dont_save(pattern);
+        self.sync_ignore_patterns();
     }
 
     /// The settings of a new install: the defaults, plus what the system already says about
@@ -407,6 +479,7 @@ impl Default for Settings {
             popup_image_height: 40,
             exclude_all_except: false,
             ignore_patterns: Vec::new(),
+            sensitive_rules: Default::default(),
             clear_system_clipboard: false,
             // Slate's calm defaults for new installs (spec §3.4, Q2 and Q3). Every settings file
             // written so far holds these fields, so existing users keep what they had.
@@ -450,6 +523,8 @@ impl Default for Settings {
             update_known: None,
             tours: crate::tours::ToursState::default(),
             ai_tools: crate::ai_tools::AiTools::default(),
+            auto_backup: crate::auto_backup::AutoBackup::default(),
+            temporary_notice: TemporaryNotice::default(),
         }
     }
 }

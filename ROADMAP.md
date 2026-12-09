@@ -1,12 +1,12 @@
 # ClipCraft roadmap
 
-**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.13.1 (2026-12-08). **Last updated:** 2026-12-08.
+**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.14.0 (2026-12-09). **Last updated:** 2026-12-09.
 
 The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the [project board](https://github.com/users/MurilloMaia/projects/3), where each item has a Priority (P0 to P3, or Maintenance). This file is the readable summary of it. What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). The design and usability review that started the work is [docs/archive/ux-review-2026-11.md](docs/archive/ux-review-2026-11.md); the "Slate" interface is in [docs/wireframes/](docs/wireframes/README.md) and [docs/specs/slate.md](docs/specs/slate.md).
 
 ## How work is ordered
 
-1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0 and P1 items on the board are done; one P2 is open (#345).
+1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0 and P1 items on the board are done; the open P2 items are listed below.
 2. **P3 is the backlog:** features and reach that nobody is blocked on. They come from the Maccy and Clipy comparison of 2026-12-02 and from translation requests. Within P3, the issue's effort label (S, M, L) and the "Done when" in its body decide the order.
 3. **Maintenance** is upkeep of the project itself (CI and tooling).
 4. **Privacy bounds every feature.** Nothing is added that sends clipboard contents anywhere, reads history from a script without an explicit decision, or weakens how secrets and sensitive text are handled ([docs/user/privacy.md](docs/user/privacy.md)). The decision about AI tools was taken on 2026-12-07 ([docs/dev/mcp.md](docs/dev/mcp.md)): off by default, a grant for each tool and each thing it may do, and secrets never.
@@ -14,12 +14,19 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 ## Open work
 
+### 0.15.0: planned
+
+| Issue | What |
+|---|---|
+| [#366](https://github.com/MurilloMaia/clipcraft/issues/366) | Shortcuts: a central keymap, collision warnings, and remapping any shortcut (spec approved: `docs/specs/shortcuts.md`) |
+| [#347](https://github.com/MurilloMaia/clipcraft/issues/347) | CI: faster builds and tests, after measuring (Windows linker, nextest, apt cache, sccache) |
+| [#368](https://github.com/MurilloMaia/clipcraft/issues/368) | The 0.14.0 adversarial review's minor findings and residuals (AI tools privacy, notices, automatic backups) |
+
 ### P2
 
 | Issue | What | Effort |
 |---|---|---|
 | [#355](https://github.com/MurilloMaia/clipcraft/issues/355) | Tray icon styles: confirm the source and licence of the five SVG Repo marks, or redraw them | S |
-| [#345](https://github.com/MurilloMaia/clipcraft/issues/345) | Settings: regroup the sections under four headings, remove Advanced (built on `wip/settings-ux`) | M |
 
 ### P3: backlog
 
@@ -66,6 +73,7 @@ Releases ([CHANGELOG.md](CHANGELOG.md) has the full notes):
 
 | Version | Date | What |
 |---|---|---|
+| 0.14.0 | 2026-12-09 | AI tools: setup without folders and a guide in Settings, approve several changes at once and trust a tool for a while, delete snippets (always asking), folders kept away from AI tools, sensitive-text rules (CPF, CNPJ, IBAN, phone, your own) in one Text rules list with Don't save, Sensitive and AI only; Settings regrouped under four headings; automatic backups; a notice and a tray clock when a copy becomes temporary; tray folders as a tree; lower idle CPU |
 | 0.13.1 | 2026-12-08 | Everything in 0.13.0 (tagged, never published), plus a new default menu-bar and tray icon (a monochrome ClipCraft mark on macOS, the colour ClipCraft icon on Windows and Linux), and a picker of marks (#344) |
 | 0.13.0 | 2026-12-08 | (Tagged, not published; shipped as 0.13.1.) `clipcraft-cli` in every download: a command line for scripts and an MCP server for AI tools (pairing, a grant for each thing a tool may do, your yes in the app and Undo for changes, secrets never), the website in five languages, one import button that detects the format |
 | 0.12.1 | 2026-12-08 | A smaller history file, text from pictures retried after an engine error, formatting kept only with its own text |

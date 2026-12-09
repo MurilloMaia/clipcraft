@@ -42,6 +42,7 @@ pub fn decode(data: &[u8]) {
             Command::SnippetCreate(p) => assert!(p.check().is_ok()),
             Command::SnippetUpdate(p) => assert!(p.check().is_ok()),
             Command::SnippetFromHistory(p) => assert!(p.check().is_ok()),
+            Command::SnippetDelete(p) => assert!(p.check().is_ok()),
             Command::SnippetsExport(p) => assert!(p.check().is_ok()),
             Command::SnippetsImport(p) => assert!(p.check().is_ok()),
             Command::CleanupPlan(p) => assert!(p.check().is_ok()),

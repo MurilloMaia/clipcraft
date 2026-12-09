@@ -190,14 +190,11 @@ fn the_file_tools_say_what_they_are_and_take_nothing_they_do_not_name() {
     };
     says("snippets_export", &["NEW", "never replaces", "outside"]);
     says("snippets_import", &["dry_run", "only ever adds", "person"]);
-    says("cleanup_plan", &["only proposes", "no tool to delete"]);
+    says("cleanup_plan", &["only proposes", "snippet_delete"]);
     says("history_delete", &["person", "Undo"]);
-    // There is no tool that deletes a snippet or a folder, or applies a plan.
+    // Nothing applies a plan on its own: deleting is `snippet_delete`, which asks the person.
     let all = names(&tools);
-    assert!(
-        all.iter()
-            .all(|n| !n.contains("snippet_delete") && !n.contains("cleanup_apply"))
-    );
+    assert!(all.iter().all(|n| !n.contains("cleanup_apply")));
 }
 
 // ---- export

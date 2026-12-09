@@ -17,11 +17,13 @@ use crate::ai::{
 };
 use crate::clipboard::{ClipboardCopy, HistoryPin, QueueLoad, SecretOpen};
 use crate::files::{
-    CleanupParams, CleanupReport, DeleteParams, Deleted, ExportParams, Exported, ImportParams,
-    ImportReport,
+    CleanupParams, CleanupReport, DeleteParams, Deleted, ExportParams, Exported, FileModeNote,
+    ImportAskParams, ImportParams, ImportReport, WindowAnswer,
 };
 use crate::history::{DEFAULT_GET_CHARS, HistoryBody, HistoryPage, HistorySearch, check_max_chars};
-use crate::write::{Saved, SnippetCreate, SnippetFromHistory, SnippetUpdate};
+use crate::write::{
+    Saved, SnippetCreate, SnippetDelete, SnippetFromHistory, SnippetUpdate, SnippetsDeleted,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
@@ -123,12 +125,25 @@ pub enum Command {
     /// Save a history item's text as a snippet, marked as made by the calling AI tool. Needs
     /// `history:read` as well ([`Command::also_needs`]).
     SnippetFromHistory(SnippetFromHistory),
+    /// Delete snippets, or a folder with what is in it (`snippets:write`, #362). The person is
+    /// always asked, even for a snippet the tool made, and Undo brings everything back.
+    SnippetDelete(SnippetDelete),
     /// Make ClipCraft's own snippets export and hand back its text (`files` and `snippets:read`,
     /// #319). The MCP process writes the file, inside its write root.
     SnippetsExport(ExportParams),
     /// Add the snippets of a file's text (`files` and `snippets:write`, #319). The MCP process
     /// read the file, inside its read root. A plan first (`dry_run`); adding asks the person.
     SnippetsImport(ImportParams),
+    /// `snippets_export` with no path (#358): ClipCraft shows the system's Save window and the
+    /// person chooses where the file goes. Needs `files` and `snippets:read`. The answer is only
+    /// saved or cancelled, never the path.
+    SnippetsExportAsk(ExportParams),
+    /// `snippets_import` with no path (#358): ClipCraft shows the system's Open window, the
+    /// person chooses the file and the app reads it. Needs `files` and `snippets:write`.
+    SnippetsImportAsk(ImportAskParams),
+    /// How this tool's file tools find their files, for Settings → AI tools to show (#358). Any
+    /// paired tool may say it; it grants nothing.
+    AiFileMode(FileModeNote),
     /// Look for snippets and folders worth tidying and say so; changes nothing (#319).
     CleanupPlan(CleanupParams),
     /// Delete history items the tool could read (`history:write` and `history:read`, #319). The
@@ -320,8 +335,12 @@ impl Command {
             Command::SnippetCreate(_) => "snippet_create",
             Command::SnippetUpdate(_) => "snippet_update",
             Command::SnippetFromHistory(_) => "snippet_from_history",
+            Command::SnippetDelete(_) => "snippet_delete",
             Command::SnippetsExport(_) => "snippets_export",
             Command::SnippetsImport(_) => "snippets_import",
+            Command::SnippetsExportAsk(_) => "snippets_export_ask",
+            Command::SnippetsImportAsk(_) => "snippets_import_ask",
+            Command::AiFileMode(_) => "ai_file_mode",
             Command::CleanupPlan(_) => "cleanup_plan",
             Command::HistoryDelete(_) => "history_delete",
             Command::ClipboardCopy(_) => "clipboard_copy",
@@ -350,14 +369,19 @@ impl Command {
             Command::SnippetCreate(_)
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_)
-            | Command::SnippetsImport(_) => Some(Scope::SnippetsWrite),
-            Command::SnippetsExport(_) | Command::CleanupPlan(_) => Some(Scope::SnippetsRead),
+            | Command::SnippetDelete(_)
+            | Command::SnippetsImport(_)
+            | Command::SnippetsImportAsk(_) => Some(Scope::SnippetsWrite),
+            Command::SnippetsExport(_)
+            | Command::SnippetsExportAsk(_)
+            | Command::CleanupPlan(_) => Some(Scope::SnippetsRead),
             // A pin changes the history, as a deletion does (#318 had it under `clipboard:write`
             // while `history:write` did not exist yet).
             Command::HistoryDelete(_) | Command::HistoryPin(_) => Some(Scope::HistoryWrite),
             Command::AiPair { .. }
             | Command::AiPairStatus { .. }
             | Command::AiGrants
+            | Command::AiFileMode(_)
             | Command::TestApprove { .. }
             | Command::TestConfirm { .. } => None,
             Command::Pause
@@ -383,7 +407,10 @@ impl Command {
             }
             Command::ClipboardCopy(p) if p.clip_id.is_some() => Some(Scope::HistoryRead),
             Command::QueueLoad(p) if !p.ids.is_empty() => Some(Scope::HistoryRead),
-            Command::SnippetsExport(_) | Command::SnippetsImport(_) => Some(Scope::Files),
+            Command::SnippetsExport(_)
+            | Command::SnippetsImport(_)
+            | Command::SnippetsExportAsk(_)
+            | Command::SnippetsImportAsk(_) => Some(Scope::Files),
             _ => None,
         }
     }
@@ -407,8 +434,12 @@ impl Command {
             Command::SnippetCreate(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::SnippetUpdate(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::SnippetFromHistory(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::SnippetDelete(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::SnippetsExport(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::SnippetsImport(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::SnippetsExportAsk(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::SnippetsImportAsk(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::AiFileMode(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::CleanupPlan(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::HistoryDelete(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::ClipboardCopy(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
@@ -537,6 +568,12 @@ impl Command {
                     .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
                 Ok(Command::SnippetFromHistory(p))
             }
+            "snippet_delete" => {
+                let p: SnippetDelete = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::SnippetDelete(p))
+            }
             "snippets_export" => {
                 let p: ExportParams = parse(method, text)?;
                 p.check()
@@ -549,6 +586,14 @@ impl Command {
                     .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
                 Ok(Command::SnippetsImport(p))
             }
+            "snippets_export_ask" => {
+                let p: ExportParams = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::SnippetsExportAsk(p))
+            }
+            "snippets_import_ask" => Ok(Command::SnippetsImportAsk(parse(method, text)?)),
+            "ai_file_mode" => Ok(Command::AiFileMode(parse(method, text)?)),
             "cleanup_plan" => {
                 let p: CleanupParams = parse(method, text)?;
                 p.check()
@@ -668,8 +713,34 @@ pub struct Status {
     pub items: u64,
     /// Of those, the pinned ones.
     pub pinned: u64,
-    /// Snippets, in all folders.
+    /// Snippets, in all folders an AI tool may know about (not the ones the person keeps away
+    /// from AI tools, #360).
     pub snippets: u64,
+    /// How many snippet folders the person keeps away from AI tools (#360), not counting one
+    /// that holds only sub-folders (#362). Only the number: never a name, a count of their
+    /// snippets, or which. Missing in an answer of an older ClipCraft: none.
+    #[serde(default)]
+    pub kept_folders: u64,
+    /// The person's time zone (IANA name, or an offset like "+02:00" when the system names none):
+    /// the one to show the UTC times of the history in, and the one `since` and `until` dates
+    /// are read in. Empty from an app that does not tell it.
+    #[serde(default)]
+    pub time_zone: String,
+    /// The catalogue rules that are on (#360), by their English names ("CPF"): text they match
+    /// is kept from AI tools, a snippet's included. A "Don't save" preset is listed when the
+    /// person set it in the list (it then keeps a matching snippet's text back too); one brought
+    /// over from the old "Don't save text like this" list is not. Names only, never what they
+    /// match.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
+    /// How many rules of the person's own are on: told as a number, never by name or pattern
+    /// (a "Don't save" one only when the person set it in the list, as for `rules`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub own_rules: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// What a command gave back.
@@ -712,10 +783,15 @@ pub enum Reply {
     Exported(Exported),
     /// `snippets_import`: the plan, or what was added.
     ImportPlan(ImportReport),
+    /// `snippets_export_ask` and `snippets_import_ask`: what the person did in the file window
+    /// (saved, or cancelled).
+    FileWindow(WindowAnswer),
     /// `cleanup_plan`.
     Cleanup(CleanupReport),
     /// `history_delete`.
     Deleted(Deleted),
+    /// `snippet_delete`: how many snippets and folders went.
+    SnippetsDeleted(SnippetsDeleted),
     /// `queue_load`: how many items the paste queue holds now.
     Queued { items: u64 },
     /// `history_pin`: the item, and whether it is pinned now.
@@ -1080,6 +1156,18 @@ mod tests {
                 folder: Some("DevOps/K8s".into()),
             }),
             Command::SnippetsExport(ExportParams { folder: None }),
+            Command::SnippetsExportAsk(ExportParams {
+                folder: Some("DevOps".into()),
+            }),
+            Command::SnippetsImportAsk(ImportAskParams { dry_run: false }),
+            Command::AiFileMode(FileModeNote {
+                mode: crate::files::FileMode::Window,
+                refused: Some(crate::files::RootRefusal::TooBroad),
+            }),
+            Command::AiFileMode(FileModeNote {
+                mode: crate::files::FileMode::Flags,
+                refused: None,
+            }),
             Command::SnippetsImport(ImportParams {
                 name: "snippets \u{1F511}.json".into(),
                 text: "[{\"name\":\"A \\\"q\\\"\"}]\n".into(),
@@ -1120,6 +1208,14 @@ mod tests {
                 clip_id: 12,
                 folder: None,
                 title: Some("From history".into()),
+            }),
+            Command::SnippetDelete(SnippetDelete {
+                ids: vec![4, 5],
+                folder: None,
+            }),
+            Command::SnippetDelete(SnippetDelete {
+                ids: Vec::new(),
+                folder: Some("DevOps/Old \u{1F511}".into()),
             }),
             Command::TestApprove {
                 scopes: vec![Scope::Control, Scope::HistoryRead],
@@ -1166,6 +1262,10 @@ mod tests {
                 items: 5,
                 pinned: 1,
                 snippets: 40,
+                kept_folders: 2,
+                time_zone: "America/Sao_Paulo".into(),
+                rules: vec!["CPF".into()],
+                own_rules: 2,
             }),
             Reply::Cleared { removed: 9 },
             Reply::Copied {
@@ -1191,6 +1291,7 @@ mod tests {
                     title: "Refund".into(),
                     folder_id: 2,
                     folder_path: "Support".into(),
+                    folder: vec!["Support".into()],
                     description: String::new(),
                     lang: Some("sh".into()),
                     uses: 3,
@@ -1206,9 +1307,11 @@ mod tests {
                 content: "Hi {ask:Name}".into(),
                 description: String::new(),
                 folder_path: "Support".into(),
+                folder: vec!["Support".into()],
                 lang: None,
                 asks: vec!["Name".into()],
                 has_hidden_characters: false,
+                withheld: Vec::new(),
             }),
             Reply::Rendered(Rendered {
                 text: "Hi Ana".into(),
@@ -1221,6 +1324,7 @@ mod tests {
                     id: 4,
                     copied_at: "2026-12-08T10:00:00Z".into(),
                     source_app: Some("Terminal".into()),
+                    source_app_reason: None,
                     lang: None,
                     pinned: true,
                     pin_title: Some("Deploy".into()),
@@ -1230,11 +1334,13 @@ mod tests {
                 next_cursor: Some("h1".into()),
                 total: 3,
                 incomplete: true,
+                time_zone: "America/Sao_Paulo".into(),
             }),
             Reply::HistoryItem(HistoryBody {
                 id: 4,
                 copied_at: "2026-12-08T10:00:00Z".into(),
                 source_app: None,
+                source_app_reason: Some("unknown".into()),
                 lang: None,
                 pinned: false,
                 pin_title: None,
@@ -1242,6 +1348,7 @@ mod tests {
                 text: "kubectl a".into(),
                 truncated: true,
                 has_hidden_characters: false,
+                time_zone: "America/Sao_Paulo".into(),
             }),
             Reply::Exported(Exported {
                 json: "[]\n".into(),
@@ -1249,6 +1356,13 @@ mod tests {
                 folders: 1,
                 withheld: 1,
             }),
+            Reply::FileWindow(WindowAnswer {
+                saved: true,
+                snippets: 2,
+                folders: 1,
+                withheld: 0,
+            }),
+            Reply::FileWindow(WindowAnswer::cancelled()),
             Reply::ImportPlan(ImportReport {
                 applied: true,
                 in_file: 3,
@@ -1275,10 +1389,15 @@ mod tests {
                 total: 1,
             }),
             Reply::Deleted(Deleted { deleted: 2 }),
+            Reply::SnippetsDeleted(SnippetsDeleted {
+                snippets: 3,
+                folders: 1,
+            }),
             Reply::Saved(Saved {
                 id: 7,
                 folder_id: 2,
-                folder_path: "DevOps › K8s".into(),
+                folder_path: "DevOps/K8s".into(),
+                folder: vec!["DevOps".into(), "K8s".into()],
                 created_folders: 1,
             }),
             Reply::Approved { count: 1 },
@@ -1458,12 +1577,17 @@ mod tests {
                 Command::SnippetCreate(_)
                 | Command::SnippetUpdate(_)
                 | Command::SnippetFromHistory(_)
-                | Command::SnippetsImport(_) => Some(Scope::SnippetsWrite),
-                Command::SnippetsExport(_) | Command::CleanupPlan(_) => Some(Scope::SnippetsRead),
+                | Command::SnippetDelete(_)
+                | Command::SnippetsImport(_)
+                | Command::SnippetsImportAsk(_) => Some(Scope::SnippetsWrite),
+                Command::SnippetsExport(_)
+                | Command::SnippetsExportAsk(_)
+                | Command::CleanupPlan(_) => Some(Scope::SnippetsRead),
                 Command::HistoryDelete(_) | Command::HistoryPin(_) => Some(Scope::HistoryWrite),
                 Command::AiPair { .. }
                 | Command::AiPairStatus { .. }
                 | Command::AiGrants
+                | Command::AiFileMode(_)
                 | Command::TestApprove { .. }
                 | Command::TestConfirm { .. } => None,
                 _ => Some(Scope::Control),
@@ -1477,7 +1601,10 @@ mod tests {
                 // Naming a history item by its id needs `history:read`; a text does not.
                 Command::ClipboardCopy(p) => p.clip_id.map(|_| Scope::HistoryRead),
                 Command::QueueLoad(p) => (!p.ids.is_empty()).then_some(Scope::HistoryRead),
-                Command::SnippetsExport(_) | Command::SnippetsImport(_) => Some(Scope::Files),
+                Command::SnippetsExport(_)
+                | Command::SnippetsImport(_)
+                | Command::SnippetsExportAsk(_)
+                | Command::SnippetsImportAsk(_) => Some(Scope::Files),
                 _ => None,
             };
             assert_eq!(c.also_needs(), also, "{}", c.method());
@@ -1496,6 +1623,44 @@ mod tests {
         code_of(&format!(
             r#"{{"v":1,"id":1,"client":{{"name":"t"}},"method":"{method}","params":{params}}}"#
         ))
+    }
+
+    /// #358: the file window's commands carry no path either: the person picks the file in the
+    /// system's window, so a request that names one is not a request, and no answer holds one.
+    #[test]
+    fn the_file_window_requests_take_no_path() {
+        use ErrorCode::*;
+        let bad = (Some(1), BadRequest);
+        for params in [
+            r#"{"path":"/etc/passwd"}"#,
+            r#"{"folder":"A","path":"/tmp/x.json"}"#,
+        ] {
+            assert_eq!(params_error("snippets_export_ask", params), bad, "{params}");
+        }
+        for params in [
+            r#"{"dry_run":true,"path":"/x"}"#,
+            r#"{"path":"/x"}"#,
+            "{}",
+            r#"{"dry_run":1}"#,
+        ] {
+            assert_eq!(params_error("snippets_import_ask", params), bad, "{params}");
+        }
+        // The note about a tool's files says a reason, not a folder.
+        assert_eq!(
+            params_error(
+                "ai_file_mode",
+                r#"{"mode":"roots","refused":"too_broad","path":"/"}"#
+            ),
+            bad
+        );
+        let answer = serde_json::to_string(&Reply::FileWindow(WindowAnswer {
+            saved: true,
+            snippets: 1,
+            folders: 1,
+            withheld: 0,
+        }))
+        .unwrap_or_default();
+        assert!(!answer.contains("path"), "{answer}");
     }
 
     /// #319: the app never takes a path from an AI tool (the MCP process holds the roots and
@@ -1548,7 +1713,22 @@ mod tests {
         ] {
             assert_eq!(params_error("history_delete", params), bad, "{params}");
         }
+        // `snippet_delete` names ids or a folder, never both and never nothing.
+        let ids51 = format!("[{}]", vec!["1"; 51].join(","));
+        for params in [
+            r"{}",
+            r#"{"ids":[]}"#,
+            r#"{"folder":" "}"#,
+            r#"{"ids":["1"]}"#,
+            r#"{"ids":[1],"folder":"A"}"#,
+            r#"{"ids":[1],"all":true}"#,
+            &format!(r#"{{"ids":{ids51}}}"#),
+        ] {
+            assert_eq!(params_error("snippet_delete", params), bad, "{params}");
+        }
         for (method, params) in [
+            ("snippet_delete", r#"{"ids":[1,2]}"#),
+            ("snippet_delete", r#"{"folder":"A/B"}"#),
             ("snippets_export", r"{}"),
             ("snippets_export", r#"{"folder":"A/B"}"#),
             (

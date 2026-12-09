@@ -295,7 +295,9 @@ fn a_folder_that_is_not_there_is_made_up_to_two_levels_and_then_found() {
     let rig = Rig::new(&write_grants());
     let first = rig.saved(create("A", "a", Some("DevOps/K8s")));
     assert_eq!(first.created_folders, 2);
-    assert_eq!(first.folder_path, "DevOps › K8s");
+    // The path comes back in the form the tools take (#363), and as a list.
+    assert_eq!(first.folder_path, "DevOps/K8s");
+    assert_eq!(first.folder, ["DevOps", "K8s"]);
     {
         let s = rig.store.lock_or_recover();
         let devops = s.folders.iter().find(|f| f.name == "DevOps").unwrap();
@@ -315,7 +317,7 @@ fn a_folder_that_is_not_there_is_made_up_to_two_levels_and_then_found() {
     let sub = rig.saved(create("C", "c", Some("Support/Docs")));
     assert_eq!(
         (sub.created_folders, sub.folder_path.as_str()),
-        (1, "Support › Docs")
+        (1, "Support/Docs")
     );
     let by_arrow = rig.saved(create("D", "d", Some("Support › Mail")));
     assert_eq!((by_arrow.folder_id, by_arrow.created_folders), (20, 0));
@@ -395,6 +397,74 @@ fn the_value_of_a_saved_secret_is_never_kept_as_a_snippet() {
     }));
     assert_eq!(e.code, ErrorCode::Denied);
     assert_eq!(rig.snippet(101).unwrap().1.content, "made by the tool");
+}
+
+/// A tool that guesses at a saved secret through `snippet_update` and `snippet_create` (the
+/// refusal confirms a guess) is stopped after [`writes::SECRET_GUESSES`] such refusals: every
+/// snippet write of that tool is then refused with one generic sentence for the rest of the run,
+/// a harmless one too, and the window is told once, by the tool's name (adversarial review of
+/// 0.14.0). Another tool is not affected.
+#[test]
+fn a_tool_that_keeps_guessing_a_saved_secret_gets_no_more_snippet_writes() {
+    let rig = Rig::new(&write_grants());
+    rig.store
+        .lock_or_recover()
+        .add_secret("Door PIN", "4521")
+        .unwrap();
+    let mut confirmed = 0;
+    let mut stopped_at = None;
+    for (n, guess) in (4000..4600u32)
+        .chain(std::iter::repeat_n(4521, 10))
+        .enumerate()
+    {
+        // Updates for the search (creates have a rate of their own), then both for the hit.
+        let command = if guess != 4521 || n % 2 == 0 {
+            Command::SnippetUpdate(SnippetUpdate {
+                content: Some(guess.to_string()),
+                ..update(101)
+            })
+        } else {
+            create("pin", &guess.to_string(), None)
+        };
+        match rig.call(command).outcome {
+            Ok(_) => {}
+            Err(e) if e.message.contains("value of a secret") => confirmed += 1,
+            Err(e) => {
+                assert!(e.message.contains("not taking snippet changes"), "{e:?}");
+                assert!(
+                    !e.message.contains("4521") && !e.message.contains("secret"),
+                    "{e:?}"
+                );
+                stopped_at = Some(n);
+                break;
+            }
+        }
+    }
+    assert!(stopped_at.is_some(), "never stopped");
+    assert!(
+        confirmed <= writes::SECRET_GUESSES,
+        "{confirmed} guesses confirmed"
+    );
+    // From now on even a harmless write is refused, the same way.
+    let e = rig.error(create("hello", "hello there", None));
+    assert_eq!(e.code, ErrorCode::Denied);
+    assert!(
+        e.message.contains("not taking snippet changes"),
+        "{}",
+        e.message
+    );
+    // The person is told once, by name, never the value.
+    let told = rig.store.lock_or_recover().ai_confirm.take_stopped();
+    assert_eq!(told.len(), 1);
+    assert!(!told[0].contains("4521"));
+    assert!(
+        rig.store
+            .lock_or_recover()
+            .ai_confirm
+            .take_stopped()
+            .is_empty()
+    );
+    assert!(!rig.store.lock_or_recover().ai_confirm.writes_stopped("c2"));
 }
 
 #[test]
@@ -751,7 +821,7 @@ fn a_snippet_can_be_moved_to_a_folder_that_is_made_for_it() {
     }));
     assert_eq!(
         (saved.created_folders, saved.folder_path.as_str()),
-        (2, "Archive › 2026")
+        (2, "Archive/2026")
     );
     assert_eq!(rig.snippet(101).unwrap().0, "2026");
     // It left its old folder.
@@ -772,11 +842,12 @@ fn too_many_questions_at_once_are_busy_not_a_queue_without_end() {
     let rig = Rig::new(&write_grants());
     rig.store.lock_or_recover().ai_confirm.wait = Duration::from_secs(20);
     let mut waiting = Vec::new();
-    for n in 0..5 {
+    for n in 0..writes::MAX_WAITING {
         let store = Arc::clone(&rig.store);
         waiting.push(std::thread::spawn(move || {
             let draft = Draft {
                 client: format!("Tool {n}"),
+                client_id: format!("c{n}"),
                 title: "t".into(),
                 folder: String::new(),
                 lines: Vec::new(),
@@ -791,7 +862,7 @@ fn too_many_questions_at_once_are_busy_not_a_queue_without_end() {
             .lock_or_recover()
             .ai_confirm
             .first()
-            .is_some_and(|(_, n)| n == 5)
+            .is_some_and(|(_, n)| n == writes::MAX_WAITING)
         {
             break;
         }
@@ -891,7 +962,7 @@ fn a_snippet_from_the_history_takes_a_title_and_a_folder() {
     }));
     assert_eq!(
         (saved.created_folders, saved.folder_path.as_str()),
-        (2, "Rust › Examples")
+        (2, "Rust/Examples")
     );
     assert_eq!(rig.snippet(saved.id).unwrap().1.title, "Hello");
     // The shared rule is the history tools' own (#317): what `history_get` hands over, by the
@@ -928,8 +999,7 @@ fn a_snippet_from_the_history_follows_the_history_tools_rule() {
     rig.store
         .lock_or_recover()
         .settings
-        .ignore_patterns
-        .push("^fn main".into());
+        .add_dont_save_pattern("^fn main");
     let none = rig.error(from_history(9_999_999));
     // Failure messages name the item by its place, not by anything taken from its text.
     for (n, id) in [ids[0], key_inside].into_iter().enumerate() {
@@ -1099,4 +1169,494 @@ fn writes_name_their_scopes() {
         h.also_needs(),
         Some(clipcraft_bridge::protocol::Scope::HistoryRead)
     );
+}
+
+// ---- several questions from one tool at once, and trusting a tool for a while (#359)
+
+use writes::{TRUST_SECS, Verdict};
+
+fn draft_of(client_id: &str, kind: AskKind, title: &str) -> Draft {
+    Draft {
+        kind,
+        client: format!("Name of {client_id}"),
+        client_id: client_id.into(),
+        title: title.into(),
+        ..Draft::default()
+    }
+}
+
+/// A question put by a tool on its own thread, once it is in the queue (so the order is known).
+fn ask_in_thread(
+    store: &Arc<Mutex<Store>>,
+    draft: Draft,
+) -> std::thread::JoinHandle<Result<Option<u64>, ErrorBody>> {
+    let before = store.lock_or_recover().ai_confirm.waiting_for_tests();
+    let st = Arc::clone(store);
+    let h = std::thread::spawn(move || writes::ask_window(&st, draft, || {}).map(|a| a.batch));
+    for _ in 0..400 {
+        if store.lock_or_recover().ai_confirm.waiting_for_tests() > before {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    h
+}
+
+impl ConfirmQueue {
+    pub(super) fn waiting_for_tests(&self) -> usize {
+        self.first().map_or(0, |(_, n)| n)
+    }
+    fn ids_for_tests(&self) -> Vec<u64> {
+        self.group().iter().map(|c| c.id).collect()
+    }
+}
+
+fn long_wait(rig: &Rig) {
+    rig.store.lock_or_recover().ai_confirm.wait = Duration::from_secs(20);
+}
+
+#[test]
+fn questions_of_one_tool_form_one_list_and_never_take_another_tools() {
+    let rig = Rig::new(&write_grants());
+    long_wait(&rig);
+    let a1 = ask_in_thread(&rig.store, draft_of("c1", AskKind::Change, "one"));
+    let b = ask_in_thread(&rig.store, draft_of("c2", AskKind::Change, "other tool"));
+    let a2 = ask_in_thread(&rig.store, draft_of("c1", AskKind::Import, "two"));
+    let a3 = ask_in_thread(&rig.store, draft_of("c1", AskKind::Change, "three"));
+    let ids = {
+        let s = rig.store.lock_or_recover();
+        let g = s.ai_confirm.group();
+        assert_eq!(g.len(), 3, "the three of c1, in order");
+        assert!(g.iter().all(|c| c.draft.client_id == "c1"));
+        s.ai_confirm.ids_for_tests()
+    };
+    // Allow all: the other tool's question is not touched, even when its id is among the ids.
+    let mut every = ids.clone();
+    every.push(rig.store.lock_or_recover().ai_confirm.next_id_for_tests() - 2);
+    let n = rig
+        .store
+        .lock_or_recover()
+        .ai_confirm
+        .answer_group(&every, true);
+    assert_eq!(n, 3);
+    let batches: Vec<Option<u64>> = [a1, a2, a3]
+        .into_iter()
+        .map(|h| h.join().unwrap().unwrap())
+        .collect();
+    // One list: one batch for the three, which is what makes one Undo step.
+    assert!(batches[0].is_some() && batches.iter().all(|b| *b == batches[0]));
+    assert_eq!(
+        rig.store.lock_or_recover().ai_confirm.waiting_for_tests(),
+        1
+    );
+    rig.store.lock_or_recover().ai_confirm.answer_all(false);
+    assert!(b.join().unwrap().is_err());
+}
+
+impl ConfirmQueue {
+    fn next_id_for_tests(&self) -> u64 {
+        self.next + 1
+    }
+}
+
+#[test]
+fn deny_all_refuses_every_row_with_the_same_words_as_one_no() {
+    let rig = Rig::new(&write_grants());
+    long_wait(&rig);
+    let hs: Vec<_> = ["a", "b", "c"]
+        .into_iter()
+        .map(|t| ask_in_thread(&rig.store, draft_of("c1", AskKind::Change, t)))
+        .collect();
+    let ids = rig.store.lock_or_recover().ai_confirm.ids_for_tests();
+    assert_eq!(
+        rig.store
+            .lock_or_recover()
+            .ai_confirm
+            .answer_group(&ids, false),
+        3
+    );
+    for h in hs {
+        let e = h.join().unwrap().unwrap_err();
+        assert_eq!(e.code, ErrorCode::Denied);
+        assert!(e.message.contains("said no"), "{}", e.message);
+    }
+    assert!(rig.store.lock_or_recover().ai_confirm.first().is_none());
+}
+
+#[test]
+fn rows_can_be_answered_one_by_one_and_what_is_allowed_still_shares_one_list() {
+    let rig = Rig::new(&write_grants());
+    long_wait(&rig);
+    let hs: Vec<_> = ["a", "b", "c", "d"]
+        .into_iter()
+        .map(|t| ask_in_thread(&rig.store, draft_of("c1", AskKind::Change, t)))
+        .collect();
+    let ids = rig.store.lock_or_recover().ai_confirm.ids_for_tests();
+    {
+        let mut s = rig.store.lock_or_recover();
+        assert_eq!(s.ai_confirm.answer_group(&ids[0..1], true), 1);
+        assert_eq!(s.ai_confirm.answer_group(&ids[1..2], false), 1);
+        assert_eq!(s.ai_confirm.answer_group(&ids[2..3], true), 1);
+        // The last one is denied by Deny all: only what waits is answered.
+        assert_eq!(s.ai_confirm.answer_group(&ids, false), 1);
+        assert_eq!(
+            s.ai_confirm.answer_group(&ids, true),
+            0,
+            "nothing waits any more"
+        );
+    }
+    let r: Vec<_> = hs.into_iter().map(|h| h.join().unwrap()).collect();
+    assert!(r[1].is_err() && r[3].is_err());
+    let (first, third) = (r[0].clone().unwrap(), r[2].clone().unwrap());
+    assert!(first.is_some() && first == third, "{first:?} {third:?}");
+}
+
+#[test]
+fn a_deletion_is_never_part_of_a_list() {
+    let rig = Rig::new(&write_grants());
+    long_wait(&rig);
+    let d = ask_in_thread(&rig.store, draft_of("c1", AskKind::Delete, "items"));
+    let c = ask_in_thread(&rig.store, draft_of("c1", AskKind::Change, "a change"));
+    {
+        let s = rig.store.lock_or_recover();
+        assert_eq!(s.ai_confirm.group().len(), 1, "the deletion is asked alone");
+    }
+    let ids = rig.store.lock_or_recover().ai_confirm.ids_for_tests();
+    rig.store
+        .lock_or_recover()
+        .ai_confirm
+        .answer_group(&ids, true);
+    // answer_group did not answer a deletion: it still waits.
+    assert_eq!(
+        rig.store.lock_or_recover().ai_confirm.waiting_for_tests(),
+        2
+    );
+    rig.store.lock_or_recover().ai_confirm.answer_all(false);
+    assert!(d.join().unwrap().is_err() && c.join().unwrap().is_err());
+}
+
+#[test]
+fn a_whole_list_can_wait_and_runs_out_together() {
+    let rig = Rig::new(&write_grants());
+    // Long enough that every question is still waiting once the last one is queued, even on a
+    // slow CI runner (at 400 ms the first ones ran out while the rest were being queued).
+    rig.store.lock_or_recover().ai_confirm.wait = Duration::from_secs(5);
+    let hs: Vec<_> = (0..writes::MAX_WAITING_PER_TOOL)
+        .map(|n| {
+            ask_in_thread(
+                &rig.store,
+                draft_of("c1", AskKind::Change, &format!("s{n}")),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rig.store.lock_or_recover().ai_confirm.group().len(),
+        writes::MAX_WAITING_PER_TOOL
+    );
+    // One more is busy; the list is not a queue without end.
+    let e =
+        writes::ask_window(&rig.store, draft_of("c1", AskKind::Change, "more"), || {}).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Busy);
+    // One tool cannot take every place: another tool is still asked (and then denied here).
+    let other = ask_in_thread(&rig.store, draft_of("c2", AskKind::Change, "other"));
+    assert_eq!(
+        rig.store.lock_or_recover().ai_confirm.waiting_for_tests(),
+        writes::MAX_WAITING_PER_TOOL + 1
+    );
+    let other_id = rig.store.lock_or_recover().ai_confirm.next;
+    rig.store
+        .lock_or_recover()
+        .ai_confirm
+        .answer(other_id, false);
+    assert!(other.join().unwrap().is_err());
+    // Nobody answers: each is a no on its own, and nothing is left waiting.
+    for h in hs {
+        let e = h.join().unwrap().unwrap_err();
+        assert!(e.message.contains("did not answer"), "{}", e.message);
+    }
+    assert!(rig.store.lock_or_recover().ai_confirm.first().is_none());
+}
+
+#[test]
+fn one_undo_takes_back_everything_a_list_allowed() {
+    let rig = Rig::new(&write_grants());
+    let who = Who {
+        id: "c2".into(),
+        name: "Tool 2".into(),
+        paired_at: 0,
+    };
+    let originals: Vec<_> = [100, 101, 102]
+        .iter()
+        .map(|id| rig.snippet(*id).unwrap())
+        .collect();
+    let mut total: Option<AiChange> = None;
+    for id in [100, 101, 102] {
+        let cmd = Command::SnippetUpdate(SnippetUpdate {
+            title: Some(format!("moved {id}")),
+            folder: Some("Python/io".into()),
+            ..update(id)
+        });
+        let (_, change) = apply_write(&rig.store, &who, &cmd, true).unwrap();
+        let change = change.unwrap();
+        total = Some(match total {
+            Some(t) => t.then(change),
+            None => change,
+        });
+    }
+    let total = total.unwrap();
+    assert_eq!(total.count(), 3);
+    let named = |s: &Store| s.folders.iter().filter(|f| !f.loose).count();
+    {
+        let mut s = rig.store.lock_or_recover();
+        assert!(named(&s) >= 5, "Python and io were made");
+        assert!(s.undo_ai_change(total));
+        assert_eq!(named(&s), 3, "the folders made for them went too");
+    }
+    for (id, (folder, sn)) in [100, 101, 102].iter().zip(originals) {
+        let (now_in, now) = rig.snippet(*id).unwrap();
+        assert_eq!((now_in, now.title), (folder, sn.title));
+    }
+}
+
+#[test]
+fn trust_covers_changes_but_never_an_import_or_a_deletion() {
+    let rig = Rig::new(&write_grants());
+    long_wait(&rig);
+    let now = now_secs();
+    rig.store.lock_or_recover().ai_confirm.trust("c1", now);
+    // A change asked of a trusted tool: through, with no question and no waiting.
+    let r = writes::ask_window(&rig.store, draft_of("c1", AskKind::Change, "x"), || {}).unwrap();
+    assert!(r.trusted && r.batch.is_some(), "{r:?}");
+    assert!(rig.store.lock_or_recover().ai_confirm.first().is_none());
+    // Another tool is asked. An import and a deletion are asked even of the trusted tool.
+    let other = ask_in_thread(&rig.store, draft_of("c2", AskKind::Change, "x"));
+    let import = ask_in_thread(&rig.store, draft_of("c1", AskKind::Import, "file"));
+    let del = ask_in_thread(&rig.store, draft_of("c1", AskKind::Delete, "items"));
+    assert_eq!(
+        rig.store.lock_or_recover().ai_confirm.waiting_for_tests(),
+        3
+    );
+    rig.store.lock_or_recover().ai_confirm.answer_all(false);
+    assert!(other.join().unwrap().is_err() && del.join().unwrap().is_err());
+    assert!(import.join().unwrap().is_err());
+}
+
+/// A snippet whose text a rule keeps from AI tools is asked about every time (spec §8): the
+/// trust a tool was given for a while does not cover a change to it, not even one that changes
+/// nothing (adversarial review of 0.14.0). Another snippet of the person's is still covered.
+#[test]
+fn trust_never_covers_a_change_to_a_snippet_a_rule_withholds() {
+    use clipcraft_model::rules::{RuleAction, RuleEntry, SensitiveRule};
+    let rig = Rig::new(&write_grants());
+    long_wait(&rig);
+    {
+        let mut s = rig.store.lock_or_recover();
+        s.settings.sensitive_rules.0 = vec![RuleEntry::Rule(SensitiveRule::catalog(
+            "cpf",
+            RuleAction::AiOnly,
+        ))];
+        s.folders[0].snippets[0].content = "CPF 529.982.247-25".into();
+        s.ai_confirm.trust("c1", now_secs());
+    }
+    let creds = creds("c1", TOKEN);
+    let caller = clipcraft_bridge::auth::Caller {
+        client: &clipcraft_bridge::protocol::ClientInfo::new("t", None),
+        credentials: Some(&creds),
+        transport: clipcraft_bridge::auth::Transport::LocalSocket,
+    };
+    // The same text it has: nothing would change, and the person is still asked.
+    let same = Command::SnippetUpdate(SnippetUpdate {
+        content: Some("CPF 529.982.247-25".into()),
+        ..update(100)
+    });
+    let draft = writes::prepare(&rig.store, &caller, &same)
+        .unwrap()
+        .expect("asked");
+    assert!(draft.always_ask);
+    let asked = ask_in_thread(&rig.store, draft);
+    assert_eq!(
+        rig.store.lock_or_recover().ai_confirm.waiting_for_tests(),
+        1,
+        "trust skipped the question"
+    );
+    rig.store.lock_or_recover().ai_confirm.answer_all(false);
+    assert!(asked.join().unwrap().is_err());
+    // A snippet no rule withholds: the trust covers it, as before.
+    rig.store.lock_or_recover().folders[0].snippets[0].content = "plain words".into();
+    let change = Command::SnippetUpdate(SnippetUpdate {
+        title: Some("Renamed".into()),
+        ..update(100)
+    });
+    let draft = writes::prepare(&rig.store, &caller, &change)
+        .unwrap()
+        .expect("asked");
+    assert!(!draft.always_ask);
+    let r = writes::ask_window(&rig.store, draft, || {}).unwrap();
+    assert!(r.trusted, "{r:?}");
+}
+
+#[test]
+fn trust_runs_out_and_can_be_revoked() {
+    let rig = Rig::new(&write_grants());
+    let mut s = rig.store.lock_or_recover();
+    let now = 5_000_000_000;
+    s.ai_confirm.trust("c1", now);
+    assert_eq!(s.ai_confirm.trust_left("c1", now), Some(TRUST_SECS));
+    assert_eq!(
+        s.ai_confirm.trust_until("c1", now + 100),
+        Some(now + TRUST_SECS)
+    );
+    assert!(
+        s.ai_confirm
+            .trust_left("c1", now + TRUST_SECS - 1)
+            .is_some()
+    );
+    // Over at its end, and for good (a later look at the clock does not bring it back).
+    assert_eq!(s.ai_confirm.trust_left("c1", now + TRUST_SECS), None);
+    assert_eq!(s.ai_confirm.trust_left("c1", now + TRUST_SECS + 1), None);
+    // A clock set back does not stretch it past what was given.
+    assert_eq!(s.ai_confirm.trust_left("c1", now - 10_000), None);
+    // Revoked at once; revoking what is not there says so; another tool is its own.
+    s.ai_confirm.trust("c1", now);
+    s.ai_confirm.trust("c2", now);
+    assert!(s.ai_confirm.revoke("c1") && !s.ai_confirm.revoke("c1"));
+    assert_eq!(s.ai_confirm.trust_left("c1", now), None);
+    assert!(s.ai_confirm.trust_left("c2", now).is_some());
+    s.ai_confirm.revoke_all();
+    assert_eq!(s.ai_confirm.trust_left("c2", now), None);
+}
+
+#[test]
+fn trust_ends_with_the_pairing_the_switch_and_a_practice_tour() {
+    let rig = Rig::new(&write_grants());
+    let now = now_secs();
+    let mut s = rig.store.lock_or_recover();
+    s.ai_confirm.trust("c1", now);
+    assert!(s.trusted_for("c1", now).is_some());
+    assert_eq!(s.trusted_for("", now), None);
+    // Switched off, then on again: nothing is trusted that was not.
+    s.settings.ai_tools.enabled = false;
+    assert_eq!(s.trusted_for("c1", now), None);
+    s.settings.ai_tools.enabled = true;
+    assert!(s.trusted_for("c1", now).is_some());
+    // Unpaired: gone, and it does not come back for an id that is not paired.
+    s.settings.ai_tools.remove_client("c1");
+    assert_eq!(s.trusted_for("c1", now), None);
+}
+
+#[test]
+fn a_trusted_tool_is_still_asked_by_a_headless_run_and_while_a_tour_runs() {
+    let rig = Rig::new(&write_grants());
+    rig.store
+        .lock_or_recover()
+        .ai_confirm
+        .trust("c1", now_secs());
+    // Headless (and the tests of the question itself) ask through `ask_person`: no trust there,
+    // and nothing in a headless run offers it.
+    let asked = rig.person_answers(false);
+    let e = rig.error(Command::SnippetUpdate(SnippetUpdate {
+        content: Some("changed".into()),
+        ..update(100)
+    }));
+    assert_eq!(e.code, ErrorCode::Denied);
+    assert!(e.message.contains("said no"), "{}", e.message);
+    assert_eq!(asked.join().unwrap(), 1, "the question was put");
+    // With a practice tour running the window asks as before (writes wait: `busy`).
+    rig.store.lock_or_recover().ai_confirm.held = true;
+    long_wait(&rig);
+    let h = ask_in_thread(&rig.store, draft_of("c1", AskKind::Change, "x"));
+    assert_eq!(
+        rig.store.lock_or_recover().ai_confirm.waiting_for_tests(),
+        1
+    );
+    rig.store.lock_or_recover().ai_confirm.answer_all(false);
+    assert!(h.join().unwrap().is_err());
+}
+
+/// The owner's worry (#359 review): ticking the box while a list is on screen must not let that
+/// tool's other waiting questions through without the person answering them. Trust covers only
+/// what the tool asks after it was given.
+#[test]
+fn trust_given_while_questions_wait_covers_only_what_the_tool_asks_afterwards() {
+    let rig = Rig::new(&write_grants());
+    long_wait(&rig);
+    let a = ask_in_thread(&rig.store, draft_of("c1", AskKind::Change, "a"));
+    let b = ask_in_thread(&rig.store, draft_of("c1", AskKind::Import, "b"));
+    let c = ask_in_thread(&rig.store, draft_of("c1", AskKind::Change, "c"));
+    let ids = rig.store.lock_or_recover().ai_confirm.ids_for_tests();
+    {
+        // The person ticks the box and allows only the first row.
+        let mut s = rig.store.lock_or_recover();
+        s.ai_confirm.trust("c1", now_secs());
+        assert_eq!(s.ai_confirm.answer_group(&ids[0..1], true), 1);
+    }
+    assert!(a.join().unwrap().is_ok());
+    // The rows they did not answer still wait, and still form the list.
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(
+        rig.store.lock_or_recover().ai_confirm.ids_for_tests(),
+        ids[1..].to_vec(),
+        "the other rows are still the person's to answer"
+    );
+    // What the tool asks from now on goes through without a question.
+    let later =
+        writes::ask_window(&rig.store, draft_of("c1", AskKind::Change, "d"), || {}).unwrap();
+    assert!(later.trusted);
+    assert_eq!(
+        rig.store.lock_or_recover().ai_confirm.waiting_for_tests(),
+        2
+    );
+    // The person denies the rest: denied, trust or not.
+    rig.store
+        .lock_or_recover()
+        .ai_confirm
+        .answer_group(&ids[1..], false);
+    assert!(b.join().unwrap().is_err() && c.join().unwrap().is_err());
+}
+
+#[test]
+fn a_trusted_change_still_writes_a_log_row_and_offers_undo() {
+    let rig = Rig::new(&write_grants());
+    rig.store
+        .lock_or_recover()
+        .ai_confirm
+        .trust("c1", now_secs());
+    let who = Who {
+        id: "c1".into(),
+        name: "Tool 1".into(),
+        paired_at: 0,
+    };
+    // What the window does for a trusted tool: no question, then the change with its Undo.
+    let cmd = Command::SnippetUpdate(SnippetUpdate {
+        content: Some("changed".into()),
+        ..update(100)
+    });
+    let asked = writes::ask_window(
+        &rig.store,
+        draft_of("c1", AskKind::Change, "Person's own"),
+        || {},
+    )
+    .unwrap();
+    assert!(asked.trusted);
+    let (_, change) = apply_write(&rig.store, &who, &cmd, true).unwrap();
+    assert!(change.is_some(), "Undo is offered");
+    assert_eq!(rig.snippet(100).unwrap().1.content, "changed");
+    // The activity log is written around the call (`Logged`), trusted or not.
+    let rows_before = rig.log().len();
+    let asked = rig.person_answers(true);
+    rig.saved(Command::SnippetUpdate(SnippetUpdate {
+        content: Some("again".into()),
+        ..update(100)
+    }));
+    asked.join().unwrap();
+    assert_eq!(rig.log().len(), rows_before + 1);
+}
+
+#[test]
+fn the_trust_the_dialog_offers_is_ten_minutes() {
+    // The checkbox says "10 minutes" (ai_confirm_ui.rs) and the locales translate that text.
+    assert_eq!(TRUST_SECS, 10 * 60);
+    let ui = include_str!("../ai_confirm_ui.rs");
+    assert!(ui.contains("for 10 minutes"));
+    let _ = Verdict::No;
 }

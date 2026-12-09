@@ -306,7 +306,7 @@ fn mixed(rig: &Rig) -> Vec<(&'static str, u64)> {
         },
         1_011,
     );
-    let mut excluded = text_clip(12, "needle from an app now in Exclude apps");
+    let mut excluded = text_clip(12, "needle from an app now in Exclusions");
     excluded.source = Some(app("Bank App", "com.bank.app"));
     // A long text: the detector gives up past 4096 bytes, so a key deep inside is found by
     // windows, and a start that reads as a key is found on its own.
@@ -528,6 +528,47 @@ fn a_copy_from_an_excluded_app_never_exists_to_be_read() {
     let p = rig.page(search(Some("needle")));
     assert_eq!(p.total, 1);
     assert_eq!(p.items[0].source_app.as_deref(), Some("Terminal"));
+}
+
+#[test]
+fn an_item_without_a_known_app_says_why_and_the_zone_comes_with_the_page() {
+    let rig = Rig::new(&history_read());
+    let mut named = text_clip(1, "from a named app");
+    named.source = Some(app("Terminal", "com.apple.Terminal"));
+    let mut unnamed = text_clip(2, "from an app the system gave no name");
+    unnamed.source = Some(app("  ", "x.y"));
+    let unseen = text_clip(3, "copied where no app was seen");
+    rig.clips(vec![named, unnamed, unseen]);
+    let p = rig.page(search(None));
+    let by_id = |id: u64| p.items.iter().find(|i| i.id == id).unwrap();
+    assert_eq!(
+        (
+            by_id(1).source_app.as_deref(),
+            by_id(1).source_app_reason.as_deref()
+        ),
+        (Some("Terminal"), None)
+    );
+    assert_eq!(
+        (
+            by_id(2).source_app.as_deref(),
+            by_id(2).source_app_reason.as_deref()
+        ),
+        (None, Some("unnamed"))
+    );
+    assert_eq!(
+        (
+            by_id(3).source_app.as_deref(),
+            by_id(3).source_app_reason.as_deref()
+        ),
+        (None, Some("unknown"))
+    );
+    // The zone is the one `since` and `until` dates are read in, and each time stays UTC.
+    assert!(!p.time_zone.is_empty());
+    assert_eq!(p.time_zone, clipcraft_model::dates::local_zone_name());
+    assert!(by_id(3).copied_at.ends_with('Z'));
+    let body = rig.get(3, 100).unwrap();
+    assert_eq!(body.source_app_reason.as_deref(), Some("unknown"));
+    assert_eq!(body.time_zone, p.time_zone);
 }
 
 #[test]
@@ -864,7 +905,10 @@ fn an_ignore_pattern_added_after_the_copy_withholds_it() {
         text_clip(2, "plain words"),
     ]);
     assert_eq!(rig.page(search(None)).total, 2);
-    rig.store.lock_or_recover().settings.ignore_patterns = vec![r"\bACME-\d+".into()];
+    rig.store
+        .lock_or_recover()
+        .settings
+        .add_dont_save_pattern(r"\bACME-\d+");
     let p = rig.page(search(None));
     assert_eq!((ids(&p), p.total), (vec![2], 1));
     assert_eq!(rig.get(1, 100).unwrap_err().code, ErrorCode::NotFound);

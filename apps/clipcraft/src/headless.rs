@@ -49,7 +49,7 @@ impl Executor for HeadlessExecutor {
             Command::Pause => Ok(ops::set_paused(&self.store, true)),
             Command::Resume => Ok(ops::set_paused(&self.store, false)),
             Command::SkipNext => Ok(ops::skip_next(&self.store)),
-            Command::Status => Ok(ops::status(&self.store)),
+            Command::Status => Ok(ops::status(&self.store, caller.credentials.is_some())),
             Command::Show => Ok(Reply::Done),
             Command::Clear { keep_pinned } => ops::clear(&self.store, keep_pinned),
             Command::Copy {
@@ -76,8 +76,12 @@ impl Executor for HeadlessExecutor {
             | Command::SnippetCreate(_)
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_)
+            | Command::SnippetDelete(_)
             | Command::SnippetsExport(_)
             | Command::SnippetsImport(_)
+            | Command::SnippetsExportAsk(_)
+            | Command::SnippetsImportAsk(_)
+            | Command::AiFileMode(_)
             | Command::CleanupPlan(_)
             | Command::HistoryDelete(_)
             | Command::ClipboardCopy(_)

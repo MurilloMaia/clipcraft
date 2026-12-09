@@ -34,6 +34,10 @@ const KEEP: &[&str] = &[
     "SNIPPETS",
     "secrets",
     "snippets",
+    // Names of identifiers, the same in every language (#360)
+    "CPF",
+    "CNPJ",
+    "IBAN",
     // Key names
     "esc",
     "Esc",
@@ -362,31 +366,63 @@ fn has_letters(s: &str) -> bool {
     })
 }
 
+/// The `.rs` files in `dir` and in the module folders below it (`tour_catalogue/`), but not
+/// the test modules (`tests.rs`, `*_tests.rs`, `tests/`): the file that declares them blanks
+/// them with `#[cfg(test)]`, so reading them here would check test text.
+fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        if path.is_dir() {
+            if name != "tests" && name != "testdata" {
+                rust_files(&path, out);
+            }
+        } else if path.extension().is_some_and(|e| e == "rs")
+            && name != "tests.rs"
+            && !name.ends_with("_tests.rs")
+        {
+            out.push(path);
+        }
+    }
+}
+
+/// `rust_files(dir)`, sorted, each named by its path below `dir`, so a file in a module folder
+/// reads `tour_catalogue/keeping.rs`, not a `keeping.rs` that isn't there.
+pub(crate) fn sources_below(dir: &std::path::Path) -> Vec<(String, std::path::PathBuf)> {
+    let mut found = Vec::new();
+    rust_files(dir, &mut found);
+    let mut files: Vec<_> = found
+        .into_iter()
+        .map(|path| {
+            let name = path.strip_prefix(dir).unwrap_or(&path);
+            (name.to_string_lossy().replace('\\', "/"), path)
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+/// The app's own source files (`src/` and its module folders, such as `settings_ui/` and
+/// `tour_catalogue/`) without the test modules, named by their path below `src/`. Every scan of
+/// the app's source (this check, practice mode's guard list, the hook check, the tours' anchors
+/// and events) reads this list, so a module split into a folder stays covered.
+pub(crate) fn app_files() -> Vec<(String, std::path::PathBuf)> {
+    sources_below(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"))
+}
+
 /// The source files the checks read, as (file name, code with comments and tests blanked):
 /// every file but this check. The `clipcraft-i18n` crate is read too, because its
 /// language names (`t("Match system")`) are interface text. The crates the app uses
 /// (`crates/*/src`) are read as well: their labels are the keys the app looks up.
 fn every_source() -> Vec<(String, String)> {
     let app = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut dirs = vec![app.join("src")];
+    let mut files = app_files();
     for entry in std::fs::read_dir(app.join("../../crates")).unwrap() {
-        dirs.push(entry.unwrap().path().join("src"));
+        files.extend(sources_below(&entry.unwrap().path().join("src")));
     }
-    let mut files: Vec<_> = dirs
-        .iter()
-        .flat_map(|dir| std::fs::read_dir(dir).unwrap())
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == "rs"))
-        .collect();
     files.sort();
     files
         .into_iter()
-        .map(|path| {
-            (
-                path.file_name().unwrap().to_string_lossy().to_string(),
-                path,
-            )
-        })
         .filter(|(name, _)| name != "i18n_check.rs")
         .map(|(name, path)| (name, code_only(&std::fs::read_to_string(&path).unwrap())))
         .collect()

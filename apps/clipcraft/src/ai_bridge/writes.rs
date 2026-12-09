@@ -1,5 +1,6 @@
 //! What an AI tool may write (#316, docs/dev/mcp.md decision 8): `snippet_create`,
-//! `snippet_update` and `snippet_from_history`.
+//! `snippet_update` and `snippet_from_history`. `snippet_delete` (#362) is in `deletes.rs`; it
+//! shares this module's question, queue and Undo.
 //!
 //! * **Marked.** A snippet a tool makes carries `origin` (`clipcraft_model::Origin`: the kind
 //!   `ai`, the tool's name and id, the time). The snippets list and the editor show "Made by AI".
@@ -22,7 +23,10 @@
 //!   (`history::shareable`, the rule of #317's `history_get`).
 //! * **The answer** is ids and a folder path; the activity log keeps ids too, never text.
 
-use super::{TITLE_CHARS, clean, has_hidden, is_hidden, not_found, offered};
+use super::{
+    TITLE_CHARS, clean, folder_ref, has_hidden, is_hidden, not_found, offered, path_is_ambiguous,
+    pick_folder,
+};
 use crate::store::{Store, now_secs};
 use crate::sync::LockExt;
 use clipcraft_bridge::auth::Caller;
@@ -30,7 +34,9 @@ use clipcraft_bridge::protocol::{Command, ErrorBody, ErrorCode, Reply};
 use clipcraft_bridge::write::{
     LANG_PLAIN, MAX_CONTENT_CHARS, Saved, SnippetCreate, SnippetFromHistory, SnippetUpdate,
 };
+use clipcraft_model::ai_tools::Grant;
 use clipcraft_model::{Folder, Lang, Origin, Snippet};
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
@@ -38,8 +44,16 @@ use std::time::{Duration, Instant};
 /// How long the person has to answer "may this tool change your snippet?"; after it the answer
 /// is no. Shorter than what the CLI waits for a reply (`connect::ASKING_WAIT_SECS`, 45 s).
 pub(crate) const CONFIRM_WAIT: Duration = Duration::from_secs(30);
-/// How many questions wait at once; the next change is refused as busy.
-const MAX_WAITING: usize = 5;
+/// How many questions wait at once; the next change is refused as busy. A tool that sends its
+/// calls in parallel (each is a connection of its own, `control::MAX_CONNECTIONS`) can fill one
+/// list for the person to answer together (#359); it was 5 when every question had a dialog.
+pub(crate) const MAX_WAITING: usize = 30;
+/// How many of those one tool may fill, so another tool (and the person's own commands, which
+/// share `control::MAX_CONNECTIONS`) still gets through while one tool sends a long list.
+pub(crate) const MAX_WAITING_PER_TOOL: usize = 24;
+/// How long "allow this tool's changes for a while" lasts (#359), in seconds. The dialog's
+/// checkbox says "10 minutes"; a test keeps the two together.
+pub(crate) const TRUST_SECS: u64 = 600;
 /// A tool may make at most this many snippets in [`NEW_WINDOW_SECS`].
 pub(crate) const MAX_NEW: usize = 30;
 pub(crate) const NEW_WINDOW_SECS: u64 = 600;
@@ -67,14 +81,14 @@ pub(crate) struct Who {
 impl Who {
     /// Did this tool make `sn`? By the id ClipCraft gave it, never its name, and not before it
     /// was paired.
-    fn made(&self, sn: &Snippet) -> bool {
+    pub(super) fn made(&self, sn: &Snippet) -> bool {
         sn.origin.as_ref().is_some_and(|o| {
             o.is_ai() && !self.id.is_empty() && o.client_id == self.id && o.at >= self.paired_at
         })
     }
 
     /// May it read snippets (`snippets:read`)? A tool without it only sees the snippets it made.
-    fn reads_snippets(&self, s: &Store) -> bool {
+    pub(super) fn reads_snippets(&self, s: &Store) -> bool {
         s.settings
             .ai_tools
             .decide(
@@ -143,6 +157,36 @@ pub(crate) enum AskKind {
     Import,
     /// A tool deletes history items (#319): `facts` list them.
     Delete,
+    /// A tool deletes snippets, or a folder with what is in it (#362): `facts` list them and
+    /// `deletes` counts them. Asked every time, whoever made the snippet.
+    DeleteSnippets,
+}
+
+impl AskKind {
+    /// May a question of this kind be answered together with others of the same tool, as one
+    /// list (#359)? Snippet changes and imports, and, in a list of their own, snippet deletions
+    /// (#362). A history deletion is always asked about by itself.
+    pub(crate) fn joins_batch(self) -> bool {
+        matches!(
+            self,
+            AskKind::Change | AskKind::Import | AskKind::DeleteSnippets
+        )
+    }
+
+    /// Which list a question joins: changes and imports are one, deletions another, so an
+    /// "Allow all" of changes can never allow a deletion (#362).
+    fn batch_class(self) -> u8 {
+        u8::from(self == AskKind::DeleteSnippets)
+    }
+
+    /// May the person's "allow this tool's changes for a while" cover it (#359)? Snippet
+    /// changes only: an import, `history_delete` and `snippet_delete` are always asked
+    /// (docs/dev/mcp.md decision 8). An import is not covered because what it adds is a whole
+    /// file the tool wrote, and whether the person is asked must not depend on what is in it
+    /// (a file holding a saved secret's value would otherwise be the one that asks: an oracle).
+    pub(crate) fn trustable(self) -> bool {
+        matches!(self, AskKind::Change)
+    }
 }
 
 /// One thing a question states, as plain text (a count, or an item to delete).
@@ -160,10 +204,19 @@ pub(crate) struct Fact {
 pub(crate) struct Draft {
     pub(crate) kind: AskKind,
     pub(crate) client: String,
+    /// The id ClipCraft gave the tool (`c1`): what a list and the trust are kept by, never the
+    /// name (two tools may share one).
+    pub(crate) client_id: String,
     pub(crate) title: String,
     pub(crate) folder: String,
     pub(crate) lines: Vec<ChangeLine>,
     pub(crate) facts: Vec<Fact>,
+    /// For a snippet deletion: how many snippets and folders go (the list's row says it).
+    pub(crate) deletes: Option<(usize, usize)>,
+    /// The person is asked every time (a snippet whose text a rule keeps from AI tools, #360):
+    /// "allow this tool's changes for a while" never covers it (spec §8; adversarial review of
+    /// 0.14.0), or a change that changes nothing would go through silently and confirm a guess.
+    pub(crate) always_ask: bool,
 }
 
 /// A question that waits for the person.
@@ -174,19 +227,59 @@ pub(crate) struct Confirm {
     pub(crate) until: Instant,
     /// The window has been brought forward for it.
     announced: bool,
-    answer: Sender<bool>,
+    answer: Sender<Verdict>,
+}
+
+/// What the person said to one question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Verdict {
+    No,
+    /// Yes. `batch`: the list it was answered in, so the changes of one "Allow all" are one
+    /// Undo step on the window's side (#359).
+    Yes {
+        batch: Option<u64>,
+    },
 }
 
 /// The questions waiting, oldest first. The tool's connection waits on the other end of each.
 pub(crate) struct ConfirmQueue {
-    next: u64,
+    pub(super) next: u64,
     waiting: Vec<Confirm>,
     /// How long a question waits for the person ([`CONFIRM_WAIT`]; the tests shorten it).
     pub(crate) wait: Duration,
     /// A practice tour runs (`practice.rs` sets it on the real store): writes are refused as busy
     /// and nothing is asked.
     pub(crate) held: bool,
+    next_batch: u64,
+    /// The list being answered (the tool's id and the batch its allowed rows share), while the
+    /// tool still has questions waiting.
+    open_batch: Option<(String, u64)>,
+    /// The tools whose changes are allowed for a while (#359), by the tool's id: a time-limited
+    /// [`Grant`] like the ones in Settings → AI tools, but only in memory, so it ends when the
+    /// app quits, and never in a `--headless` run (nothing there offers it or reads it). With it,
+    /// the batch the trusted changes share, so they are one Undo step while the toast is open.
+    /// It covers only questions put after it was given: what already waits stays on screen.
+    trusted: Vec<(String, Grant, u64)>,
+    /// How many times each tool (by id) was told in this run that the text it sent is a saved
+    /// secret's value; at [`SECRET_GUESSES`] its snippet writes stop for the run.
+    secret_refusals: HashMap<String, u32>,
+    /// The tools whose snippet writes just stopped, by name, for the window to say (once).
+    stopped: Vec<String>,
 }
+
+/// After this many "that text is a saved secret's value" answers to one tool, ClipCraft takes no
+/// more snippet writes from it until it quits (adversarial review of 0.14.0): such an answer
+/// confirms a guess at a secret, so a tool cannot keep guessing, and the person is told.
+pub(crate) const SECRET_GUESSES: u32 = 3;
+
+/// What a tool's snippet write gets once its writes stopped: the same for every request, so it
+/// says nothing about what the request held.
+pub(crate) const WRITES_STOPPED: &str =
+    "ClipCraft is not taking snippet changes from this tool until it is restarted. Ask the person.";
+
+/// What a tool is told when the text it sent is a saved secret's value.
+const SECRET_VALUE: &str =
+    "That text is the value of a secret saved in ClipCraft, which is never kept as a snippet.";
 
 impl Default for ConfirmQueue {
     fn default() -> Self {
@@ -195,14 +288,48 @@ impl Default for ConfirmQueue {
             waiting: Vec::new(),
             wait: CONFIRM_WAIT,
             held: false,
+            next_batch: 0,
+            open_batch: None,
+            trusted: Vec::new(),
+            secret_refusals: HashMap::new(),
+            stopped: Vec::new(),
         }
     }
 }
 
 impl ConfirmQueue {
+    /// Has this tool's snippet writing stopped for the run (see [`SECRET_GUESSES`])?
+    pub(crate) fn writes_stopped(&self, client_id: &str) -> bool {
+        self.secret_refusals
+            .get(client_id)
+            .is_some_and(|n| *n >= SECRET_GUESSES)
+    }
+
+    /// The tool `who` was told that its text is a saved secret's value: count it, and stop its
+    /// writes at [`SECRET_GUESSES`] (the window then tells the person, never the text).
+    pub(crate) fn note_secret_refusal(&mut self, who: &Who) {
+        let n = self.secret_refusals.entry(who.id.clone()).or_insert(0);
+        *n = n.saturating_add(1);
+        if *n == SECRET_GUESSES {
+            self.stopped.push(who.name.clone());
+        }
+    }
+
+    /// For the window: the tools whose snippet writes stopped since it last looked, by name.
+    pub(crate) fn take_stopped(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.stopped)
+    }
+}
+
+impl ConfirmQueue {
     /// Put a question in the queue: its id and where the answer comes. None when too many wait.
-    fn add(&mut self, draft: Draft) -> Option<(u64, Receiver<bool>)> {
-        if self.waiting.len() >= MAX_WAITING {
+    fn add(&mut self, draft: Draft) -> Option<(u64, Receiver<Verdict>)> {
+        let of_tool = self
+            .waiting
+            .iter()
+            .filter(|c| c.draft.client_id == draft.client_id)
+            .count();
+        if self.waiting.len() >= MAX_WAITING || of_tool >= MAX_WAITING_PER_TOOL {
             return None;
         }
         self.next += 1;
@@ -233,6 +360,28 @@ impl ConfirmQueue {
         self.waiting.first().map(|c| (c, self.waiting.len()))
     }
 
+    /// The questions the dialog shows together, oldest first: the first one, and, when its kind
+    /// joins a list, every other waiting question of the same tool (by id, never by name) that
+    /// joins the same list. One tool per list, always, and deletions never share one with
+    /// changes.
+    pub(crate) fn group(&self) -> Vec<&Confirm> {
+        let Some(first) = self.waiting.first() else {
+            return Vec::new();
+        };
+        if !first.draft.kind.joins_batch() || first.draft.client_id.is_empty() {
+            return vec![first];
+        }
+        let class = first.draft.kind.batch_class();
+        self.waiting
+            .iter()
+            .filter(|c| {
+                c.draft.kind.joins_batch()
+                    && c.draft.kind.batch_class() == class
+                    && c.draft.client_id == first.draft.client_id
+            })
+            .collect()
+    }
+
     /// The person's answer to question `id`. False when it is gone already.
     pub(crate) fn answer(&mut self, id: u64, allow: bool) -> bool {
         let Some(at) = self.waiting.iter().position(|c| c.id == id) else {
@@ -240,17 +389,132 @@ impl ConfirmQueue {
         };
         let c = self.waiting.remove(at);
         // The tool may have given up: nobody is listening, and that is not an error.
-        let _ = c.answer.send(allow);
+        let _ = c.answer.send(if allow {
+            Verdict::Yes { batch: None }
+        } else {
+            Verdict::No
+        });
         true
+    }
+
+    /// The person's answer to several questions of one list (#359): Allow all, Deny all, or a
+    /// row. Only questions that wait, that join a list, and that belong to the same tool as the
+    /// first of `ids` are answered, so no answer reaches another tool's question. Everything
+    /// allowed from one list shares a batch, whichever row was answered first. How many were
+    /// answered.
+    pub(crate) fn answer_group(&mut self, ids: &[u64], allow: bool) -> usize {
+        let first = ids
+            .iter()
+            .find_map(|id| self.waiting.iter().find(|c| c.id == *id))
+            .filter(|c| c.draft.kind.joins_batch())
+            .map(|c| (c.draft.client_id.clone(), c.draft.kind.batch_class()));
+        let Some((tool, class)) = first else {
+            return 0;
+        };
+        // A list left over from a tool that has nothing waiting any more is not this one.
+        if self.open_batch.as_ref().is_some_and(|(t, _)| {
+            *t == tool && !self.waiting.iter().any(|c| c.draft.client_id == tool)
+        }) {
+            self.open_batch = None;
+        }
+        let batch = match &self.open_batch {
+            Some((t, b)) if *t == tool => *b,
+            _ => {
+                self.next_batch += 1;
+                self.next_batch
+            }
+        };
+        let mut n = 0;
+        let mut at = 0;
+        while at < self.waiting.len() {
+            let c = &self.waiting[at];
+            if ids.contains(&c.id)
+                && c.draft.kind.joins_batch()
+                && c.draft.kind.batch_class() == class
+                && c.draft.client_id == tool
+            {
+                let c = self.waiting.remove(at);
+                let _ = c.answer.send(if allow {
+                    Verdict::Yes { batch: Some(batch) }
+                } else {
+                    Verdict::No
+                });
+                n += 1;
+            } else {
+                at += 1;
+            }
+        }
+        // The list stays open for the rest of its rows (a denied row does not close it).
+        let more = self.waiting.iter().any(|c| c.draft.client_id == tool);
+        let was_open = matches!(&self.open_batch, Some((t, _)) if *t == tool);
+        self.open_batch = (more && (allow || was_open)).then_some((tool, batch));
+        n
     }
 
     /// Answer every question the same (a test run, or the window closing). How many were waiting.
     pub(crate) fn answer_all(&mut self, allow: bool) -> usize {
         let all = std::mem::take(&mut self.waiting);
         for c in &all {
-            let _ = c.answer.send(allow);
+            let _ = c.answer.send(if allow {
+                Verdict::Yes { batch: None }
+            } else {
+                Verdict::No
+            });
         }
+        self.open_batch = None;
         all.len()
+    }
+
+    /// Allow the tool's changes without asking until [`TRUST_SECS`] from `now` (seconds since
+    /// 1970); the person giving it again starts the time over (a tool cannot: only the dialog
+    /// calls this). It covers the questions the tool puts from now on: the ones already waiting
+    /// are still the person's to answer, so ticking the box while a list is on screen never lets
+    /// the rows they did not allow through.
+    pub(crate) fn trust(&mut self, client_id: &str, now: u64) {
+        self.trusted.retain(|(id, _, _)| id != client_id);
+        self.next_batch += 1;
+        self.trusted.push((
+            client_id.to_string(),
+            Grant::Until(now.saturating_add(TRUST_SECS)),
+            self.next_batch,
+        ));
+    }
+
+    /// The batch the tool's trusted changes share (one Undo step), while the trust lasts.
+    fn trust_batch(&self, client_id: &str, now: u64) -> Option<u64> {
+        self.trust_left(client_id, now)?;
+        self.trusted
+            .iter()
+            .find(|(id, _, _)| id == client_id)
+            .map(|(_, _, b)| *b)
+    }
+
+    /// Seconds left of the trust given to a tool (None: none, or it ran out). A grant that is
+    /// further away than [`TRUST_SECS`] can only come from a clock set back, so it counts as over.
+    pub(crate) fn trust_left(&self, client_id: &str, now: u64) -> Option<u64> {
+        let at = jiff::Timestamp::from_second(i64::try_from(now).ok()?).ok()?;
+        self.trusted
+            .iter()
+            .find(|(id, _, _)| id == client_id)
+            .and_then(|(_, g, _)| g.remaining_secs(at))
+            .filter(|left| *left <= TRUST_SECS)
+    }
+
+    /// The tool's trust, and when it ends (seconds since 1970), for Settings.
+    pub(crate) fn trust_until(&self, client_id: &str, now: u64) -> Option<u64> {
+        self.trust_left(client_id, now).map(|left| now + left)
+    }
+
+    /// End the trust given to one tool (Revoke, unpairing). True if there was one.
+    pub(crate) fn revoke(&mut self, client_id: &str) -> bool {
+        let before = self.trusted.len();
+        self.trusted.retain(|(id, _, _)| id != client_id);
+        self.trusted.len() != before
+    }
+
+    /// End every trust (AI tools switched off).
+    pub(crate) fn revoke_all(&mut self) {
+        self.trusted.clear();
     }
 
     /// Drop the questions whose time is over: their tools have answered "no" for themselves.
@@ -273,15 +537,63 @@ impl ConfirmQueue {
 /// Ask the person, and wait for the answer on this (the connection's) thread. Yes only when
 /// they allow it; no, no answer in time, and a window that closed are all a refusal, with a
 /// sentence the tool can pass on. `wake` lets the window know there is something to show.
+/// Never trusts: a `--headless` run and the tests of the question itself ask through this.
 pub(crate) fn ask_person(
     store: &Mutex<Store>,
     draft: Draft,
     wake: impl Fn(),
 ) -> Result<(), ErrorBody> {
+    ask(store, draft, wake).map(|_| ())
+}
+
+/// How the person's yes came, for the window that makes the change (#359).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Allowed {
+    /// The list the yes was given in, or the trust the change went through by: the changes of
+    /// one are one Undo step.
+    pub(crate) batch: Option<u64>,
+    /// Nobody was asked: the tool is trusted for a while. The window makes such a change only
+    /// while the trust still holds and it can offer Undo for it.
+    pub(crate) trusted: bool,
+}
+
+/// [`ask_person`] for the app with a window (#359): a tool the person trusts for a while, and
+/// whose question is a change or an import, is not asked (the change still logs a row and
+/// offers Undo). Otherwise the same question. On yes: the list the answer came in, if any, so
+/// the window can make one Undo step of it.
+pub(crate) fn ask_window(
+    store: &Mutex<Store>,
+    draft: Draft,
+    wake: impl Fn(),
+) -> Result<Allowed, ErrorBody> {
+    if draft.kind.trustable() && !draft.always_ask {
+        let batch = {
+            let s = store.lock_or_recover();
+            let now = now_secs();
+            if !s.ai_confirm.held && s.trusted_for(&draft.client_id, now).is_some() {
+                s.ai_confirm.trust_batch(&draft.client_id, now)
+            } else {
+                None
+            }
+        };
+        if batch.is_some() {
+            return Ok(Allowed {
+                batch,
+                trusted: true,
+            });
+        }
+    }
+    ask(store, draft, wake).map(|batch| Allowed {
+        batch,
+        trusted: false,
+    })
+}
+
+fn ask(store: &Mutex<Store>, draft: Draft, wake: impl Fn()) -> Result<Option<u64>, ErrorBody> {
     let result = match draft.kind {
         AskKind::Change => "the snippet was not changed",
         AskKind::Import => "nothing was added",
-        AskKind::Delete => "nothing was deleted",
+        AskKind::Delete | AskKind::DeleteSnippets => "nothing was deleted",
     };
     let (id, rx, wait) = {
         let mut s = store.lock_or_recover();
@@ -296,8 +608,8 @@ pub(crate) fn ask_person(
     };
     wake();
     match rx.recv_timeout(wait) {
-        Ok(true) => Ok(()),
-        Ok(false) => Err(refuse(&format!(
+        Ok(Verdict::Yes { batch }) => Ok(batch),
+        Ok(Verdict::No) => Err(refuse(&format!(
             "The person said no in ClipCraft, so {result}."
         ))),
         Err(_) => {
@@ -306,6 +618,18 @@ pub(crate) fn ask_person(
                 "The person did not answer in ClipCraft in time, so {result}. Nothing is waiting: ask again if it still matters."
             )))
         }
+    }
+}
+
+impl Store {
+    /// Seconds left of the trust the person gave this tool (#359), when it still counts: AI
+    /// tools are on, the tool is still paired (unpairing ends it), and the time is not over.
+    pub(crate) fn trusted_for(&self, client_id: &str, now: u64) -> Option<u64> {
+        let tools = &self.settings.ai_tools;
+        if !tools.enabled || client_id.is_empty() || tools.client(client_id).is_none() {
+            return None;
+        }
+        self.ai_confirm.trust_left(client_id, now)
     }
 }
 
@@ -320,6 +644,18 @@ pub(crate) enum AiChange {
         snippets: Vec<u64>,
         folders: Vec<u64>,
     },
+    /// Snippets were deleted by a tool (#362), and the folders that went with them (each with
+    /// the place it had in the list of folders, outermost first). Undo puts the folders back,
+    /// then the snippets, each where it was. `hidden`: the folders that stayed for a sub-folder
+    /// kept away from AI tools and were kept away with it; Undo shares them again.
+    Deleted {
+        snippets: Vec<crate::undo::DeletedSnippet>,
+        folders: Vec<(usize, Folder)>,
+        hidden: Vec<u64>,
+    },
+    /// Several changes made together (#359: "Allow all"): Undo takes them all back, the last one
+    /// first.
+    Many(Vec<AiChange>),
     /// A snippet was changed: how it was, and where.
     Updated {
         before: Box<Snippet>,
@@ -339,6 +675,56 @@ impl AiChange {
     pub(crate) fn is_import(&self) -> bool {
         matches!(self, AiChange::Imported { .. })
     }
+
+    /// Was something deleted (and nothing else)?
+    pub(crate) fn is_delete(&self) -> bool {
+        matches!(self, AiChange::Deleted { .. })
+    }
+
+    /// How many snippets deletions in it took away.
+    pub(crate) fn deleted_snippets(&self) -> usize {
+        match self {
+            AiChange::Deleted { snippets, .. } => snippets.len(),
+            AiChange::Many(all) => all.iter().map(AiChange::deleted_snippets).sum(),
+            _ => 0,
+        }
+    }
+
+    /// Did a deletion take away a snippet or a folder with a global shortcut? (The shortcuts are registered
+    /// again after the deletion and after its Undo.)
+    pub(crate) fn has_hotkey(&self) -> bool {
+        match self {
+            AiChange::Deleted {
+                snippets, folders, ..
+            } => {
+                snippets.iter().any(crate::undo::DeletedSnippet::has_hotkey)
+                    || folders.iter().any(|(_, f)| !f.hotkey.trim().is_empty())
+            }
+            AiChange::Many(all) => all.iter().any(AiChange::has_hotkey),
+            _ => false,
+        }
+    }
+
+    /// How many changes it holds (one for anything but [`AiChange::Many`]).
+    pub(crate) fn count(&self) -> usize {
+        match self {
+            AiChange::Many(all) => all.iter().map(AiChange::count).sum(),
+            _ => 1,
+        }
+    }
+
+    /// This change and then `next`, as one that Undo takes back together.
+    pub(crate) fn then(self, next: AiChange) -> AiChange {
+        let mut all = match self {
+            AiChange::Many(all) => all,
+            one => vec![one],
+        };
+        match next {
+            AiChange::Many(more) => all.extend(more),
+            one => all.push(one),
+        }
+        AiChange::Many(all)
+    }
 }
 
 impl Store {
@@ -347,6 +733,14 @@ impl Store {
     /// snippet is gone, or the person deleted it already.
     pub(crate) fn undo_ai_change(&mut self, change: AiChange) -> bool {
         let (done, folders) = match change {
+            AiChange::Many(all) => {
+                // The last change first, so each one finds the data as it left it.
+                let mut any = false;
+                for one in all.into_iter().rev() {
+                    any |= self.undo_ai_change(one);
+                }
+                return any;
+            }
             AiChange::Created { id, folders } => {
                 let there = self.snippet(id).is_some();
                 self.remove_snippet(id);
@@ -361,6 +755,32 @@ impl Store {
                     }
                 }
                 (any, folders)
+            }
+            AiChange::Deleted {
+                snippets,
+                folders,
+                hidden,
+            } => {
+                // The folders first, each at the place it had (the list is now the one they were
+                // taken out of, so putting them back in order restores every place), then the
+                // snippets into them. What the person made again meanwhile is left alone.
+                let mut any = false;
+                for (at, folder) in folders {
+                    if self.folders.iter().all(|f| f.id != folder.id) {
+                        self.folders.insert(at.min(self.folders.len()), folder);
+                        any = true;
+                    }
+                }
+                crate::folder_tree::repair(&mut self.folders);
+                any |= self.restore_snippets(snippets) > 0;
+                for f in &mut self.folders {
+                    if hidden.contains(&f.id) && !f.share_with_ai {
+                        f.share_with_ai = true;
+                        any = true;
+                    }
+                }
+                self.touch();
+                (any, Vec::new())
             }
             AiChange::Updated {
                 before,
@@ -389,6 +809,33 @@ impl Store {
         };
         self.drop_empty_folders(&folders);
         done
+    }
+
+    /// Take back what AI tools put in folder `id` (#360, the notice about a tool folder named
+    /// like a kept one): as the AI Undo does, the snippets a tool made there and the person never
+    /// edited go, and then the folders a tool made there, if they hold nothing. Nothing of the
+    /// person's is touched: a snippet they added or edited, or a folder they made, stays (and so
+    /// does the folder around it). True when the folder is gone.
+    pub(crate) fn take_back_tool_folder(&mut self, id: u64) -> bool {
+        if !self.folders.iter().any(|f| f.id == id && f.made_by_ai()) {
+            return false;
+        }
+        let tree = crate::folder_tree::with_children(&self.folders, id);
+        let in_tree = self.folders.iter().filter(|f| tree.contains(&f.id));
+        let snippets: Vec<u64> = in_tree
+            .clone()
+            .flat_map(|f| f.snippets.iter())
+            .filter(|sn| sn.origin.as_ref().is_some_and(|o| o.is_ai() && !o.edited))
+            .map(|sn| sn.id)
+            .collect();
+        let folders: Vec<u64> = tree
+            .iter()
+            .copied()
+            .filter(|t| self.folders.iter().any(|f| f.id == *t && f.made_by_ai()))
+            .collect();
+        drop(in_tree);
+        self.undo_ai_change(AiChange::Imported { snippets, folders });
+        !self.folders.iter().any(|f| f.id == id)
     }
 
     /// Delete these folders (the tree is kept) when they hold nothing: the ones a tool made for a
@@ -459,8 +906,14 @@ fn folder_part(part: &str) -> Result<String, ErrorBody> {
 /// folder that is switched on, else a new "Saved") leads. A path that is not there is to be made,
 /// so a request for a folder that is wrong in itself (a third level, an empty part, a name with
 /// control characters, a folder that is switched off) is refused here, before anything is written.
+///
+/// A folder the person keeps away from AI tools (#360) is not there: not found by id, and not by
+/// name, so what is asked for is answered exactly as for a folder that does not exist (a path
+/// is then made new). Nothing here can tell the two apart.
 pub(crate) fn resolve_folder(s: &Store, spec: Option<&str>) -> Result<Target, ErrorBody> {
-    let folders = &s.folders;
+    let all = &s.folders;
+    let shown: Vec<&Folder> = all.iter().filter(|f| super::shared(s, f)).collect();
+    let folders = &shown;
     let Some(spec) = spec.map(str::trim).filter(|f| !f.is_empty()) else {
         return Ok(folders.iter().find(|f| f.enabled && !f.loose).map_or_else(
             || Target::Make {
@@ -479,6 +932,10 @@ pub(crate) fn resolve_folder(s: &Store, spec: Option<&str>) -> Result<Target, Er
             ))
         }
     };
+    // A path a reply gave back must reach the folder it came from, or be refused (#363).
+    if path_is_ambiguous(s, spec) {
+        return Err(super::ambiguous_folder());
+    }
     if let Some(f) = spec
         .parse::<u64>()
         .ok()
@@ -495,18 +952,21 @@ pub(crate) fn resolve_folder(s: &Store, spec: Option<&str>) -> Result<Target, Er
             "folders go two levels deep: \"Folder\" or \"Folder/Sub-folder\"",
         ));
     }
-    let named = |f: &Folder, n: &str| f.name.trim().to_lowercase() == n.to_lowercase();
-    let top = folders
-        .iter()
-        .find(|f| f.parent.is_none() && !f.loose && named(f, &names[0]));
+    let top = pick_folder(
+        folders
+            .iter()
+            .copied()
+            .filter(|f| f.parent.is_none() && !f.loose),
+        &names[0],
+    )?;
     match (top, names.get(1)) {
         (Some(t), None) => on(t).map(Target::Existing),
         (Some(t), Some(sub)) => {
             on(t)?;
-            match folders
-                .iter()
-                .find(|f| f.parent == Some(t.id) && named(f, sub))
-            {
+            match pick_folder(
+                folders.iter().copied().filter(|f| f.parent == Some(t.id)),
+                sub,
+            )? {
                 Some(f) => on(f).map(Target::Existing),
                 None => Ok(Target::Make {
                     parent: Some(t.id),
@@ -530,7 +990,7 @@ fn makes(target: &Target) -> usize {
 }
 
 /// Make the folders of `target`; the folder to save into and the ids of the ones that are new.
-fn make_folders(s: &mut Store, target: &Target) -> (u64, Vec<u64>) {
+fn make_folders(s: &mut Store, target: &Target, origin: &Origin) -> (u64, Vec<u64>) {
     let Target::Make { parent, names } = target else {
         return match target {
             Target::Existing(id) => (*id, Vec::new()),
@@ -547,6 +1007,8 @@ fn make_folders(s: &mut Store, target: &Target) -> (u64, Vec<u64>) {
                 id,
                 name: name.clone(),
                 enabled: true,
+                // A folder a tool made says so (#360), for the person.
+                origin: Some(origin.clone()),
                 ..Folder::default()
             },
             under,
@@ -559,7 +1021,7 @@ fn make_folders(s: &mut Store, target: &Target) -> (u64, Vec<u64>) {
     (made.last().copied().unwrap_or(0), made)
 }
 
-fn path_of(s: &Store, folder: u64) -> String {
+pub(super) fn path_of(s: &Store, folder: u64) -> String {
     clean(
         &clipcraft_snippets::folder_tree::path_label(&s.folders, folder),
         TITLE_CHARS,
@@ -604,18 +1066,14 @@ fn check_visible(what: &str, text: &str) -> Result<(), ErrorBody> {
 fn check_content(s: &Store, content: &str) -> Result<(), ErrorBody> {
     check_visible("content", content)?;
     if s.find_secret(content).is_some() {
-        return Err(refuse(
-            "That text is the value of a secret saved in ClipCraft, which is never kept as a snippet.",
-        ));
+        return Err(refuse(SECRET_VALUE));
     }
     Ok(())
 }
 
 /// A tool may not make snippets without end: at most [`MAX_NEW`] in [`NEW_WINDOW_SECS`].
 fn check_rate(s: &Store, who: &Who, now: u64) -> Result<(), ErrorBody> {
-    let recent = s
-        .folders
-        .iter()
+    let recent = crate::folder_tree::shared_with_ai(&s.folders)
         .flat_map(|f| f.snippets.iter())
         .filter(|sn| {
             sn.origin.as_ref().is_some_and(|o| {
@@ -636,7 +1094,9 @@ fn check_rate(s: &Store, who: &Who, now: u64) -> Result<(), ErrorBody> {
 }
 
 fn check_folder_room(s: &Store, target: &Target) -> Result<(), ErrorBody> {
-    if makes(target) > 0 && s.folders.len() + makes(target) > MAX_FOLDERS {
+    // The folders kept away from AI tools are not counted: for a tool they are not there.
+    let known = crate::folder_tree::shared_with_ai(&s.folders).count();
+    if makes(target) > 0 && known + makes(target) > MAX_FOLDERS {
         return Err(bad(format!(
             "ClipCraft has {MAX_FOLDERS} folders already; name one that is there"
         )));
@@ -726,7 +1186,7 @@ fn plan_history(
 }
 
 fn commit_create(s: &mut Store, who: &Who, plan: CreatePlan, now: u64) -> (Reply, AiChange) {
-    let (folder_id, made) = make_folders(s, &plan.target);
+    let (folder_id, made) = make_folders(s, &plan.target, &Origin::ai(&who.name, &who.id, now));
     let id = s.new_id();
     let snippet = Snippet {
         id,
@@ -745,7 +1205,8 @@ fn commit_create(s: &mut Store, who: &Who, plan: CreatePlan, now: u64) -> (Reply
     let reply = Reply::Saved(Saved {
         id,
         folder_id,
-        folder_path: path_of(s, folder_id),
+        folder_path: folder_ref(s, folder_id).0,
+        folder: folder_ref(s, folder_id).1,
         created_folders: u32::try_from(made.len()).unwrap_or(u32::MAX),
     });
     (reply, AiChange::Created { id, folders: made })
@@ -764,6 +1225,10 @@ pub(crate) struct UpdatePlan {
     target: Option<Target>,
     /// The tool made this snippet and nobody has edited it since: no question.
     own: bool,
+    /// The snippet's text is one a rule keeps from AI tools (#360): the person is asked about
+    /// any request that names it, even one that changes nothing, so a tool cannot learn from the
+    /// silence that its guess at the text was right.
+    always_ask: bool,
     draft: Draft,
 }
 
@@ -810,9 +1275,13 @@ fn plan_update(s: &Store, who: &Who, p: &SnippetUpdate) -> Result<UpdatePlan, Er
     // A tool that may not read snippets learns nothing of the ones it did not make: the same
     // answer as for no such snippet (else a change that changes nothing, done with no question,
     // would tell it a snippet's folder, or confirm a guess of its title).
-    let (folder, sn) = offered(s, p.id)
+    let gate = super::withheld::Gate::new(s);
+    let (folder, sn) = offered(s, &gate, p.id)
         .filter(|(_, sn)| who.made(sn) || who.reads_snippets(s))
         .ok_or_else(|| not_found("snippet"))?;
+    // A snippet whose text a rule keeps back is always asked about, even when nothing would
+    // change: a change that changes nothing and asks no one would confirm a guess at the text.
+    let withheld = matches!(gate.snippet(sn), super::withheld::Verdict::Withheld(_));
     let mut lines = Vec::new();
     let mut plan = UpdatePlan {
         id: sn.id,
@@ -822,8 +1291,10 @@ fn plan_update(s: &Store, who: &Who, p: &SnippetUpdate) -> Result<UpdatePlan, Er
         lang: None,
         target: None,
         own: who.made(sn) && sn.origin.as_ref().is_some_and(|o| !o.edited),
+        always_ask: withheld,
         draft: Draft {
             client: clean(&who.name, TITLE_CHARS),
+            client_id: who.id.clone(),
             title: clean(&sn.title, TITLE_CHARS),
             folder: path_of(s, folder.id),
             ..Draft::default()
@@ -911,7 +1382,12 @@ fn plan_update(s: &Store, who: &Who, p: &SnippetUpdate) -> Result<UpdatePlan, Er
     Ok(plan)
 }
 
-fn commit_update(s: &mut Store, plan: UpdatePlan) -> Result<(Reply, AiChange), ErrorBody> {
+fn commit_update(
+    s: &mut Store,
+    who: &Who,
+    plan: UpdatePlan,
+    now: u64,
+) -> Result<(Reply, AiChange), ErrorBody> {
     let id = plan.id;
     let Some((fi, pos)) = s
         .folders
@@ -941,7 +1417,7 @@ fn commit_update(s: &mut Store, plan: UpdatePlan) -> Result<(Reply, AiChange), E
     let mut made = Vec::new();
     let mut now_in = folder_id;
     if let Some(target) = plan.target {
-        let (to, new) = make_folders(s, &target);
+        let (to, new) = make_folders(s, &target, &Origin::ai(&who.name, &who.id, now));
         made = new;
         if to != folder_id
             && let Some(from) = s.folders.iter().position(|f| f.id == folder_id)
@@ -958,7 +1434,8 @@ fn commit_update(s: &mut Store, plan: UpdatePlan) -> Result<(Reply, AiChange), E
     let reply = Reply::Saved(Saved {
         id,
         folder_id: now_in,
-        folder_path: path_of(s, now_in),
+        folder_path: folder_ref(s, now_in).0,
+        folder: folder_ref(s, now_in).1,
         created_folders: u32::try_from(made.len()).unwrap_or(u32::MAX),
     });
     Ok((
@@ -984,15 +1461,43 @@ pub(crate) fn prepare(
 ) -> Result<Option<Draft>, ErrorBody> {
     let who = who_of(store, caller)
         .ok_or_else(|| ErrorBody::new(ErrorCode::NotPaired, super::Refusal::NotPaired.message()))?;
-    let s = store.lock_or_recover();
+    let mut s = store.lock_or_recover();
     check_not_held(&s)?;
+    let prepared = prepare_locked(&s, &who, command);
+    // A text that is a saved secret's value is refused, which tells the tool its guess was
+    // right: counted, and a tool that keeps guessing gets no more writes (`SECRET_GUESSES`).
+    if matches!(&prepared, Err(e) if e.message == SECRET_VALUE) {
+        s.ai_confirm.note_secret_refusal(&who);
+    }
+    prepared
+}
+
+fn prepare_locked(s: &Store, who: &Who, command: &Command) -> Result<Option<Draft>, ErrorBody> {
+    if s.ai_confirm.writes_stopped(&who.id) {
+        return Err(refuse(WRITES_STOPPED));
+    }
     let now = now_secs();
     match command {
-        Command::SnippetCreate(p) => plan_create(&s, &who, p, now).map(|_| None),
-        Command::SnippetFromHistory(p) => plan_history(&s, &who, p, now).map(|_| None),
+        Command::SnippetCreate(p) => plan_create(s, who, p, now).map(|_| None),
+        Command::SnippetFromHistory(p) => plan_history(s, who, p, now).map(|_| None),
         Command::SnippetUpdate(p) => {
-            let plan = plan_update(&s, &who, p)?;
-            Ok((!plan.own && !plan.is_empty()).then_some(plan.draft))
+            let plan = plan_update(s, who, p)?;
+            let asks = !plan.own && (!plan.is_empty() || plan.always_ask);
+            let mut draft = plan.draft;
+            draft.always_ask = plan.always_ask;
+            if asks && draft.lines.is_empty() {
+                // Nothing differs, and the person is asked all the same (the text is one a rule
+                // keeps from AI tools): the question says what the tool sent.
+                if let Some((_, sn)) = s.snippet(plan.id) {
+                    draft.lines.push(ChangeLine {
+                        what: "Text",
+                        before: shown(&sn.content),
+                        after: shown_whole(&sn.content),
+                        block: true,
+                    });
+                }
+            }
+            Ok(asks.then_some(draft))
         }
         _ => Err(ErrorBody::new(ErrorCode::Unsupported, "not a write")),
     }
@@ -1010,6 +1515,9 @@ pub(crate) fn apply(
 ) -> Result<(Reply, Option<AiChange>), ErrorBody> {
     let mut s = store.lock_or_recover();
     check_not_held(&s)?;
+    if s.ai_confirm.writes_stopped(&who.id) {
+        return Err(refuse(WRITES_STOPPED));
+    }
     let now = now_secs();
     match command {
         Command::SnippetCreate(p) => {
@@ -1025,12 +1533,19 @@ pub(crate) fn apply(
         Command::SnippetUpdate(p) => {
             let plan = plan_update(&s, who, p)?;
             if plan.is_empty() {
+                if plan.always_ask && !plan.own && !asked {
+                    // The person is asked about a snippet like this even when nothing differs.
+                    return Err(refuse(
+                        "The snippet changed while ClipCraft was checking the request, so it was not changed. Ask again.",
+                    ));
+                }
                 // Nothing differs: it is as asked already.
                 let folder_id = s.snippet(plan.id).map_or(0, |(f, _)| f.id);
                 let reply = Reply::Saved(Saved {
                     id: plan.id,
                     folder_id,
-                    folder_path: path_of(&s, folder_id),
+                    folder_path: folder_ref(&s, folder_id).0,
+                    folder: folder_ref(&s, folder_id).1,
                     created_folders: 0,
                 });
                 return Ok((reply, None));
@@ -1040,7 +1555,7 @@ pub(crate) fn apply(
                     "The snippet changed while ClipCraft was checking the request, so it was not changed. Ask again.",
                 ));
             }
-            let (reply, change) = commit_update(&mut s, plan)?;
+            let (reply, change) = commit_update(&mut s, who, plan, now)?;
             Ok((reply, Some(change)))
         }
         _ => Err(ErrorBody::new(ErrorCode::Unsupported, "not a write")),

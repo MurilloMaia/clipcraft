@@ -43,8 +43,11 @@ use std::time::{Duration, Instant};
 
 /// How long a connection waits for the UI thread to answer `show`, `clear` or `copy`.
 const UI_WAIT: Duration = Duration::from_secs(5);
+/// How long a connection waits for the person to choose a file in the window (#358): the window
+/// waits for them, and `clipcraft-cli` waits a little longer than this and the question after it.
+const FILE_WINDOW_WAIT: Duration = Duration::from_secs(150);
 /// How many connections are served at once; one more is told `busy`.
-const MAX_CONNECTIONS: usize = 8;
+const MAX_CONNECTIONS: usize = 40;
 
 /// The one authorizer of the control channel (`ai_bridge::AppAuthorizer`): the local user's
 /// control commands as before, and the grants of each paired AI tool for the MCP commands.
@@ -258,16 +261,41 @@ pub(crate) mod ops {
 
     /// States and counts. Temporary and hidden items are not counted: not even their number is
     /// told (docs/dev/mcp.md).
-    pub(crate) fn status(store: &Mutex<Store>) -> Reply {
+    pub(crate) fn status(store: &Mutex<Store>, for_tool: bool) -> Reply {
         let s = store.lock_or_recover();
         let shown = || s.clips.iter().filter(|c| c.sensitive.is_none());
+        let rules = crate::rules::RuleSet::new(&s.settings);
         Reply::Status(Status {
             version: env!("CARGO_PKG_VERSION").to_string(),
             saving: !s.paused,
             skip_next: s.ignore_next,
             items: shown().count() as u64,
             pinned: shown().filter(|c| c.pinned).count() as u64,
-            snippets: s.folders.iter().map(|f| f.snippets.len() as u64).sum(),
+            // The folders kept away from AI tools are not there for a tool: not their snippets,
+            // and the count says only how many folders there are (#360).
+            // The person's own `clipcraft-cli status` counts them all; only a tool's does not.
+            snippets: s
+                .folders
+                .iter()
+                .filter(|f| {
+                    !for_tool || !clipcraft_snippets::folder_tree::kept_from_ai(&s.folders, f.id)
+                })
+                .map(|f| f.snippets.len() as u64)
+                .sum(),
+            // A kept folder that holds no snippet, only sub-folders, is not counted: its
+            // sub-folders are. So the folder a tool's deletion leaves kept away around kept
+            // sub-folders (#362) changes no count, as it would not without them.
+            kept_folders: s
+                .folders
+                .iter()
+                .filter(|f| clipcraft_snippets::folder_tree::kept_from_ai(&s.folders, f.id))
+                .filter(|f| {
+                    !f.snippets.is_empty() || !s.folders.iter().any(|c| c.parent == Some(f.id))
+                })
+                .count() as u64,
+            time_zone: clipcraft_model::dates::local_zone_name(),
+            rules: rules.catalog_names(),
+            own_rules: u32::try_from(rules.custom_count()).unwrap_or(u32::MAX),
         })
     }
 
@@ -321,6 +349,11 @@ pub(crate) struct UiRequest {
     /// The person allowed this write in the question (`ai_bridge::apply_write` refuses a change
     /// that needs their yes without it).
     asked: bool,
+    /// A request for the file window (#358): the slot it holds, and where an import's file goes.
+    window: Option<ai_bridge::window::WindowAsk>,
+    /// The list the person allowed this write in (#359: "Allow all"), or the trust it went
+    /// through by; the changes of one are one Undo step. `trusted`: nobody was asked.
+    allowed: ai_bridge::Allowed,
 }
 
 /// The UI thread's end of the channel to the server: empty when there is no server (a
@@ -331,6 +364,9 @@ pub(crate) struct Link {
     /// When a tool last had a secret opened for the person (`secret_open`, #318): they are not
     /// opened again at once.
     pub(crate) last_open: Option<Instant>,
+    /// The list (#359) whose changes the Undo toast now holds, so the next change of the same
+    /// list joins it.
+    undo_batch: Option<u64>,
 }
 
 impl Link {
@@ -341,6 +377,7 @@ impl Link {
             Self {
                 requests: Some(rx),
                 last_open: None,
+                undo_batch: None,
             },
             tx,
         )
@@ -352,6 +389,8 @@ struct AppExecutor {
     store: Arc<Mutex<Store>>,
     ui: Sender<UiRequest>,
     ctx: egui::Context,
+    /// The file windows that are open (#358): one per tool.
+    asks: ai_bridge::window::Asks,
 }
 
 impl Executor for AppExecutor {
@@ -372,6 +411,8 @@ impl Executor for AppExecutor {
                         allow_clipboard: false,
                         who: None,
                         asked: false,
+                        window: None,
+                        allowed: ai_bridge::Allowed::default(),
                     };
                     let _ = self.ui.send(notice);
                 }
@@ -387,27 +428,101 @@ impl Executor for AppExecutor {
             Command::SnippetCreate(_)
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_) => {
-                let asked = match ai_bridge::prepare_write(&self.store, caller, &command)? {
-                    Some(draft) => {
-                        let ctx = self.ctx.clone();
-                        ai_bridge::ask_person(&self.store, draft, move || ctx.request_repaint())?;
-                        true
-                    }
-                    None => false,
-                };
+                let (asked, allowed) =
+                    match ai_bridge::prepare_write(&self.store, caller, &command)? {
+                        Some(draft) => {
+                            let ctx = self.ctx.clone();
+                            let allowed = ai_bridge::ask_window(&self.store, draft, move || {
+                                ctx.request_repaint();
+                            })?;
+                            (true, allowed)
+                        }
+                        None => (false, ai_bridge::Allowed::default()),
+                    };
                 let who = ai_bridge::who_of(&self.store, caller).ok_or_else(|| {
                     ErrorBody::new(
                         ErrorCode::NotPaired,
                         "This tool is not paired with ClipCraft.",
                     )
                 })?;
-                return self.through_the_ui_as(command, Some(who), asked);
+                return self.hand_to_the_ui(command, false, Some(who), asked, allowed);
+            }
+            // Deleting snippets or a folder (#362): always asked, whoever made them; the person
+            // allows what they saw, and the window deletes exactly that and offers Undo.
+            Command::SnippetDelete(ref p) => {
+                let who = ai_bridge::who_of(&self.store, caller).ok_or_else(not_paired)?;
+                let (draft, approved) = ai_bridge::prepare_snippet_delete(&self.store, &who, p)?;
+                let ctx = self.ctx.clone();
+                let allowed = ai_bridge::ask_window(&self.store, draft, move || {
+                    ctx.request_repaint();
+                })?;
+                return self.hand_to_the_ui(
+                    Command::SnippetDelete(approved),
+                    false,
+                    Some(who),
+                    true,
+                    allowed,
+                );
             }
             // Adding the snippets of a file (#319): a plan is answered here; adding asks the
             // person (what they see is what the file would add), then the window does it.
             Command::SnippetsImport(ref p) if !p.dry_run => {
                 let who = ai_bridge::who_of(&self.store, caller).ok_or_else(not_paired)?;
                 let (_, draft) = ai_bridge::prepare_import(&self.store, &who, p)?;
+                let (asked, allowed) = match draft {
+                    Some(draft) => {
+                        let ctx = self.ctx.clone();
+                        let allowed = ai_bridge::ask_window(&self.store, draft, move || {
+                            ctx.request_repaint();
+                        })?;
+                        (true, allowed)
+                    }
+                    None => (false, ai_bridge::Allowed::default()),
+                };
+                return self.hand_to_the_ui(command, false, Some(who), asked, allowed);
+            }
+            // Export or import with no path (#358): the person chooses the file in the system's
+            // window. The window's thread shows it; this connection waits for them.
+            Command::SnippetsExportAsk(_) => {
+                let slot = self.asks.take(ai_bridge::window::Which::Export)?;
+                let ask = ai_bridge::window::WindowAsk {
+                    _slot: slot,
+                    picked: Arc::default(),
+                };
+                return self.hand_over(
+                    command,
+                    (false, None, false),
+                    Some(ask),
+                    ai_bridge::Allowed::default(),
+                    FILE_WINDOW_WAIT,
+                );
+            }
+            Command::SnippetsImportAsk(p) => {
+                let who = ai_bridge::who_of(&self.store, caller).ok_or_else(not_paired)?;
+                let slot = self.asks.take(ai_bridge::window::Which::Import)?;
+                let picked = Arc::new(Mutex::new(None));
+                let ask = ai_bridge::window::WindowAsk {
+                    _slot: Arc::clone(&slot),
+                    picked: Arc::clone(&picked),
+                };
+                let answer = self.hand_over(
+                    Command::SnippetsImportAsk(p),
+                    (false, None, false),
+                    Some(ask),
+                    ai_bridge::Allowed::default(),
+                    FILE_WINDOW_WAIT,
+                )?;
+                // Cancelled (or refused, above): the window's answer is the answer.
+                let Reply::FileWindow(_) = answer else {
+                    return Err(ops::failed("the file window gave no file"));
+                };
+                let file = picked.lock_or_recover().take();
+                let Some(mut file) = file else {
+                    return Ok(answer);
+                };
+                // What the person chose is read like any import: a plan, or the question first.
+                file.dry_run = p.dry_run;
+                let (_, draft) = ai_bridge::prepare_import(&self.store, &who, &file)?;
                 let asked = match draft {
                     Some(draft) => {
                         let ctx = self.ctx.clone();
@@ -416,7 +531,10 @@ impl Executor for AppExecutor {
                     }
                     None => false,
                 };
-                return self.through_the_ui_as(command, Some(who), asked);
+                let outcome =
+                    self.through_the_ui_as(Command::SnippetsImport(file), Some(who), asked);
+                drop(slot);
+                return outcome;
             }
             // Deleting history items (#319): only the ones the tool could read, shown to the
             // person, who allows exactly those; the window deletes them and offers Undo.
@@ -447,6 +565,7 @@ impl Executor for AppExecutor {
             }
             Command::AiPairStatus { .. }
             | Command::AiGrants
+            | Command::AiFileMode(_)
             | Command::SnippetsExport(_)
             | Command::SnippetsImport(_)
             | Command::CleanupPlan(_)
@@ -464,7 +583,7 @@ impl Executor for AppExecutor {
             Command::Pause => ops::set_paused(&self.store, true),
             Command::Resume => ops::set_paused(&self.store, false),
             Command::SkipNext => ops::skip_next(&self.store),
-            Command::Status => return Ok(ops::status(&self.store)),
+            Command::Status => return Ok(ops::status(&self.store, caller.credentials.is_some())),
             Command::Show | Command::Clear { .. } | Command::Copy { .. } => {
                 return self.through_the_ui(command, false);
             }
@@ -480,7 +599,13 @@ impl Executor for AppExecutor {
 
 impl AppExecutor {
     fn through_the_ui(&self, command: Command, allow_clipboard: bool) -> Result<Reply, ErrorBody> {
-        self.hand_to_the_ui(command, allow_clipboard, None, false)
+        self.hand_to_the_ui(
+            command,
+            allow_clipboard,
+            None,
+            false,
+            ai_bridge::Allowed::default(),
+        )
     }
 
     fn through_the_ui_as(
@@ -489,7 +614,7 @@ impl AppExecutor {
         who: Option<ai_bridge::Who>,
         asked: bool,
     ) -> Result<Reply, ErrorBody> {
-        self.hand_to_the_ui(command, false, who, asked)
+        self.hand_to_the_ui(command, false, who, asked, ai_bridge::Allowed::default())
     }
 
     fn hand_to_the_ui(
@@ -498,22 +623,44 @@ impl AppExecutor {
         allow_clipboard: bool,
         who: Option<ai_bridge::Who>,
         asked: bool,
+        allowed: ai_bridge::Allowed,
+    ) -> Result<Reply, ErrorBody> {
+        self.hand_over(
+            command,
+            (allow_clipboard, who, asked),
+            None,
+            allowed,
+            UI_WAIT,
+        )
+    }
+
+    /// [`Self::hand_to_the_ui`], waiting `wait` for the window (a file window waits for a person).
+    /// `(allow_clipboard, who, asked)` as for [`Self::hand_to_the_ui`].
+    fn hand_over(
+        &self,
+        command: Command,
+        (allow_clipboard, who, asked): (bool, Option<ai_bridge::Who>, bool),
+        window: Option<ai_bridge::window::WindowAsk>,
+        allowed: ai_bridge::Allowed,
+        wait: Duration,
     ) -> Result<Reply, ErrorBody> {
         let (reply, answer) = channel();
         let request = UiRequest {
             command,
             reply,
-            expires: Instant::now() + UI_WAIT,
+            expires: Instant::now() + wait,
             allow_clipboard,
             who,
             asked,
+            window,
+            allowed,
         };
         self.ui
             .send(request)
             .map_err(|_| ops::failed("ClipCraft is closing"))?;
         self.ctx.request_repaint();
         answer
-            .recv_timeout(UI_WAIT)
+            .recv_timeout(wait)
             .map_err(|_| ErrorBody::new(ErrorCode::Busy, "ClipCraft did not answer in time"))?
     }
 }
@@ -554,6 +701,7 @@ fn start_in(
             store: Arc::clone(store),
             ui,
             ctx: ctx.clone(),
+            asks: ai_bridge::window::Asks::default(),
         },
         store: Arc::clone(store),
     });
@@ -561,6 +709,7 @@ fn start_in(
     Ok(Link {
         requests: Some(requests),
         last_open: None,
+        undo_batch: None,
     })
 }
 
@@ -577,6 +726,8 @@ impl crate::app::ShelfApp {
                     ErrorCode::Busy,
                     "ClipCraft did not answer in time",
                 ))
+            } else if let Some(window) = &request.window {
+                self.run_file_window(ctx, &request.command, window, request.expires)
             } else {
                 self.run_control(
                     ctx,
@@ -584,6 +735,7 @@ impl crate::app::ShelfApp {
                     request.allow_clipboard,
                     request.who,
                     request.asked,
+                    request.allowed,
                 )
             };
             let _ = request.reply.send(outcome);
@@ -591,6 +743,23 @@ impl crate::app::ShelfApp {
         // A tool asks to change a snippet: the window comes forward, where the question is.
         if self.real_store().lock_or_recover().ai_confirm.take_news() {
             self.show_full(ctx);
+        }
+        // A tool kept sending the value of a saved secret as a snippet's text: its snippet writes
+        // stopped. Said once, by the tool's name, never with the text.
+        let stopped = self
+            .real_store()
+            .lock_or_recover()
+            .ai_confirm
+            .take_stopped();
+        for name in stopped {
+            self.toasts.error(
+                ctx,
+                crate::i18n::tf(
+                    "{} kept sending the value of one of your Secrets as a snippet's text. ClipCraft takes no more snippet changes from it until ClipCraft restarts.",
+                    &[&name],
+                ),
+                None,
+            );
         }
     }
 
@@ -603,6 +772,7 @@ impl crate::app::ShelfApp {
         allow_clipboard: bool,
         who: Option<ai_bridge::Who>,
         asked: bool,
+        allowed: ai_bridge::Allowed,
     ) -> Result<Reply, ErrorBody> {
         // What an AI tool asks does not end a practice tour: it reads the real data, which the
         // tour keeps aside (`real_store`), or only brings Settings forward.
@@ -633,15 +803,17 @@ impl crate::app::ShelfApp {
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_) => {
                 let who = who.ok_or_else(|| ops::failed("no tool to write for"))?;
+                self.check_trust(ctx, &who, allowed)?;
                 let (reply, change) =
                     ai_bridge::apply_write(self.real_store(), &who, &command, asked)?;
                 // Undo for a few seconds, as for a deletion. Their snippet list still shows what
                 // the tool did when none is offered.
-                self.offer_ai_undo(ctx, change);
+                self.offer_ai_undo(ctx, change, allowed.batch);
                 Ok(reply)
             }
             Command::SnippetsImport(p) => {
                 let who = who.ok_or_else(|| ops::failed("no tool to write for"))?;
+                self.check_trust(ctx, &who, allowed)?;
                 // The question promised Undo: an import that could not offer it is not made
                 // (in a practice tour, or while the person's own Undo is open).
                 if !p.dry_run && (self.practising() || self.persons_undo_open(ctx)) {
@@ -651,10 +823,14 @@ impl crate::app::ShelfApp {
                     ));
                 }
                 let (reply, change) = ai_bridge::apply_import(self.real_store(), &who, &p, asked)?;
-                self.offer_ai_undo(ctx, change);
+                self.offer_ai_undo(ctx, change, allowed.batch);
                 Ok(reply)
             }
             Command::HistoryDelete(p) => self.delete_for_ai(ctx, &p, asked),
+            Command::SnippetDelete(p) => {
+                let who = who.ok_or_else(|| ops::failed("no tool to delete for"))?;
+                self.delete_snippets_for_ai(ctx, &who, &p, asked, allowed)
+            }
             Command::ClipboardCopy(_)
             | Command::QueueLoad(_)
             | Command::HistoryPin(_)
@@ -666,16 +842,144 @@ impl crate::app::ShelfApp {
         }
     }
 
+    /// A tool asked for the file window (#358): show the system's Save or Open window, once, if
+    /// nothing else of ClipCraft is in the way. Export: the file the person chose is written, and
+    /// the answer is saved or cancelled. Import: the file they chose is read and left for the
+    /// connection's thread, which asks the question and adds. The window thread waits for the
+    /// person, as the manual export and import do. A person who took longer than the tool waited
+    /// is not acted on (the tool was told it failed): nothing is written or read, and the person
+    /// is told so.
+    fn run_file_window(
+        &mut self,
+        ctx: &egui::Context,
+        command: &Command,
+        window: &ai_bridge::window::WindowAsk,
+        expires: Instant,
+    ) -> Result<Reply, ErrorBody> {
+        use ai_bridge::window as win;
+        let import = matches!(command, Command::SnippetsImportAsk(_));
+        if self.practising() || self.tours.acting {
+            return Err(win::busy(
+                "The person is taking a practice tour in ClipCraft, so no file window is shown now. Try again in a few minutes.",
+            ));
+        }
+        if self.dialog_open() {
+            return Err(win::busy(
+                "Another window of ClipCraft is open, so no file window is shown now. Try again in a moment.",
+            ));
+        }
+        if import && self.persons_undo_open(ctx) {
+            return Err(win::busy(
+                "ClipCraft cannot import right now without a way to undo it. Try again in a few seconds.",
+            ));
+        }
+        self.show_full(ctx);
+        // The tool was told it failed when its wait ran out: what the person chose after that is
+        // not used, and they are told why nothing happened.
+        let too_late = |app: &mut Self| {
+            app.toasts.info(
+                ctx,
+                crate::i18n::t(
+                    "An AI tool stopped waiting for the file window, so nothing was saved or read.",
+                ),
+            );
+            win::busy(
+                "The file window was left open longer than this tool waited, so nothing was done.",
+            )
+        };
+        match command {
+            Command::SnippetsExportAsk(p) => match win::with_picker(win::pick_export) {
+                None => Ok(Reply::FileWindow(
+                    clipcraft_bridge::files::WindowAnswer::cancelled(),
+                )),
+                Some(_) if Instant::now() > expires => Err(too_late(self)),
+                Some(path) => win::write_export(self.real_store(), p, &path),
+            },
+            Command::SnippetsImportAsk(_) => {
+                let picked = win::with_picker(win::pick_import);
+                if Instant::now() > expires && !matches!(picked, Ok(None)) {
+                    return Err(too_late(self));
+                }
+                match picked? {
+                    None => Ok(Reply::FileWindow(
+                        clipcraft_bridge::files::WindowAnswer::cancelled(),
+                    )),
+                    Some(file) => {
+                        *window.picked.lock_or_recover() = Some(file);
+                        Ok(Reply::FileWindow(clipcraft_bridge::files::WindowAnswer {
+                            saved: true,
+                            snippets: 0,
+                            folders: 0,
+                            withheld: 0,
+                        }))
+                    }
+                }
+            }
+            _ => Err(ops::unsupported("not a file window")),
+        }
+    }
+
     /// Offer Undo for what an AI tool added: not in a practice tour (its Undo belongs to the
     /// sample data; writes wait there anyway), and never in place of an Undo the person can still
     /// use for something they did: a tool must not take that away.
-    fn offer_ai_undo(&mut self, ctx: &egui::Context, change: Option<ai_bridge::AiChange>) {
+    ///
+    /// The changes of one list the person allowed together (`batch`, #359) are one Undo step: a
+    /// change joins the Undo of the same list while it is still open.
+    fn offer_ai_undo(
+        &mut self,
+        ctx: &egui::Context,
+        change: Option<ai_bridge::AiChange>,
+        batch: Option<u64>,
+    ) {
         let persons_undo = self.persons_undo_open(ctx);
-        if let (Some(change), false, false) = (change, self.practising(), persons_undo) {
+        if let (Some(mut change), false, false) = (change, self.practising(), persons_undo) {
+            if let Some(b) = batch
+                && self.control.undo_batch == Some(b)
+                && self.undo_open(ctx)
+                && let Some(crate::undo::Undo {
+                    deleted: crate::undo::Deleted::Ai(earlier),
+                    ..
+                }) = self.toasts.undo.take()
+            {
+                change = earlier.then(change);
+            }
+            self.control.undo_batch = batch;
             let deleted = crate::undo::Deleted::Ai(change);
             crate::widgets::announce(ctx, deleted.label());
             self.offer_undo(ctx, deleted);
         }
+    }
+
+    /// A change that went through because the person trusts the tool for a while (#359) is made
+    /// only while that trust still holds (Revoke may have come since it was checked) and only
+    /// when it can offer Undo: the trust promises every such change can be taken back, so while
+    /// the person's own Undo is open (a tool must not take it away) the tool is told to wait, as
+    /// an import is.
+    fn check_trust(
+        &self,
+        ctx: &egui::Context,
+        who: &ai_bridge::Who,
+        allowed: ai_bridge::Allowed,
+    ) -> Result<(), ErrorBody> {
+        if !allowed.trusted {
+            return Ok(());
+        }
+        let holds = {
+            let s = self.real_store().lock_or_recover();
+            !s.ai_confirm.held && s.trusted_for(&who.id, crate::store::now_secs()).is_some()
+        };
+        if !holds {
+            return Err(ai_bridge::refuse_write(
+                "The person no longer allows this tool's changes without asking, so nothing was changed. Ask again if it still matters.",
+            ));
+        }
+        if self.practising() || self.persons_undo_open(ctx) {
+            return Err(ErrorBody::new(
+                ErrorCode::Busy,
+                "ClipCraft cannot make this change right now without a way to undo it. Nothing was changed: try again in a few seconds.",
+            ));
+        }
+        Ok(())
     }
 
     /// An Undo is open for something the person did (not for a tool's own earlier change).
@@ -725,6 +1029,51 @@ impl crate::app::ShelfApp {
         crate::widgets::announce(ctx, deleted.label());
         self.offer_undo(ctx, deleted);
         Ok(ai_bridge::deleted_reply(n))
+    }
+
+    /// `snippet_delete`, after the person allowed it (#362): delete what they saw and offer Undo,
+    /// as one step with the other deletions of the list they allowed together. A deletion that
+    /// could not be undone is not made: while the person's own Undo is open, or a practice tour
+    /// runs, the tool is told to try again.
+    fn delete_snippets_for_ai(
+        &mut self,
+        ctx: &egui::Context,
+        who: &ai_bridge::Who,
+        p: &clipcraft_bridge::write::SnippetDelete,
+        asked: bool,
+        allowed: ai_bridge::Allowed,
+    ) -> Result<Reply, ErrorBody> {
+        if !asked {
+            return Err(ai_bridge::refuse_write(
+                "Deleting snippets needs the person's yes in ClipCraft, and it was not asked.",
+            ));
+        }
+        if self.practising() || self.persons_undo_open(ctx) {
+            return Err(ErrorBody::new(
+                ErrorCode::Busy,
+                "ClipCraft cannot delete right now without a way to undo it. Nothing was deleted: try again in a few seconds.",
+            ));
+        }
+        let (reply, change) = ai_bridge::apply_snippet_delete(self.real_store(), who, p, asked)?;
+        // What the window still shows of what is gone.
+        let gone: Vec<u64> = self
+            .real_store()
+            .lock_or_recover()
+            .folders
+            .iter()
+            .map(|f| f.id)
+            .collect();
+        if self.snippets.sel_folder.is_some_and(|f| !gone.contains(&f)) {
+            self.snippets.sel_folder = None;
+        }
+        self.snippets.picks.clear();
+        self.snippets.confirm_delete_snippet = None;
+        self.snippets.confirm_delete_multi = false;
+        if change.has_hotkey() {
+            self.apply_hotkeys();
+        }
+        self.offer_ai_undo(ctx, Some(change), allowed.batch);
+        Ok(reply)
     }
 
     fn run_window_control(
@@ -796,8 +1145,12 @@ impl crate::app::ShelfApp {
             | Command::SnippetCreate(_)
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_)
+            | Command::SnippetDelete(_)
             | Command::SnippetsExport(_)
             | Command::SnippetsImport(_)
+            | Command::SnippetsExportAsk(_)
+            | Command::SnippetsImportAsk(_)
+            | Command::AiFileMode(_)
             | Command::CleanupPlan(_)
             | Command::HistoryDelete(_)
             | Command::ClipboardCopy(_)
@@ -861,19 +1214,19 @@ mod tests {
         let s = store();
         {
             let mut st = s.lock_or_recover();
-            st.add_text("one".into());
-            st.add_text("two".into());
-            st.add_temporary_text("a hidden token".into());
+            st.add_text("qx-first-copy".into());
+            st.add_text("qx-second-copy".into());
+            st.add_temporary_text("qx-hidden-token".into());
             let id = st
                 .clips
                 .iter()
-                .find(|c| c.text() == Some("one"))
+                .find(|c| c.text() == Some("qx-first-copy"))
                 .map(|c| c.id)
                 .unwrap();
             st.clips.iter_mut().find(|c| c.id == id).unwrap().pinned = true;
             st.paused = true;
         }
-        let Reply::Status(status) = ops::status(&s) else {
+        let Reply::Status(status) = ops::status(&s, false) else {
             panic!("not a status")
         };
         assert_eq!((status.items, status.pinned), (2, 1));
@@ -884,7 +1237,12 @@ mod tests {
             Reply::Status(status),
         )))
         .unwrap();
-        assert!(!wire.contains("one") && !wire.contains("token"), "{wire}");
+        // Texts no field name or value could hold by chance, so any part of one would show.
+        assert!(!wire.contains("qx-") && !wire.contains("copy"), "{wire}");
+        assert!(
+            !wire.contains("hidden") && !wire.contains("token"),
+            "{wire}"
+        );
     }
 
     #[test]
@@ -920,6 +1278,7 @@ mod tests {
             store: s,
             ui,
             ctx: egui::Context::default(),
+            asks: ai_bridge::window::Asks::default(),
         };
         let client = ClientInfo::new("t", None);
         let caller = Caller {
@@ -941,6 +1300,7 @@ mod tests {
             store: store(),
             ui,
             ctx: egui::Context::default(),
+            asks: ai_bridge::window::Asks::default(),
         };
         // The wait is long; the test checks the request instead of waiting it out.
         exec.ui
@@ -951,6 +1311,8 @@ mod tests {
                 allow_clipboard: false,
                 who: None,
                 asked: false,
+                window: None,
+                allowed: ai_bridge::Allowed::default(),
             })
             .unwrap();
         let request = requests.try_recv().unwrap();
@@ -993,6 +1355,8 @@ mod tests {
             allow_clipboard,
             who: None,
             asked: false,
+            window: None,
+            allowed: ai_bridge::Allowed::default(),
         })
         .unwrap();
         app.handle_control(ctx);
@@ -1016,6 +1380,8 @@ mod tests {
             allow_clipboard: false,
             who,
             asked: false,
+            window: None,
+            allowed: ai_bridge::Allowed::default(),
         })
         .unwrap();
         app.handle_control(ctx);
@@ -1128,12 +1494,98 @@ mod tests {
             allow_clipboard: false,
             who: Some(who()),
             asked: true,
+            window: None,
+            allowed: ai_bridge::Allowed::default(),
         })
         .unwrap();
         app.handle_control(ctx);
         answer
             .try_recv()
             .expect("the UI answered in the same frame")
+    }
+
+    /// #359: the changes the person allowed together ("Allow all") are one Undo step; a change
+    /// of another list, or one with no list, is a step of its own and replaces the Undo.
+    #[test]
+    fn what_one_list_allowed_is_one_undo_step() {
+        let (mut app, tx, ctx) = app_with_link();
+        let ids: Vec<u64> = {
+            let mut s = app.store.lock_or_recover();
+            // The tool may read snippets, so it sees the person's own.
+            s.settings.ai_tools.enabled = true;
+            s.settings.ai_tools.add_client(
+                "Claude Desktop",
+                &[(
+                    clipcraft_model::ai_tools::Scope::SnippetsRead,
+                    clipcraft_model::ai_tools::Grant::Always,
+                )],
+                jiff::Timestamp::now(),
+            );
+            (0..3)
+                .map(|n| s.add_text_snippet(None, &format!("Mine {n}"), "text"))
+                .collect()
+        };
+        let change = |id: u64, batch: Option<u64>| {
+            let (reply, answer) = channel();
+            tx.send(UiRequest {
+                command: Command::SnippetUpdate(clipcraft_bridge::write::SnippetUpdate {
+                    id,
+                    title: Some(format!("Renamed {id}")),
+                    content: None,
+                    description: None,
+                    lang: None,
+                    folder: None,
+                }),
+                reply,
+                expires: Instant::now() + Duration::from_secs(5),
+                allow_clipboard: false,
+                who: Some(who()),
+                asked: true,
+                window: None,
+                allowed: ai_bridge::Allowed {
+                    batch,
+                    trusted: false,
+                },
+            })
+            .unwrap();
+            answer
+        };
+        let (a, b, c) = (
+            change(ids[0], Some(7)),
+            change(ids[1], Some(7)),
+            change(ids[2], Some(7)),
+        );
+        app.handle_control(&ctx);
+        for r in [a, b, c] {
+            let r = r.try_recv().unwrap();
+            assert!(r.is_ok(), "{r:?}");
+        }
+        let title = |app: &crate::app::ShelfApp, id: u64| {
+            app.store
+                .lock_or_recover()
+                .snippet(id)
+                .map(|(_, s)| s.title.clone())
+        };
+        assert_eq!(
+            title(&app, ids[2]).as_deref(),
+            Some(&*format!("Renamed {}", ids[2]))
+        );
+        assert!(app.undo_open(&ctx));
+        // One Undo: all three are as they were.
+        app.undo_delete(&ctx);
+        for (n, id) in ids.iter().enumerate() {
+            assert_eq!(title(&app, *id), Some(format!("Mine {n}")));
+        }
+        // Another list does not join the one before it.
+        let first = change(ids[0], Some(8));
+        app.handle_control(&ctx);
+        first.try_recv().unwrap().unwrap();
+        let second = change(ids[1], Some(9));
+        app.handle_control(&ctx);
+        second.try_recv().unwrap().unwrap();
+        app.undo_delete(&ctx);
+        assert_eq!(title(&app, ids[1]), Some("Mine 1".into()));
+        assert_eq!(title(&app, ids[0]), Some(format!("Renamed {}", ids[0])));
     }
 
     fn delete_command(ids: &[u64]) -> Command {
@@ -1216,6 +1668,399 @@ mod tests {
         // The person's own Undo is still theirs.
         app.undo_delete(&ctx);
         assert!(app.store.lock_or_recover().snippet(snippet).is_some());
+    }
+
+    /// An app with a paired tool that may read and write snippets, and a folder `Old` (900) with
+    /// two snippets (901, 902) and a sub-folder `Sub` (910) with one (903).
+    fn app_with_a_folder() -> (crate::app::ShelfApp, Sender<UiRequest>, egui::Context) {
+        let (app, tx, ctx) = app_with_link();
+        {
+            use clipcraft_model::ai_tools::{Grant, Scope};
+            let mut s = app.store.lock_or_recover();
+            s.settings.ai_tools.enabled = true;
+            s.settings.ai_tools.add_client(
+                "Claude Desktop",
+                &[
+                    (Scope::SnippetsRead, Grant::Always),
+                    (Scope::SnippetsWrite, Grant::Always),
+                ],
+                jiff::Timestamp::now(),
+            );
+            let sn = |id: u64, title: &str| clipcraft_model::Snippet {
+                id,
+                title: title.into(),
+                content: format!("text of {title}"),
+                ..clipcraft_model::Snippet::default()
+            };
+            let folder =
+                |id: u64, name: &str, parent: Option<u64>, snippets| clipcraft_model::Folder {
+                    id,
+                    name: name.into(),
+                    enabled: true,
+                    parent,
+                    snippets,
+                    ..clipcraft_model::Folder::default()
+                };
+            s.folders = vec![
+                folder(900, "Old", None, vec![sn(901, "One"), sn(902, "Two")]),
+                folder(910, "Sub", Some(900), vec![sn(903, "Three")]),
+                folder(920, "Keep", None, vec![sn(904, "Four")]),
+            ];
+        }
+        (app, tx, ctx)
+    }
+
+    /// What `prepare` hands the window to carry out, for a request from the wire.
+    fn approved(app: &crate::app::ShelfApp, p: clipcraft_bridge::write::SnippetDelete) -> Command {
+        let (_, approved) = ai_bridge::prepare_snippet_delete(&app.store, &who(), &p).unwrap();
+        Command::SnippetDelete(approved)
+    }
+
+    fn snippets_of(app: &crate::app::ShelfApp) -> Vec<u64> {
+        let s = app.store.lock_or_recover();
+        let mut all: Vec<u64> = s
+            .folders
+            .iter()
+            .flat_map(|f| f.snippets.iter().map(|x| x.id))
+            .collect();
+        all.sort_unstable();
+        all
+    }
+
+    fn by_ids(ids: &[u64]) -> clipcraft_bridge::write::SnippetDelete {
+        clipcraft_bridge::write::SnippetDelete {
+            ids: ids.to_vec(),
+            folder: None,
+        }
+    }
+
+    fn by_folder(f: &str) -> clipcraft_bridge::write::SnippetDelete {
+        clipcraft_bridge::write::SnippetDelete {
+            ids: Vec::new(),
+            folder: Some(f.into()),
+        }
+    }
+
+    /// #362: a deletion the person allowed is made by the window, which offers Undo; without the
+    /// yes nothing is deleted whatever else is true.
+    #[test]
+    fn a_snippet_deletion_by_a_tool_is_made_by_the_window_and_undo_brings_it_back() {
+        let (mut app, tx, ctx) = app_with_a_folder();
+        let all = snippets_of(&app);
+        let command = approved(&app, by_ids(&[901, 904]));
+        // Not asked: refused, nothing deleted, no Undo.
+        let e = ask_as(&mut app, &ctx, &tx, command.clone(), Some(who())).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Denied);
+        assert_eq!(snippets_of(&app), all);
+        assert!(!app.undo_open(&ctx));
+        // Allowed: deleted, and the toast's Undo is offered, in words.
+        let r = ask_allowed(&mut app, &ctx, &tx, command);
+        assert!(
+            matches!(&r, Ok(Reply::SnippetsDeleted(d)) if d.snippets == 2 && d.folders == 0),
+            "{r:?}"
+        );
+        assert_eq!(snippets_of(&app), [902, 903]);
+        assert_eq!(
+            app.toasts.undo.as_ref().map(|u| u.deleted.label()),
+            Some("2 snippets deleted".to_string())
+        );
+        app.undo_delete(&ctx);
+        assert_eq!(snippets_of(&app), all, "they are back");
+        let s = app.store.lock_or_recover();
+        assert_eq!(s.folders[0].snippets[0].id, 901, "in their places");
+        assert_eq!(s.folders[2].snippets[0].id, 904);
+    }
+
+    #[test]
+    fn a_folder_deleted_by_a_tool_comes_back_with_its_snippets_and_sub_folder_in_one_undo() {
+        let (mut app, tx, ctx) = app_with_a_folder();
+        let before = serde_json::to_string(&app.store.lock_or_recover().folders).unwrap();
+        app.snippets.sel_folder = Some(910);
+        let command = approved(&app, by_folder("Old"));
+        let r = ask_allowed(&mut app, &ctx, &tx, command);
+        assert!(
+            matches!(&r, Ok(Reply::SnippetsDeleted(d)) if d.snippets == 3 && d.folders == 2),
+            "{r:?}"
+        );
+        let names: Vec<String> = app
+            .store
+            .lock_or_recover()
+            .folders
+            .iter()
+            .map(|f| f.name.clone())
+            .collect();
+        assert_eq!(names, ["Keep"]);
+        assert_eq!(
+            app.snippets.sel_folder, None,
+            "the sidebar does not show a folder that is gone"
+        );
+        app.undo_delete(&ctx);
+        assert_eq!(
+            serde_json::to_string(&app.store.lock_or_recover().folders).unwrap(),
+            before
+        );
+    }
+
+    /// #362 and #359: what one list of deletions allowed is one Undo step, and a list that came
+    /// before does not join it.
+    #[test]
+    fn the_deletions_of_one_list_are_one_undo_step() {
+        let (mut app, tx, ctx) = app_with_a_folder();
+        let all = snippets_of(&app);
+        let send = |app: &mut crate::app::ShelfApp, command: Command, batch: Option<u64>| {
+            let (reply, answer) = channel();
+            tx.send(UiRequest {
+                command,
+                reply,
+                expires: Instant::now() + Duration::from_secs(5),
+                allow_clipboard: false,
+                who: Some(who()),
+                asked: true,
+                window: None,
+                allowed: ai_bridge::Allowed {
+                    batch,
+                    trusted: false,
+                },
+            })
+            .unwrap();
+            app.handle_control(&ctx);
+            answer.try_recv().expect("answered in the same frame")
+        };
+        let (a, b, c) = (
+            approved(&app, by_ids(&[901])),
+            approved(&app, by_ids(&[902])),
+            approved(&app, by_folder("Keep")),
+        );
+        send(&mut app, a, Some(5)).unwrap();
+        send(&mut app, b, Some(5)).unwrap();
+        send(&mut app, c, Some(5)).unwrap();
+        assert_eq!(snippets_of(&app), [903]);
+        assert_eq!(
+            app.toasts.undo.as_ref().map(|u| u.deleted.label()),
+            Some("3 changes by an AI tool".to_string())
+        );
+        app.undo_delete(&ctx);
+        assert_eq!(snippets_of(&app), all);
+        // Another list is a step of its own.
+        let (a, b) = (
+            approved(&app, by_ids(&[901])),
+            approved(&app, by_ids(&[902])),
+        );
+        send(&mut app, a, Some(6)).unwrap();
+        send(&mut app, b, Some(7)).unwrap();
+        app.undo_delete(&ctx);
+        assert_eq!(snippets_of(&app), [902, 903, 904]);
+    }
+
+    /// #362: a deletion that could not be undone is not made: while the person's own Undo is open
+    /// or a practice tour runs, the tool is told to try again.
+    #[test]
+    fn a_snippet_deletion_waits_for_the_persons_undo_and_for_a_practice_tour() {
+        let (mut app, tx, ctx) = app_with_a_folder();
+        let all = snippets_of(&app);
+        let command = approved(&app, by_ids(&[901]));
+        let mine =
+            app.store
+                .lock_or_recover()
+                .add_text_snippet(None, "Mine", "the person wrote this");
+        app.delete_snippet(&ctx, mine);
+        assert!(app.undo_open(&ctx));
+        let e = ask_allowed(&mut app, &ctx, &tx, command.clone()).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Busy);
+        assert_eq!(snippets_of(&app), all);
+        // Their Undo is still theirs.
+        app.undo_delete(&ctx);
+        assert!(app.store.lock_or_recover().snippet(mine).is_some());
+        app.store.lock_or_recover().remove_snippet(mine);
+        // A tool's own earlier deletion does not stand in the way of the next one.
+        ask_allowed(&mut app, &ctx, &tx, command).unwrap();
+        let next = approved(&app, by_ids(&[902]));
+        ask_allowed(&mut app, &ctx, &tx, next).unwrap();
+        assert_eq!(snippets_of(&app), [903, 904]);
+        app.undo_delete(&ctx);
+        // A practice tour: the window shows sample data and its Undo is the tour's.
+        let again = approved(&app, by_ids(&[903]));
+        app.enter_practice(&ctx, None);
+        assert!(app.practising());
+        let e = ask_allowed(&mut app, &ctx, &tx, again).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Busy);
+    }
+
+    /// #362: the whole path through the executor the sockets use: the question waits in the store
+    /// with nothing deleted, a no deletes nothing, a yes deletes through the window, the log row
+    /// has counts and no text.
+    #[test]
+    fn a_deletion_waits_for_the_person_then_goes_through_the_window() {
+        use clipcraft_bridge::auth::{Caller, Transport};
+        let (mut app, tx, ctx) = app_with_a_folder();
+        let client = app.store.lock_or_recover().settings.ai_tools.clients[0]
+            .id
+            .clone();
+        let creds = clipcraft_bridge::ai::Credentials {
+            client_id: client,
+            token: "t".into(),
+        };
+        let exec = Arc::new(ai_bridge::Logged {
+            inner: AppExecutor {
+                store: Arc::clone(&app.store),
+                ui: tx,
+                ctx: ctx.clone(),
+                asks: ai_bridge::window::Asks::default(),
+            },
+            store: Arc::clone(&app.store),
+        });
+        let store = Arc::clone(&app.store);
+        let all = snippets_of(&app);
+        let call = |command: Command| {
+            let (exec, creds) = (Arc::clone(&exec), creds.clone());
+            std::thread::spawn(move || {
+                let client = ClientInfo::new("t", None);
+                let caller = Caller {
+                    client: &client,
+                    credentials: Some(&creds),
+                    transport: Transport::LocalSocket,
+                };
+                exec.execute(&caller, command)
+            })
+        };
+        let wait_for_the_question = || {
+            for _ in 0..400 {
+                if store.lock_or_recover().ai_confirm.first().is_some() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            panic!("the person was not asked");
+        };
+        // The snippet is the tool's own, and still it asks.
+        store.lock_or_recover().folders[0].snippets[0].origin = Some(clipcraft_model::Origin::ai(
+            "Claude Desktop",
+            "c1",
+            crate::store::now_secs(),
+        ));
+        // No: nothing deleted.
+        let no = call(Command::SnippetDelete(by_ids(&[901])));
+        wait_for_the_question();
+        assert_eq!(snippets_of(&app), all, "nothing is deleted while it waits");
+        assert!(
+            store.lock_or_recover().ai_confirm.take_news(),
+            "the window comes forward"
+        );
+        store.lock_or_recover().ai_confirm.answer_all(false);
+        let e = no.join().unwrap().unwrap_err();
+        assert_eq!(e.code, ErrorCode::Denied);
+        assert_eq!(snippets_of(&app), all);
+        // Yes: the window deletes.
+        let yes = call(Command::SnippetDelete(by_folder("Old")));
+        wait_for_the_question();
+        store.lock_or_recover().ai_confirm.answer_all(true);
+        let mut reply = None;
+        for _ in 0..400 {
+            app.handle_control(&ctx);
+            if yes.is_finished() {
+                reply = Some(yes.join().unwrap());
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            matches!(&reply, Some(Ok(Reply::SnippetsDeleted(d))) if d.snippets == 3 && d.folders == 2),
+            "{reply:?}"
+        );
+        assert_eq!(snippets_of(&app), [904]);
+        app.undo_delete(&ctx);
+        assert_eq!(snippets_of(&app), all);
+        // The log: the tool, a count, a refusal for the no, and no text or id.
+        let log = store.lock_or_recover().ai_activity.entries().to_vec();
+        let rows: Vec<_> = log.iter().filter(|e| e.tool == "snippet_delete").collect();
+        assert_eq!(rows.len(), 2);
+        assert!(rows[0].refused && rows[0].count == 0);
+        assert!(!rows[1].refused && rows[1].count == 3);
+        assert!(rows.iter().all(|e| e.ids.is_empty()));
+        let wire = serde_json::to_string(&log).unwrap();
+        for never in ["One", "Two", "Three", "text of", "Old"] {
+            assert!(!wire.contains(never), "{never} is in the log: {wire}");
+        }
+    }
+
+    /// #359 review: a change that went through by trust promised Undo. While the person's own
+    /// Undo is open it is not made (busy, as an import), and after Revoke it is refused; with
+    /// the trust held it is made and offers Undo, and the trusted changes share one Undo step.
+    #[test]
+    fn a_trusted_change_is_made_only_with_undo_and_only_while_the_trust_holds() {
+        let (mut app, tx, ctx) = app_with_link();
+        let (mine, other) = {
+            let mut s = app.store.lock_or_recover();
+            s.settings.ai_tools.enabled = true;
+            s.settings.ai_tools.add_client(
+                "Claude Desktop",
+                &[(
+                    clipcraft_model::ai_tools::Scope::SnippetsRead,
+                    clipcraft_model::ai_tools::Grant::Always,
+                )],
+                jiff::Timestamp::now(),
+            );
+            s.ai_confirm.trust("c1", crate::store::now_secs());
+            (
+                s.add_text_snippet(None, "Mine", "text"),
+                s.add_text_snippet(None, "Other", "text"),
+            )
+        };
+        let send = |app: &mut crate::app::ShelfApp, id: u64, title: &str| {
+            let (reply, answer) = channel();
+            tx.send(UiRequest {
+                command: Command::SnippetUpdate(clipcraft_bridge::write::SnippetUpdate {
+                    id,
+                    title: Some(title.into()),
+                    content: None,
+                    description: None,
+                    lang: None,
+                    folder: None,
+                }),
+                reply,
+                expires: Instant::now() + Duration::from_secs(5),
+                allow_clipboard: false,
+                who: Some(who()),
+                asked: true,
+                window: None,
+                allowed: ai_bridge::Allowed {
+                    batch: Some(99),
+                    trusted: true,
+                },
+            })
+            .unwrap();
+            app.handle_control(&ctx);
+            answer.try_recv().expect("answered in the same frame")
+        };
+        let title = |app: &crate::app::ShelfApp, id: u64| {
+            app.store
+                .lock_or_recover()
+                .snippet(id)
+                .map(|(_, s)| s.title.clone())
+        };
+        // The person's own Undo is open: the trusted change waits, and their Undo stays.
+        let gone = app
+            .store
+            .lock_or_recover()
+            .add_text_snippet(None, "Bin", "x");
+        app.delete_snippet(&ctx, gone);
+        let e = send(&mut app, mine, "Renamed").unwrap_err();
+        assert_eq!(e.code, ErrorCode::Busy);
+        assert_eq!(title(&app, mine).as_deref(), Some("Mine"));
+        app.undo_delete(&ctx);
+        assert!(app.store.lock_or_recover().snippet(gone).is_some());
+        // Now it is made, with Undo, and the next trusted change joins that Undo.
+        send(&mut app, mine, "Renamed").unwrap();
+        send(&mut app, other, "Renamed too").unwrap();
+        assert!(app.undo_open(&ctx));
+        app.undo_delete(&ctx);
+        assert_eq!(title(&app, mine).as_deref(), Some("Mine"));
+        assert_eq!(title(&app, other).as_deref(), Some("Other"));
+        // Revoked since it was checked: refused, nothing changed.
+        app.real_store().lock_or_recover().ai_confirm.revoke("c1");
+        let e = send(&mut app, mine, "Late").unwrap_err();
+        assert_eq!(e.code, ErrorCode::Denied);
+        assert_eq!(title(&app, mine).as_deref(), Some("Mine"));
     }
 
     /// #319: the snippets a tool imports are added by the window, marked, and Undo takes them
@@ -1363,6 +2208,7 @@ mod tests {
             store: Arc::clone(&app.store),
             ui: tx,
             ctx: ctx.clone(),
+            asks: ai_bridge::window::Asks::default(),
         };
         let store = Arc::clone(&app.store);
         let answer = std::thread::spawn(move || {
@@ -1575,6 +2421,8 @@ mod tests {
             allow_clipboard: false,
             who: None,
             asked: false,
+            window: None,
+            allowed: ai_bridge::Allowed::default(),
         })
         .unwrap();
         let before = app.store.lock_or_recover().clips.len();
@@ -1627,6 +2475,7 @@ mod tests {
                 store: Arc::clone(&s),
                 ui,
                 ctx: egui::Context::default(),
+                asks: ai_bridge::window::Asks::default(),
             });
             let l = listen(&d).unwrap();
             spawn_server(l, authorizer(&s, false), exec).unwrap();
@@ -1645,6 +2494,7 @@ mod tests {
                 store: Arc::clone(&s),
                 ui,
                 ctx: egui::Context::default(),
+                asks: ai_bridge::window::Asks::default(),
             });
             spawn_server(listen(&d).unwrap(), authorizer(&s, false), exec).unwrap();
             let send = |command: Command| {
@@ -1722,6 +2572,7 @@ mod tests {
                 store: Arc::clone(&s),
                 ui,
                 ctx: egui::Context::default(),
+                asks: ai_bridge::window::Asks::default(),
             });
             spawn_server(listen(&d).unwrap(), authorizer(&s, false), exec).unwrap();
             let path = endpoint::socket_path(&d);
@@ -1737,6 +2588,282 @@ mod tests {
             .unwrap();
             assert!(matches!(reply.outcome, Ok(Reply::Status(_))));
             let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+
+    // ---- the file window (#358)
+
+    use ai_bridge::window::{self, FilePicker, Which, WindowAsk};
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    /// A picker of the test's own: no real window. It says what the person "chose" and counts
+    /// how many windows were shown.
+    struct Fake {
+        save: Option<PathBuf>,
+        open: Option<PathBuf>,
+        shown: Rc<Cell<u32>>,
+    }
+
+    impl FilePicker for Fake {
+        fn save(&self, suggested: &str) -> Option<PathBuf> {
+            self.shown.set(self.shown.get() + 1);
+            assert!(suggested.starts_with("clipcraft-snippets-") && suggested.ends_with(".json"));
+            self.save.clone()
+        }
+        fn open(&self) -> Option<PathBuf> {
+            self.shown.set(self.shown.get() + 1);
+            self.open.clone()
+        }
+    }
+
+    fn pick(save: Option<&Path>, open: Option<&Path>) -> Rc<Cell<u32>> {
+        let shown = Rc::new(Cell::new(0));
+        window::use_picker(Fake {
+            save: save.map(Path::to_path_buf),
+            open: open.map(Path::to_path_buf),
+            shown: Rc::clone(&shown),
+        });
+        shown
+    }
+
+    fn ask_window() -> WindowAsk {
+        WindowAsk {
+            _slot: Asks::default().take(Which::Export).unwrap(),
+            picked: Arc::default(),
+        }
+    }
+
+    use ai_bridge::window::Asks;
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("cc-window-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn export_ask() -> Command {
+        Command::SnippetsExportAsk(clipcraft_bridge::files::ExportParams { folder: None })
+    }
+
+    fn import_ask(dry_run: bool) -> Command {
+        Command::SnippetsImportAsk(clipcraft_bridge::files::ImportAskParams { dry_run })
+    }
+
+    fn in_a_second() -> Instant {
+        Instant::now() + Duration::from_secs(60)
+    }
+
+    /// The person chooses where the export goes; ClipCraft writes that file and the tool is told
+    /// only that it was saved, with counts, never where.
+    #[test]
+    fn an_export_through_the_window_is_written_where_the_person_chose_and_no_path_is_told() {
+        let (mut app, _tx, ctx) = app_with_link();
+        let dir = scratch("export");
+        let target = dir.join("mine.json");
+        let shown = pick(Some(&target), None);
+        let r = app
+            .run_file_window(&ctx, &export_ask(), &ask_window(), in_a_second())
+            .unwrap();
+        assert_eq!(shown.get(), 1);
+        assert!(matches!(r, Reply::FileWindow(a) if a.saved), "{r:?}");
+        let text = std::fs::read_to_string(&target).unwrap();
+        assert!(
+            serde_json::from_str::<serde_json::Value>(&text).is_ok(),
+            "{text}"
+        );
+        // No path on the wire, and no temporary file left beside the result.
+        let wire = String::from_utf8(clipcraft_bridge::protocol::encode_response(&Response::ok(
+            1, r,
+        )))
+        .unwrap();
+        assert!(
+            !wire.contains("mine") && !wire.contains(dir.to_str().unwrap()),
+            "{wire}"
+        );
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        // The system's window asked about replacing; if the person said yes, the file is replaced
+        // whole.
+        std::fs::write(&target, "old").unwrap();
+        let r = app
+            .run_file_window(&ctx, &export_ask(), &ask_window(), in_a_second())
+            .unwrap();
+        assert!(matches!(r, Reply::FileWindow(a) if a.saved));
+        assert_ne!(std::fs::read_to_string(&target).unwrap(), "old");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cancelling_the_window_writes_nothing_and_says_so() {
+        let (mut app, _tx, ctx) = app_with_link();
+        let shown = pick(None, None);
+        let r = app
+            .run_file_window(&ctx, &export_ask(), &ask_window(), in_a_second())
+            .unwrap();
+        assert_eq!(
+            r,
+            Reply::FileWindow(clipcraft_bridge::files::WindowAnswer::cancelled())
+        );
+        let r = app
+            .run_file_window(&ctx, &import_ask(true), &ask_window(), in_a_second())
+            .unwrap();
+        assert!(matches!(r, Reply::FileWindow(a) if !a.saved));
+        assert_eq!(shown.get(), 2);
+    }
+
+    /// No window opens while ClipCraft is busy: a practice tour, another dialog, the person's own
+    /// Undo (for an import, which promises Undo). The picker is never asked.
+    #[test]
+    fn no_file_window_opens_while_clipcraft_is_busy() {
+        let (mut app, _tx, ctx) = app_with_link();
+        let dir = scratch("busy");
+        let file = dir.join("a.json");
+        let shown = pick(Some(&file), Some(&file));
+        let busy = |app: &mut crate::app::ShelfApp, c: &Command| {
+            app.run_file_window(&ctx, c, &ask_window(), in_a_second())
+                .unwrap_err()
+                .code
+        };
+        // Another dialog.
+        app.dialogs.confirm_clear = true;
+        assert_eq!(busy(&mut app, &export_ask()), ErrorCode::Busy);
+        assert_eq!(busy(&mut app, &import_ask(true)), ErrorCode::Busy);
+        app.dialogs.confirm_clear = false;
+        // A practice tour.
+        app.enter_practice(&ctx, None);
+        assert!(app.practising());
+        assert_eq!(busy(&mut app, &export_ask()), ErrorCode::Busy);
+        assert_eq!(busy(&mut app, &import_ask(false)), ErrorCode::Busy);
+        assert_eq!(shown.get(), 0, "no window was shown");
+        assert!(!file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// One window per tool: a call while one is open is `busy`, and the slot is free again when
+    /// the call and its request are gone.
+    #[test]
+    fn a_second_window_of_a_tool_is_busy_until_the_first_is_gone() {
+        let asks = Asks::default();
+        let first = asks.take(Which::Export).unwrap();
+        assert_eq!(asks.take(Which::Export).unwrap_err().code, ErrorCode::Busy);
+        // The other tool has its own.
+        let other = asks.take(Which::Import).unwrap();
+        // The request still holds it after the call let go.
+        let held = Arc::clone(&first);
+        drop(first);
+        assert!(asks.take(Which::Export).is_err());
+        drop(held);
+        assert!(asks.take(Which::Export).is_ok());
+        drop(other);
+        assert!(asks.take(Which::Import).is_ok());
+    }
+
+    #[test]
+    fn an_import_through_the_window_reads_the_chosen_file_and_leaves_it_for_the_question() {
+        let (mut app, _tx, ctx) = app_with_link();
+        let dir = scratch("import");
+        let file = dir.join("snippets.json");
+        std::fs::write(
+            &file,
+            r#"[{"name":"F","snippets":[{"title":"t","content":"c"}]}]"#,
+        )
+        .unwrap();
+        pick(None, Some(&file));
+        let window = ask_window();
+        let r = app
+            .run_file_window(&ctx, &import_ask(true), &window, in_a_second())
+            .unwrap();
+        assert!(matches!(r, Reply::FileWindow(a) if a.saved));
+        let got = window.picked.lock_or_recover().take().unwrap();
+        assert_eq!(got.name, "snippets.json");
+        assert!(got.text.contains("\"content\""));
+        // A file that is not a snippets file, one that is too long and one that is not text are
+        // refused before anything is asked.
+        let txt = dir.join("a.txt");
+        std::fs::write(&txt, "x").unwrap();
+        let big = dir.join("big.json");
+        std::fs::write(
+            &big,
+            vec![b'a'; clipcraft_bridge::files::MAX_FILE_BYTES + 1],
+        )
+        .unwrap();
+        let bin = dir.join("bin.json");
+        std::fs::write(&bin, [0xff, 0xfe, 0x00]).unwrap();
+        for (bad, code) in [
+            (&txt, ErrorCode::BadRequest),
+            (&big, ErrorCode::TooLarge),
+            (&bin, ErrorCode::BadRequest),
+            (&dir, ErrorCode::BadRequest),
+        ] {
+            pick(None, Some(bad));
+            let w = ask_window();
+            let e = app
+                .run_file_window(&ctx, &import_ask(true), &w, in_a_second())
+                .unwrap_err();
+            assert_eq!(e.code, code, "{bad:?}");
+            assert!(w.picked.lock_or_recover().is_none());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A person who took longer than the tool waited is not acted on (the tool was told it
+    /// failed): an import reads nothing, an export writes nothing, and the person is told.
+    #[test]
+    fn a_window_left_open_past_the_tools_wait_reads_and_writes_nothing() {
+        let (mut app, _tx, ctx) = app_with_link();
+        let dir = scratch("late");
+        let file = dir.join("s.json");
+        std::fs::write(&file, "[]").unwrap();
+        let target = dir.join("new.json");
+        pick(Some(&target), Some(&file));
+        let w = ask_window();
+        let late = Instant::now() - Duration::from_secs(1);
+        let e = app
+            .run_file_window(&ctx, &import_ask(true), &w, late)
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Busy);
+        assert!(w.picked.lock_or_recover().is_none());
+        assert!(app.toasts.current.is_some(), "the person is told");
+        app.toasts.current = None;
+        let e = app
+            .run_file_window(&ctx, &export_ask(), &ask_window(), late)
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Busy);
+        assert!(
+            !target.exists(),
+            "nothing is written after the tool gave up"
+        );
+        assert!(app.toasts.current.is_some(), "the person is told");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ClipCraft's own data folder is never written for a tool, even if the person points there.
+    #[test]
+    fn an_export_is_never_written_into_the_data_folder() {
+        let dir = scratch("data");
+        let s = Arc::new(Mutex::new(Store::empty(Some(dir.clone()))));
+        let p = clipcraft_bridge::files::ExportParams { folder: None };
+        let e = window::write_export(&s, &p, &dir.join("x.json")).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Failed);
+        assert!(!dir.join("x.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// With no window (`--headless`) a call for one is `unsupported`.
+    #[test]
+    fn a_run_with_no_window_cannot_show_a_file_window() {
+        let s = store();
+        let client = ClientInfo::new("t", None);
+        let caller = Caller {
+            client: &client,
+            credentials: None,
+            transport: Transport::LocalSocket,
+        };
+        for c in [export_ask(), import_ask(true)] {
+            let r = ai_bridge::handle(&s, &caller, &c, true).unwrap();
+            assert_eq!(r.unwrap_err().code, ErrorCode::Unsupported);
         }
     }
 }

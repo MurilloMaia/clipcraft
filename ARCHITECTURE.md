@@ -25,7 +25,7 @@ release profile. `cargo build`, `cargo test` and `cargo clippy` from the root co
 | `apps/clipcraft-cli` | The binary `clipcraft-cli` (#233): `pause`, `resume`, `skip-next`, `status`, `show`, `clear --keep-pinned` and `copy --temporary` for scripts, sent to the running app over its control channel. `clipcraft-cli mcp` (#315 to #319) is an MCP server over stdio (`rmcp`, revision 2026-07-28 only; `mcp/`: `server`, `tools` with `history`, `clipboard` and `files` for the 18 tools, `link`, `clients` for the token file, `roots` for every path rule) that holds no policy and asks the app for everything; it is the only code that opens a path a tool names. A library (`args`, `connect`, `run`, `guard`, `mcp`) and a thin `main`. No egui, eframe or keyring; tokio only here, for `rmcp`. |
 | `crates/clipcraft-bridge` | The protocol between the app and `clipcraft-cli`: the messages (`protocol`: versioned JSON, `v`, `id`, `client`, `method`, `params`), the newline framing with its size limit (`frame`), where the socket or pipe is named (`endpoint`), the one authorization point every request passes (`auth`: `Authorizer`, `Caller`, `Scope`, `LocalUser`), the server side of a connection (`serve`: `Executor`, `serve_connection`) and the caller's side (`client`). No socket, no file: the app and the CLI bring the stream. The MCP types (`ai`: `Credentials`, the pairing handshake, the snippet requests and answers; `history`, `write`, `clipboard` and `files`: the parameters, limits and answers of the other tools) are plain data, and `protocol::Scope` names the seven scopes; the app's `Authorizer` (`ai_bridge.rs`) is where grants plug in. A request has one deadline (`REQUEST_BUDGET`). |
 | `crates/clipcraft-color` | Which texts are one colour, and the same colour as HEX, RGB or HSL (`color`). |
-| `crates/clipcraft-text` | Links (`link`: parse, clean tracking parameters, Markdown), the text transforms (`transform`) and the smart details of common text (`smart`: dates, numbers, email addresses, file paths, JSON minify). |
+| `crates/clipcraft-text` | Links (`link`: parse, clean tracking parameters, Markdown), the text transforms (`transform`) and the smart details of common text (`smart`: dates, numbers, email addresses, file paths, JSON minify), and the matcher and catalogue of the text rules (`rules`: the text rules and their three actions, Don't save, Sensitive and AI only, #360, #367). |
 | `crates/clipcraft-model` | The data model's plain types and their serde: `Clip`, `ClipData`, `Sensitive`, `AppRef`, `Snippet`, `Folder`, `Lang`, `Settings` (every preference, its defaults and `Settings::from_file`, the reader of `settings.json`) with what it is made of (the choices it stores: `SortBy`, `SearchMode`, `ClearEvery`, …; the appearance choices in `theme`: `ColorTheme`, `Accent`, `Backdrop`, `Density`; the tours' progress in `tours`: `ToursState`, `TourId`, read leniently record by record; the update notice in `update`: `Release`; the AI tools' switch, paired clients, grants and pairing queue in `ai_tools`, with the form of an activity entry), `Origin` (who made a snippet, for the ones an AI tool saved), the date forms and the local time zone (`dates`: `ymd`, `hm`, the month names, `local_zone`, `local_time`, `parse_local_time`, `shown_date_at`) and the content hashes saved in `history.db` (`hash`: `HASH_SCHEME`, `hash_text`, `hash_image`, `rehash_clips`). What the data files contain is written from these, so a change here is a file-format change. |
 | `crates/clipcraft-snippets` | The snippet folders as a tree (`folder_tree`, #229): folders inside folders, the "No folder" holder, `repair` (run on every load and import) and the moves, with the tests that no move loses or duplicates a snippet; the files they are kept in (`files`, #273: one JSON file per folder, the file names, the plan, saving, loading and the move from `snippets.json`, behind the `Host` trait); the placeholders of a snippet's text (`placeholders`, #225); and what a new install starts with (`starter_folders`) and the `SnippetProblem` About reports after the move to files. |
 | `crates/clipcraft-import` | The reading side of the importers (`snippets_file`: ClipCraft's export, the snippets of a backup and Clipy's XML; `backup`: `parse_backup`; `sources`: Clipy, Maccy, text, CSV and JSON as `ImportSource`s; `clipy`: Clipy's preferences; `imported`: what an import reports), as plain functions of the file's text with limits and no panic. The one thing they do on the disk that has a rule of its own, the private folder Maccy's database is copied into, is asked through `sources::Host`. Adding the result to the store is the app's. |
@@ -145,13 +145,13 @@ subfolders hold only tests. `color`, `link`, `selection` and `transform` are not
 | `sources.rs` | Import from other tools (#217), in `clipcraft-import` (`sources`) and re-exported here: one `ImportSource` per tool (Clipy, Maccy, text, CSV, JSON) that turns a file into `Parsed` (folders with snippets, history texts) and never panics; Maccy's database is read from a copy. `AppHost` is the app's answer to `Host` (`private::dir`). |
 | `transfer.rs` | `preview` and `apply`: what goes into the store from a `Parsed`, one set of rules for restore and import (snippets by `merge_folders`, history by `Store::import_text`), and the plan a dialog shows. |
 | `backup.rs` | Writing a backup (never over a file, read back before it is kept), `plan_restore` and `restore` (a safety backup first; additions only; settings laid over this computer's with its own kept). `parse_backup` is in `clipcraft-import`, re-exported here. |
-| `data_ui.rs` | Settings → Backup & import and its restore and import dialogs. |
+| `data_ui.rs` | Settings → Backup & data (backup, restore, import, export, the reset) and its restore and import dialogs. |
 | `clip_rich.rs` | The formatting beside a copied text (#220): reading the HTML (and, on macOS, RTF) from the clipboard and writing text and formatting back (AppKit on macOS, arboard's HTML elsewhere). The form itself, its caps and its row format are `Rich` in `clipcraft-model` (`rich`). |
 | `code.rs` | Language detection, syntax colours and the formatter for items shown as code (`Lang` itself is in `clipcraft-model`). |
 | `tours.rs` | In-app tours (docs/specs/tours.md), with no egui: the catalogue's types (`TourId`, `Tour`, `Step`, `Wait`, the `TourEvent`s a step waits for, `Trigger`), the pure state machine (`Run::apply`: an `Input` in, an `Effect` out), the offer rules (`may_offer`, `offer_now`), put-back (`SettingField`, `put_back`), and tour progress in `settings.json` (`ToursState`, `TourId`, `Progress`, read leniently record by record, are in `clipcraft-model` and re-exported here with `CATALOGUE_REV`; `Tour` implements `TourMeta` for it, and `record_effect` writes a run's outcome into it; `RETIRED` stays). A `Step` names its anchors, words, setup and Show me; nothing here draws. |
 | `practice.rs` | Practice mode (`Sandbox`): `enter_practice` swaps a memory-only store of samples into `ShelfApp::store`, `real_store()` is what still acts on the world outside the window, `leave_practice` swaps back; `reset_item_state`, the simulated `practice_pick`, the copy mirror (`CopyMark`), the practice store's own expiry, the egui copy guard (`CopyGuard`), the banner and Sample badges, and the `guarded_calls_stay_guarded` source scan. |
 | `tour_ui.rs` | Tours on screen: the anchor registry (`Anchor`, `.tour_anchor(…)` on a widget, a per-frame map that costs one read when no tour runs), the card's placement (`place`, pure), the dim, the ring and the coach-mark card, its keys (F6, Tab, Esc) and AccessKit names, and `ToursUi`, the app's tour state. It also has the overlay's own demo tour (`CLIPCRAFT_OPEN_TOUR=demo`), the snapshot and put-back of a settings tour (`ToursUi::before`, `put_settings_back`), and `ToursUi::acting`. |
-| `tour_catalogue.rs` | The 24 tours themselves (`TOURS`, one per flow of docs/specs/tours.md §2): each tour's steps, anchors, waits, setup and Show me, its words per system and state (§7), and each settings tour's put-back fields (`put_back_fields`). Most of its tests live here: anchors drawn, steps completed, whole tours leaving real data alone, stable keys. |
+| `tour_catalogue/` | The 24 tours themselves (`TOURS`, one per flow of docs/specs/tours.md §2), a private module tree behind the same API (`TOURS`, `tours()`, `find`, the tour statics, `put_back_fields`). `mod.rs` is the registry: the `TOURS` rank, `tours()`, `find`, and the re-exports. `welcome.rs` (the welcome tour), `everyday.rs` (batch A: popup, history, search, pins, temporary), `keeping.rs` (batch B: secrets, snippets, delete, detail, pictures), `settings.rs` (the Real tours of Settings: privacy, appearance, shortcuts, popup options, tray, types, order, menu), `data_care.rs` (import and export, updates, health, reset, start fresh) and `put_back.rs` (each settings tour's put-back fields, `put_back_fields`, the `putback:` hook) hold each group's steps, anchors, waits, setup and Show me, and words per system and state (§7); `shared.rs` has the keycaps, the Real tours' helpers and their bases (`real_base`, `settings_at`). Most of the tests live in `tests/` (`mod.rs` for the shared helpers and the welcome tour, `batch_a.rs`, `batch_b.rs`, `batch_c.rs`): anchors drawn, steps completed, whole tours leaving real data alone, stable keys. |
 | `tour_offer.rs` | Contextual tour offers (docs/specs/tours.md §3.6): which triggers hold each frame (a screen or section open, a temporary item or picture shown, the pop-up used), the offer card at the bottom right of the content and its answers, "Show me how it works" in "ClipCraft is still running", "What happened?" on the Start fresh banner, and the welcome tour offered once more. A tour is offered by naming its `offer_on` trigger; the rules are pure, in `tours.rs` (`may_offer`, `offer_now`). Answers go to the real store. |
 | `help_ui.rs` | Settings → Help, the tours hub (docs/specs/tours.md §3.7): every tour by group with its state and Start / Resume / Replay, "Offer tours", "Reset tour progress…" and Other help; the status bar's Help dot; the `CLIPCRAFT_TOURS` hook. It reads and writes tour progress in the real store (`real_store()`), so it works in practice mode. |
 
@@ -165,7 +165,8 @@ subfolders hold only tests. `color`, `link`, `selection` and `transform` are not
 | `transform_ui.rs`, `ask_ui.rs` | "Paste as ▸" (#224), and the sheet that asks for a snippet's `{ask:Label}` fields (#225). |
 | `popup.rs` | The quick pop-up (`PopupState`): the same window turned into a small borderless list. |
 | `snippets_ui.rs`, `secrets_ui.rs` | The Snippets and Secrets screens and their dialogs (`SnippetsState`, `SecretsState`). |
-| `settings_ui.rs`, `about_ui.rs` | The 13 Settings sections (`SettingsState`, `Section::ALL`); About includes the update check UI. Backup & import is `data_ui.rs`, Help is `help_ui.rs`. |
+| `settings_ui/` | The Settings screen, one module per section under a parent `mod.rs` (`SettingsState`, `Section::ALL`, `SectionGroup`, `settings_tab`, which picks the section). The 14 sections sit under four sidebar headings ([docs/specs/settings-ia.md](docs/specs/settings-ia.md) says what is where): `general`, `appearance` (also the theme cards and title-bar helpers), `popup`, `menu`, `shortcuts`; `history` (limit, age, order, automatic deletion, Clear history), `types` (Content types), `pasting` (also the Formatting group); `privacy` (also Confidential copies), `exclude` (Exclusions: apps and Skip one copy), `sensitive_rules` and `rules_list` (Privacy & secrets → Text rules, one list with three actions, #367). Shared: `controls` (form lines, drop-downs, number and text fields), `language` (the language drop-down), `lowering` (the "Lower the history limit?" question). `tests.rs` holds the cross-section tests (older settings files, controls through the accessibility tree); the other tests sit beside their code. |
+| `about_ui.rs` | The About section, with the update check UI and its switch. Backup & data is `data_ui.rs`, Help is `help_ui.rs`, AI tools `ai_tools_ui.rs`. |
 | `ai_tools_ui.rs`, `ai_confirm_ui.rs` | Settings → AI tools (#314): the switch, the pairing requests, each paired tool's grants, the activity log; and the question a tool's change or deletion puts to the person. |
 | `onboarding.rs` | The welcome sheet, "ClipCraft is still running", and "Restore factory settings". |
 | `app_picker.rs` | "Choose apps" for the Exclude list (scans installed apps on a short-lived thread). |
@@ -211,7 +212,7 @@ subfolders hold only tests. `color`, `link`, `selection` and `transform` are not
    store unlocked, then, under the store lock, checks whether to skip the copy: saving paused,
    an excluded app in front (`platform::frontmost_app`), or a copy marked transient or from
    another device. It also records "Last copy" for the status bar.
-3. **Add.** `Store::add_text_marked` applies the text rules (ignore patterns, a copy of a saved
+3. **Add.** `Store::add_text_marked` applies the text rules (the "Don't save" rules, a copy of a saved
    secret shows only its name, duplicates follow the duplicate settings) and runs `detect_sensitive`. Card
    numbers, passwords and API keys become temporary items with an expiry time.
    `Store::add_image` keeps the picture in memory, and the next save writes `images/<id>.png`.
@@ -392,7 +393,7 @@ only what that screen remembers between frames; the data itself stays in the `St
 | `history` | `HistoryState` (`history_ui.rs`) | Search text, filter, selection, the ids in view, hidden items shown for now, the copy flash. |
 | `snippets` | `SnippetsState` (`snippets_ui.rs`) | Folder and snippet chosen, "all folders", search text, the delete confirmations. |
 | `secrets` | `SecretsState` (`secrets_ui.rs`) | Selection, names by id, search text, the value shown and since when, the open dialog. |
-| `settings` | `SettingsState` (`settings_ui.rs`) | The section shown, texts being typed, the app picker, About's disk size. |
+| `settings` | `SettingsState` (`settings_ui/mod.rs`) | The section shown, texts being typed, the app picker, About's disk size. |
 | `popup` | `PopupState` (`popup.rs`) | The pop-up while open, the window's place before it, the folder to open on. |
 | `toasts` | `ToastState` (`toast.rs`) | The message showing, the "Undo" offered, the start-up and save-error notes said once. |
 | `dialogs` | `Dialogs` (`views.rs`) | Clear history, set aside, welcome, factory reset, "still running". |
@@ -460,7 +461,7 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   empty `-wal` as it closes) (#137). SQLite's `-shm` index holds no data and is rebuilt by any open.
 - **The way out: "Start fresh…" (#137).** While `history.db` is unreadable or newer
   (`Store::history_can_be_set_aside`, and never otherwise), History shows a Danger banner
-  with "Start fresh…" and Settings → Advanced a "History file" group. Both open a confirm
+  with "Start fresh…" and Settings → Backup & data a "History file" group. Both open a confirm
   (Cancel is the default) that names the new file. `Store::set_history_aside` drops any
   connection, renames `history.db` with its `-wal` and `-shm` to
   `history.db.unreadable-<secs>` (with the same endings; refused if any of those names is
@@ -554,7 +555,7 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   tree, and shows every sub-folder as a folder of its own, but it can't read the `snippets`
   folder.)
 - **`Settings`.** Fields use `#[serde(default)]`, so older files still load and older builds can
-  read newer files. Tests in `store.rs` and `settings_ui.rs` load settings files from earlier
+  read newer files. Tests in `store.rs` and `settings_ui/` load settings files from earlier
   versions. A field whose value a later version may change shape reads leniently
   (`theme::lenient_color_theme`, `tours::lenient_state`), so one value this build can't read
   costs only that field, never the whole file. In `tours`, a single tour's record this build
@@ -599,7 +600,7 @@ chosen where the call is made, and `e.to_string()` goes on the second line (`toa
   from the file is set by `merge_folders`: usable ones are offered, and `ShelfApp::import_from`
   asks once (a system dialog listing them) before `turn_on_shortcuts` sets them.
 - **Restore and import** (`backup.rs`, `sources.rs`, `transfer.rs`) only add. `Store::import_text`
-  judges each history text with the rules copied text has (ignore patterns, a saved secret's
+  judges each history text with the rules copied text has (the "Don't save" rules, a saved secret's
   value, `detect_sensitive` with `sensitive_action`, duplicates), never moves or removes an
   existing item and never lets `trim` run, so a full history leaves items out instead of
   dropping others. `transfer::preview` and `apply` share the judging, so the dialog's counts
@@ -670,7 +671,7 @@ take part:
 ```
  tours.rs            pure: types, Run::apply (Input → Effect), offer rules, progress in settings.json
    ▲
- tour_catalogue.rs   the 24 tours: steps, anchors, waits, setup / Show me, words, put-back fields
+ tour_catalogue/     the 24 tours: steps, anchors, waits, setup / Show me, words, put-back fields
    ▲
  tour_ui.rs          ToursUi on ShelfApp: tour_logic (before the screens), tour_overlay (last),
    │                 the anchor registry, placement, the card; starts runs (start_tour)
@@ -849,7 +850,7 @@ also refuse it while `self.tours.acting` is on, and extend
 
 ## Text from pictures
 
-#227. "Copy text" in a picture's details reads the text in it, and Settings → Types → "Find
+#227. "Copy text" in a picture's details reads the text in it, and Settings → Content types → "Find
 pictures by their text" (off by default) reads new pictures in the background so the search
 finds them. All of it is on this computer: the reading is done by the system's own recogniser,
 never by a network service, and nothing is bundled.
@@ -871,7 +872,7 @@ never by a network service, and nothing is bundled.
   the picture, and turning the setting off clears it all (`Store::clear_ocr_text`, then a
   checkpoint of the write-ahead log). The text is not kept when it looks like a secret (the rules
   for copied text, [`detect_sensitive`], run on the whole text, each line and each word, and
-  whatever Settings says about detecting copied secrets), when an Ignore pattern matches it, when
+  whatever Settings says about detecting copied secrets), when a "Don't save" rule matches it, when
   it holds a saved secret's value, or when the picture's app is on the Exclude list (such a
   picture is never saved in the first place; one saved before the app was excluded is not read).
   The `history.db` schema goes to version 5 for this (4 is copied files, #221) (`db::picture_text`, a stamp: the field is
@@ -886,7 +887,7 @@ never by a network service, and nothing is bundled.
 
 ## The update check
 
-`update.rs` (#74). If Settings → Privacy & secrets → "Check for updates automatically" is on, `update-schedule` wakes up regularly after
+`update.rs` (#74). If Settings → About → "Check for updates automatically" is on, `update-schedule` wakes up regularly after
 a start-up delay and checks once a day (`update::due`). "Check for updates" in About or the tray
 starts one check right away. A check is one HTTPS GET with `ureq` (native TLS on macOS and
 Windows, rustls on Linux) to this repository's GitHub Releases API. It has a 10 s timeout and
@@ -978,12 +979,12 @@ an MCP session from pairing to every tool).
 
 | You want to… | Look at |
 | --- | --- |
-| Add a setting | The `Settings` struct in `crates/clipcraft-model/src/settings.rs` (with `#[serde(default)]`; `store::Settings` re-exports it), its row in the matching section of `settings_ui.rs`, a line in each `crates/clipcraft-i18n/locales/*.yml`, and a load test for older files. |
+| Add a setting | The `Settings` struct in `crates/clipcraft-model/src/settings.rs` (with `#[serde(default)]`; `store::Settings` re-exports it), its row in the matching section module of `settings_ui/`, a line in each `crates/clipcraft-i18n/locales/*.yml`, and a load test for older files. |
 | Change what gets saved from the clipboard | `monitor.rs` (when) and `Store::add_text_marked` / `add_image` in `store.rs` (what). |
 | Change sensitive-text detection | `store::detect_sensitive` and its tests. |
 | Change how something looks | The token in `theme.rs` (and `tokens.py`), or the component in `widgets.rs`. Then render before and after with `--screenshot`. |
 | Add or change visible text | Write it in English inside `t("…")` or an app widget, and add the translations to `crates/clipcraft-i18n/locales/*.yml`. `cargo test` tells you what's missing. |
-| Work on a screen | Its module (`history_ui.rs`, `snippets_ui.rs`, `secrets_ui.rs`, `settings_ui.rs`, `popup.rs`, `detail.rs`) and its state struct there; shared chrome is in `shell.rs`. See "State and screens". |
+| Work on a screen | Its module (`history_ui.rs`, `snippets_ui.rs`, `secrets_ui.rs`, `settings_ui/`, `popup.rs`, `detail.rs`) and its state struct there; shared chrome is in `shell.rs`. See "State and screens". |
 | Fix something on one OS | The `#[cfg(target_os = …)]` blocks in `platform.rs`, `shortcuts.rs` or `tray.rs`. Type-check Windows from macOS as described in [CONTRIBUTING.md](CONTRIBUTING.md#the-checks). |
 | Add a screenshot hook | `screenshot.rs` (read it with `crate::hooks::var` or `is_set`, which work only in `--screenshot` runs), and document it in [docs/dev/testing.md](docs/dev/testing.md). |
 | Add or change a tour | "Adding a tour" under "In-app tours": `tour_catalogue.rs`, the widget's `.tour_anchor(…)`, `observe(TourEvent::…)` in the action, `CATALOGUE_REV`, the tests and the four translations. |

@@ -100,7 +100,7 @@ pub enum How {
 /// Which form of a text item goes on the clipboard (#220).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Format {
-    /// What Settings says (Settings → Types → "Paste with formatting"): Enter, a click, the
+    /// What Settings says (Settings → Pasting → "Paste with the formatting"): Enter, a click, the
     /// number keys, the pop-up.
     #[default]
     Default,
@@ -546,6 +546,8 @@ impl ShelfApp {
         crate::control::cleanup();
         // Before a clear on quit takes the temporary items with it.
         self.wipe_clipboard_on_quit();
+        // Their notifications go with them (#364).
+        self.withdraw_temporary_notices();
         {
             let mut s = self.store.lock_or_recover();
             if s.settings.clear_on_quit {
@@ -809,7 +811,15 @@ impl ShelfApp {
                 }
                 ok
             }
-            crate::undo::Deleted::Ai(change) => self.store.lock_or_recover().undo_ai_change(change),
+            crate::undo::Deleted::Ai(change) => {
+                // A deletion that took a snippet with a global shortcut gives it back.
+                let hotkey = change.has_hotkey();
+                let ok = self.store.lock_or_recover().undo_ai_change(change);
+                if ok && hotkey {
+                    self.apply_hotkeys();
+                }
+                ok
+            }
             crate::undo::Deleted::Edited(e) => {
                 let id = e.id();
                 let ok = self.store.lock_or_recover().undo_edit(e);
@@ -1314,7 +1324,7 @@ impl ShelfApp {
     }
 
     /// Copy or paste a colour item written as HEX, RGB or HSL (#219). Nothing for an item that
-    /// is not one colour (as Settings → Types reads it) or is hidden. `paste` writes it to the
+    /// is not one colour (as Settings → Content types reads it) or is hidden. `paste` writes it to the
     /// app in front, like Paste does; otherwise it only goes to the clipboard. The item itself
     /// is never changed. Never in practice mode.
     pub(crate) fn use_color(
@@ -1830,6 +1840,7 @@ impl eframe::App for ShelfApp {
         }
         if self.screenshot.is_none() {
             self.note_save_error(ctx);
+            self.note_auto_backup_error(ctx);
         }
 
         self.expire_reveals(ctx);

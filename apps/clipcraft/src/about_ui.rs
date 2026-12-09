@@ -598,7 +598,13 @@ impl ShelfApp {
         }
     }
 
-    pub(crate) fn about(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    /// `check_updates` is the frame's copy of that setting (`settings_tab` saves it).
+    pub(crate) fn about(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        check_updates: &mut bool,
+    ) {
         let pal = th::pal(ctx);
         let (stats, st, paused, place, data_dir, in_db) = {
             let s = self.store.lock_or_recover();
@@ -681,6 +687,18 @@ impl ShelfApp {
         // ---------------------------------------------------------------- updates
         heading(ui, "Updates");
         self.about_updates(ui, ctx, &st);
+        // The daily check's switch, beside the button that checks now (it was under Privacy &
+        // secrets → Network).
+        crate::settings_ui::anchored(ui, crate::tours::SettingKey::CheckUpdates, |ui| {
+            w::checkbox(
+                ui,
+                check_updates,
+                "Check for updates automatically",
+                Some(
+                    "Once a day ClipCraft asks GitHub whether a newer version is out. It sends only its version and the name of your system, never what you copy. “Check for updates” here and in the menu still works when this is off.",
+                ),
+            )
+        });
 
         // ---------------------------------------------------------------- library
         heading(ui, "Your library right now");

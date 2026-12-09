@@ -10,6 +10,7 @@ use crate::store::{self, now_secs, shown_date};
 use crate::sync::LockExt;
 use crate::theme::{self as th, Step, Weight, tok};
 use crate::widgets::{self as w, Kind, StatusKind};
+use clipcraft_bridge::files::{FileMode, FileModeNote, RootRefusal};
 use clipcraft_model::ai_tools::{Grant, Limited, PairingRequest, Scope, activity::Entry};
 use eframe::egui::{self, CornerRadius, Margin, RichText, Stroke};
 
@@ -170,9 +171,146 @@ fn plain(ui: &mut egui::Ui, text: &str) {
     );
 }
 
+// ---------------------------------------------------------------------------- the guide (#358)
+
+/// The command-line program that goes with this copy of ClipCraft: next to the running program
+/// (inside the app bundle on macOS, beside `clipcraft.exe` on Windows, in `/usr/bin` for the
+/// Linux package, in the target folder of a build from source). `exe`: the running program.
+pub(crate) fn cli_path_for(exe: Option<&std::path::Path>, windows: bool) -> String {
+    let name = if windows {
+        "clipcraft-cli.exe"
+    } else {
+        "clipcraft-cli"
+    };
+    match exe.and_then(std::path::Path::parent) {
+        Some(dir) => dir.join(name).display().to_string(),
+        None => name.to_string(),
+    }
+}
+
+/// An AppImage runs from a folder that is made anew at each start and gone when it quits, so
+/// the program beside the running one is no path to keep in a tool's settings. The program is
+/// taken out of the AppImage first, next to it (`squashfs-root`, as the README says): its path
+/// there, and the line that takes it out.
+pub(crate) fn appimage_cli(appimage: &std::path::Path) -> (String, String) {
+    let dir = appimage
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let path = dir
+        .join("squashfs-root/usr/bin/clipcraft-cli")
+        .display()
+        .to_string();
+    let extract = format!(
+        "cd {} && {} --appimage-extract usr/bin/clipcraft-cli",
+        quoted(&dir.display().to_string(), false),
+        quoted(&appimage.display().to_string(), false)
+    );
+    (path, extract)
+}
+
+/// This computer's path to `clipcraft-cli`, and, for an AppImage, the line that takes it out of
+/// the AppImage first.
+fn cli_path() -> (String, Option<String>) {
+    if let Some(appimage) = crate::update_install::own_appimage() {
+        let (path, extract) = appimage_cli(&appimage);
+        return (path, Some(extract));
+    }
+    (
+        cli_path_for(std::env::current_exe().ok().as_deref(), cfg!(windows)),
+        None,
+    )
+}
+
+/// `path` as one word of a command line: quoted when it has a space or a character a shell
+/// would read. On Windows a path is only wrapped in double quotes (it has no `"`, and a
+/// backslash is a plain character there); elsewhere it goes in single quotes, inside which no
+/// shell reads anything (not `$`, a backtick or the `!` of history), and a `'` is `'\''`.
+pub(crate) fn quoted(path: &str, windows: bool) -> String {
+    let plain = path
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "/._-:+@".contains(c) || (windows && c == '\\'));
+    if plain {
+        return path.to_string();
+    }
+    if windows {
+        return format!("\"{path}\"");
+    }
+    format!("'{}'", path.replace('\'', "'\\''"))
+}
+
+/// The line that adds ClipCraft to Claude Code.
+pub(crate) fn claude_command(cli: &str, windows: bool) -> String {
+    format!("claude mcp add clipcraft -- {} mcp", quoted(cli, windows))
+}
+
+/// The `mcpServers` block for the tools that read one (Claude Desktop, Cursor).
+pub(crate) fn servers_json(cli: &str) -> String {
+    let value = serde_json::json!({
+        "mcpServers": { "clipcraft": { "command": cli, "args": ["mcp"] } }
+    });
+    serde_json::to_string_pretty(&value).unwrap_or_default()
+}
+
+/// What Settings says of how a paired tool's file tools find their files, and why a folder it
+/// offered was not used: lines to show, translated.
+pub(crate) fn file_mode_lines(note: Option<FileModeNote>) -> Vec<String> {
+    let Some(note) = note else {
+        return vec![
+            t("Files: shown once the tool lists its tools or uses a file tool").to_string(),
+        ];
+    };
+    let mut lines = vec![
+        match note.mode {
+            FileMode::Flags => t("Files: in the folders the tool was started with"),
+            FileMode::Roots => t("Files: in the folders its app works in"),
+            FileMode::Window => t("Files: asks you with a file window each time"),
+        }
+        .to_string(),
+    ];
+    if let Some(why) = note.refused {
+        let why = match why {
+            RootRefusal::TooBroad => {
+                t("it is your home folder, a folder that holds it, or a whole drive")
+            }
+            RootRefusal::NotLocal => t("it is not a folder on this computer"),
+            RootRefusal::NotAFolder => t("there is no such folder"),
+            RootRefusal::OverlapsData => {
+                t("it is ClipCraft's own data folder, or inside it, or holds it")
+            }
+            RootRefusal::Hidden => t("it is a hidden folder, or inside one"),
+        };
+        lines.push(tf("A folder it offered was not used: {}", &[&why]));
+    }
+    lines
+}
+
+/// A block of text to copy: monospace, selectable, in a frame.
+fn code_block(ui: &mut egui::Ui, text: &str) {
+    let pal = th::pal(ui.ctx());
+    egui::Frame::new()
+        .fill(pal.window)
+        .stroke(Stroke::new(1.0, pal.border_subtle))
+        .corner_radius(CornerRadius::same(tok::R_CARD))
+        .inner_margin(Margin::same(8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(
+                egui::Label::new(
+                    RichText::new(text)
+                        .font(th::font_at(ui.ctx(), Step::Mono, Weight::Regular))
+                        .color(pal.text_primary),
+                )
+                .selectable(true)
+                .wrap(),
+            );
+        });
+}
+
 /// What one paired tool's card asked for.
 enum Act {
     Remove(String),
+    /// End the trust given from the question's dialog (#359).
+    Revoke(String),
     Set(String, Scope, Grant),
 }
 
@@ -190,10 +328,6 @@ impl ShelfApp {
             .wrap(),
         );
         ui.add_space(4.0);
-        note(
-            ui,
-            "To connect a tool, add the command clipcraft-cli mcp to its MCP settings (the README shows how). When it asks to connect it appears below, and you approve it here.",
-        );
         row(ui, "Allow AI tools", |ui| {
             w::switch(ui, &mut st.ai_tools.enabled, "Allow AI tools");
             note(
@@ -203,7 +337,10 @@ impl ShelfApp {
         });
         if was_on && !st.ai_tools.enabled {
             self.store.lock_or_recover().ai_pairing.clear();
+            self.real_store().lock_or_recover().ai_confirm.revoke_all();
         }
+
+        self.ai_guide(ui);
 
         group(ui, "What stays private");
         ui.spacing_mut().item_spacing.y = 4.0;
@@ -213,7 +350,7 @@ impl ShelfApp {
         );
         note(
             ui,
-            "Copies from the apps in Exclude apps are never saved, so a tool never gets them.",
+            "Copies from the apps in Exclusions are never saved, so a tool never gets them.",
         );
         note(
             ui,
@@ -224,9 +361,111 @@ impl ShelfApp {
             w::status(ui, StatusKind::Danger, e);
         }
 
+        self.ai_kept_folders(ui);
         self.ai_pending(ui, st, now);
         self.ai_clients(ui, st, now);
         self.ai_activity(ui);
+    }
+
+    /// The snippet folders kept away from AI tools (#360), each with a way to share it again. They
+    /// are marked in Snippets; the names are shown here only because this is the person's own
+    /// screen: a tool never gets them.
+    fn ai_kept_folders(&mut self, ui: &mut egui::Ui) {
+        group(ui, "Folders kept away from AI tools");
+        let kept: Vec<(u64, String)> = {
+            let s = self.store.lock_or_recover();
+            s.folders
+                .iter()
+                .filter(|f| !f.loose && !f.share_with_ai)
+                .map(|f| (f.id, s.folder_path(f.id)))
+                .collect()
+        };
+        if kept.is_empty() {
+            note(
+                ui,
+                "No folder is kept away. In Snippets, open a folder's options and choose “Don't share with AI tools”.",
+            );
+            return;
+        }
+        note(
+            ui,
+            "A tool does not see these folders, their sub-folders or their snippets, not even their names. You use them as always.",
+        );
+        let mut share_again = None;
+        for (id, name) in &kept {
+            card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| card_title(ui, name));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+                        let r = w::name_control(
+                            w::button(ui, Kind::Secondary, "Share again"),
+                            Some(&tf("Share {} with AI tools again", &[name])),
+                        );
+                        if r.clicked() {
+                            share_again = Some(*id);
+                        }
+                    });
+                });
+            });
+        }
+        if let Some(id) = share_again {
+            self.edit_folder(id, |f| f.share_with_ai = true);
+        }
+    }
+
+    /// "Connect an AI tool": the command for Claude Code and the block for the tools that read an
+    /// `mcpServers` file, with this computer's path to `clipcraft-cli` and a Copy button each.
+    fn ai_guide(&mut self, ui: &mut egui::Ui) {
+        let (cli, extract) = cli_path();
+        let practising = self.practising();
+        group(ui, "Connect an AI tool");
+        note(
+            ui,
+            "Add ClipCraft to your AI tool with one of these. No folders or other settings are needed. When the tool asks to connect, it appears below and you approve it here.",
+        );
+        ui.add_space(4.0);
+        if let Some(extract) = extract {
+            plain(
+                ui,
+                &tf(
+                    "This copy of ClipCraft is an AppImage. First take the program out of it, in a terminal: {}",
+                    &[&extract],
+                ),
+            );
+            ui.add_space(4.0);
+        }
+        let command = claude_command(&cli, cfg!(windows));
+        let json = servers_json(&cli);
+        for (title, hint, text, button) in [
+            (
+                "Claude Code",
+                "Run this once in a terminal:",
+                &command,
+                "Copy command",
+            ),
+            (
+                "Claude Desktop, Cursor and other tools with an mcpServers file",
+                "Add this to the tool's MCP settings file:",
+                &json,
+                "Copy JSON",
+            ),
+        ] {
+            card(ui, |ui| {
+                card_title(ui, t(title));
+                note(ui, hint);
+                code_block(ui, text);
+                let copy = w::name_control(
+                    w::button(ui, Kind::Secondary, button),
+                    Some(&tf("{}: {}", &[&t(button), &t(title)])),
+                );
+                // A practice tour never writes the real clipboard.
+                if copy.clicked() && !practising {
+                    ui.ctx().copy_text(text.clone());
+                    self.toasts.success(ui.ctx(), t("Copied"));
+                }
+            });
+            ui.add_space(4.0);
+        }
     }
 
     /// The requests waiting for an answer, each with a grant per scope it asked for.
@@ -328,7 +567,7 @@ impl ShelfApp {
         group(ui, "Paired tools");
         note(
             ui,
-            "Today a tool can read and fill in your snippets, see ClipCraft's status, and pause or resume saving. “Read history” also lets it search and read the text of your history, except hidden and temporary items, saved secrets, anything that looks like a password, key or card number, and pictures; what it reads goes to that tool's provider. “Save snippets” lets it save new snippets, marked as made by AI, and change its own; changing one it did not make asks you first. With both, it can save a copied item as a snippet. “Put text on the clipboard” lets it put text on your clipboard, load the paste queue and, together with “Read history”, pin an item; it can also ask ClipCraft to open one of your Secrets for you to use yourself. It never presses paste or types for you, and it never gets a secret's value.",
+            "Today a tool can read and fill in your snippets, see ClipCraft's status, and pause or resume saving. “Read history” also lets it search and read the text of your history, except hidden and temporary items, saved secrets, anything that looks like a password, key or card number, and pictures; what it reads goes to that tool's provider. “Save snippets” lets it save new snippets, marked as made by AI, and change its own; changing one it did not make asks you first, and deleting snippets always asks you. With both, it can save a copied item as a snippet. “Put text on the clipboard” lets it put text on your clipboard and load the paste queue; it can also ask ClipCraft to open one of your Secrets for you to use yourself. “Pin and delete history items”, together with “Read history”, lets it pin items and delete the ones you allow. It never presses paste or types for you, and it never gets a secret's value.",
         );
         if st.ai_tools.clients.is_empty() {
             note(
@@ -340,11 +579,26 @@ impl ShelfApp {
         let ts = jiff::Timestamp::from_second(i64::try_from(now).unwrap_or(0)).unwrap_or_default();
         let mut acts = Vec::new();
         for client in &st.ai_tools.clients {
+            // "Allow this tool's changes for a while" (#359): kept in memory, so it ends with the app.
+            let trust = self
+                .real_store()
+                .lock_or_recover()
+                .ai_confirm
+                .trust_until(&client.id, now);
             card(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         card_title(ui, &client.name);
                         plain(ui, &tf("Paired: {}", &[&shown_date(client.paired_at)]));
+                        let mode = self
+                            .store
+                            .lock_or_recover()
+                            .ai_file_modes
+                            .get(&client.id)
+                            .copied();
+                        for line in file_mode_lines(mode) {
+                            plain(ui, &line);
+                        }
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
                         let rm = w::name_control(
@@ -356,6 +610,29 @@ impl ShelfApp {
                         }
                     });
                 });
+                if let Some(until) = trust {
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_secs(15));
+                    row(ui, "Changes without asking", |ui| {
+                        plain(
+                            ui,
+                            &tf(
+                                "Until {} ({} left)",
+                                &[&shown_date(until), &left_text(until.saturating_sub(now))],
+                            ),
+                        );
+                        let revoke = w::name_control(
+                            w::button(ui, Kind::Secondary, "Revoke"),
+                            Some(&tf(
+                                "Revoke the changes allowed without asking for {}",
+                                &[&client.name],
+                            )),
+                        );
+                        if revoke.clicked() {
+                            acts.push(Act::Revoke(client.id.clone()));
+                        }
+                    });
+                }
                 for scope in Scope::ALL {
                     let grant = client.grant(scope);
                     let (current, checked) = match grant {
@@ -381,6 +658,10 @@ impl ShelfApp {
             match act {
                 Act::Remove(id) => {
                     st.ai_tools.remove_client(&id);
+                    self.real_store().lock_or_recover().ai_confirm.revoke(&id);
+                }
+                Act::Revoke(id) => {
+                    self.real_store().lock_or_recover().ai_confirm.revoke(&id);
                 }
                 Act::Set(id, scope, grant) => {
                     if let Some(c) = st.ai_tools.clients.iter_mut().find(|c| c.id == id) {
@@ -502,6 +783,93 @@ mod tests {
         }
         for s in Scope::ALL {
             assert!(!matches!(default_choice(s), Choice::Always), "{s:?}");
+        }
+    }
+
+    #[test]
+    fn the_guide_names_this_computers_program() {
+        use std::path::Path;
+        // The macOS, Linux and AppImage paths are joined with the system's separator, so they
+        // are checked where that separator is `/`.
+        #[cfg(unix)]
+        {
+            let mac = Path::new("/Applications/ClipCraft.app/Contents/MacOS/clipcraft");
+            assert_eq!(
+                cli_path_for(Some(mac), false),
+                "/Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli"
+            );
+            let deb = Path::new("/usr/bin/clipcraft");
+            assert_eq!(cli_path_for(Some(deb), false), "/usr/bin/clipcraft-cli");
+        }
+        assert!(
+            cli_path_for(Some(Path::new("/x/clipcraft.exe")), true).ends_with("clipcraft-cli.exe")
+        );
+        assert_eq!(cli_path_for(None, false), "clipcraft-cli");
+        // An AppImage: the program taken out beside it, never the folder it runs from.
+        #[cfg(unix)]
+        {
+            let (path, extract) = appimage_cli(Path::new("/home/me/Apps/ClipCraft 1.AppImage"));
+            assert_eq!(path, "/home/me/Apps/squashfs-root/usr/bin/clipcraft-cli");
+            assert_eq!(
+                extract,
+                "cd /home/me/Apps && '/home/me/Apps/ClipCraft 1.AppImage' --appimage-extract usr/bin/clipcraft-cli"
+            );
+        }
+        assert_eq!(
+            claude_command(
+                "/Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli",
+                false
+            ),
+            "claude mcp add clipcraft -- /Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli mcp"
+        );
+        // A path with a space is one word; a quote in it cannot end the word, and nothing in it
+        // is read by the shell.
+        assert_eq!(
+            claude_command("/Users/a b/clipcraft-cli", false),
+            "claude mcp add clipcraft -- '/Users/a b/clipcraft-cli' mcp"
+        );
+        assert_eq!(quoted("a\"b c", false), "'a\"b c'");
+        assert_eq!(quoted("a$b!`c`", false), "'a$b!`c`'");
+        assert_eq!(quoted("it's", false), "'it'\\''s'");
+        // On Windows a backslash is a plain character, and a space needs the quotes.
+        assert_eq!(
+            claude_command("C:\\Program Files\\ClipCraft\\clipcraft-cli.exe", true),
+            "claude mcp add clipcraft -- \"C:\\Program Files\\ClipCraft\\clipcraft-cli.exe\" mcp"
+        );
+        assert_eq!(
+            quoted("C:\\Users\\me\\clipcraft-cli.exe", true),
+            "C:\\Users\\me\\clipcraft-cli.exe"
+        );
+    }
+
+    #[test]
+    fn the_json_block_is_valid_and_has_no_folders() {
+        let text = servers_json("C:\\Program Files\\ClipCraft\\clipcraft-cli.exe");
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let server = &v["mcpServers"]["clipcraft"];
+        assert_eq!(
+            server["command"],
+            "C:\\Program Files\\ClipCraft\\clipcraft-cli.exe"
+        );
+        assert_eq!(server["args"], serde_json::json!(["mcp"]));
+        assert!(!text.contains("root"));
+    }
+
+    #[test]
+    fn a_tools_file_mode_and_a_refused_folder_are_said_without_a_path() {
+        assert_eq!(file_mode_lines(None).len(), 1);
+        for (mode, refused, n) in [
+            (FileMode::Flags, None, 1),
+            (FileMode::Roots, None, 1),
+            (FileMode::Window, Some(RootRefusal::TooBroad), 2),
+            (FileMode::Window, Some(RootRefusal::OverlapsData), 2),
+            (FileMode::Window, Some(RootRefusal::NotLocal), 2),
+            (FileMode::Window, Some(RootRefusal::NotAFolder), 2),
+            (FileMode::Window, Some(RootRefusal::Hidden), 2),
+        ] {
+            let lines = file_mode_lines(Some(FileModeNote { mode, refused }));
+            assert_eq!(lines.len(), n, "{mode:?} {refused:?}");
+            assert!(lines.iter().all(|l| !l.contains('/')), "{lines:?}");
         }
     }
 

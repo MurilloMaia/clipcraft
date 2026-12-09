@@ -287,36 +287,67 @@ fn left_out(s: &mut Store, text: &str) -> bool {
         || !s.settings.save_text
         || s.ignored_by_pattern(text)
         || (s.find_secret(text).is_none()
-            && s.settings.detect_sensitive
             && s.settings.sensitive_action == clipcraft_model::SensitiveAction::Ignore
-            && crate::store::detect_sensitive(text).is_some())
+            && s.sensitive_for(text).is_some())
 }
 
-/// The history item `text` is now: its own, or the entry of the saved secret it is the value of.
-fn item_of(s: &Store, text: &str) -> Option<u64> {
-    let hash = crate::store::hash_text(text);
-    let by_text = s.clips.iter().find(|c| c.hash == hash).map(|c| c.id);
-    by_text.or_else(|| {
-        let sid = s.find_secret(text).map(|(i, _)| s.secrets[i].id)?;
-        s.clips
+/// Keep a tool's `text` in the history as a copy (the capture rules are checked already), as a
+/// temporary item with `temporary`, and give the item it is now. Where an item came from decides
+/// what a tool is told about it (#360, D7), so a tool's copy lands only on an item that tool's
+/// copies made itself: never on the person's item, a hidden or a temporary one, whether or not a
+/// kept snippet holds the text. Otherwise it makes an item of its own, exactly as it would in a
+/// world with no kept folder and no such item, and the two worlds answer the same. (A saved
+/// secret's value is its entry, as for any copy: never shared either way.)
+fn land(s: &mut Store, text: &str, temporary: bool) -> Option<u64> {
+    let mine: std::collections::HashSet<u64> = s
+        .clips
+        .iter()
+        .filter(|c| s.tool_texts.made_item(c.id))
+        .map(|c| c.id)
+        .collect();
+    let before: std::collections::HashSet<u64> = s.clips.iter().map(|c| c.id).collect();
+    let lands_on = |c: &clipcraft_model::Clip| mine.contains(&c.id);
+    if temporary {
+        s.add_temporary_among(text.to_string(), &lands_on);
+    } else {
+        s.add_text_among(text.to_string(), false, None, &lands_on);
+    }
+    if let Some((i, _)) = s.find_secret(text) {
+        let sid = s.secrets[i].id;
+        return s
+            .clips
             .iter()
             .find(|c| c.secret_id() == Some(sid))
-            .map(|c| c.id)
-    })
+            .map(|c| c.id);
+    }
+    let hash = crate::store::hash_text(text);
+    let id = s
+        .clips
+        .iter()
+        .find(|c| c.hash == hash && (mine.contains(&c.id) || !before.contains(&c.id)))
+        .map(|c| c.id)?;
+    if !mine.contains(&id) {
+        s.tool_texts.note_item(id);
+        let live: std::collections::HashSet<u64> = s.clips.iter().map(|c| c.id).collect();
+        s.tool_texts.forget_gone(|id| live.contains(&id));
+    }
+    Some(id)
 }
 
 /// Keep what a copy put on the clipboard in the history, as `keep` says; true when it is there
 /// as a result. "Pause saving" is respected: a paused ClipCraft keeps nothing new. Whether the
 /// text was there before does not change the answer (see [`left_out`]).
 pub(crate) fn keep_text(s: &mut Store, text: &str, keep: KeepCopy) -> bool {
+    // The tool's own text, on the clipboard whatever `keep` says (#360): never withheld for
+    // being a kept snippet's text, or the answer would confirm a guess at one.
+    s.tool_texts.note(text);
     match keep {
         KeepCopy::None => false,
         KeepCopy::History => {
             if s.paused || left_out(s, text) {
                 return false;
             }
-            s.add_text_marked(text.to_string(), false);
-            item_of(s, text).is_some()
+            land(s, text, false).is_some()
         }
         KeepCopy::Temporary => {
             // As for a copied password: the clipboard is wiped after the temporary time,
@@ -333,8 +364,7 @@ pub(crate) fn keep_text(s: &mut Store, text: &str, keep: KeepCopy) -> bool {
             {
                 return false;
             }
-            s.add_temporary_text(text.to_string());
-            item_of(s, text).is_some()
+            land(s, text, true).is_some()
         }
     }
 }
@@ -353,11 +383,12 @@ pub(crate) fn keep_all(s: &mut Store, texts: &[String]) -> Result<Vec<u64>, Erro
     for text in texts {
         // A text the capture rules leave out is not queued, even if the history holds it
         // already: otherwise the answer would say whether a hidden item has that text.
+        // The tool's own text (#360): never withheld for being a kept snippet's text.
+        s.tool_texts.note(text);
         if left_out(s, text) {
             continue;
         }
-        s.add_text_marked(text.clone(), false);
-        if let Some(id) = item_of(s, text)
+        if let Some(id) = land(s, text, false)
             && !ids.contains(&id)
         {
             ids.push(id);
@@ -384,6 +415,9 @@ pub(crate) fn pin(s: &mut Store, id: u64, pinned: bool, title: Option<&str>) -> 
     {
         c.name = Some(t.trim().to_string());
         changed = true;
+        // A title the tool chose is its own text (#360): see `keep_text`.
+        s.tool_texts.note(t);
+        s.tool_texts.note_title(id, t.trim());
     }
     if changed {
         s.touch();

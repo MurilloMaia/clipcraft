@@ -561,7 +561,7 @@ impl ShelfApp {
         self.settings.app_picker = None;
         self.settings.exclude_sel = None;
         self.settings.exclude_new.clear();
-        self.settings.pattern_new.clear();
+        self.settings.rules = Default::default();
         self.settings.login_error = None;
         self.recorder.key = None;
     }
@@ -1156,7 +1156,7 @@ pub(crate) mod tests {
         real.add_text("already there".into());
         real.add_text("newest".into());
         real.settings.excluded_apps = vec![vault_app.clone()];
-        real.settings.ignore_patterns = vec!["^\\d{6}$".into()];
+        real.settings.add_dont_save_pattern("^\\d{6}$");
         let mut app = app_on(&ctx, real);
         app.enter_practice(&ctx, Some(&DELETE));
         let marks = crate::platform::Marks {
@@ -2085,14 +2085,9 @@ pub(crate) mod tests {
 
     /// The app's non-test code, one function at a time: (file, name, body without comments).
     pub(crate) fn functions() -> Vec<(String, String, String)> {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut out = Vec::new();
-        for e in std::fs::read_dir(&dir).unwrap() {
-            let p = e.unwrap().path();
-            if p.extension().and_then(|x| x.to_str()) != Some("rs") {
-                continue;
-            }
-            let file = p.file_name().unwrap().to_string_lossy().to_string();
+        // Module folders (`settings_ui/`) count too, each file named by its path below `src/`.
+        for (file, p) in crate::i18n::coverage::app_files() {
             // Without comments and `#[cfg(test)]` items.
             let code = crate::i18n::coverage::code_only(&std::fs::read_to_string(&p).unwrap());
             out.extend(
@@ -2110,8 +2105,10 @@ pub(crate) mod tests {
     /// sure the guard covers it, and update the count.
     const GUARDED: &[(&str, &str, usize)] = &[
         ("ai_clipboard.rs", "ai_copy", 1),
+        // Connect an AI tool (#358): the Copy buttons of the guide.
+        ("ai_tools_ui.rs", "ai_guide", 1),
         ("app.rs", "pick_as", 0),
-        // Backup & import (#217): choosing a file to read.
+        // Backup & data (#217): choosing a file to read.
         ("data_ui.rs", "pick_restore", 1),
         ("data_ui.rs", "pick_import", 1),
         ("app.rs", "set_clipboard_text_rich", 4),
@@ -2147,11 +2144,11 @@ pub(crate) mod tests {
         ("snippets_ui.rs", "import_snippets", 1),
         ("snippets_ui.rs", "export_snippets", 1),
         // Export history…
-        ("settings_ui.rs", "privacy", 1),
+        ("data_ui.rs", "export_history_button", 1),
         // Start ClipCraft when I log in.
-        ("settings_ui.rs", "general", 1),
+        ("settings_ui/general.rs", "general", 1),
         // Read-only in practice mode.
-        ("settings_ui.rs", "settings_tab", 0),
+        ("settings_ui/mod.rs", "settings_tab", 0),
         ("app_picker.rs", "app_picker_ui", 0),
         // Each press, resolved by `handle_global_hotkeys`.
         ("hotkeys.rs", "on_global_hotkey", 0),
@@ -2171,6 +2168,24 @@ pub(crate) mod tests {
     /// why.
     const ALLOWED: &[(&str, &str, usize, &str)] = &[
         (
+            "ai_bridge/window.rs",
+            "save",
+            1,
+            "the system's Save window an AI tool asked for (#358); reached only through `run_file_window`, which answers `busy` without showing it while practising",
+        ),
+        (
+            "ai_bridge/window.rs",
+            "open",
+            1,
+            "the system's Open window an AI tool asked for (#358); reached only through `run_file_window`, which answers `busy` without showing it while practising",
+        ),
+        (
+            "ai_bridge/window.rs",
+            "write_whole",
+            3,
+            "writes the export to the file the person chose in the Save window (#358), through a temporary file beside it; reached only from that window, which is never shown while practising",
+        ),
+        (
             "ai_activity.rs",
             "record",
             1,
@@ -2186,7 +2201,13 @@ pub(crate) mod tests {
             "backup.rs",
             "save_backup_text",
             5,
-            "writes a backup file; reached from Settings → Backup & import, which is read-only in practice mode, and from the restore and import dialogs (`data_dialog` stops while practising)",
+            "writes a backup file; reached from Settings → Backup & data, which is read-only in practice mode, and from the restore and import dialogs (`data_dialog` stops while practising)",
+        ),
+        (
+            "auto_backup.rs",
+            "rotate",
+            2,
+            "removes the oldest automatic backups after one was written, and this install's `.part` files an unfinished backup left; only the clipboard watcher starts it (`poll`), through `take_job`, which finds no backup folder in the practice store (it has no data folder), and the switch is read-only in practice mode",
         ),
         (
             "data_ui.rs",
@@ -2296,7 +2317,7 @@ pub(crate) mod tests {
             "platform.rs",
             "pick_apps",
             1,
-            "only from the Exclude apps window (app_picker_ui)",
+            "only from the Exclusions window (app_picker_ui)",
         ),
         (
             "monitor.rs",
@@ -2372,10 +2393,10 @@ pub(crate) mod tests {
             "the fingerprint key in the real data folder; a practice store has none",
         ),
         (
-            "settings_ui.rs",
+            "settings_ui/privacy.rs",
             "export_history",
             1,
-            "only from Export history… in `privacy`, after its file dialog",
+            "only from Export history… in `export_history_button`, after its file dialog",
         ),
         (
             "snippets_ui.rs",
@@ -2836,5 +2857,45 @@ impl ShelfApp {
                 "{name}: {bad:?}"
             );
         }
+    }
+
+    /// #364: "Delete now" or "Keep it" on a system notification during a practice tour acts on
+    /// the real item it is about (practice mode is left first), not on the sample store, where
+    /// that id isn't.
+    #[test]
+    fn a_notification_button_during_practice_acts_on_the_real_item() {
+        use crate::temp_notice::Action;
+        let ctx = egui::Context::default();
+        let (dir, mut real) = real_store("practice-notice");
+        real.add_text_rich("4242 4242 4242 4242".into(), false, None);
+        real.add_text_rich("Zx9!kQ2#vB7$".into(), false, None);
+        let (card, key) = (real.clips[1].id, real.clips[0].id);
+        assert!(real.clips[0].expires_at.is_some() && real.clips[1].expires_at.is_some());
+        let mut app = app_on(&ctx, real);
+
+        app.enter_practice(&ctx, Some(&DELETE));
+        app.notice_action(&ctx, Action::Delete, card);
+        assert!(!app.practising(), "practice mode was left");
+        assert!(
+            !app.store
+                .lock_or_recover()
+                .clips
+                .iter()
+                .any(|c| c.id == card),
+            "the real item was deleted"
+        );
+
+        app.enter_practice(&ctx, Some(&DELETE));
+        app.notice_action(&ctx, Action::Keep, key);
+        assert!(!app.practising());
+        let kept = app
+            .store
+            .lock_or_recover()
+            .clips
+            .iter()
+            .find(|c| c.id == key)
+            .map(|c| c.expires_at);
+        assert_eq!(kept, Some(None), "the real item was kept");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
