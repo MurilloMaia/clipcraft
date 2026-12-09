@@ -633,3 +633,21 @@ fn clipcraft_cli_status_counts_every_snippet_and_only_a_tools_status_leaves_the_
     assert!(tool.0 < own.0);
     assert_eq!(tool.0, plain.0);
 }
+
+/// A kept folder takes no part in what makes a path ambiguous (#363): a kept folder that is named
+/// like a shared one, like a shared folder's id, or with a "/" in its name changes no answer.
+#[test]
+fn a_kept_folder_never_makes_a_path_ambiguous() {
+    let (a, b, _) = worlds();
+    {
+        let mut s = a.store.lock_or_recover();
+        s.folders.push(kept(folder(600, "Support", None, vec![])));
+        s.folders.push(kept(folder(601, "10", None, vec![])));
+        s.folders.push(kept(folder(602, "Ops/Prod", None, vec![])));
+    }
+    for spec in ["Support", "support", "10", "Ops/Prod", "Support/Mail"] {
+        same_in(&a, &b, list(None, Some(spec), 20, None));
+        same_in(&a, &b, create(Some(spec)));
+        same_in(&a, &b, update(101, Some(spec), None));
+    }
+}

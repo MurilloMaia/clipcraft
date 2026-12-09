@@ -137,8 +137,13 @@ pub struct SnippetItem {
     pub id: u64,
     pub title: String,
     pub folder_id: u64,
-    /// "Folder" or "Folder › Sub-folder"; empty for a snippet in no folder.
+    /// "Folder" or "Folder/Sub-folder", the form `folder` takes in `snippet_create` and
+    /// `snippet_update`; empty for a snippet in no folder.
     pub folder_path: String,
+    /// The same as a list, one name a level: `["Folder", "Sub-folder"]`; empty for no folder. A
+    /// name with a "/" in it is only unambiguous here (use `folder_id` to name that folder).
+    #[serde(default)]
+    pub folder: Vec<String>,
     pub description: String,
     /// The language it is shown as code in, if any (`rust`, `sh`, ...).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -168,7 +173,11 @@ pub struct SnippetBody {
     /// The text as saved, placeholders and all.
     pub content: String,
     pub description: String,
+    /// "Folder" or "Folder/Sub-folder"; see [`SnippetItem::folder_path`].
     pub folder_path: String,
+    /// The path as a list; see [`SnippetItem::folder`].
+    #[serde(default)]
+    pub folder: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
     /// The `{ask:Label}` labels, in the order they first appear.

@@ -94,6 +94,21 @@ pub fn local_zone() -> jiff::tz::TimeZone {
     }
 }
 
+/// The name of [`local_zone`] to tell a program (MCP's `time_zone`): its IANA name
+/// ("America/Sao_Paulo"), or, for a zone that has none (a bare /etc/localtime file), its offset
+/// from UTC now ("+02:00"), which a program can still use to show a time.
+pub fn local_zone_name() -> String {
+    let tz = local_zone();
+    if let Some(name) = tz.iana_name() {
+        return name.to_string();
+    }
+    let offset = tz.to_offset(jiff::Timestamp::now());
+    let secs = offset.seconds();
+    let sign = if secs < 0 { '-' } else { '+' };
+    let secs = secs.unsigned_abs();
+    format!("{sign}{:02}:{:02}", secs / 3600, secs % 3600 / 60)
+}
+
 /// The computer's own zone, ignoring TZ: /etc/localtime, as jiff reads it when TZ is unset.
 #[cfg(unix)]
 fn zone_without_tz_variable() -> Option<jiff::tz::TimeZone> {

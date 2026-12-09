@@ -146,6 +146,7 @@ mod tests {
             pinned: 2,
             snippets: 40,
             kept_folders: 0,
+            time_zone: "America/Sao_Paulo".into(),
         }
     }
 

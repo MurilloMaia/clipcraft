@@ -531,6 +531,47 @@ fn a_copy_from_an_excluded_app_never_exists_to_be_read() {
 }
 
 #[test]
+fn an_item_without_a_known_app_says_why_and_the_zone_comes_with_the_page() {
+    let rig = Rig::new(&history_read());
+    let mut named = text_clip(1, "from a named app");
+    named.source = Some(app("Terminal", "com.apple.Terminal"));
+    let mut unnamed = text_clip(2, "from an app the system gave no name");
+    unnamed.source = Some(app("  ", "x.y"));
+    let unseen = text_clip(3, "copied where no app was seen");
+    rig.clips(vec![named, unnamed, unseen]);
+    let p = rig.page(search(None));
+    let by_id = |id: u64| p.items.iter().find(|i| i.id == id).unwrap();
+    assert_eq!(
+        (
+            by_id(1).source_app.as_deref(),
+            by_id(1).source_app_reason.as_deref()
+        ),
+        (Some("Terminal"), None)
+    );
+    assert_eq!(
+        (
+            by_id(2).source_app.as_deref(),
+            by_id(2).source_app_reason.as_deref()
+        ),
+        (None, Some("unnamed"))
+    );
+    assert_eq!(
+        (
+            by_id(3).source_app.as_deref(),
+            by_id(3).source_app_reason.as_deref()
+        ),
+        (None, Some("unknown"))
+    );
+    // The zone is the one `since` and `until` dates are read in, and each time stays UTC.
+    assert!(!p.time_zone.is_empty());
+    assert_eq!(p.time_zone, clipcraft_model::dates::local_zone_name());
+    assert!(by_id(3).copied_at.ends_with('Z'));
+    let body = rig.get(3, 100).unwrap();
+    assert_eq!(body.source_app_reason.as_deref(), Some("unknown"));
+    assert_eq!(body.time_zone, p.time_zone);
+}
+
+#[test]
 fn detection_is_run_again_at_read_time() {
     let rig = Rig::new(&history_read());
     // Saved while detection was off.

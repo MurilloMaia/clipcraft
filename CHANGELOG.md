@@ -25,6 +25,9 @@ build-provenance attestation for every file.
   marked "AI" in the sidebar and the folder header until you rename it; if a tool creates a folder
   with the name of one you keep away from AI tools, Snippets tells you and offers Rename or Delete.
   `clipcraft-cli status` still counts all your snippets.
+- **MCP: the person's time zone (#361).** `status`, `history_search` and `history_get` now carry
+  `time_zone` (an IANA name such as `America/Sao_Paulo`, the zone `since` and `until` dates are
+  read in), so a client can show the times it is given. Every time stays UTC.
 - **Automatic backups (#328).** Settings → Backup & import → *Automatic backups*, off until you
   turn it on: choose how often (every day, week or month), how many to keep, and what goes in
   (snippets, settings, history; secrets never). Backups are the same files as *Back up now*, in
@@ -41,6 +44,14 @@ build-provenance attestation for every file.
   its files. (#358)
 
 ### Changed
+- **MCP: folders and sources in clearer replies (#363).** `folder_path` in `snippets_list`,
+  `snippet_get` and the write tools now has the form the tools take (`"python/io"`, not the
+  screen's `"python › io"`), and a new `folder` list (`["python", "io"]`) is unambiguous for a
+  folder name that has a `/` in it. A tool still cannot make such a folder: a `/` in a path
+  always starts the next level, and a path that could mean such a folder (or two folders whose
+  names differ only in case) is refused with a request for the `folder_id`. `history_search` and `history_get` always send `source_app`, as
+  `null` with a `source_app_reason` (`unknown` or `unnamed`) when the app has no name. A client
+  that split `folder_path` on ` › ` should read `folder` instead.
 - **Lower idle CPU.** While the clipboard has not changed, the watcher no longer reads it, decodes a
   picture on it or hashes it every half second: on macOS and Windows it skips the read when the
   system's change counter is the same (one full read at least every 30 s, and at once when a
