@@ -1997,6 +1997,7 @@
 "No answer in {} s counts as Deny. After you allow it, Undo brings everything back for a few seconds.": "Sem resposta em {} s conta como Negar. Depois de permitir, Desfazer traz tudo de volta por alguns segundos."
 "deletes {}": "apaga {}"
 "With it: {}": "Junto com ela: {}"
+"It stays, because it holds a folder you keep away from AI tools; it is now kept away from AI tools too.": "Ela fica, porque contém uma pasta que você mantém longe das ferramentas de IA; agora ela também fica longe das ferramentas de IA."
 "Deny “{}”": "Negar “{}”"
 "Allow": "Permitir"
 "Allow “{}”": "Permitir “{}”"

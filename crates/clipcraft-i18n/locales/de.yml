@@ -1992,6 +1992,7 @@
 "No answer in {} s counts as Deny. After you allow it, Undo brings everything back for a few seconds.": "Keine Antwort in {} s gilt als Ablehnen. Nach dem Erlauben holt Rückgängig alles einige Sekunden lang zurück."
 "deletes {}": "löscht {}"
 "With it: {}": "Mit ihm: {}"
+"It stays, because it holds a folder you keep away from AI tools; it is now kept away from AI tools too.": "Er bleibt, weil er einen Ordner enthält, den du KI-Werkzeugen vorenthältst; jetzt wird auch er KI-Werkzeugen vorenthalten."
 "Deny “{}”": "„{}“ ablehnen"
 "Allow": "Erlauben"
 "Allow “{}”": "„{}“ erlauben"

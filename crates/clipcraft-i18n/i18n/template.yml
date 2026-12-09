@@ -1989,6 +1989,7 @@
 "No answer in {} s counts as Deny. After you allow it, Undo brings everything back for a few seconds.": ""
 "deletes {}": ""
 "With it: {}": ""
+"It stays, because it holds a folder you keep away from AI tools; it is now kept away from AI tools too.": ""
 "Deny “{}”": ""
 "Allow": ""
 "Allow “{}”": ""

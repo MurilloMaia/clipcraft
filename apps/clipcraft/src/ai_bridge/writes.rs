@@ -594,10 +594,12 @@ pub(crate) enum AiChange {
     },
     /// Snippets were deleted by a tool (#362), and the folders that went with them (each with
     /// the place it had in the list of folders, outermost first). Undo puts the folders back,
-    /// then the snippets, each where it was.
+    /// then the snippets, each where it was. `hidden`: the folders that stayed for a sub-folder
+    /// kept away from AI tools and were kept away with it; Undo shares them again.
     Deleted {
         snippets: Vec<crate::undo::DeletedSnippet>,
         folders: Vec<(usize, Folder)>,
+        hidden: Vec<u64>,
     },
     /// Several changes made together (#359: "Allow all"): Undo takes them all back, the last one
     /// first.
@@ -640,7 +642,9 @@ impl AiChange {
     /// again after the deletion and after its Undo.)
     pub(crate) fn has_hotkey(&self) -> bool {
         match self {
-            AiChange::Deleted { snippets, folders } => {
+            AiChange::Deleted {
+                snippets, folders, ..
+            } => {
                 snippets.iter().any(crate::undo::DeletedSnippet::has_hotkey)
                     || folders.iter().any(|(_, f)| !f.hotkey.trim().is_empty())
             }
@@ -700,7 +704,11 @@ impl Store {
                 }
                 (any, folders)
             }
-            AiChange::Deleted { snippets, folders } => {
+            AiChange::Deleted {
+                snippets,
+                folders,
+                hidden,
+            } => {
                 // The folders first, each at the place it had (the list is now the one they were
                 // taken out of, so putting them back in order restores every place), then the
                 // snippets into them. What the person made again meanwhile is left alone.
@@ -713,6 +721,12 @@ impl Store {
                 }
                 crate::folder_tree::repair(&mut self.folders);
                 any |= self.restore_snippets(snippets) > 0;
+                for f in &mut self.folders {
+                    if hidden.contains(&f.id) && !f.share_with_ai {
+                        f.share_with_ai = true;
+                        any = true;
+                    }
+                }
                 self.touch();
                 (any, Vec::new())
             }

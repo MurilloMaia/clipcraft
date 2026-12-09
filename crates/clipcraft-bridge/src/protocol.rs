@@ -716,9 +716,9 @@ pub struct Status {
     /// Snippets, in all folders an AI tool may know about (not the ones the person keeps away
     /// from AI tools, #360).
     pub snippets: u64,
-    /// How many snippet folders the person keeps away from AI tools (#360). Only the number:
-    /// never a name, a count of their snippets, or which. Missing in an answer of an older
-    /// ClipCraft: none.
+    /// How many snippet folders the person keeps away from AI tools (#360), not counting one
+    /// that holds only sub-folders (#362). Only the number: never a name, a count of their
+    /// snippets, or which. Missing in an answer of an older ClipCraft: none.
     #[serde(default)]
     pub kept_folders: u64,
     /// The person's time zone (IANA name, or an offset like "+02:00" when the system names none):

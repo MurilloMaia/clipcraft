@@ -22,8 +22,9 @@ build-provenance attestation for every file.
   folder, a short preview) and says how many snippets and sub-folders go with a folder; Deny is
   selected, Esc denies, no answer in 30 seconds is a no. Deletions from one tool are one list you
   answer together, and Undo brings back the snippets, and the folder with its sub-folders, in one
-  step. A tool only deletes what it could see (the rest is answered as if it did not exist), and a
-  folder that holds something it cannot see stays. The server now has 19 tools.
+  step. A tool only deletes what it could see (the rest is answered as if it did not exist). A
+  folder that holds a folder you keep away from AI tools stays, with it, and is kept away from AI
+  tools too. The server now has 19 tools.
 - **Snippet folders kept away from AI tools (#360).** A folder's options in Snippets have
   *Don't share with AI tools*. The folder, its sub-folders and their snippets then do not exist for
   an AI tool: not listed, read, searched, counted, exported, changed or saved into, and not even

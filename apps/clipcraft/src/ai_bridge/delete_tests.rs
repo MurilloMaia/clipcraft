@@ -688,3 +688,55 @@ fn the_question_and_the_reply_leave_no_text_in_the_log_or_the_answer() {
     }
     assert!(rig.log().iter().all(|e| e.ids.is_empty()));
 }
+
+/// Review: the window reads the folder the person allowed by its id. A folder the person named
+/// like that id meanwhile does not turn the yes into "that path fits two folders".
+#[test]
+fn a_folder_named_like_the_allowed_folders_id_changes_nothing() {
+    let rig = text_only();
+    let (_, approved) = prepare(&rig, &in_folder("Support")).unwrap();
+    assert_eq!(approved.folder.as_deref(), Some("10"));
+    rig.store.lock_or_recover().folders.push(folder(
+        60,
+        "10",
+        None,
+        vec![snippet(600, "Mine", "keep")],
+    ));
+    let (reply, _) = apply(&rig, &approved, true).unwrap();
+    assert_eq!(
+        reply,
+        Reply::SnippetsDeleted(SnippetsDeleted {
+            snippets: 3,
+            folders: 2
+        })
+    );
+    assert!(rig.snippet(600).is_some());
+    assert_eq!(folder_names(&rig), ["Off", "10"]);
+}
+
+/// Review: for a folder, the person allowed what was in it. A snippet they moved out of it
+/// before answering stays where they put it; the folder still goes when the rest of it does.
+#[test]
+fn a_snippet_moved_out_of_the_folder_before_the_answer_stays() {
+    let rig = text_only();
+    let (_, approved) = prepare(&rig, &in_folder("Support")).unwrap();
+    {
+        let mut s = rig.store.lock_or_recover();
+        let at = s.folders[0]
+            .snippets
+            .iter()
+            .position(|sn| sn.id == 100)
+            .unwrap();
+        let moved = s.folders[0].snippets.remove(at);
+        s.folders.push(folder(70, "Elsewhere", None, vec![moved]));
+    }
+    let (reply, _) = apply(&rig, &approved, true).unwrap();
+    assert_eq!(
+        reply,
+        Reply::SnippetsDeleted(SnippetsDeleted {
+            snippets: 2,
+            folders: 2
+        })
+    );
+    assert!(rig.snippet(100).is_some());
+}

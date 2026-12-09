@@ -281,10 +281,16 @@ pub(crate) mod ops {
                 })
                 .map(|f| f.snippets.len() as u64)
                 .sum(),
+            // A kept folder that holds no snippet, only sub-folders, is not counted: its
+            // sub-folders are. So the folder a tool's deletion leaves kept away around kept
+            // sub-folders (#362) changes no count, as it would not without them.
             kept_folders: s
                 .folders
                 .iter()
                 .filter(|f| clipcraft_snippets::folder_tree::kept_from_ai(&s.folders, f.id))
+                .filter(|f| {
+                    !f.snippets.is_empty() || !s.folders.iter().any(|c| c.parent == Some(f.id))
+                })
                 .count() as u64,
             time_zone: clipcraft_model::dates::local_zone_name(),
         })

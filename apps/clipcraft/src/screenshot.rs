@@ -478,7 +478,7 @@ fn delete_snippets_draft(title: &str, folder: &str, n: usize) -> crate::ai_bridg
         title: if n == 1 {
             title.to_string()
         } else {
-            format!("{n} snippets")
+            crate::i18n::tn(n, "{} snippet", "{} snippets")
         },
         folder: if n == 1 {
             folder.to_string()
@@ -588,6 +588,13 @@ pub(crate) fn check_store() -> Store {
         );
     }
     if let Some(what) = crate::hooks::var("CLIPCRAFT_AI_CONFIRM") {
+        // The sample questions hold text a tool's question builds in the app's language, so
+        // the language the picture is drawn in is set first (the window sets it again).
+        if let Some(lang) = crate::hooks::var("CLIPCRAFT_LANG")
+            .and_then(|code| crate::i18n::Language::from_code(&code))
+        {
+            crate::i18n::set_language(lang);
+        }
         sample_ai_confirm(&mut s, &what);
     }
     // The pop-up without its preview panel (380 × 480), as Settings → Pop-up can leave it.
