@@ -371,7 +371,7 @@ The code wins where it differs from the text above. What differs, or was decided
   placeholders filled in with no answers, is what a paste leaves of) a snippet in a folder kept
   away from AI tools. A paste that needed answers for `{ask:…}` cannot be matched this way.
   A text a tool gave ClipCraft itself in this run (`clipboard_copy` with a text, `queue_load` with
-  texts; kept by hash in memory, the last 65,536) is never withheld for this reason: otherwise a
+  texts, a `history_pin` title; kept by hash in memory, the last 65,536) is never withheld for this reason: otherwise a
   tool could copy a guess and see whether it vanished, an oracle on the kept folders (D7).
 - **`status`** carries `rules` (the catalogue rules that are on, in English) and `own_rules` (a
   number); the tool's `never_available` lists them.

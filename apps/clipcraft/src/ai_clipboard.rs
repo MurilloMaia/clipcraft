@@ -102,10 +102,7 @@ impl ShelfApp {
                     s.mark_used(id);
                     true
                 }
-                None => {
-                    s.tool_texts.note(text);
-                    keep_text(&mut s, text, keep)
-                }
+                None => keep_text(&mut s, text, keep),
             };
             clipboard_note(&mut s, &who.id, &plan, false, now_secs());
             saved

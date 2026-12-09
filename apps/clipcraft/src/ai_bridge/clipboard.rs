@@ -308,6 +308,9 @@ fn item_of(s: &Store, text: &str) -> Option<u64> {
 /// as a result. "Pause saving" is respected: a paused ClipCraft keeps nothing new. Whether the
 /// text was there before does not change the answer (see [`left_out`]).
 pub(crate) fn keep_text(s: &mut Store, text: &str, keep: KeepCopy) -> bool {
+    // The tool's own text, on the clipboard whatever `keep` says (#360): never withheld for
+    // being a kept snippet's text, or the answer would confirm a guess at one.
+    s.tool_texts.note(text);
     match keep {
         KeepCopy::None => false,
         KeepCopy::History => {
@@ -385,6 +388,8 @@ pub(crate) fn pin(s: &mut Store, id: u64, pinned: bool, title: Option<&str>) -> 
     {
         c.name = Some(t.trim().to_string());
         changed = true;
+        // A title the tool chose is its own text (#360): see `keep_text`.
+        s.tool_texts.note(t);
     }
     if changed {
         s.touch();

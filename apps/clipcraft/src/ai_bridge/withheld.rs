@@ -119,7 +119,7 @@ impl Gate {
 }
 
 /// The texts AI tools gave ClipCraft themselves in this run (`clipboard_copy` with a text,
-/// `queue_load` with texts), by hash. The oldest go once there are [`ToolTexts::MAX`].
+/// `queue_load` with texts, a `history_pin` title), by hash. The oldest go once there are [`ToolTexts::MAX`].
 #[derive(Debug, Default)]
 pub(crate) struct ToolTexts {
     order: std::collections::VecDeque<u64>,

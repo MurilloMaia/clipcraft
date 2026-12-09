@@ -466,7 +466,10 @@ fn a_tools_own_text_is_answered_the_same_whether_or_not_a_kept_snippet_holds_it(
             name: "Personal".into(),
             enabled: true,
             share_with_ai: false,
-            snippets: vec![sn(300, "Dinner", kept_text)],
+            snippets: vec![
+                sn(300, "Dinner", kept_text),
+                sn(301, "Breakfast", "breakfast at 7"),
+            ],
             ..Folder::default()
         });
         let ids = super::keep_all(&mut s, &[kept_text.to_string(), other.to_string()])
@@ -485,6 +488,21 @@ fn a_tools_own_text_is_answered_the_same_whether_or_not_a_kept_snippet_holds_it(
     };
     assert_eq!(shared(kept_text), shared(other));
     assert!(shared(other));
+    // A pin title the tool chose is its own text too.
+    {
+        let mut s = rig.store.lock_or_recover();
+        let id = s
+            .clips
+            .iter()
+            .find(|c| matches!(&c.data, ClipData::Text(t) if t == other))
+            .map(|c| c.id)
+            .unwrap();
+        assert!(super::pin_item(&mut s, id, true, Some("breakfast at 7")));
+    }
+    assert!(
+        shared(other),
+        "titled with a kept snippet's text by the tool"
+    );
     let filled = |text: &str| match super::render(
         &rig.store,
         201,
