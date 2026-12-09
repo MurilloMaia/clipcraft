@@ -138,3 +138,49 @@ fn x11_types() -> Option<(Vec<String>, Option<Vec<u8>>)> {
     let _ = conn.flush();
     found
 }
+
+/// The most of a selection that is read.
+const PRIMARY_MAX: u64 = 1_000_000;
+
+/// The PRIMARY selection (#375): the text last selected in any app, without copying it. Under
+/// Wayland through the primary-selection protocol when the compositor offers it (data-control),
+/// else through X11 (also XWayland). None when there is none, or nobody answered in time.
+pub fn primary_text() -> Option<String> {
+    let wayland = std::env::var("WAYLAND_DISPLAY").is_ok_and(|d| !d.trim().is_empty());
+    if wayland && let Some(found) = wayland_primary() {
+        return found;
+    }
+    use arboard::{GetExtLinux, LinuxClipboardKind};
+    arboard::Clipboard::new()
+        .ok()?
+        .get()
+        .clipboard(LinuxClipboardKind::Primary)
+        .text()
+        .ok()
+}
+
+/// Wayland's primary selection. `None` when the compositor has no such protocol (the caller
+/// tries X11); `Some(None)` when it has and nothing is selected.
+fn wayland_primary() -> Option<Option<String>> {
+    use std::io::Read;
+    use wl_clipboard_rs::paste::{self, ClipboardType, Error, MimeType, Seat};
+    let (pipe, _) =
+        match paste::get_contents(ClipboardType::Primary, Seat::Unspecified, MimeType::Text) {
+            Ok(got) => got,
+            Err(Error::NoSeats | Error::ClipboardEmpty | Error::NoMimeType) => return Some(None),
+            Err(_) => return None,
+        };
+    // The app that owns the selection writes into the pipe; one that never does must not stall
+    // the read, so it waits at most `WAIT` (as the marks' read does).
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("primary-selection".into())
+        .spawn(move || {
+            let mut buf = Vec::new();
+            let read = pipe.take(PRIMARY_MAX).read_to_end(&mut buf);
+            let _ = tx.send(read.ok().map(|_| buf));
+        })
+        .ok()?;
+    let bytes = rx.recv_timeout(WAIT).ok().flatten();
+    Some(bytes.map(|b| String::from_utf8_lossy(&b).into_owned()))
+}

@@ -54,8 +54,12 @@ account and no server.
   press <kbd>Enter</kbd>, and the item is pasted into the app you were in.
 - **Snippets.** Reusable text and pictures in folders. Each folder and each snippet can have
   its own global shortcut and a description, and snippets can fill in `{date}`, `{time}`
-  (also `{date:long}`, `{date+7d}`), `{clipboard}`, a value you type first (`{ask:Name}`) and
-  where the cursor ends up (`{cursor}`). Import and export them, or bring them over from
+  (also `{date:long}`, `{date+7d}`), `{clipboard}`, the text selected in the app you were in
+  (`{selection}`), a value you type first (`{ask:Name}`) and where the cursor ends up
+  (`{cursor}`). `{selection}` is read through the system's accessibility reading (the primary
+  selection on Linux); an optional setting, off by default, can press copy in apps that share
+  nothing. It is empty for an excluded app or a password field, and never filled for an AI
+  tool. Import and export them, or bring them over from
   [Clipy](https://github.com/Clipy/Clipy) on macOS.
 - **Backup, restore and import.** Settings → Backup & data saves a backup to a folder you
   choose, restores one after showing what will change, and imports from Clipy, Maccy, and text,
@@ -377,7 +381,7 @@ Older settings that pass both keep working exactly as before.
 
 The tools: `status` (saving or paused, counts, and what this tool may do), `snippets_list`
 (by folder or text, a page of up to 50), `snippet_get`, `snippet_render` (fills `{ask:Label}`
-fields from the answers the tool gives; `{clipboard}` is filled only if you also gave it "Read
+fields from the answers the tool gives; `{selection}` is never filled; `{clipboard}` is filled only if you also gave it "Read
 history", and what it could not fill is reported), `capture_control` (pause, resume or skip
 the next copy) and, with "Read history", `history_search` and `history_get` (below). A tool sees
 only the tools its access allows: there are 19 in all, and the rest are described below. Text that

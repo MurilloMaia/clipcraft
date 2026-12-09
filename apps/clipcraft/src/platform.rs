@@ -725,6 +725,8 @@ pub fn hide(ctx: &egui::Context, in_tray: bool, hide_dock: bool) {
 }
 
 pub fn show(ctx: &egui::Context) {
+    // Before ClipCraft comes forward: the app still in front is where `{selection}` is read.
+    note_front();
     #[cfg(target_os = "macos")]
     {
         if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
@@ -969,12 +971,32 @@ pub fn permission_app_name() -> String {
     .clone()
 }
 
-/// The app in front right now (name and bundle id / program path), if it can be told.
+/// An app that was in front, with what reading its selection needs (#375): its process id on
+/// macOS, its window on Windows, nothing on Linux (the selection there is the system's).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FrontTarget {
+    pub app: crate::store::AppRef,
+    pub handle: u64,
+}
+
+/// The process id of a running app (-1 when it has none), for reading its selection.
+#[cfg(target_os = "macos")]
+#[allow(
+    unsafe_code,
+    reason = "sends one AppKit message objc2 only offers with its libc feature"
+)]
+fn process_id(app: &objc2_app_kit::NSRunningApplication) -> i32 {
+    // SAFETY: `processIdentifier` takes no arguments and returns a pid_t (an i32).
+    unsafe { objc2::msg_send![app, processIdentifier] }
+}
+
+/// The app in front right now (name and bundle id / program path, and what reading its
+/// selection needs), if it can be told.
 #[cfg_attr(
     target_os = "windows",
     allow(unsafe_code, reason = "Win32 calls (FFI)")
 )]
-pub fn frontmost_app() -> Option<crate::store::AppRef> {
+pub fn frontmost_target() -> Option<FrontTarget> {
     #[cfg(target_os = "macos")]
     {
         // Called from the watcher thread, so give the system objects a pool to be freed in.
@@ -994,7 +1016,10 @@ pub fn frontmost_app() -> Option<crate::store::AppRef> {
                 .and_then(|u| u.path())
                 .map(|s| s.to_string())
                 .unwrap_or_default();
-            Some(crate::store::AppRef { name, id, path })
+            Some(FrontTarget {
+                handle: u64::try_from(process_id(&app)).unwrap_or(0),
+                app: crate::store::AppRef { name, id, path },
+            })
         });
     }
     #[cfg(target_os = "windows")]
@@ -1033,10 +1058,13 @@ pub fn frontmost_app() -> Option<crate::store::AppRef> {
                 .file_stem()
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_default();
-            return Some(crate::store::AppRef {
-                name,
-                id: path.clone(),
-                path,
+            return Some(FrontTarget {
+                handle: hwnd as usize as u64,
+                app: crate::store::AppRef {
+                    name,
+                    id: path.clone(),
+                    path,
+                },
             });
         }
     }
@@ -1045,13 +1073,280 @@ pub fn frontmost_app() -> Option<crate::store::AppRef> {
         if front_app_support() != FrontAppSupport::Available {
             return None;
         }
-        return crate::x11_front::frontmost();
+        return crate::x11_front::frontmost().map(|app| FrontTarget { app, handle: 0 });
     }
     #[allow(
         unreachable_code,
         reason = "the fallback for systems with no branch above; unreachable on the others"
     )]
     None
+}
+
+/// The app that was in front before ClipCraft's own window: what `{selection}` is read from
+/// (#375). The watcher refreshes it on every pass and [`show`] takes it just before ClipCraft
+/// comes forward, so it is the app the person was in when the window or pop-up was opened.
+static REMEMBERED_FRONT: std::sync::Mutex<Option<FrontTarget>> = std::sync::Mutex::new(None);
+
+/// Remember `target` as the app that was in front (ClipCraft itself is never remembered).
+pub fn remember_front(target: FrontTarget) {
+    if !is_self(&target.app) {
+        *crate::sync::LockExt::lock_or_recover(&REMEMBERED_FRONT) = Some(target);
+    }
+}
+
+/// Look at the app in front now and remember it, unless it is ClipCraft.
+pub fn note_front() {
+    if let Some(t) = frontmost_target() {
+        remember_front(t);
+    }
+}
+
+/// The app that was in front before ClipCraft, if one was seen.
+pub fn remembered_front() -> Option<FrontTarget> {
+    crate::sync::LockExt::lock_or_recover(&REMEMBERED_FRONT).clone()
+}
+
+/// What reading the selection of the app in front found (#375).
+#[derive(Debug, PartialEq, Eq)]
+pub enum SelectionRead {
+    /// The selected text (never empty).
+    Text(String),
+    /// Nothing is selected, or the app shows no selection to the system.
+    Nothing,
+    /// The focused field is a password field: its selection is never read.
+    #[cfg_attr(
+        not(any(target_os = "macos", target_os = "windows")),
+        allow(
+            dead_code,
+            reason = "the primary selection on Linux has no password fields"
+        )
+    )]
+    Secure,
+    /// macOS: ClipCraft may not use Accessibility yet.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        allow(dead_code, reason = "only macOS asks for a permission to read")
+    )]
+    NoPermission,
+}
+
+/// The text selected in `target`, through the system's accessibility reading: no key is pressed
+/// and the clipboard is not touched.
+/// * macOS: `AXSelectedText` of the app's focused element (Accessibility).
+/// * Windows: the UI Automation text selection of the focused element.
+/// * Linux: the PRIMARY selection, which holds what was last selected (X11, and Wayland where
+///   the compositor offers primary selection).
+///
+/// Slow or stuck apps are why callers read on their own thread (`selection.rs`).
+pub fn read_selected_text(target: Option<&FrontTarget>) -> SelectionRead {
+    #[cfg(target_os = "macos")]
+    {
+        return mac_selection::read(target);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        return win_selection::read(target);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = target;
+        return match crate::linux_clip::primary_text() {
+            Some(t) if !t.is_empty() => SelectionRead::Text(t),
+            _ => SelectionRead::Nothing,
+        };
+    }
+    #[allow(
+        unreachable_code,
+        reason = "the fallback for systems with no branch above"
+    )]
+    {
+        let _ = target;
+        SelectionRead::Nothing
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[allow(
+    unsafe_code,
+    reason = "reads the focused element's selected text through the Accessibility API (FFI)"
+)]
+mod mac_selection {
+    use super::{FrontTarget, SelectionRead};
+    use core_foundation::base::{CFType, CFTypeRef, TCFType};
+    use core_foundation::string::{CFString, CFStringRef};
+
+    #[link(name = "ApplicationServices", kind = "framework")]
+    unsafe extern "C" {
+        fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
+        fn AXUIElementCopyAttributeValue(
+            element: CFTypeRef,
+            attribute: CFStringRef,
+            value: *mut CFTypeRef,
+        ) -> i32;
+        fn AXUIElementSetMessagingTimeout(element: CFTypeRef, seconds: f32) -> i32;
+    }
+
+    /// kAXErrorAPIDisabled: Accessibility is not allowed for this process.
+    const API_DISABLED: i32 = -25211;
+    /// How long an app that does not answer is waited for, per call.
+    const TIMEOUT_SECS: f32 = 0.5;
+
+    /// One attribute of an element: the error code and the value, if there is one.
+    fn attribute(element: &CFType, name: &str) -> (i32, Option<CFType>) {
+        let key = CFString::new(name);
+        let mut out: CFTypeRef = std::ptr::null();
+        // SAFETY: `element` and `key` are live CF objects for the whole call, and `out` is a
+        // valid place for the one pointer the call writes.
+        let err = unsafe {
+            AXUIElementCopyAttributeValue(
+                element.as_CFTypeRef(),
+                key.as_concrete_TypeRef(),
+                &raw mut out,
+            )
+        };
+        if err != 0 || out.is_null() {
+            return (err, None);
+        }
+        // SAFETY: "Copy" returned a +1 reference that nothing else owns; the wrapper releases it.
+        (err, Some(unsafe { CFType::wrap_under_create_rule(out) }))
+    }
+
+    fn string(value: Option<CFType>) -> Option<String> {
+        value
+            .and_then(CFType::downcast_into::<CFString>)
+            .map(|s| s.to_string())
+    }
+
+    pub fn read(target: Option<&FrontTarget>) -> SelectionRead {
+        if !super::can_paste() {
+            return SelectionRead::NoPermission;
+        }
+        let Some(pid) = target
+            .map(|t| t.handle)
+            .filter(|h| *h > 0)
+            .and_then(|h| i32::try_from(h).ok())
+        else {
+            return SelectionRead::Nothing;
+        };
+        // SAFETY: takes a process id and returns a new reference (or null), owned below.
+        let raw = unsafe { AXUIElementCreateApplication(pid) };
+        if raw.is_null() {
+            return SelectionRead::Nothing;
+        }
+        // SAFETY: "Create" returned a +1 reference that nothing else owns.
+        let app = unsafe { CFType::wrap_under_create_rule(raw) };
+        // SAFETY: `app` is a live element; the call only sets its timeout.
+        unsafe { AXUIElementSetMessagingTimeout(app.as_CFTypeRef(), TIMEOUT_SECS) };
+        let (err, focused) = attribute(&app, "AXFocusedUIElement");
+        if err == API_DISABLED {
+            return SelectionRead::NoPermission;
+        }
+        let Some(focused) = focused else {
+            return SelectionRead::Nothing;
+        };
+        // SAFETY: as above, for the focused element.
+        unsafe { AXUIElementSetMessagingTimeout(focused.as_CFTypeRef(), TIMEOUT_SECS) };
+        if string(attribute(&focused, "AXSubrole").1).as_deref() == Some("AXSecureTextField") {
+            return SelectionRead::Secure;
+        }
+        match string(attribute(&focused, "AXSelectedText").1) {
+            Some(t) if !t.is_empty() => SelectionRead::Text(t),
+            _ => SelectionRead::Nothing,
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[allow(
+    unsafe_code,
+    reason = "reads the selection through UI Automation (COM) and finds the focused window (FFI)"
+)]
+mod win_selection {
+    use super::{FrontTarget, SelectionRead};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+        CoUninitialize,
+    };
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomationTextPattern, UIA_TextPatternId,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GUITHREADINFO, GetGUIThreadInfo, GetWindowThreadProcessId,
+    };
+
+    /// The most of a selection that is read.
+    const MAX_CHARS: i32 = 1_000_000;
+
+    /// The window inside `top` that has the keyboard focus (a control, a browser's page), or
+    /// `top` itself.
+    fn focus_window(top: usize) -> usize {
+        // SAFETY: `info` is a live local with `cbSize` set, as the call requires; the other
+        // call takes a window handle and a null process-id pointer.
+        unsafe {
+            let thread = GetWindowThreadProcessId(top as _, std::ptr::null_mut());
+            let mut info: GUITHREADINFO = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+            if thread != 0 && GetGUIThreadInfo(thread, &raw mut info) != 0 {
+                let focus = info.hwndFocus as usize;
+                if focus != 0 {
+                    return focus;
+                }
+            }
+        }
+        top
+    }
+
+    fn selection_of(hwnd: usize) -> windows::core::Result<SelectionRead> {
+        // SAFETY: COM calls on interfaces created here and dropped before this returns; the
+        // window handle is only passed on to UI Automation, which validates it.
+        unsafe {
+            let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+            let element = uia.ElementFromHandle(HWND(hwnd as *mut _))?;
+            if element
+                .CurrentIsPassword()
+                .is_ok_and(windows::core::BOOL::as_bool)
+            {
+                return Ok(SelectionRead::Secure);
+            }
+            let pattern: IUIAutomationTextPattern =
+                element.GetCurrentPatternAs(UIA_TextPatternId)?;
+            let ranges = pattern.GetSelection()?;
+            let mut text = String::new();
+            for i in 0..ranges.Length()? {
+                let range = ranges.GetElement(i)?;
+                // The window's element is a whole page in a browser: the field the selection is
+                // in is asked too, and a password field there is not read either.
+                if range
+                    .GetEnclosingElement()
+                    .and_then(|e| e.CurrentIsPassword())
+                    .is_ok_and(windows::core::BOOL::as_bool)
+                {
+                    return Ok(SelectionRead::Secure);
+                }
+                text.push_str(&range.GetText(MAX_CHARS)?.to_string());
+            }
+            Ok(if text.is_empty() {
+                SelectionRead::Nothing
+            } else {
+                SelectionRead::Text(text)
+            })
+        }
+    }
+
+    pub fn read(target: Option<&FrontTarget>) -> SelectionRead {
+        let Some(top) = target.map(|t| t.handle).filter(|h| *h != 0) else {
+            return SelectionRead::Nothing;
+        };
+        // SAFETY: initialises COM for this thread; undone below when it succeeded.
+        let init = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let found = selection_of(focus_window(top as usize)).unwrap_or(SelectionRead::Nothing);
+        if init.is_ok() {
+            // SAFETY: pairs the successful `CoInitializeEx` above; every interface is dropped.
+            unsafe { CoUninitialize() };
+        }
+        found
+    }
 }
 
 /// Whether the system asks apps to cut down on motion (#42), when this computer says.
