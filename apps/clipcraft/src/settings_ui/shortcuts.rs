@@ -1,0 +1,195 @@
+//! Settings → Shortcuts.
+
+use super::controls::*;
+use crate::app::ShelfApp;
+use crate::hotkeys::HotAction;
+use crate::i18n::t;
+use crate::store;
+use crate::theme::{self as th, Step, tok};
+use crate::tour_ui::TourAnchor;
+use crate::widgets::{self as w, StatusKind, checkbox};
+use eframe::egui::{self, RichText};
+
+impl ShelfApp {
+    pub(super) fn shortcut_field(
+        &mut self,
+        ui: &mut egui::Ui,
+        st: &mut store::Settings,
+        action: HotAction,
+    ) {
+        let mut value = action.setting(st).clone();
+        let recorded = ui.scope(|ui| {
+            self.recorder.record_field(
+                ui,
+                crate::shortcuts::RecKey::Action(action),
+                &mut value,
+                230.0,
+            )
+        });
+        let _ = recorded
+            .response
+            .tour_anchor(crate::tour_ui::Anchor::ShortcutField(action));
+        if recorded.inner {
+            *action.setting(st) = value;
+            self.tours
+                .observe(crate::tours::TourEvent::ShortcutRecorded(
+                    crate::shortcuts::RecKey::Action(action),
+                ));
+        }
+    }
+
+    pub(super) fn shortcuts(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
+        group(ui, "From any app");
+        note(
+            ui,
+            "These work from any app. Click a box and press the keys you want.",
+        );
+        for action in HotAction::ALL {
+            row(ui, action.label(), |ui| self.shortcut_field(ui, st, action));
+        }
+        note(
+            ui,
+            th::per_os(
+                "“Paste next, one by one” works only while you paste items one by one (⇧⌘O in History or the pop-up). The rest of the time its keys stay free for other apps.",
+                "“Paste next, one by one” works only while you paste items one by one (Ctrl+Shift+O in History or the pop-up). The rest of the time its keys stay free for other apps.",
+            ),
+        );
+        if let Some(e) = &self.hotkeys.error {
+            w::status(ui, StatusKind::Danger, e);
+        }
+        note(
+            ui,
+            "If the keys do nothing, another app already uses that combination: use the keyboard button to type the shortcut.",
+        );
+        note(
+            ui,
+            "Snippet folders and single snippets get their own shortcuts on the Snippets screen.",
+        );
+
+        group(ui, "Moving through the list");
+        note(
+            ui,
+            th::per_os(
+                "With the pop-up open, press the shortcut again to go to the next item. Add ⇧ to go back (⌥ if the shortcut already has ⇧). ⌃N and ⌃P move down and up in every list.",
+                "With the pop-up open, press the shortcut again to go to the next item. Add Shift to go back (Alt if the shortcut already has Shift).",
+            ),
+        );
+        checkbox(
+            ui,
+            &mut st.paste_on_release,
+            "Paste when I let go of the shortcut keys",
+            None,
+        );
+        note(
+            ui,
+            "Off by default. After the shortcut has moved to an item, letting go of its modifier keys pastes that item, so opening the pop-up with a quick tap never pastes. Needs a shortcut with ⌘, ⌃, ⌥ or ⇧. Does not work where the system doesn't tell which keys are down (Wayland).",
+        );
+        checkbox(ui, &mut st.vim_keys, "Vim keys in lists (j k h l)", None);
+        note(
+            ui,
+            "Off by default. j and k move down and up, h and l go to the previous or next list. They only work while no text field has the keys: never in the search box, and in the pop-up with its search field hidden only while nothing is typed.",
+        );
+
+        group(ui, "Discover them");
+        note(
+            ui,
+            th::per_os(
+                "Hold ⌘ on any screen, in the pop-up or in a dialog:",
+                "Hold Ctrl on any screen, in the pop-up or in a dialog:",
+            ),
+        );
+        checkbox(
+            ui,
+            &mut st.shortcut_badges,
+            "Show each action's shortcut as a badge on its button",
+            None,
+        );
+        checkbox(
+            ui,
+            &mut st.shortcut_card,
+            "Show a strip at the bottom listing the screen's shortcuts",
+            None,
+        );
+        note(
+            ui,
+            "The strip is part of the window: it never opens over other windows or dialogs.",
+        );
+
+        // How an item is used, the same on every screen (`04-07`, FEATURES §5 and §14).
+        group(ui, "Using an item");
+        note(
+            ui,
+            th::per_os(
+                "The same everywhere: window, pop-up, menu-bar menu, and a folder's or snippet's own shortcut.",
+                "The same everywhere: window, pop-up, tray menu, and a folder's or snippet's own shortcut.",
+            ),
+        );
+        ui.add_space(4.0);
+        let keys_and_what = |ui: &mut egui::Ui, keys: &str, what: &str| {
+            let pal = th::pal(ui.ctx());
+            // Level with the label beside it, which `row` centres on a control's height.
+            ui.add_space((tok::CONTROL_H - Step::Body.line_height()) / 2.0);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(keys)
+                        .font(body_font(ui))
+                        .color(pal.text_primary),
+                )
+                .wrap(),
+            );
+            note(ui, what);
+            ui.add_space(4.0);
+        };
+        row(ui, crate::app::enter_label(st.auto_paste), |ui| {
+            keys_and_what(
+                ui,
+                t(th::per_os(
+                    "⏎ · double-click · a click in the pop-up or the menu · ⌘1–9 · its own shortcut",
+                    "Enter · double-click · a click in the pop-up or the menu · Ctrl+1–9 · its own shortcut",
+                )),
+                "Copies, and pastes if “Paste automatically” is on. The Paste button always pastes.",
+            );
+        });
+        row(ui, "Copy only", |ui| {
+            keys_and_what(
+                ui,
+                t(th::per_os(
+                    "⌘⏎ · the Copy only button · Copy only in the right-click menu",
+                    "Ctrl+Enter · the Copy only button · Copy only in the right-click menu",
+                )),
+                "Copies without pasting.",
+            );
+        });
+        row(ui, "Pick several items", |ui| {
+            keys_and_what(
+                ui,
+                t(th::per_os(
+                    "⇧-click · ⌘-click · ⇧↑ ⇧↓ · ⇧Space",
+                    "Shift-click · Ctrl-click · Shift+↑ ↓ · Ctrl+Space (Shift+Space in the pop-up)",
+                )),
+                "Picks history items or snippets to paste together, in the order you pick them. Esc clears the picks.",
+            );
+        });
+        row(ui, "Open a folder", |ui| {
+            keys_and_what(
+                ui,
+                t("the folder's shortcut"),
+                "Opens what “Shortcut opens” says (pop-up or window), on that folder.",
+            );
+        });
+        row(ui, "While choosing", |ui| {
+            keys_and_what(
+                ui,
+                t(th::per_os(
+                    "hold ⌥ Option · hold ⇧ Shift",
+                    "hold Alt · hold Shift",
+                )),
+                "In the window, the first deletes the item from the history; the second pastes it and then deletes it. Turn them on in Advanced.",
+            );
+        });
+
+        // The read-only "Keyboard shortcuts" list (every key in the window and the pop-up).
+        ui.add_space(16.0);
+        crate::keys::shortcut_reference(ui, st.auto_paste, st.shift_paste_deletes);
+    }
+}

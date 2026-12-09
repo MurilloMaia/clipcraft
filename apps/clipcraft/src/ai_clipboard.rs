@@ -499,10 +499,10 @@ mod tests {
 
     /// No tool presses the paste key, sends a key event or types into another program: from
     /// the window's entry point for these tools, follow every call through all of the app's own
-    /// code (`src/*.rs`; an over-estimate: a bare call or a method of the window follows every
-    /// function of that name, in any file) and none of them reaches the functions that press a
-    /// key or paste. The modules in folders (`ai_bridge/`) work on the store, not the window,
-    /// and `ai_bridge/clipboard.rs` is pinned by its own source test.
+    /// code (`src/`, module folders included; an over-estimate: a bare call or a method of the
+    /// window follows every function of that name, in any file) and none of them reaches the
+    /// functions that press a key or paste. `ai_bridge/clipboard.rs` is also pinned by its own
+    /// source test.
     #[test]
     fn the_clipboard_tools_cannot_reach_a_key_press() {
         let fns = crate::practice::tests::functions();

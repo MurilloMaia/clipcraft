@@ -234,11 +234,10 @@ fn tour_keys_are_stable() {
 /// register anchors and the app reports events.
 pub(super) fn app_sources() -> Vec<(String, String)> {
     let mut out = Vec::new();
-    for e in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
-        let p = e.unwrap().path();
-        let name = p.file_name().unwrap().to_string_lossy().to_string();
-        if !name.ends_with(".rs")
-            || ["tours.rs", "tour_catalogue.rs", "tour_ui.rs"].contains(&name.as_str())
+    // Module folders (`settings_ui/`) count too; the test modules are left out.
+    for (name, p) in crate::i18n::coverage::app_files() {
+        if ["tours.rs", "tour_ui.rs"].contains(&name.as_str())
+            || name.starts_with("tour_catalogue/")
         {
             continue;
         }
