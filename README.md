@@ -538,11 +538,13 @@ Settings → **Backup & import** has these parts.
   or month), how many to keep (the oldest are removed beyond that), and what goes in with three
   boxes: snippets, settings, history. Secrets never go in, not even their names, and with
   nothing ticked it can't be turned on. They are the same files as *Back up now*
-  (`clipcraft-auto-<date>.json`, in an `auto` folder inside the backup folder), so *Restore from a
+  (`clipcraft-auto-<mark>-<date>.json`, in an `auto` folder inside the backup folder; the mark
+  is this computer's), so *Restore from a
   backup…* reads them and says which parts a backup leaves out. One is made when you turn the
   switch on and then once a period (once, not once per missed period, if the computer was off);
   a failure is shown in Settings and tried again an hour later. Only files named
-  `clipcraft-auto-<date>.json` in the `auto` folder are ever removed.
+  `clipcraft-auto-<mark>-<date>.json` with this computer's mark in the `auto` folder are ever
+  removed, so two computers sharing a synced backup folder never remove each other's.
 - **Restore.** *Restore from a backup…* reads the file and shows what it will do: snippets and
   history to add, how many are already here, which settings differ, and which secrets this
   computer doesn't have. A restore only **adds**. Nothing you have is replaced or removed, and

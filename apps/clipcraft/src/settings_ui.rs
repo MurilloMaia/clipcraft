@@ -2269,6 +2269,11 @@ impl ShelfApp {
                                         }
                                         // Text read from pictures goes when its switch does (#227).
                                         let forget_text = s.settings.ocr_index && !st.ocr_index;
+                                        // The automatic backup's last time and mark are the
+                                        // backup thread's (#328): one that finished while this
+                                        // frame was drawn keeps them.
+                                        st.auto_backup.last = s.settings.auto_backup.last;
+                                        st.auto_backup.id.clone_from(&s.settings.auto_backup.id);
                                         s.settings = st;
                                         if forget_text {
                                             s.clear_ocr_text();

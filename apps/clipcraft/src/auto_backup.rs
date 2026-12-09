@@ -8,9 +8,11 @@
 //!   `AutoBackup::due`: once when it is turned on, then when a whole period has passed, once
 //!   after a missed period. Pausing capture does not stop it: a backup is not a capture.
 //! * Rotation: after a new backup is saved, the oldest *automatic* backups beyond the number to
-//!   keep are removed. Only a file in the `auto` folder named `clipcraft-auto-<date>.json` is ever
-//!   a candidate, so manual backups, the "before restore" copies and anything else the person put
-//!   in a folder are never touched, and the backup just written is never removed.
+//!   keep are removed. Only a plain file in the `auto` folder named
+//!   `clipcraft-auto-<this install's mark>-<date>.json` is ever a candidate, so manual backups,
+//!   the "before restore" copies, another computer's automatic backups (a synced backup folder)
+//!   and anything else the person put in a folder are never touched, and the backup just written
+//!   is never removed.
 //! * A failure is kept (and shown in Settings, once as a message), logged without any content,
 //!   and tried again an hour later. The last time is only set by a backup that was saved.
 
@@ -19,10 +21,12 @@ use crate::i18n::t;
 use crate::importer;
 use crate::store::Store;
 use crate::sync::LockExt;
+use clipcraft_model::auto_backup::valid_id;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-/// The start of an automatic backup's file name (then the local date, `.json`).
+/// The start of an automatic backup's file name (then the install's mark, the local date,
+/// `.json`).
 pub const PREFIX: &str = "clipcraft-auto";
 /// The folder, inside the backup folder.
 pub const SUBFOLDER: &str = "auto";
@@ -47,22 +51,47 @@ pub fn auto_dir(store: &Store, chosen: &str) -> Option<PathBuf> {
     backup::dir_for(store, chosen).map(|d| d.join(SUBFOLDER))
 }
 
+/// The file name prefix of this install's automatic backups.
+fn prefix_for(id: &str) -> String {
+    format!("{PREFIX}-{id}")
+}
+
+/// A new install mark: 8 lowercase hex digits from the system's random source (the clock and
+/// the process if that fails: it only has to differ from another computer's).
+fn new_id() -> String {
+    let mut b = [0u8; 4];
+    if getrandom::fill(&mut b).is_err() {
+        let t = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos());
+        b = (t ^ std::process::id().rotate_left(16)).to_le_bytes();
+    }
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
 /// The part of an automatic backup's file name that sorts by date, or None when `name` is not
-/// one: exactly `clipcraft-auto-` + digits and dashes + `.json` (so not `.part`, not a copy
-/// renamed by hand, not a manual backup).
-fn auto_stem(name: &str) -> Option<&str> {
+/// one of this install's (`id`): exactly `clipcraft-auto-<id>-` + digits and dashes + `.json`
+/// (so not `.part`, not a copy renamed by hand, not a manual backup, not another install's).
+fn auto_stem<'a>(name: &'a str, id: &str) -> Option<&'a str> {
+    if !valid_id(id) {
+        return None;
+    }
     let stem = name.strip_suffix(".json")?;
-    let rest = stem.strip_prefix(PREFIX)?.strip_prefix('-')?;
+    let rest = stem
+        .strip_prefix(PREFIX)?
+        .strip_prefix('-')?
+        .strip_prefix(id)?
+        .strip_prefix('-')?;
     let ok = !rest.is_empty()
         && rest.starts_with(|c: char| c.is_ascii_digit())
         && rest.chars().all(|c| c.is_ascii_digit() || c == '-');
     ok.then_some(stem)
 }
 
-/// Remove the oldest automatic backups in `dir` beyond `keep` (at least 1). `protect` (the
-/// backup just written) is never removed and counts as kept. Returns how many were removed, or
-/// the first error (the others are still tried).
-pub fn rotate(dir: &Path, keep: usize, protect: Option<&Path>) -> std::io::Result<usize> {
+/// Remove the oldest of this install's (`id`) automatic backups in `dir` beyond `keep` (at
+/// least 1). `protect` (the backup just written) is never removed and counts as kept. Returns
+/// how many were removed, or the first error (the others are still tried).
+pub fn rotate(dir: &Path, id: &str, keep: usize, protect: Option<&Path>) -> std::io::Result<usize> {
     let keep = keep.max(1);
     let mut found: Vec<(String, PathBuf)> = Vec::new();
     for entry in std::fs::read_dir(dir)? {
@@ -72,7 +101,7 @@ pub fn rotate(dir: &Path, keep: usize, protect: Option<&Path>) -> std::io::Resul
             continue;
         }
         let name = entry.file_name();
-        if let Some(stem) = name.to_str().and_then(auto_stem) {
+        if let Some(stem) = name.to_str().and_then(|n| auto_stem(n, id)) {
             found.push((stem.to_string(), entry.path()));
         }
     }
@@ -106,6 +135,7 @@ pub fn rotate(dir: &Path, keep: usize, protect: Option<&Path>) -> std::io::Resul
 pub struct Job {
     text: String,
     dir: PathBuf,
+    id: String,
     keep: usize,
 }
 
@@ -122,12 +152,19 @@ pub fn take_job(store: &mut Store, now: u64) -> Option<Job> {
         return None;
     }
     let dir = auto_dir(store, &store.settings.backup_folder)?;
+    // This install's mark, made with its first automatic backup and kept in settings.json.
+    if !valid_id(&store.settings.auto_backup.id) {
+        store.settings.auto_backup.id = new_id();
+        store.touch();
+    }
+    let id = store.settings.auto_backup.id.clone();
     // No secret names, and only the parts that are ticked.
     let text = importer::backup_json_parts(store, a.settings, a.snippets, a.history, false);
     store.auto_run.running = true;
     Some(Job {
         text,
         dir,
+        id,
         keep: a.keep_clamped(),
     })
 }
@@ -135,8 +172,9 @@ pub fn take_job(store: &mut Store, now: u64) -> Option<Job> {
 impl Job {
     /// Write the backup and rotate. Takes no lock.
     pub fn run(self, now: u64) -> Result<Done, BackupError> {
-        let path = backup::save_backup_text(&self.text, &self.dir, PREFIX, now)?;
-        let rotate_error = rotate(&self.dir, self.keep, Some(&path)).err();
+        let path = backup::save_backup_text(&self.text, &self.dir, &prefix_for(&self.id), now)?;
+        // Only after the new one is saved and read back: a failed write removes nothing.
+        let rotate_error = rotate(&self.dir, &self.id, self.keep, Some(&path)).err();
         Ok(Done { rotate_error })
     }
 }
@@ -231,7 +269,10 @@ impl crate::app::ShelfApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clipcraft_model::auto_backup::{AutoBackup, BackupEvery};
+    use clipcraft_model::auto_backup::{AutoBackup, BackupEvery, MAX_KEEP};
+
+    /// This install's mark in the tests.
+    const ID: &str = "0a1b2c3d";
 
     fn dir(name: &str) -> PathBuf {
         let d = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
@@ -257,22 +298,32 @@ mod tests {
     #[test]
     fn only_automatic_backup_names_count() {
         for ok in [
-            "clipcraft-auto-2026-12-08-10-30.json",
-            "clipcraft-auto-2026-12-08-10-30-2.json",
+            "clipcraft-auto-0a1b2c3d-2026-12-08-10-30.json",
+            "clipcraft-auto-0a1b2c3d-2026-12-08-10-30-2.json",
         ] {
-            assert!(auto_stem(ok).is_some(), "{ok}");
+            assert!(auto_stem(ok, ID).is_some(), "{ok}");
         }
         for no in [
             "clipcraft-backup-2026-12-08-10-30.json",
             "clipcraft-before-restore-2026-12-08-10-30.json",
-            "clipcraft-auto-2026-12-08-10-30.json.part",
+            "clipcraft-auto-0a1b2c3d-2026-12-08-10-30.json.part",
             "clipcraft-auto-.json",
+            "clipcraft-auto-0a1b2c3d-.json",
+            // Another computer's, in a shared backup folder, and names from before marks.
+            "clipcraft-auto-ffff0000-2026-12-08-10-30.json",
+            "clipcraft-auto-2026-12-08-10-30.json",
+            // Case-insensitive file systems: a name in other letters is not one we wrote.
+            "CLIPCRAFT-AUTO-0a1b2c3d-2026-12-08-10-30.json",
+            "clipcraft-auto-0A1B2C3D-2026-12-08-10-30.json",
+            "clipcraft-auto-0a1b2c3d-2026-12-08-10-30.JSON",
+            "clipcraft-auto-0a1b2c3d-2026-12-08 10-30.json",
+            "clipcraft-auto-0a1b2c3d-2026-12-08-10-30 (copy).json",
             "clipcraft-auto-mine.json",
             "clipcraft-autox-2026.json",
-            "my-clipcraft-auto-2026-12-08.json",
+            "my-clipcraft-auto-0a1b2c3d-2026-12-08.json",
             "notes.txt",
         ] {
-            assert!(auto_stem(no).is_none(), "{no}");
+            assert!(auto_stem(no, ID).is_none(), "{no}");
         }
     }
 
@@ -280,47 +331,54 @@ mod tests {
     fn rotation_removes_only_the_oldest_automatic_backups() {
         let d = dir("rotate");
         for day in 1..=7 {
-            put(&d, &format!("clipcraft-auto-2026-12-0{day}-09-00.json"));
+            put(
+                &d,
+                &format!("clipcraft-auto-0a1b2c3d-2026-12-0{day}-09-00.json"),
+            );
         }
         // Not ours: never removed, whatever the count.
         for other in [
             "clipcraft-backup-2026-11-01-09-00.json",
             "clipcraft-before-restore-2026-11-02-09-00.json",
             "notes.txt",
-            "clipcraft-auto-2026-12-01-09-00.json.part",
+            "clipcraft-auto-0a1b2c3d-2026-12-01-09-00.json.part",
             "clipcraft-auto-mine.json",
         ] {
             put(&d, other);
         }
-        std::fs::create_dir(d.join("clipcraft-auto-2026-10-01-09-00.json")).unwrap();
-        assert_eq!(rotate(&d, 3, None).unwrap(), 4);
+        std::fs::create_dir(d.join("clipcraft-auto-0a1b2c3d-2026-10-01-09-00.json")).unwrap();
+        assert_eq!(rotate(&d, ID, 3, None).unwrap(), 4);
         let left = names(&d);
         for gone in 1..=4 {
-            assert!(!left.contains(&format!("clipcraft-auto-2026-12-0{gone}-09-00.json")));
+            assert!(!left.contains(&format!(
+                "clipcraft-auto-0a1b2c3d-2026-12-0{gone}-09-00.json"
+            )));
         }
         for kept in 5..=7 {
-            assert!(left.contains(&format!("clipcraft-auto-2026-12-0{kept}-09-00.json")));
+            assert!(left.contains(&format!(
+                "clipcraft-auto-0a1b2c3d-2026-12-0{kept}-09-00.json"
+            )));
         }
         assert_eq!(left.len(), 3 + 5 + 1, "{left:?}");
         // Nothing to remove at or under the limit; and a limit of 0 still keeps one.
-        assert_eq!(rotate(&d, 3, None).unwrap(), 0);
-        assert_eq!(rotate(&d, 0, None).unwrap(), 2);
-        assert!(names(&d).contains(&"clipcraft-auto-2026-12-07-09-00.json".to_string()));
+        assert_eq!(rotate(&d, ID, 3, None).unwrap(), 0);
+        assert_eq!(rotate(&d, ID, 0, None).unwrap(), 2);
+        assert!(names(&d).contains(&"clipcraft-auto-0a1b2c3d-2026-12-07-09-00.json".to_string()));
         let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
     fn a_second_backup_in_the_same_minute_sorts_after_the_first() {
         let d = dir("same-minute");
-        put(&d, "clipcraft-auto-2026-12-08-10-30.json");
-        put(&d, "clipcraft-auto-2026-12-08-10-30-2.json");
-        put(&d, "clipcraft-auto-2026-12-08-10-29.json");
-        rotate(&d, 2, None).unwrap();
+        put(&d, "clipcraft-auto-0a1b2c3d-2026-12-08-10-30.json");
+        put(&d, "clipcraft-auto-0a1b2c3d-2026-12-08-10-30-2.json");
+        put(&d, "clipcraft-auto-0a1b2c3d-2026-12-08-10-29.json");
+        rotate(&d, ID, 2, None).unwrap();
         assert_eq!(
             names(&d),
             [
-                "clipcraft-auto-2026-12-08-10-30-2.json",
-                "clipcraft-auto-2026-12-08-10-30.json"
+                "clipcraft-auto-0a1b2c3d-2026-12-08-10-30-2.json",
+                "clipcraft-auto-0a1b2c3d-2026-12-08-10-30.json"
             ]
         );
         let _ = std::fs::remove_dir_all(&d);
@@ -329,12 +387,12 @@ mod tests {
     #[test]
     fn the_backup_just_written_is_never_removed() {
         let d = dir("protect");
-        put(&d, "clipcraft-auto-2026-12-08-10-30.json");
+        put(&d, "clipcraft-auto-0a1b2c3d-2026-12-08-10-30.json");
         // A clock that was set back: the new one sorts first.
-        put(&d, "clipcraft-auto-2025-01-01-00-00.json");
-        let new = d.join("clipcraft-auto-2025-01-01-00-00.json");
-        rotate(&d, 1, Some(&new)).unwrap();
-        assert_eq!(names(&d), ["clipcraft-auto-2025-01-01-00-00.json"]);
+        put(&d, "clipcraft-auto-0a1b2c3d-2025-01-01-00-00.json");
+        let new = d.join("clipcraft-auto-0a1b2c3d-2025-01-01-00-00.json");
+        rotate(&d, ID, 1, Some(&new)).unwrap();
+        assert_eq!(names(&d), ["clipcraft-auto-0a1b2c3d-2025-01-01-00-00.json"]);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -346,12 +404,18 @@ mod tests {
         std::fs::write(&outside, "keep me").unwrap();
         let auto = d.join("auto");
         std::fs::create_dir(&auto).unwrap();
-        std::os::unix::fs::symlink(&outside, auto.join("clipcraft-auto-2020-01-01-00-00.json"))
-            .unwrap();
-        put(&auto, "clipcraft-auto-2026-12-08-10-30.json");
-        rotate(&auto, 1, None).unwrap();
+        std::os::unix::fs::symlink(
+            &outside,
+            auto.join("clipcraft-auto-0a1b2c3d-2020-01-01-00-00.json"),
+        )
+        .unwrap();
+        put(&auto, "clipcraft-auto-0a1b2c3d-2026-12-08-10-30.json");
+        rotate(&auto, ID, 1, None).unwrap();
         assert!(outside.exists());
-        assert!(auto.join("clipcraft-auto-2020-01-01-00-00.json").exists());
+        assert!(
+            auto.join("clipcraft-auto-0a1b2c3d-2020-01-01-00-00.json")
+                .exists()
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -367,6 +431,141 @@ mod tests {
             ..Default::default()
         };
         s
+    }
+
+    /// Make the backups due at `times` with `s`, as the watcher would.
+    fn run_at(s: &mut Store, times: impl IntoIterator<Item = u64>) {
+        for now in times {
+            let job = take_job(s, now).expect("due");
+            let r = job.run(now);
+            finish(s, now, r);
+            assert!(s.auto_run.error.is_none(), "{:?}", s.auto_run.error);
+        }
+    }
+
+    fn own(d: &Path, id: &str) -> Vec<String> {
+        names(d)
+            .into_iter()
+            .filter(|n| auto_stem(n, id).is_some())
+            .collect()
+    }
+
+    #[test]
+    fn the_install_mark_is_made_once_and_kept() {
+        let d = dir("mark");
+        let mut s = store_in(&d);
+        assert!(s.settings.auto_backup.id.is_empty());
+        run_at(&mut s, [1_000_000]);
+        let id = s.settings.auto_backup.id.clone();
+        assert!(valid_id(&id), "{id}");
+        run_at(&mut s, [1_000_000 + 86_400]);
+        assert_eq!(s.settings.auto_backup.id, id);
+        assert_eq!(own(&d.join("auto"), &id).len(), 2);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn two_computers_sharing_a_backup_folder_keep_each_others_backups() {
+        let d = dir("shared");
+        let mut a = store_in(&d);
+        let mut b = store_in(&d);
+        b.settings.auto_backup.keep = 1;
+        // Files from elsewhere that look automatic: never removed.
+        std::fs::create_dir_all(d.join("auto")).unwrap();
+        for other in [
+            "clipcraft-auto-ffff0000-2020-01-01-00-00.json",
+            "clipcraft-auto-2020-01-01-00-00.json",
+        ] {
+            put(&d.join("auto"), other);
+        }
+        let days = |from: u64| (from..from + 4).map(|i| 1_000_000 + i * 86_400);
+        run_at(&mut a, days(0));
+        run_at(&mut b, days(10));
+        run_at(&mut a, days(20));
+        let (ia, ib) = (
+            a.settings.auto_backup.id.clone(),
+            b.settings.auto_backup.id.clone(),
+        );
+        assert_ne!(ia, ib);
+        let auto = d.join("auto");
+        assert_eq!(own(&auto, &ia).len(), 2, "{:?}", names(&auto));
+        assert_eq!(own(&auto, &ib).len(), 1, "{:?}", names(&auto));
+        assert_eq!(names(&auto).len(), 2 + 1 + 2, "{:?}", names(&auto));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_auto_folder_that_links_to_a_shared_folder_loses_only_our_old_backups() {
+        let d = dir("linked-auto");
+        let shared = d.join("shared");
+        std::fs::create_dir(&shared).unwrap();
+        for other in [
+            "notes.json",
+            "clipcraft-backup-2020-01-01-00-00.json",
+            "photo.png",
+        ] {
+            put(&shared, other);
+        }
+        let folder = d.join("backups");
+        std::fs::create_dir(&folder).unwrap();
+        std::os::unix::fs::symlink(&shared, folder.join(SUBFOLDER)).unwrap();
+        let mut s = store_in(&folder);
+        run_at(&mut s, (0..5).map(|i| 1_000_000 + i * 86_400));
+        let id = s.settings.auto_backup.id.clone();
+        assert_eq!(own(&shared, &id).len(), 2);
+        assert_eq!(names(&shared).len(), 3 + 2, "{:?}", names(&shared));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn lowering_the_count_from_the_most_to_one_keeps_the_newest_only() {
+        let d = dir("lower");
+        let mut s = store_in(&d);
+        s.settings.auto_backup.keep = MAX_KEEP;
+        run_at(&mut s, (0..6).map(|i| 1_000_000 + i * 86_400));
+        let id = s.settings.auto_backup.id.clone();
+        let auto = d.join("auto");
+        assert_eq!(own(&auto, &id).len(), 6);
+        put(&d, "clipcraft-backup-2020-01-01-00-00.json");
+        s.settings.auto_backup.keep = 1;
+        let last = 1_000_000 + 6 * 86_400;
+        run_at(&mut s, [last]);
+        let left = own(&auto, &id);
+        assert_eq!(left.len(), 1, "{left:?}");
+        let newest = crate::store::local_time(last).replace([' ', ':'], "-");
+        assert!(left[0].contains(&newest), "{left:?} {newest}");
+        assert!(d.join("clipcraft-backup-2020-01-01-00-00.json").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_backup_that_cannot_be_written_removes_nothing() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = dir("ro");
+        let auto = d.join("auto");
+        std::fs::create_dir(&auto).unwrap();
+        for day in 1..=3 {
+            put(
+                &auto,
+                &format!("clipcraft-auto-{ID}-2026-12-0{day}-09-00.json"),
+            );
+        }
+        let mut s = store_in(&d);
+        s.settings.auto_backup.id = ID.into();
+        s.settings.auto_backup.keep = 1;
+        std::fs::set_permissions(&auto, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let job = take_job(&mut s, 1_000_000).unwrap();
+        let r = job.run(1_000_000);
+        std::fs::set_permissions(&auto, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // (A test run as root can write anyway; then there is nothing to check.)
+        if r.is_err() {
+            finish(&mut s, 1_000_000, r);
+            assert_eq!(names(&auto).len(), 3, "{:?}", names(&auto));
+            assert!(s.auto_run.error.is_some());
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

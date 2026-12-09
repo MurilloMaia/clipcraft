@@ -67,6 +67,18 @@ pub struct AutoBackup {
     pub history: bool,
     /// When the last automatic backup was saved (`now_secs`; 0: never).
     pub last: u64,
+    /// This install's mark in its automatic backups' file names (8 lowercase hex digits; empty
+    /// until the first one is made). Two computers that share a backup folder (a synced folder)
+    /// each remove only their own old automatic backups, never the other's.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub id: String,
+}
+
+/// Is `s` an install mark as [`AutoBackup::id`] stores it?
+pub fn valid_id(s: &str) -> bool {
+    s.len() == 8
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 impl Default for AutoBackup {
@@ -79,6 +91,7 @@ impl Default for AutoBackup {
             settings: true,
             history: true,
             last: 0,
+            id: String::new(),
         }
     }
 }
@@ -153,6 +166,13 @@ pub fn lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<AutoBackup, D::
             .get("last")
             .and_then(serde_json::Value::as_u64)
             .unwrap_or(0),
+        // A mark this build can't read is a new install's: its old files are left alone.
+        id: o
+            .get("id")
+            .and_then(|v| v.as_str())
+            .filter(|s| valid_id(s))
+            .map(str::to_string)
+            .unwrap_or_default(),
     };
     if !a.has_content() {
         a.enabled = false;
@@ -226,6 +246,25 @@ mod tests {
     }
 
     #[test]
+    fn only_a_well_formed_install_mark_is_kept() {
+        assert_eq!(read(r#"{"id":"0a1b2c3d"}"#).id, "0a1b2c3d");
+        for bad in [
+            r#""0A1B2C3D""#,
+            r#""0a1b2c3""#,
+            r#""0a1b2c3d4""#,
+            r#""../../x""#,
+            "7",
+        ] {
+            assert!(read(&format!(r#"{{"id":{bad}}}"#)).id.is_empty(), "{bad}");
+        }
+        assert!(
+            !serde_json::to_string(&AutoBackup::default())
+                .unwrap()
+                .contains("\"id\"")
+        );
+    }
+
+    #[test]
     fn periods_are_ordered() {
         let s: Vec<u64> = BackupEvery::ALL.iter().map(|e| e.secs()).collect();
         assert!(s[0] < s[1] && s[1] < s[2]);
@@ -244,6 +283,7 @@ mod tests {
         s.auto_backup.every = BackupEvery::Monthly;
         s.auto_backup.keep = 9;
         s.auto_backup.history = false;
+        s.auto_backup.id = "0a1b2c3d".into();
         let back = Settings::from_file(&serde_json::to_vec(&s).unwrap()).unwrap();
         assert_eq!(back.auto_backup, s.auto_backup);
         // A later version's period or a wrong type never sets the file aside.
