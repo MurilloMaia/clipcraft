@@ -2014,6 +2014,20 @@ mod tests {
         assert_eq!(app.id, "com.apple.calculator");
         assert!(!app.name.is_empty());
     }
+
+    /// #368: a banner left by an earlier run names an item that may be another one now, so it
+    /// is never read as an item of this run; an item of this run is.
+    #[test]
+    fn a_notice_of_an_earlier_run_is_never_taken_for_an_item_of_this_one() {
+        use super::{NoticeOf, notice_id, notice_of, run_nonce};
+        let now = run_nonce();
+        assert_eq!(notice_of(&notice_id(now, 7), now), NoticeOf::Item(7));
+        let before = now ^ 1;
+        assert_eq!(notice_of(&notice_id(before, 7), now), NoticeOf::Stale);
+        // The identifier of 0.14.0 had no run number.
+        assert_eq!(notice_of("clipcraft.temp.7", now), NoticeOf::Stale);
+        assert_eq!(notice_of("something.else.7", now), NoticeOf::Other);
+    }
 }
 
 /// An app's icon as RGBA pixels (about 64×64), if this system can give one.
@@ -2311,25 +2325,29 @@ pub fn refresh_notice_support() {
 }
 
 /// Send the notification for item `item`, which goes in `left_secs` (Windows and Linux take
-/// the notification away by themselves then, even if ClipCraft has quit). False when the system
-/// can't show it (the caller then says it in the window instead); true when it was handed over,
-/// also when macOS is asking for permission first.
-pub fn notify_temporary(title: &str, body: &str, item: u64, left_secs: u64) -> bool {
+/// the notification away by themselves then, even if ClipCraft has quit). With `buttons`, the
+/// notification has "Keep it", "Delete now" and "Save to Secrets…"; without (a burst of items,
+/// which the buttons could not all act on), only a click that opens ClipCraft. False when the
+/// system can't show it (the caller then says it in the window instead); true when it was
+/// handed over, also when macOS is asking for permission first. A system that fails after that
+/// (no notification service, or the permission refused) says so with `Action::NotShown`, and
+/// the window says it instead (#368).
+pub fn notify_temporary(title: &str, body: &str, item: u64, left_secs: u64, buttons: bool) -> bool {
     #[cfg(target_os = "macos")]
     return {
         let _ = left_secs;
-        mac_notice::notify(title, body, item)
+        mac_notice::notify(title, body, item, buttons)
     };
     #[cfg(target_os = "linux")]
-    return linux_notice::notify(title, body, item, left_secs);
+    return linux_notice::notify(title, body, item, left_secs, buttons);
     #[cfg(target_os = "windows")]
-    return win_notice::notify(title, body, item, left_secs);
+    return win_notice::notify(title, body, item, left_secs, buttons);
     #[allow(
         unreachable_code,
         reason = "the fallback for systems with no branch above; unreachable on the others"
     )]
     {
-        let _ = (title, body, item, left_secs);
+        let _ = (title, body, item, left_secs, buttons);
         false
     }
 }
@@ -2347,10 +2365,52 @@ pub fn withdraw_notice(item: u64) {
     let _ = item;
 }
 
-/// The id of the item a notification identifier (`clipcraft.temp.<item>`) is about.
+/// A number that differs in every run of ClipCraft. Item ids are reused from one run to the
+/// next (temporary items are not saved), so a banner left in the notification centre by an
+/// earlier run could name another item now: the run's number is part of the identifier, and
+/// what carries another run's is not acted on (#368).
 #[cfg(target_os = "macos")]
-fn notice_item(identifier: &str) -> Option<u64> {
-    identifier.strip_prefix("clipcraft.temp.")?.parse().ok()
+fn run_nonce() -> u64 {
+    static NONCE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *NONCE.get_or_init(|| {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        // The low bits of the clock and the process number: different even for two starts in
+        // one second.
+        (nanos as u64) ^ (u64::from(std::process::id()) << 40)
+    })
+}
+
+/// The identifier of item `item`'s notification in the run numbered `nonce`.
+#[cfg(target_os = "macos")]
+fn notice_id(nonce: u64, item: u64) -> String {
+    format!("clipcraft.temp.{nonce:x}.{item}")
+}
+
+/// What a notification identifier is about, for the run numbered `nonce`.
+#[cfg(target_os = "macos")]
+#[derive(Debug, PartialEq, Eq)]
+enum NoticeOf {
+    /// An item of this run.
+    Item(u64),
+    /// ClipCraft's, from an earlier run (or an older version): its item may be another one now.
+    Stale,
+    /// Not ClipCraft's temporary notice at all.
+    Other,
+}
+
+#[cfg(target_os = "macos")]
+fn notice_of(identifier: &str, nonce: u64) -> NoticeOf {
+    let Some(rest) = identifier.strip_prefix("clipcraft.temp.") else {
+        return NoticeOf::Other;
+    };
+    match rest.split_once('.') {
+        Some((n, item)) if u64::from_str_radix(n, 16).ok() == Some(nonce) => {
+            item.parse().map_or(NoticeOf::Other, NoticeOf::Item)
+        }
+        _ => NoticeOf::Stale,
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -2359,7 +2419,7 @@ fn notice_item(identifier: &str) -> Option<u64> {
     reason = "defines the notification centre's delegate class (objc2's define_class!) and calls its completion blocks"
 )]
 mod mac_notice {
-    use super::{NoticeSupport, notice_item};
+    use super::{NoticeOf, NoticeSupport, notice_id, notice_of, run_nonce};
     use crate::i18n::t;
     use crate::sync::LockExt;
     use crate::temp_notice::{Action, post};
@@ -2427,14 +2487,18 @@ mod mac_notice {
             ) {
                 let identifier = response.notification().request().identifier().to_string();
                 let action = response.actionIdentifier().to_string();
-                if let Some(item) = notice_item(&identifier) {
-                    match action.as_str() {
+                match notice_of(&identifier, run_nonce()) {
+                    NoticeOf::Item(item) => match action.as_str() {
                         KEEP => post(Action::Keep, item),
                         DELETE => post(Action::Delete, item),
                         SECRET => post(Action::SaveToSecrets, item),
                         DEFAULT_ACTION => post(Action::Open, item),
                         _ => {}
-                    }
+                    },
+                    // A banner of an earlier run: its item may be another one now, so a button
+                    // does nothing; a click only opens ClipCraft, on no item (id 0 is never one).
+                    NoticeOf::Stale if action == DEFAULT_ACTION => post(Action::Open, 0),
+                    NoticeOf::Stale | NoticeOf::Other => {}
                 }
                 done.call(());
             }
@@ -2529,7 +2593,7 @@ mod mac_notice {
         c.setNotificationCategories(&objc2_foundation::NSSet::from_retained_slice(&[category]));
     }
 
-    pub fn notify(title: &str, body: &str, item: u64) -> bool {
+    pub fn notify(title: &str, body: &str, item: u64, buttons: bool) -> bool {
         let Some(c) = center() else { return false };
         if DENIED.load(Ordering::Relaxed) {
             return false;
@@ -2538,9 +2602,12 @@ mod mac_notice {
         let content = UNMutableNotificationContent::new();
         content.setTitle(&NSString::from_str(title));
         content.setBody(&NSString::from_str(body));
-        content.setCategoryIdentifier(&NSString::from_str(CATEGORY));
+        // No buttons for a burst: they would act on the newest item only.
+        if buttons {
+            content.setCategoryIdentifier(&NSString::from_str(CATEGORY));
+        }
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
-            &NSString::from_str(&format!("clipcraft.temp.{item}")),
+            &NSString::from_str(&notice_id(run_nonce(), item)),
             &content,
             None,
         );
@@ -2552,8 +2619,16 @@ mod mac_notice {
         let block = RcBlock::new(move |granted: Bool, _error: *mut NSError| {
             DENIED.store(!granted.as_bool(), Ordering::Relaxed);
             if granted.as_bool() && live(item) {
+                let added = RcBlock::new(move |error: *mut NSError| {
+                    if !error.is_null() {
+                        post(Action::NotShown, item);
+                    }
+                });
                 UNUserNotificationCenter::currentNotificationCenter()
-                    .addNotificationRequest_withCompletionHandler(&request, None);
+                    .addNotificationRequest_withCompletionHandler(&request, Some(&*added));
+            } else if !granted.as_bool() && live(item) {
+                // The person said no to the system's question: the first notice would be lost.
+                post(Action::NotShown, item);
             }
         });
         c.requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert, &block);
@@ -2566,7 +2641,7 @@ mod mac_notice {
         }
         let Some(c) = center() else { return };
         let ids =
-            NSArray::from_retained_slice(&[NSString::from_str(&format!("clipcraft.temp.{item}"))]);
+            NSArray::from_retained_slice(&[NSString::from_str(&notice_id(run_nonce(), item))]);
         c.removePendingNotificationRequestsWithIdentifiers(&ids);
         c.removeDeliveredNotificationsWithIdentifiers(&ids);
     }
@@ -2603,7 +2678,7 @@ mod linux_notice {
 
     /// Send it from a thread of its own (the call goes over D-Bus): true when the thread could
     /// be started. A desktop with no notification service fails there quietly.
-    pub fn notify(title: &str, body: &str, item: u64, left_secs: u64) -> bool {
+    pub fn notify(title: &str, body: &str, item: u64, left_secs: u64, buttons: bool) -> bool {
         let (title, body) = (title.to_string(), body.to_string());
         let (keep, delete, secret) = (
             t("Keep it").to_string(),
@@ -2615,8 +2690,22 @@ mod linux_notice {
         std::thread::Builder::new()
             .name("notice".into())
             .spawn(move || {
-                if let Err(e) = run(&title, &body, item, timeout, [keep, delete, secret]) {
+                let mut shown = false;
+                if let Err(e) = run(
+                    &title,
+                    &body,
+                    item,
+                    timeout,
+                    [keep, delete, secret],
+                    buttons,
+                    &mut shown,
+                ) {
                     eprintln!("notification not sent: {e}");
+                    // No notification service (or it refused): the window says it (#368). Not
+                    // when it was shown and only listening for its buttons failed later.
+                    if !shown {
+                        post(Action::NotShown, item);
+                    }
                 }
             })
             .is_ok()
@@ -2651,6 +2740,8 @@ mod linux_notice {
         item: u64,
         timeout: i32,
         labels: [String; 3],
+        buttons: bool,
+        shown: &mut bool,
     ) -> zbus::Result<()> {
         let conn = zbus::blocking::Connection::session()?;
         let proxy = zbus::blocking::Proxy::new(&conn, DEST, PATH, DEST)?;
@@ -2673,10 +2764,13 @@ mod linux_notice {
             None => None,
         };
         let [keep, delete, secret] = &labels;
-        let actions: Vec<&str> = if signals.is_some() {
+        let actions: Vec<&str> = if signals.is_some() && buttons {
             vec![
                 "default", "", "keep", keep, "delete", delete, "secret", secret,
             ]
+        } else if signals.is_some() {
+            // A burst: a click opens ClipCraft, and there are no buttons to act on one item.
+            vec!["default", ""]
         } else {
             Vec::new()
         };
@@ -2697,6 +2791,7 @@ mod linux_notice {
                 timeout,
             ),
         )?;
+        *shown = true;
         SHOWN
             .lock_or_recover()
             .get_or_insert_with(HashMap::new)
@@ -2809,9 +2904,9 @@ mod win_notice {
     /// The group of every toast ClipCraft sends, so one can be taken back by its tag.
     const GROUP: &str = "clipcraft.temp";
 
-    pub fn notify(title: &str, body: &str, item: u64, left_secs: u64) -> bool {
+    pub fn notify(title: &str, body: &str, item: u64, left_secs: u64, buttons: bool) -> bool {
         register_name();
-        build(title, body, item, left_secs).is_ok()
+        build(title, body, item, left_secs, buttons).is_ok()
     }
 
     /// The moment the item goes, as Windows counts time (100 ns since 1601), for the toast to
@@ -2829,14 +2924,28 @@ mod win_notice {
         })
     }
 
-    fn build(title: &str, body: &str, item: u64, left_secs: u64) -> windows::core::Result<()> {
+    fn build(
+        title: &str,
+        body: &str,
+        item: u64,
+        left_secs: u64,
+        buttons: bool,
+    ) -> windows::core::Result<()> {
+        // A burst has no buttons (they would act on one item only): a click opens ClipCraft.
+        let actions = if buttons {
+            format!(
+                "<actions><action content=\"{}\" arguments=\"keep\" activationType=\"foreground\"/><action content=\"{}\" arguments=\"delete\" activationType=\"foreground\"/><action content=\"{}\" arguments=\"secret\" activationType=\"foreground\"/></actions>",
+                escape(t("Keep it")),
+                escape(t("Delete now")),
+                escape(t("Save to Secrets…")),
+            )
+        } else {
+            String::new()
+        };
         let xml = format!(
-            "<toast launch=\"open\" activationType=\"foreground\"><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual><actions><action content=\"{}\" arguments=\"keep\" activationType=\"foreground\"/><action content=\"{}\" arguments=\"delete\" activationType=\"foreground\"/><action content=\"{}\" arguments=\"secret\" activationType=\"foreground\"/></actions></toast>",
+            "<toast launch=\"open\" activationType=\"foreground\"><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual>{actions}</toast>",
             escape(title),
             escape(body),
-            escape(t("Keep it")),
-            escape(t("Delete now")),
-            escape(t("Save to Secrets…")),
         );
         let doc = XmlDocument::new()?;
         doc.LoadXml(&HSTRING::from(xml))?;

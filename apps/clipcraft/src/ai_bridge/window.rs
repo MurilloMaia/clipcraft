@@ -114,14 +114,38 @@ impl Drop for Slot {
     }
 }
 
-/// The two flags: one window per tool.
+/// How long a tool whose window the person cancelled waits before it may ask for another
+/// (#368): each window blocks ClipCraft's window thread, and a tool that retries on "cancelled"
+/// could keep the person out of Settings.
+pub(crate) const CANCEL_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The two flags: one window per tool, and when each tool's last window was cancelled.
 #[derive(Default)]
 pub(crate) struct Asks {
     export: Arc<AtomicBool>,
     import: Arc<AtomicBool>,
+    cancelled: Mutex<std::collections::HashMap<String, std::time::Instant>>,
 }
 
 impl Asks {
+    /// `busy` while `tool` is within [`CANCEL_COOLDOWN`] of a cancelled window.
+    pub(crate) fn check_cooldown(&self, tool: &str) -> Result<(), ErrorBody> {
+        let at = self.cancelled.lock_or_recover().get(tool).copied();
+        if at.is_some_and(|at| at.elapsed() < CANCEL_COOLDOWN) {
+            return Err(busy(
+                "The person cancelled the last file window of this tool. Wait about half a minute before asking again.",
+            ));
+        }
+        Ok(())
+    }
+
+    /// The person cancelled `tool`'s window.
+    pub(crate) fn note_cancel(&self, tool: &str) {
+        let mut m = self.cancelled.lock_or_recover();
+        m.retain(|_, at| at.elapsed() < CANCEL_COOLDOWN);
+        m.insert(tool.to_string(), std::time::Instant::now());
+    }
+
     /// The slot of `which`, if no window of that tool is open.
     pub(crate) fn take(&self, which: Which) -> Result<Arc<Slot>, ErrorBody> {
         let flag = match which {

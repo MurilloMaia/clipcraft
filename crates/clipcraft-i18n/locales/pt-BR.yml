@@ -1987,6 +1987,7 @@
 "deletes {}": "apaga {}"
 "With it: {}": "Junto com ela: {}"
 "It stays, because it holds a folder you keep away from AI tools; it is now kept away from AI tools too.": "Ela fica, porque contém uma pasta que você mantém longe das ferramentas de IA; agora ela também fica longe das ferramentas de IA."
+"It stays, because it holds a snippet whose title or description matches one of your rules; it is now kept away from AI tools too.": "Ela fica, porque contém um snippet cujo título ou descrição bate com uma das suas regras; agora ela também fica longe das ferramentas de IA."
 "Deny “{}”": "Negar “{}”"
 "Allow": "Permitir"
 "Allow “{}”": "Permitir “{}”"

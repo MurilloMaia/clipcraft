@@ -671,9 +671,22 @@ fn deleting_a_tool_folder_takes_back_only_what_tools_put_there() {
     };
     // Only the tool's snippet in it: the folder goes, the kept "Personal" stays as it was.
     let personal = tool_folder(&s, "Personal").unwrap();
-    assert!(s.take_back_tool_folder(personal));
+    let (gone, change) = s.take_back_tool_folder(personal);
+    assert!(gone);
     assert!(tool_folder(&s, "Personal").is_none());
     assert!(s.folders.iter().any(|f| f.id == 500));
+    // It can be undone (#368): the folder and its snippet come back, as they were.
+    let before = s.folders.len();
+    assert!(s.undo_ai_change(change.expect("an Undo is offered")));
+    assert_eq!(s.folders.len(), before + 1);
+    assert!(tool_folder(&s, "Personal").is_some_and(|id| {
+        s.folders
+            .iter()
+            .find(|f| f.id == id)
+            .is_some_and(|f| f.snippets.len() == 1)
+    }));
+    let personal = tool_folder(&s, "Personal").unwrap();
+    assert!(s.take_back_tool_folder(personal).0);
 
     // The person added a snippet of their own in the sub-folder: it stays, so do its folders,
     // and only the tool's snippet goes.
@@ -691,7 +704,7 @@ fn deleting_a_tool_folder_takes_back_only_what_tools_put_there() {
         origin: Some(origin),
         ..snippet(edited, "Edited", "the tool's, edited by the person")
     });
-    assert!(!s.take_back_tool_folder(second));
+    assert!(!s.take_back_tool_folder(second).0);
     assert!(s.snippet(mine).is_some() && s.snippet(edited).is_some());
     assert!(
         s.folders
@@ -703,7 +716,7 @@ fn deleting_a_tool_folder_takes_back_only_what_tools_put_there() {
 
     // A folder the person made is never taken: nothing changes.
     let n = s.folders.len();
-    assert!(!s.take_back_tool_folder(10));
+    assert!(s.take_back_tool_folder(10).1.is_none());
     assert_eq!(s.folders.len(), n);
     assert!(
         s.folders

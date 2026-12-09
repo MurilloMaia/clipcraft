@@ -268,6 +268,14 @@ fn merge_folders_as(
                 if let Some(o) = f.origin.as_mut() {
                     o.client_id.clear();
                 }
+                // The person's own import makes the folder theirs: it is not "a folder a tool
+                // created", which would raise the same-name warning (#368).
+                if !for_ai {
+                    f.origin = None;
+                } else {
+                    // A mark a tool's file carries is not taken (#368).
+                    f.kept_by_deletion = false;
+                }
                 crate::folder_tree::add_folder(&mut store.folders, f, parent);
                 out.new_folders += 1;
                 id
@@ -601,6 +609,31 @@ mod tests {
             ("Claude Desktop", "")
         );
         assert!(sn[1].origin.is_none());
+    }
+
+    /// #368: a folder a tool made, in a file the person imports, is the person's folder now.
+    #[test]
+    fn a_folder_a_tool_made_is_the_persons_after_their_own_import() {
+        let mut s = Store::empty(None);
+        let file = SnippetsFile {
+            folders: vec![Folder {
+                id: 0,
+                name: "From a tool".into(),
+                enabled: true,
+                origin: Some(clipcraft_model::Origin::ai("Claude Desktop", "c1", 5)),
+                snippets: vec![Snippet {
+                    id: 1,
+                    title: "t".into(),
+                    content: "c".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            pictures: Default::default(),
+        };
+        merge_folders(&mut s, file, None);
+        assert!(s.folders.iter().any(|f| f.name == "From a tool"));
+        assert!(!s.folders.iter().any(clipcraft_model::Folder::made_by_ai));
     }
 
     /// #128: an imported picture whose file can't be written is kept, not dropped: it stays

@@ -265,6 +265,8 @@ pub(crate) mod ops {
         let s = store.lock_or_recover();
         let shown = || s.clips.iter().filter(|c| c.sensitive.is_none());
         let rules = crate::rules::RuleSet::new(&s.settings);
+        // A snippet hidden from a tool by its title or description is not counted for it (D7).
+        let gate = for_tool.then(|| crate::ai_bridge::withheld::Gate::new(&s));
         Reply::Status(Status {
             version: env!("CARGO_PKG_VERSION").to_string(),
             saving: !s.paused,
@@ -280,17 +282,41 @@ pub(crate) mod ops {
                 .filter(|f| {
                     !for_tool || !clipcraft_snippets::folder_tree::kept_from_ai(&s.folders, f.id)
                 })
-                .map(|f| f.snippets.len() as u64)
+                .map(|f| {
+                    f.snippets
+                        .iter()
+                        .filter(|sn| {
+                            gate.as_ref().is_none_or(|g| {
+                                g.snippet(sn) != crate::ai_bridge::withheld::Verdict::Hidden
+                            })
+                        })
+                        .count() as u64
+                })
                 .sum(),
             // A kept folder that holds no snippet, only sub-folders, is not counted: its
             // sub-folders are. So the folder a tool's deletion leaves kept away around kept
             // sub-folders (#362) changes no count, as it would not without them.
+            // For a tool, a snippet hidden by its title or description is not there (D7): a kept
+            // folder holding only such snippets counts as an empty one, and one that a tool's
+            // deletion left kept away around them (`kept_by_deletion`) is not counted at all,
+            // since for the tool it went (#368).
             kept_folders: s
                 .folders
                 .iter()
                 .filter(|f| clipcraft_snippets::folder_tree::kept_from_ai(&s.folders, f.id))
                 .filter(|f| {
-                    !f.snippets.is_empty() || !s.folders.iter().any(|c| c.parent == Some(f.id))
+                    let holds = f.snippets.iter().any(|sn| {
+                        gate.as_ref().is_none_or(|g| {
+                            g.snippet(sn) != crate::ai_bridge::withheld::Verdict::Hidden
+                        })
+                    });
+                    if holds {
+                        return true;
+                    }
+                    if for_tool && f.kept_by_deletion && !f.share_with_ai {
+                        return false;
+                    }
+                    !s.folders.iter().any(|c| c.parent == Some(f.id))
                 })
                 .count() as u64,
             time_zone: clipcraft_model::dates::local_zone_name(),
@@ -484,21 +510,30 @@ impl Executor for AppExecutor {
             // Export or import with no path (#358): the person chooses the file in the system's
             // window. The window's thread shows it; this connection waits for them.
             Command::SnippetsExportAsk(_) => {
+                let tool = ai_bridge::who_of(&self.store, caller)
+                    .map(|w| w.id)
+                    .unwrap_or_default();
+                self.asks.check_cooldown(&tool)?;
                 let slot = self.asks.take(ai_bridge::window::Which::Export)?;
                 let ask = ai_bridge::window::WindowAsk {
                     _slot: slot,
                     picked: Arc::default(),
                 };
-                return self.hand_over(
+                let answer = self.hand_over(
                     command,
                     (false, None, false),
                     Some(ask),
                     ai_bridge::Allowed::default(),
                     FILE_WINDOW_WAIT,
                 );
+                if matches!(&answer, Ok(Reply::FileWindow(a)) if !a.saved) {
+                    self.asks.note_cancel(&tool);
+                }
+                return answer;
             }
             Command::SnippetsImportAsk(p) => {
                 let who = ai_bridge::who_of(&self.store, caller).ok_or_else(not_paired)?;
+                self.asks.check_cooldown(&who.id)?;
                 let slot = self.asks.take(ai_bridge::window::Which::Import)?;
                 let picked = Arc::new(Mutex::new(None));
                 let ask = ai_bridge::window::WindowAsk {
@@ -518,6 +553,7 @@ impl Executor for AppExecutor {
                 };
                 let file = picked.lock_or_recover().take();
                 let Some(mut file) = file else {
+                    self.asks.note_cancel(&who.id);
                     return Ok(answer);
                 };
                 // What the person chose is read like any import: a plan, or the question first.
@@ -2758,6 +2794,16 @@ mod tests {
         assert!(asks.take(Which::Export).is_ok());
         drop(other);
         assert!(asks.take(Which::Import).is_ok());
+    }
+
+    /// A tool whose window the person cancelled waits before it asks again; others do not (#368).
+    #[test]
+    fn a_tool_whose_window_was_cancelled_waits_before_asking_again() {
+        let asks = Asks::default();
+        assert!(asks.check_cooldown("c1").is_ok());
+        asks.note_cancel("c1");
+        assert_eq!(asks.check_cooldown("c1").unwrap_err().code, ErrorCode::Busy);
+        assert!(asks.check_cooldown("c2").is_ok());
     }
 
     #[test]
