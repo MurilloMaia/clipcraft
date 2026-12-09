@@ -93,6 +93,14 @@ impl Running {
 /// Spawn, retrying a few times when the system says the file is still being written ("text
 /// file busy": a program made a moment ago, as a test does).
 fn spawn(spec: &Spec) -> std::io::Result<std::process::Child> {
+    // Windows starts a `.cmd` or `.bat` file through `cmd.exe`: never here, whatever the caller
+    // found (the gallery already offers no button for one).
+    if cfg!(windows) && is_windows_script(&spec.program) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "a .cmd or .bat file is not started",
+        ));
+    }
     let mut tries = 0;
     loop {
         let mut cmd = std::process::Command::new(&spec.program);
@@ -120,6 +128,13 @@ fn spawn(spec: &Spec) -> std::io::Result<std::process::Child> {
             other => return other,
         }
     }
+}
+
+/// A Windows script file, which Windows would hand to `cmd.exe`.
+fn is_windows_script(program: &std::path::Path) -> bool {
+    program
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"))
 }
 
 /// A pipe being read: what it has given so far, and the thread reading it.
@@ -168,7 +183,12 @@ fn run(spec: &Spec, stop: &AtomicBool) -> Finished {
                 };
             }
             Ok(None) => {}
-            Err(e) => break End::NotStarted(e.to_string()),
+            Err(e) => {
+                // Its state could not be read: end it rather than leave it running unwatched.
+                let _ = child.kill();
+                let _ = child.wait();
+                break End::NotStarted(e.to_string());
+            }
         }
         if stop.load(Ordering::SeqCst) {
             let _ = child.kill();
@@ -291,6 +311,32 @@ mod tests {
         // A lone escape at the end is dropped, not a panic.
         assert_eq!(clean("end\u{1b}"), "end");
         assert_eq!(clean("end\u{1b}[31"), "end");
+    }
+
+    #[test]
+    fn windows_script_files_are_recognised() {
+        use std::path::Path;
+        assert!(is_windows_script(Path::new("C:\\npm\\claude.cmd")));
+        assert!(is_windows_script(Path::new("C:\\x\\CODE.BAT")));
+        assert!(!is_windows_script(Path::new("C:\\x\\claude.exe")));
+        assert!(!is_windows_script(Path::new("/usr/local/bin/claude")));
+    }
+
+    /// On Windows a script file is refused before anything is started.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_script_is_never_started() {
+        let spec = Spec {
+            program: PathBuf::from("C:\\nowhere\\claude.cmd"),
+            args: vec![],
+            path: None,
+            home: None,
+            limit: Duration::from_secs(1),
+        };
+        assert!(matches!(
+            run(&spec, &AtomicBool::new(false)).end,
+            End::NotStarted(_)
+        ));
     }
 
     #[test]

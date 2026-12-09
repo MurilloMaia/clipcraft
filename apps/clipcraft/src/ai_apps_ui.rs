@@ -65,6 +65,9 @@ pub(crate) struct Open {
     result: Option<Finished>,
     link: Option<LinkSent>,
     want: Want,
+    /// The program and arguments the confirmation shows, fixed when it opens: what Run starts
+    /// is exactly this, never a value worked out again later.
+    planned: Option<(PathBuf, Vec<String>)>,
 }
 
 impl Open {
@@ -76,8 +79,19 @@ impl Open {
             result: None,
             link: None,
             want: Want::First,
+            planned: None,
         }
     }
+}
+
+/// What the confirmation shows and Run starts: the program that was found and the entry's
+/// arguments. None when the app's command is not one ClipCraft runs here.
+fn plan(m: &Model) -> Option<(PathBuf, Vec<String>)> {
+    let Primary::Run(program) = &m.primary else {
+        return None;
+    };
+    let cmd = m.app.command.as_ref().filter(|c| c.automatic)?;
+    Some((program.clone(), ai_apps::args(cmd, &m.cli)))
 }
 
 #[derive(Default)]
@@ -87,6 +101,8 @@ pub(crate) struct State {
     drawn_at: u64,
     /// The card that is the grid's one Tab stop (its place in reading order).
     stop: usize,
+    /// Cards per row the grid was last drawn with (1 when the page is narrow, else 2).
+    columns: usize,
     /// A card to give the keyboard focus, and one to scroll into view.
     focus_card: Option<&'static str>,
     scroll_card: Option<&'static str>,
@@ -98,11 +114,12 @@ pub(crate) struct State {
 
 // ------------------------------------------------------------------------------ pure helpers
 
-/// The grid's arrow keys: where the focus goes from card `at` of `rows`' cards (the number of
-/// cards in each section, which start a new row each), in reading order. Left and Right walk
+/// The grid's arrow keys: where the focus goes from card `at` of `sections`' cards (the number
+/// of cards in each section, which start a new row each), `columns` to a row, in reading order. Left and Right walk
 /// the order across rows and sections; Up and Down keep the column, or take the row's last card
 /// when it has none there; Home and End are the first and last. It stops at the ends.
-pub(crate) fn step(sections: &[usize], at: usize, key: Key) -> usize {
+pub(crate) fn step(sections: &[usize], columns: usize, at: usize, key: Key) -> usize {
+    let columns = columns.max(1);
     let total: usize = sections.iter().sum();
     if total == 0 {
         return 0;
@@ -112,8 +129,8 @@ pub(crate) fn step(sections: &[usize], at: usize, key: Key) -> usize {
     let mut places = Vec::with_capacity(total);
     let mut row0 = 0;
     for n in sections {
-        places.extend((0..*n).map(|i| (row0 + i / 2, i % 2)));
-        row0 += n.div_ceil(2);
+        places.extend((0..*n).map(|i| (row0 + i / columns, i % columns)));
+        row0 += n.div_ceil(columns);
     }
     let (row, col) = places[at];
     let in_row = |r: usize| -> Option<usize> {
@@ -473,6 +490,7 @@ impl ShelfApp {
             (ui.available_width() - gap) / 2.0
         };
         let per_row = if one_column { 1 } else { 2 };
+        self.settings.ai_apps.columns = per_row;
         for chunk in apps.chunks(per_row) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
@@ -548,7 +566,7 @@ impl ShelfApp {
         ]
         .into_iter()
         .find(|k| ctx.input(|i| i.key_pressed(*k)))
-        .map(|k| step(layout, at, k));
+        .map(|k| step(layout, self.settings.ai_apps.columns, at, k));
         if let Some(to) = to.filter(|to| *to != at) {
             let st = &mut self.settings.ai_apps;
             st.stop = to;
@@ -630,6 +648,13 @@ impl ShelfApp {
         if open.run.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
+        if open.view == View::Confirm && open.planned.is_none() {
+            open.planned = plan(&m);
+            // Nothing ClipCraft would run here: there is no question to ask.
+            if open.planned.is_none() {
+                open.view = View::Steps;
+            }
+        }
 
         let modal_id = Id::unique(("ai-apps-dialog", open.view as u8));
         let mut acts: Vec<Act> = Vec::new();
@@ -662,7 +687,7 @@ impl ShelfApp {
                         }
                     });
                 }
-                View::Confirm => confirm_view(ui, &m, modal_id, &mut acts),
+                View::Confirm => confirm_view(ui, &m, open.planned.as_ref(), modal_id, &mut acts),
             }
         });
         if resp.should_close() && !running {
@@ -692,10 +717,12 @@ impl ShelfApp {
                 }
                 Act::AskRun => {
                     open.view = View::Confirm;
+                    open.planned = plan(&m);
                 }
                 Act::Back => {
                     crate::views::forget_focus(ctx, modal_id);
                     open.view = View::Steps;
+                    open.planned = None;
                     open.want = Want::First;
                 }
                 Act::Run => {
@@ -736,9 +763,10 @@ impl ShelfApp {
         }
     }
 
-    /// Start the confirmed command. Never in a practice tour or a `--screenshot` run.
+    /// Start the confirmed command: exactly the program and arguments the confirmation showed.
+    /// Never in a practice tour or a `--screenshot` run.
     fn ai_apps_start(&mut self, ctx: &egui::Context, open: &mut Open, m: &Model) {
-        let Primary::Run(program) = &m.primary else {
+        let Some((program, args)) = open.planned.take() else {
             return;
         };
         let Some(cmd) = m.app.command.as_ref().filter(|c| c.automatic) else {
@@ -754,8 +782,8 @@ impl ShelfApp {
         w::announce(&ctx, tf("Running {}…", &[&cmd.program]));
         open.run = Some(Running::start(
             run::Spec {
-                program: program.clone(),
-                args: ai_apps::args(cmd, &m.cli),
+                program,
+                args,
                 path: env.child_path(),
                 home: env.home.clone(),
                 limit: run::LIMIT,
@@ -1141,7 +1169,13 @@ fn manual_section(ui: &mut egui::Ui, m: &Model, open: &mut Open, acts: &mut Vec<
 }
 
 /// The second view: the exact program and arguments, one per line, and Run.
-fn confirm_view(ui: &mut egui::Ui, m: &Model, modal_id: Id, acts: &mut Vec<Act>) {
+fn confirm_view(
+    ui: &mut egui::Ui,
+    m: &Model,
+    planned: Option<&(PathBuf, Vec<String>)>,
+    modal_id: Id,
+    acts: &mut Vec<Act>,
+) {
     th::dialog_title(ui, t("Run this command?"));
     crate::settings_ui::dialog_body(
         ui,
@@ -1149,16 +1183,9 @@ fn confirm_view(ui: &mut egui::Ui, m: &Model, modal_id: Id, acts: &mut Vec<Act>)
             "ClipCraft will start this program once, with exactly these arguments, and show you what it answers.",
         ),
     );
-    let program = match &m.primary {
-        Primary::Run(p) => p.display().to_string(),
-        _ => String::new(),
-    };
-    let args = m
-        .app
-        .command
-        .as_ref()
-        .map(|c| ai_apps::args(c, &m.cli))
-        .unwrap_or_default();
+    let (program, args) = planned.map_or((String::new(), &[][..]), |(p, a)| {
+        (p.display().to_string(), a.as_slice())
+    });
     caption(ui, t("Program"));
     code_block(ui, &program);
     caption(ui, t("Arguments"));
@@ -1176,12 +1203,14 @@ fn confirm_view(ui: &mut egui::Ui, m: &Model, modal_id: Id, acts: &mut Vec<Act>)
         ),
     );
     let b = w::dialog_buttons(ui, "Cancel", "Run", Kind::Primary, None);
+    // Nothing to run (the program is no longer one ClipCraft starts): Run does nothing.
+    let can_run = planned.is_some();
     let cancel = th::Hint::hint(b.cancel, "", "esc");
     crate::views::focus_once(ui, modal_id, &cancel);
     if cancel.clicked() {
         acts.push(Act::Back);
     }
-    if b.confirm.clicked() {
+    if b.confirm.clicked() && can_run {
         acts.push(Act::Run);
     }
 }
@@ -1194,46 +1223,58 @@ mod tests {
     fn the_arrows_walk_the_cards_in_reading_order_and_stop_at_the_ends() {
         // Three found apps (two rows: 2 + 1), then five others (3 rows: 2 + 2 + 1).
         let s = [3, 5];
-        assert_eq!(step(&s, 0, Key::ArrowRight), 1);
-        assert_eq!(step(&s, 1, Key::ArrowRight), 2);
+        assert_eq!(step(&s, 2, 0, Key::ArrowRight), 1);
+        assert_eq!(step(&s, 2, 1, Key::ArrowRight), 2);
         // From the last found app on into the other section.
-        assert_eq!(step(&s, 2, Key::ArrowRight), 3);
-        assert_eq!(step(&s, 7, Key::ArrowRight), 7);
-        assert_eq!(step(&s, 0, Key::ArrowLeft), 0);
-        assert_eq!(step(&s, 3, Key::ArrowLeft), 2);
-        assert_eq!(step(&s, 4, Key::Home), 0);
-        assert_eq!(step(&s, 0, Key::End), 7);
+        assert_eq!(step(&s, 2, 2, Key::ArrowRight), 3);
+        assert_eq!(step(&s, 2, 7, Key::ArrowRight), 7);
+        assert_eq!(step(&s, 2, 0, Key::ArrowLeft), 0);
+        assert_eq!(step(&s, 2, 3, Key::ArrowLeft), 2);
+        assert_eq!(step(&s, 2, 4, Key::Home), 0);
+        assert_eq!(step(&s, 2, 0, Key::End), 7);
     }
 
     #[test]
     fn up_and_down_keep_the_column_across_sections() {
         let s = [3, 5];
         // Column 0 down: row 0 -> row 1 (card 2, alone) -> the other section's first row.
-        assert_eq!(step(&s, 0, Key::ArrowDown), 2);
-        assert_eq!(step(&s, 2, Key::ArrowDown), 3);
+        assert_eq!(step(&s, 2, 0, Key::ArrowDown), 2);
+        assert_eq!(step(&s, 2, 2, Key::ArrowDown), 3);
         // Column 1 down from the first row: the second row has no card there, so its last.
-        assert_eq!(step(&s, 1, Key::ArrowDown), 2);
+        assert_eq!(step(&s, 2, 1, Key::ArrowDown), 2);
         // Into the other section's column 1.
-        assert_eq!(step(&s, 3, Key::ArrowDown), 5);
-        assert_eq!(step(&s, 4, Key::ArrowDown), 6);
+        assert_eq!(step(&s, 2, 3, Key::ArrowDown), 5);
+        assert_eq!(step(&s, 2, 4, Key::ArrowDown), 6);
         // The last row has one card: every column ends there; and nothing is below it.
-        assert_eq!(step(&s, 6, Key::ArrowDown), 7);
-        assert_eq!(step(&s, 7, Key::ArrowDown), 7);
+        assert_eq!(step(&s, 2, 6, Key::ArrowDown), 7);
+        assert_eq!(step(&s, 2, 7, Key::ArrowDown), 7);
         // Up is the way back, and stops at the top.
-        assert_eq!(step(&s, 5, Key::ArrowUp), 3);
-        assert_eq!(step(&s, 3, Key::ArrowUp), 2);
-        assert_eq!(step(&s, 0, Key::ArrowUp), 0);
-        assert_eq!(step(&s, 1, Key::ArrowUp), 1);
+        assert_eq!(step(&s, 2, 5, Key::ArrowUp), 3);
+        assert_eq!(step(&s, 2, 3, Key::ArrowUp), 2);
+        assert_eq!(step(&s, 2, 0, Key::ArrowUp), 0);
+        assert_eq!(step(&s, 2, 1, Key::ArrowUp), 1);
+    }
+
+    /// A narrow page draws one card to a row: Up and Down then move one card, not two.
+    #[test]
+    fn one_column_moves_one_card_up_and_down() {
+        let s = [3, 5];
+        assert_eq!(step(&s, 1, 0, Key::ArrowDown), 1);
+        assert_eq!(step(&s, 1, 2, Key::ArrowDown), 3);
+        assert_eq!(step(&s, 1, 3, Key::ArrowUp), 2);
+        assert_eq!(step(&s, 1, 7, Key::ArrowDown), 7);
+        // Zero columns is taken as one, not a division by zero.
+        assert_eq!(step(&s, 0, 0, Key::ArrowDown), 1);
     }
 
     #[test]
     fn an_empty_or_single_section_never_panics() {
-        assert_eq!(step(&[], 0, Key::ArrowDown), 0);
-        assert_eq!(step(&[0, 0], 3, Key::End), 0);
+        assert_eq!(step(&[], 2, 0, Key::ArrowDown), 0);
+        assert_eq!(step(&[0, 0], 2, 3, Key::End), 0);
         // Nothing found: the other section alone, from its first row.
-        assert_eq!(step(&[0, 3], 0, Key::ArrowDown), 2);
-        assert_eq!(step(&[0, 3], 2, Key::ArrowUp), 0);
-        assert_eq!(step(&[1], 9, Key::ArrowLeft), 0);
+        assert_eq!(step(&[0, 3], 2, 0, Key::ArrowDown), 2);
+        assert_eq!(step(&[0, 3], 2, 2, Key::ArrowUp), 0);
+        assert_eq!(step(&[1], 2, 9, Key::ArrowLeft), 0);
     }
 
     #[test]
@@ -1369,13 +1410,37 @@ mod tests {
         }
         app.ai_apps_hook("confirm:claude-code");
         frame(quiet(), &mut app);
+        // The confirmation holds the exact program and arguments Run would start.
+        let planned = app
+            .settings
+            .ai_apps
+            .open
+            .as_ref()
+            .and_then(|o| o.planned.clone());
+        let (program, args) = planned.expect("a planned command");
+        assert_eq!(program, PathBuf::from("/Users/me/.local/bin/claude"));
+        assert_eq!(
+            args,
+            ai_apps::args(
+                ai_apps::by_id("claude-code")
+                    .and_then(|a| a.command.as_ref())
+                    .expect("command"),
+                SAMPLE_CLI
+            )
+        );
         frame(pressed(Key::Escape), &mut app);
         let open = app.settings.ai_apps.open.as_ref().expect("still open");
         assert_eq!((open.id, open.view), ("claude-code", View::Steps));
         assert!(open.run.is_none() && open.result.is_none());
+        assert!(open.planned.is_none());
         frame(quiet(), &mut app);
         frame(pressed(Key::Escape), &mut app);
         assert!(app.settings.ai_apps.open.is_none());
+        // An app whose program was not found has no question to ask: the steps show instead.
+        app.ai_apps_hook("confirm:gemini-cli");
+        frame(quiet(), &mut app);
+        let open = app.settings.ai_apps.open.as_ref().expect("open");
+        assert_eq!((open.view, open.planned.is_none()), (View::Steps, true));
         assert_eq!(app.settings.ai_apps.focus_card, Some("claude-code"));
     }
 }

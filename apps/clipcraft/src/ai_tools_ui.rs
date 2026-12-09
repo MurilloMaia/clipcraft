@@ -409,6 +409,7 @@ impl ShelfApp {
         }
     }
 
+    /// The requests waiting for an answer, each with a grant per scope it asked for.
     fn ai_pending(&mut self, ui: &mut egui::Ui, st: &mut store::Settings, now: u64) {
         let pending: Vec<PairingRequest> =
             self.store.lock_or_recover().ai_pairing.pending().to_vec();

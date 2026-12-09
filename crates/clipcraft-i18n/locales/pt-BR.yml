@@ -2199,7 +2199,7 @@
 "Add ClipCraft to {}": "Adicionar o ClipCraft em {}"
 "Add this to the app's settings file:": "Adicione isto ao arquivo de configurações do app:"
 "Add this to {}'s settings file:": "Adicione isto ao arquivo de configurações de {}:"
-"Already paired as “{}”. You need these steps again only if you moved ClipCraft or removed it from {}.": "Já pareada como “{}”. Você só precisa destes passos de novo se mudou o ClipCraft de lugar ou o removeu de {}."
+"Already paired as “{}”. You need these steps again only if you moved ClipCraft or removed it from {}.": "Já pareado como “{}”. Você só precisa destes passos de novo se mudou o ClipCraft de lugar ou o removeu de {}."
 "An older Windsurf reads this file instead: {}": "Um Windsurf mais antigo lê este arquivo no lugar: {}"
 "Another app": "Outro app"
 "Any app that can start a local MCP server works. Give it this program and this one argument.": "Qualquer app que consiga iniciar um servidor MCP local serve. Passe a ele este programa e este único argumento."
