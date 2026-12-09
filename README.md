@@ -128,6 +128,8 @@ ClipCraft holds everything you copy, so it is built to keep that to itself.
   the window and the pop-up out of screen sharing and recordings (and your own screenshots) on
   macOS and Windows. It is off by default. Linux has no way to do this, so it is shown there as
   unavailable.
+- **Folders kept from AI tools.** Mark a snippet folder "Don't share with AI tools" and, for
+  any tool, it and its snippets do not exist, not even their names.
 - **AI tools only if you invite them.** Settings → AI tools is off until you turn it
   on, and even then a tool has to ask to be paired and you approve it in the app. For each
   paired tool you set what it may do, one by one, to **Always**, **Never** or **a limited

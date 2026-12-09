@@ -24,6 +24,15 @@ build-provenance attestation for every file.
   answer together, and Undo brings back the snippets, and the folder with its sub-folders, in one
   step. A tool only deletes what it could see (the rest is answered as if it did not exist), and a
   folder that holds something it cannot see stays. The server now has 19 tools.
+- **Snippet folders kept away from AI tools (#360).** A folder's options in Snippets have
+  *Don't share with AI tools*. The folder, its sub-folders and their snippets then do not exist for
+  an AI tool: not listed, read, searched, counted, exported, changed or saved into, and not even
+  named; the sidebar shows the folder with a crossed-out eye, and Settings → AI tools lists them
+  with *Share again*. You use them as always. Going back to ClipCraft 0.13.x loses the mark (it
+  writes the files without it), so the folders would be shared again. A folder an AI tool creates is
+  marked "AI" in the sidebar and the folder header until you rename it; if a tool creates a folder
+  with the name of one you keep away from AI tools, Snippets tells you and offers Rename or Delete.
+  `clipcraft-cli status` still counts all your snippets.
 - **MCP: the person's time zone (#361).** `status`, `history_search` and `history_get` now carry
   `time_zone` (an IANA name such as `America/Sao_Paulo`, the zone `since` and `until` dates are
   read in), so a client can show the times it is given. Every time stays UTC.

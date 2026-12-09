@@ -587,8 +587,8 @@ pub fn command_for(name: &str, args: Option<JsonObject>) -> Result<Command, Args
 }
 
 /// What is never available through these tools (`status` says so).
-fn never_available() -> Vec<String> {
-    [
+fn never_available(kept_folders: u64) -> Vec<String> {
+    let mut list: Vec<String> = [
         "secret values",
         "hidden and temporary items",
         "copies from the apps in Exclusions",
@@ -597,7 +597,16 @@ fn never_available() -> Vec<String> {
     ]
     .iter()
     .map(|s| (*s).to_string())
-    .collect()
+    .collect();
+    // Only how many: never which folders, nor what is in them (#360).
+    match kept_folders {
+        0 => {}
+        1 => list.push("1 snippet folder the person keeps away from AI tools".to_string()),
+        n => list.push(format!(
+            "{n} snippet folders the person keeps away from AI tools"
+        )),
+    }
+    list
 }
 
 /// A folder as the tools take it (`"Folder/Sub-folder"`) and as a list. A ClipCraft that sent no
@@ -669,6 +678,7 @@ pub fn output(name: &str, reply: Reply, granted: Option<&GrantList>) -> Option<C
                 items,
                 pinned,
                 snippets,
+                kept_folders,
                 time_zone,
             }),
         ) => result(
@@ -681,7 +691,7 @@ pub fn output(name: &str, reply: Reply, granted: Option<&GrantList>) -> Option<C
                 snippets,
                 time_zone: Some(time_zone).filter(|z| !z.is_empty()),
                 granted_scopes: granted.map(|g| g.scopes.clone()).unwrap_or_default(),
-                never_available: never_available(),
+                never_available: never_available(kept_folders),
             },
             false,
         ),
@@ -767,5 +777,22 @@ pub fn output(name: &str, reply: Reply, granted: Option<&GrantList>) -> Option<C
             )
         }
         (name, reply) => clipboard::output(name, reply),
+    }
+}
+
+#[cfg(test)]
+mod kept_folder_tests {
+    use super::never_available;
+
+    /// #360: the list says only how many folders are kept away, and nothing when none is.
+    #[test]
+    fn never_available_counts_the_folders_kept_away_and_names_none() {
+        let none = never_available(0);
+        assert!(none.iter().all(|l| !l.contains("folder")));
+        let one = never_available(1);
+        let three = never_available(3);
+        assert_eq!(one.len(), none.len() + 1);
+        assert!(one.last().unwrap().starts_with("1 snippet folder "));
+        assert!(three.last().unwrap().starts_with("3 snippet folders "));
     }
 }

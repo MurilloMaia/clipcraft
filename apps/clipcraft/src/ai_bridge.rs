@@ -757,19 +757,27 @@ fn path_is_ambiguous(s: &Store, spec: &str) -> bool {
             .collect()
     };
     let wanted = levels(&[spec.to_string()]);
-    let slashed = s.folders.iter().filter(|f| !f.loose).any(|f| {
-        let (_, names) = folder_ref(s, f.id);
-        names.iter().any(|n| n.contains(['/', '›'])) && levels(&names) == wanted
-    });
+    let slashed = s
+        .folders
+        .iter()
+        .filter(|f| !f.loose && shared(s, f))
+        .any(|f| {
+            let (_, names) = folder_ref(s, f.id);
+            names.iter().any(|n| n.contains(['/', '›'])) && levels(&names) == wanted
+        });
     let by_id = spec.trim().parse::<u64>().ok().and_then(|id| {
         s.folders
             .iter()
-            .find(|f| f.id == id && !f.loose)
+            .find(|f| f.id == id && !f.loose && shared(s, f))
             .map(|f| f.id)
     });
     let id_and_name = by_id.is_some_and(|id| {
         s.folders.iter().any(|f| {
-            f.parent.is_none() && !f.loose && f.id != id && folder_key(&f.name) == folder_key(spec)
+            f.parent.is_none()
+                && !f.loose
+                && shared(s, f)
+                && f.id != id
+                && folder_key(&f.name) == folder_key(spec)
         })
     });
     slashed || id_and_name
@@ -823,35 +831,47 @@ fn clean(text: &str, max: usize) -> String {
 /// The ids of the folder `spec` names and of its sub-folders: `spec` is a folder's id, or its
 /// name, "Folder" or "Folder/Sub-folder" (case does not matter; "›" works for "/"). `Ok(None)`:
 /// no such folder; `Err`: a path that fits more than one (#363).
+///
+/// A folder kept away from AI tools (#360) is not there: it is not found by id or by name, it
+/// takes no part in whether a path is ambiguous, and its sub-folders are not part of any answer.
 fn folder_ids(s: &Store, spec: &str) -> Result<Option<Vec<u64>>, ErrorBody> {
     if path_is_ambiguous(s, spec) {
         return Err(ambiguous_folder());
     }
     let folders = &s.folders;
+    let visible =
+        |f: &clipcraft_model::Folder| !clipcraft_snippets::folder_tree::kept_from_ai(folders, f.id);
     let by_id = spec
         .trim()
         .parse::<u64>()
         .ok()
-        .filter(|id| folders.iter().any(|f| f.id == *id));
+        .filter(|id| folders.iter().any(|f| f.id == *id && visible(f)));
     let id = match by_id {
         Some(id) => Some(id),
         None => {
             let parts: Vec<&str> = spec.split(['/', '›']).collect();
             match parts.as_slice() {
                 [one] => pick_folder(
-                    folders.iter().filter(|f| f.parent.is_none() && !f.loose),
+                    folders
+                        .iter()
+                        .filter(|f| f.parent.is_none() && !f.loose && visible(f)),
                     one,
                 )?
                 .map(|f| f.id),
                 [top, sub] => {
                     match pick_folder(
-                        folders.iter().filter(|f| f.parent.is_none() && !f.loose),
+                        folders
+                            .iter()
+                            .filter(|f| f.parent.is_none() && !f.loose && visible(f)),
                         top,
                     )? {
-                        Some(t) => {
-                            pick_folder(folders.iter().filter(|f| f.parent == Some(t.id)), sub)?
-                                .map(|f| f.id)
-                        }
+                        Some(t) => pick_folder(
+                            folders
+                                .iter()
+                                .filter(|f| f.parent == Some(t.id) && visible(f)),
+                            sub,
+                        )?
+                        .map(|f| f.id),
                         None => None,
                     }
                 }
@@ -859,14 +879,27 @@ fn folder_ids(s: &Store, spec: &str) -> Result<Option<Vec<u64>>, ErrorBody> {
             }
         }
     };
-    Ok(id.map(|id| clipcraft_snippets::folder_tree::with_children(folders, id)))
+    // A sub-folder kept away on its own is not part of its parent's answer.
+    Ok(id.map(|id| {
+        clipcraft_snippets::folder_tree::with_children(folders, id)
+            .into_iter()
+            .filter(|c| !clipcraft_snippets::folder_tree::kept_from_ai(folders, *c))
+            .collect()
+    }))
 }
 
-/// A text snippet that may be shown to an AI tool: in a folder that is switched on, and not a
-/// picture.
+/// May an AI tool know of folder `f` at all? A folder the person keeps away from AI tools (#360),
+/// or one inside such a folder, does not exist for it: not its snippets, not its name, and not
+/// as a count. Every path of the MCP server that reads folders goes through this.
+pub(crate) fn shared(s: &Store, f: &clipcraft_model::Folder) -> bool {
+    !clipcraft_snippets::folder_tree::kept_from_ai(&s.folders, f.id)
+}
+
+/// A text snippet that may be shown to an AI tool: in a folder that is switched on and not kept
+/// away from AI tools, and not a picture.
 fn offered(s: &Store, id: u64) -> Option<(&clipcraft_model::Folder, &clipcraft_model::Snippet)> {
     s.snippet(id)
-        .filter(|(f, sn)| f.enabled && sn.image.is_none())
+        .filter(|(f, sn)| f.enabled && shared(s, f) && sn.image.is_none())
 }
 
 fn cursor_offset(cursor: Option<&str>) -> Result<usize, ErrorBody> {
@@ -898,7 +931,9 @@ pub(crate) fn list(s: &Store, p: &ListParams) -> Result<Reply, ErrorBody> {
     let matching: Vec<(&clipcraft_model::Folder, &clipcraft_model::Snippet)> = s
         .folders
         .iter()
-        .filter(|f| f.enabled && in_folders.as_ref().is_none_or(|ids| ids.contains(&f.id)))
+        .filter(|f| {
+            f.enabled && shared(s, f) && in_folders.as_ref().is_none_or(|ids| ids.contains(&f.id))
+        })
         .flat_map(|f| f.snippets.iter().map(move |sn| (f, sn)))
         .filter(|(_, sn)| sn.image.is_none())
         .filter(|(_, sn)| {
@@ -1006,6 +1041,8 @@ mod clipboard_tests;
 mod delete_tests;
 #[cfg(test)]
 mod file_tests;
+#[cfg(test)]
+mod kept_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
