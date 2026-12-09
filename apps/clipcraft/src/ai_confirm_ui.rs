@@ -1,7 +1,8 @@
 //! "May this tool change your snippet?" (#316): the question an AI tool's `snippet_update` puts
 //! to the person when the snippet is not one the tool made (docs/dev/mcp.md decision 8). The same
 //! dialog asks about the other two things a tool cannot do on its own (#319): adding the snippets
-//! of a file (`AskKind::Import`) and deleting history items (`AskKind::Delete`); each has its own
+//! of a file (`AskKind::Import`) and deleting history items (`AskKind::Delete`), and, since #362,
+//! deleting snippets or a folder (`AskKind::DeleteSnippets`, always asked); each has its own
 //! words and button, and the same rules.
 //!
 //! A dialog over the whole window, drawn from `ShelfApp::update` while a question waits
@@ -33,7 +34,7 @@
 
 use crate::ai_bridge::{AskKind, Draft};
 use crate::app::ShelfApp;
-use crate::i18n::{t, tf};
+use crate::i18n::{t, tf, tn};
 use crate::snippets_ui::{field_label, help_line};
 use crate::sync::LockExt;
 use crate::theme::{self as th, Hint as _, Step, Weight, tok};
@@ -94,7 +95,16 @@ pub(crate) fn heading(draft: &Draft) -> String {
         AskKind::Change => tf("{} wants to change a snippet", &[&draft.client]),
         AskKind::Import => tf("{} wants to add snippets from a file", &[&draft.client]),
         AskKind::Delete => tf("{} wants to delete history items", &[&draft.client]),
+        AskKind::DeleteSnippets if deletes_folder(draft) => {
+            tf("{} wants to delete a folder", &[&draft.client])
+        }
+        AskKind::DeleteSnippets => tf("{} wants to delete snippets", &[&draft.client]),
     }
+}
+
+/// Does the deletion take a folder with it?
+fn deletes_folder(draft: &Draft) -> bool {
+    draft.deletes.is_some_and(|(_, folders)| folders > 0)
 }
 
 /// What the dialog says under its title.
@@ -116,6 +126,12 @@ fn lead(draft: &Draft) -> String {
         )
         .to_string(),
         AskKind::Delete => t("These items would be deleted from your history. Allow it?").to_string(),
+        AskKind::DeleteSnippets if deletes_folder(draft) => {
+            t("This folder and its snippets would be deleted from yours. Allow it?").to_string()
+        }
+        AskKind::DeleteSnippets => {
+            t("These snippets would be deleted from yours. Allow it?").to_string()
+        }
     }
 }
 
@@ -134,11 +150,15 @@ fn foot(kind: AskKind, secs: u64) -> String {
             "No answer in {} s counts as Deny. After you allow it, Undo brings the items back for a few seconds.",
             &[&secs],
         ),
+        AskKind::DeleteSnippets => tf(
+            "No answer in {} s counts as Deny. After you allow it, Undo brings everything back for a few seconds.",
+            &[&secs],
+        ),
     }
 }
 
 /// What a row of the list says in a line (#359): the change, in a few words. Each kind of
-/// question says its own (#362's deletions will add theirs here).
+/// question says its own.
 pub(crate) fn row_summary(draft: &Draft) -> String {
     let mut parts: Vec<String> = Vec::new();
     for line in &draft.lines {
@@ -152,6 +172,13 @@ pub(crate) fn row_summary(draft: &Draft) -> String {
             "Description" => t("description changed").to_string(),
             _ => t("language changed").to_string(),
         });
+    }
+    if let (AskKind::DeleteSnippets, Some((snippets, folders))) = (draft.kind, draft.deletes) {
+        let mut what = vec![tn(snippets, "{} snippet", "{} snippets")];
+        if folders > 0 {
+            what.push(tn(folders, "{} folder", "{} folders"));
+        }
+        parts.push(tf("deletes {}", &[&what.join(", ")]));
     }
     if draft.kind == AskKind::Import {
         let n = draft
@@ -286,7 +313,12 @@ impl ShelfApp {
         } else {
             (false, first.id.to_string())
         };
-        let heading_text = if batch {
+        let heading_text = if batch && draft.kind == AskKind::DeleteSnippets {
+            tf(
+                "{} wants to make {} deletions",
+                &[&draft.client, &rows.len()],
+            )
+        } else if batch {
             tf("{} wants to make {} changes", &[&draft.client, &rows.len()])
         } else {
             heading(&draft)
@@ -381,12 +413,21 @@ impl ShelfApp {
                 .push_id("ai-confirm-buttons", |ui| {
                     if batch {
                         let allow_all = tf("Allow all ({})", &[&rows.len()]);
-                        w::dialog_buttons(ui, "Deny all", &allow_all, Kind::Primary, None)
+                        let kind = if draft.kind == AskKind::DeleteSnippets {
+                            Kind::DangerFill
+                        } else {
+                            Kind::Primary
+                        };
+                        w::dialog_buttons(ui, "Deny all", &allow_all, kind, None)
                     } else {
                         let (allow, kind) = match draft.kind {
                             AskKind::Change => ("Allow change", Kind::Primary),
                             AskKind::Import => ("Allow import", Kind::Primary),
                             AskKind::Delete => ("Delete items", Kind::DangerFill),
+                            AskKind::DeleteSnippets if deletes_folder(&draft) => {
+                                ("Delete folder", Kind::DangerFill)
+                            }
+                            AskKind::DeleteSnippets => ("Delete snippets", Kind::DangerFill),
                         };
                         w::dialog_buttons(ui, "Deny", allow, kind, None)
                     }
@@ -635,13 +676,18 @@ mod tests {
 
     /// The app with `titles.len()` questions of one tool waiting.
     fn asked_many(titles: &[&str]) -> (egui::Context, ShelfApp, Vec<Waiter>) {
+        asked_drafts(titles.iter().map(|t| row_draft(t)).collect())
+    }
+
+    /// The app with these questions waiting, in order, each on a thread of its own.
+    fn asked_drafts(drafts: Vec<Draft>) -> (egui::Context, ShelfApp, Vec<Waiter>) {
         let ctx = crate::theme::a11y_check::context();
         let app = app(&ctx, Tab::Snippets);
         let store: Arc<Mutex<crate::store::Store>> = Arc::clone(app.real_store());
         store.lock_or_recover().ai_confirm.wait = Duration::from_secs(20);
         let mut waiters = Vec::new();
-        for (n, title) in titles.iter().enumerate() {
-            let (st, d) = (Arc::clone(&store), row_draft(title));
+        for (n, d) in drafts.into_iter().enumerate() {
+            let st = Arc::clone(&store);
             waiters.push(std::thread::spawn(move || ask_person(&st, d, || {})));
             for _ in 0..400 {
                 if store
@@ -889,5 +935,133 @@ mod tests {
             assert!(w.join().unwrap().is_err());
         }
         assert!(late.join().unwrap().is_err());
+    }
+
+    // ---- deleting snippets (#362)
+
+    fn delete_draft(title: &str, folder_too: bool) -> Draft {
+        Draft {
+            kind: AskKind::DeleteSnippets,
+            client: "Claude Desktop".into(),
+            client_id: "c1".into(),
+            title: title.into(),
+            folder: if folder_too {
+                String::new()
+            } else {
+                "Support".into()
+            },
+            facts: vec![crate::ai_bridge::Fact {
+                what: "Snippet",
+                text: format!("Support › {title}\ntext of {title}"),
+                block: true,
+            }],
+            deletes: Some(if folder_too { (3, 2) } else { (1, 0) }),
+            ..Draft::default()
+        }
+    }
+
+    #[test]
+    fn a_deletion_says_what_goes_and_only_its_red_button_allows_it() {
+        let (ctx, mut app, w) = asked_drafts(vec![delete_draft("Refund", false)]);
+        let (t, nodes) = open(&ctx, &mut app);
+        let said = spoken(&nodes);
+        for text in [
+            "Claude Desktop wants to delete snippets",
+            "These snippets would be deleted from yours. Allow it?",
+            "Support › Refund",
+            "text of Refund",
+            "Deny",
+            "Delete snippets",
+            "Undo brings everything back",
+        ] {
+            assert!(said.contains(text), "{text} in {said}");
+        }
+        assert!(
+            !said.contains("for 10 minutes"),
+            "no deletion is ever covered by trust: {said}"
+        );
+        // Enter and Esc deny; a click in the first moment does nothing.
+        let allow = named(&nodes, "Delete snippets");
+        frame(&ctx, &mut app, t + 0.05, vec![click(allow)], draw);
+        assert!(app.ai_confirm_open());
+        frame(&ctx, &mut app, t + 0.1, vec![key(egui::Key::Enter)], draw);
+        frame(&ctx, &mut app, t + 0.2, vec![], draw);
+        let e = w.into_iter().next().unwrap().join().unwrap().unwrap_err();
+        assert!(e.message.contains("nothing was deleted"), "{}", e.message);
+        // After the first moment the button allows.
+        let (ctx, mut app, w) = asked_drafts(vec![delete_draft("Refund", false)]);
+        let (t, nodes) = open(&ctx, &mut app);
+        let t = t + ARM_SECS;
+        frame(
+            &ctx,
+            &mut app,
+            t,
+            vec![click(named(&nodes, "Delete snippets"))],
+            draw,
+        );
+        frame(&ctx, &mut app, t + 0.1, vec![], draw);
+        assert!(w.into_iter().next().unwrap().join().unwrap().is_ok());
+    }
+
+    #[test]
+    fn a_folder_deletion_says_so_and_a_list_of_deletions_has_no_trust_box() {
+        let (ctx, mut app, w) = asked_drafts(vec![delete_draft("Old", true)]);
+        let (_, nodes) = open(&ctx, &mut app);
+        let said = spoken(&nodes);
+        for text in [
+            "Claude Desktop wants to delete a folder",
+            "This folder and its snippets would be deleted from yours. Allow it?",
+            "Delete folder",
+        ] {
+            assert!(said.contains(text), "{text} in {said}");
+        }
+        app.real_store()
+            .lock_or_recover()
+            .ai_confirm
+            .answer_all(false);
+        for w in w {
+            assert!(w.join().unwrap().is_err());
+        }
+        // Two deletions of one tool are a list of their own.
+        let (ctx, mut app, waiters) =
+            asked_drafts(vec![delete_draft("One", false), delete_draft("Two", false)]);
+        let (t, nodes) = open(&ctx, &mut app);
+        let said = spoken(&nodes);
+        for text in [
+            "Claude Desktop wants to make 2 deletions",
+            "Support › One",
+            "deletes 1 snippet",
+            "Deny all",
+            "Allow all (2)",
+        ] {
+            assert!(said.contains(text), "{text} in {said}");
+        }
+        assert!(!said.contains("for 10 minutes"), "{said}");
+        // Enter is Deny all.
+        frame(&ctx, &mut app, t + 0.1, vec![key(egui::Key::Enter)], draw);
+        frame(&ctx, &mut app, t + 0.2, vec![], draw);
+        for w in waiters {
+            assert!(w.join().unwrap().is_err());
+        }
+    }
+
+    #[test]
+    fn a_list_of_changes_and_a_deletion_of_one_tool_are_asked_one_after_the_other() {
+        // The change and the deletion never share a list, so an Allow all of changes cannot allow
+        // the deletion: the first question is shown alone, the other waits behind it.
+        let (ctx, mut app, waiters) =
+            asked_drafts(vec![row_draft("a"), delete_draft("Gone", false)]);
+        let (_, nodes) = open(&ctx, &mut app);
+        let said = spoken(&nodes);
+        assert!(said.contains("wants to change a snippet"), "{said}");
+        assert!(!said.contains("Delete snippets"), "{said}");
+        assert!(said.contains("1 more questions are waiting."), "{said}");
+        app.real_store()
+            .lock_or_recover()
+            .ai_confirm
+            .answer_all(false);
+        for w in waiters {
+            assert!(w.join().unwrap().is_err());
+        }
     }
 }

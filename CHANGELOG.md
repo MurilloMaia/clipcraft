@@ -16,6 +16,14 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **AI tools: `snippet_delete` (#362).** An AI tool can ask to delete snippets by id, or a folder with
+  its snippets and sub-folders. It always asks you, even for a snippet the tool made itself, and
+  "allow this tool's changes for 10 minutes" never covers it. The question names each snippet (title,
+  folder, a short preview) and says how many snippets and sub-folders go with a folder; Deny is
+  selected, Esc denies, no answer in 30 seconds is a no. Deletions from one tool are one list you
+  answer together, and Undo brings back the snippets, and the folder with its sub-folders, in one
+  step. A tool only deletes what it could see (the rest is answered as if it did not exist), and a
+  folder that holds something it cannot see stays. The server now has 19 tools.
 - **MCP: the person's time zone (#361).** `status`, `history_search` and `history_get` now carry
   `time_zone` (an IANA name such as `America/Sao_Paulo`, the zone `since` and `until` dates are
   read in), so a client can show the times it is given. Every time stays UTC.

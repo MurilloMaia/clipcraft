@@ -83,6 +83,7 @@ impl Authorizer for LocalUser {
             | Command::SnippetCreate(_)
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_)
+            | Command::SnippetDelete(_)
             | Command::SnippetsExport(_)
             | Command::SnippetsImport(_)
             | Command::SnippetsExportAsk(_)
@@ -155,6 +156,10 @@ mod tests {
             Command::TestConfirm { allow: true },
             Command::SnippetsExport(crate::files::ExportParams { folder: None }),
             Command::HistoryDelete(crate::files::DeleteParams { ids: vec![1] }),
+            Command::SnippetDelete(crate::write::SnippetDelete {
+                ids: vec![1],
+                folder: None,
+            }),
             Command::SecretOpen(crate::clipboard::SecretOpen { name: "n".into() }),
             Command::HistoryPin(crate::clipboard::HistoryPin {
                 id: 1,

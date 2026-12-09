@@ -131,6 +131,10 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
   `CLIPCRAFT_AI_CONFIRM=delete` the one for deleting history items (#319).
   `CLIPCRAFT_AI_CONFIRM=batch` shows four changes from one tool as one list (#359), with the
   "Also allow this tool's changes for 10 minutes" checkbox.
+  `CLIPCRAFT_AI_CONFIRM=snippets` shows the question for deleting two snippets, `folder` the one
+  for deleting a folder with its snippets and sub-folder, and `deletions` three deletions from one
+  tool as one list, with no trust checkbox (#362). The sample texts are built before the language
+  is set, so a few lines of `folder` show in English in other languages.
 - `CLIPCRAFT_AI_TOOLS=on|empty|trust` sets up Settings → AI tools (#314), for
   `CLIPCRAFT_START_TAB=settings:aitools`: `on` turns it on with two paired tools (one with a grant
   that has 1 day 2 hours left, one with 40 minutes left, others Always and Never), a pairing request

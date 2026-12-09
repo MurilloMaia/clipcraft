@@ -312,7 +312,9 @@ fn sample_ai_snippets(s: &mut Store) {
 /// What `CLIPCRAFT_AI_CONFIRM` sets up (#316, #319): the question an AI tool puts to the person.
 /// `1` (or anything else) is a change of a snippet, with a text that changes and a move to
 /// another folder; `import` is the snippets of a file; `delete` is history items; `batch` is
-/// four changes from one tool as one list.
+/// four changes from one tool as one list. `snippets` (#362) is the deletion of two snippets,
+/// `folder` the deletion of a folder with its snippets and sub-folder, `deletions` three deletions
+/// from one tool as one list.
 fn sample_ai_confirm(s: &mut Store, what: &str) {
     use crate::ai_bridge::{AskKind, ChangeLine, Draft, Fact};
     let draft = match what.trim() {
@@ -371,6 +373,46 @@ fn sample_ai_confirm(s: &mut Store, what: &str) {
             .into(),
             ..Draft::default()
         },
+        "snippets" => delete_snippets_draft("Parse CSV", "Python › io", 2),
+        "folder" => {
+            let counts = format!(
+                "{}, {}",
+                crate::i18n::tn(3, "{} snippet", "{} snippets"),
+                crate::i18n::tn(1, "{} folder", "{} folders")
+            );
+            let texts = [
+                ("Folder", format!("Python › Old imports\n{}", crate::i18n::tf("With it: {}", &[&counts]))),
+                ("Snippet", "Python › Old imports › Imports A\nimport csv\nimport json".to_string()),
+                ("Snippet", "Python › Old imports › Imports B\nimport os\nimport sys".to_string()),
+                ("Snippet", "Python › Old imports › Imports C\nfrom pathlib import Path".to_string()),
+            ];
+            Draft {
+                kind: AskKind::DeleteSnippets,
+                client: "Claude Desktop".into(),
+                client_id: "c1".into(),
+                title: "Python › Old imports".into(),
+                facts: texts
+                    .into_iter()
+                    .map(|(what, text)| Fact {
+                        what,
+                        text,
+                        block: true,
+                    })
+                    .collect(),
+                deletes: Some((3, 2)),
+                ..Draft::default()
+            }
+        }
+        "deletions" => {
+            for (title, folder) in [
+                ("Imports A", "Python › Old imports"),
+                ("Imports B", "Python › Old imports"),
+                ("Imports C", "Python › Old imports"),
+            ] {
+                s.ai_confirm.sample(delete_snippets_draft(title, folder, 1));
+            }
+            return;
+        }
         "delete" => Draft {
             kind: AskKind::Delete,
             client: "Claude Desktop".into(),
@@ -409,6 +451,44 @@ fn sample_ai_confirm(s: &mut Store, what: &str) {
         },
     };
     s.ai_confirm.sample(draft);
+}
+
+/// The question for deleting `n` snippets, the first called `title`, in `folder` (#362).
+fn delete_snippets_draft(title: &str, folder: &str, n: usize) -> crate::ai_bridge::Draft {
+    use crate::ai_bridge::{AskKind, Draft, Fact};
+    let facts = (0..n)
+        .map(|i| Fact {
+            what: "Snippet",
+            text: format!(
+                "{folder} › {}\n{}",
+                if i == 0 { title.to_string() } else { format!("{title} {}", i + 1) },
+                "import csv\nimport json\n\ndef parse(path):\n    return list(csv.reader(open(path)))"
+                    .lines()
+                    .take(2)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ),
+            block: true,
+        })
+        .collect();
+    Draft {
+        kind: AskKind::DeleteSnippets,
+        client: "Claude Desktop".into(),
+        client_id: "c1".into(),
+        title: if n == 1 {
+            title.to_string()
+        } else {
+            format!("{n} snippets")
+        },
+        folder: if n == 1 {
+            folder.to_string()
+        } else {
+            String::new()
+        },
+        facts,
+        deletes: Some((n, 0)),
+        ..Draft::default()
+    }
 }
 
 /// The store a check picture draws: sample data, never the person's own, with the hooks that

@@ -385,6 +385,15 @@ on Never) a tool has `history_pin` (it never replaces a title you gave, and it u
 pinned itself) and `history_delete` (up to 20 items it could read: ClipCraft shows them to you
 first, deletes only if you allow it, and Undo brings them back for a few seconds).
 
+**Deleting snippets.** With "Save snippets" a tool also has `snippet_delete` (up to 50 snippets by
+id, or one folder with its snippets and sub-folders). It **always asks you**, even for a snippet the
+tool made itself: ClipCraft shows each snippet (title, folder and a short preview) and, for a folder,
+how many snippets and sub-folders go with it, **Deny** is selected, Esc denies and no answer in 30
+seconds is a no. Several deletions from one tool are one list you answer together, and "allow this
+tool's changes for 10 minutes" never covers a deletion. Undo (⌘Z, or the toast) brings back the
+snippets, and the folder with its sub-folders, for a few seconds. A tool only deletes what it could
+see: other snippets and folders are answered as if they were not there.
+
 **Files and tidy-up.** With "Use files in its folders" (it starts on Never) a tool has
 `snippets_export` (it also needs "Read snippets"; your text snippets go to a new `.json` file, never
 over a file you did not choose to replace in the system's Save window, and never the history, secrets,
