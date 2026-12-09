@@ -362,6 +362,26 @@ fn has_letters(s: &str) -> bool {
     })
 }
 
+/// The `.rs` files in `dir` and in the module folders below it (`tour_catalogue/`), but not
+/// the test modules (`tests.rs`, `*_tests.rs`, `tests/`): the file that declares them blanks
+/// them with `#[cfg(test)]`, so reading them here would check test text.
+fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        if path.is_dir() {
+            if name != "tests" && name != "testdata" {
+                rust_files(&path, out);
+            }
+        } else if path.extension().is_some_and(|e| e == "rs")
+            && name != "tests.rs"
+            && !name.ends_with("_tests.rs")
+        {
+            out.push(path);
+        }
+    }
+}
+
 /// The source files the checks read, as (file name, code with comments and tests blanked):
 /// every file but this check. The `clipcraft-i18n` crate is read too, because its
 /// language names (`t("Match system")`) are interface text. The crates the app uses
@@ -372,12 +392,10 @@ fn every_source() -> Vec<(String, String)> {
     for entry in std::fs::read_dir(app.join("../../crates")).unwrap() {
         dirs.push(entry.unwrap().path().join("src"));
     }
-    let mut files: Vec<_> = dirs
-        .iter()
-        .flat_map(|dir| std::fs::read_dir(dir).unwrap())
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == "rs"))
-        .collect();
+    let mut files = Vec::new();
+    for dir in &dirs {
+        rust_files(dir, &mut files);
+    }
     files.sort();
     files
         .into_iter()

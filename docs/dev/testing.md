@@ -321,7 +321,7 @@ done
 
 The window size is `CLIPCRAFT_SIZE`; there is no `CLIPCRAFT_WINDOW_SIZE`, and a variable the
 app doesn't read is silently ignored. The test `tour_keys_are_stable` in
-`apps/clipcraft/src/tour_catalogue.rs` lists every tour's step keys, as the table above does. A step waits
+`apps/clipcraft/src/tour_catalogue/tests/batch_a.rs` lists every tour's step keys, as the table above does. A step waits
 up to half a second for its anchor to scroll into view, so `tour …: step … has none of its
 anchors on screen` on stderr means the anchor really is missing: worth a look, except after
 Show me on the four steps whose anchor goes away then (`GONE_ONCE_SHOWN` in the tests; the
@@ -338,7 +338,7 @@ can't judge. docs/specs/tours.md §12 lists what the T11 audit looked at.
 These run in `cargo test` with no window (headless `egui::Context` and `ShelfApp`). They never
 use your data folder or the system keychain.
 
-- **A real store to protect.** `real_store(name)` (in `practice.rs` and `tour_catalogue.rs`
+- **A real store to protect.** `real_store(name)` (in `practice.rs` and `tour_catalogue/tests/`
   tests) loads a `Store` from a fresh temporary folder, gives it a memory vault, adds text
   items (one pinned), a picture, the starter snippet folders and a secret, turns on the
   settings that would wipe the clipboard, and saves it. The test then records the folder's files byte for byte

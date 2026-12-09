@@ -1957,7 +1957,7 @@ installs only (`start_rev: 0`). So:
 A tour above `PRE_TOURS_REV` is offered to everyone, as in the example below. As built, T8 and
 T9 ship in the same release as T7, so every tour but `welcome` is revision 2, and both
 `CATALOGUE_REV` and `PRE_TOURS_REV` are 2 (pinned by the batch revision tests in
-`tour_catalogue.rs`).
+`tour_catalogue/tests/`).
 
 Example: 0.8 adds a "Sync" tour with `rev: 3`, and `CATALOGUE_REV` becomes 3.
 `PRE_TOURS_REV` stays 2.
