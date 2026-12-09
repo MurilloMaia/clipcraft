@@ -238,11 +238,6 @@ pub(crate) fn quoted(path: &str, windows: bool) -> String {
     format!("'{}'", path.replace('\'', "'\\''"))
 }
 
-/// The line that adds ClipCraft to Claude Code.
-pub(crate) fn claude_command(cli: &str, windows: bool) -> String {
-    format!("claude mcp add clipcraft -- {} mcp", quoted(cli, windows))
-}
-
 /// The `mcpServers` block for the tools that read one (Claude Desktop, Cursor).
 pub(crate) fn servers_json(cli: &str) -> String {
     let value = serde_json::json!({
@@ -434,7 +429,10 @@ impl ShelfApp {
             );
             ui.add_space(4.0);
         }
-        let command = claude_command(&cli, cfg!(windows));
+        let command = crate::ai_apps::by_id("claude-code")
+            .and_then(|a| a.command.as_ref())
+            .and_then(|c| crate::ai_apps::command_line(c, &cli, crate::ai_apps::Os::current()))
+            .unwrap_or_default();
         let json = servers_json(&cli);
         for (title, hint, text, button) in [
             (
@@ -815,26 +813,13 @@ mod tests {
                 "cd /home/me/Apps && '/home/me/Apps/ClipCraft 1.AppImage' --appimage-extract usr/bin/clipcraft-cli"
             );
         }
-        assert_eq!(
-            claude_command(
-                "/Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli",
-                false
-            ),
-            "claude mcp add clipcraft -- /Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli mcp"
-        );
-        // A path with a space is one word; a quote in it cannot end the word, and nothing in it
-        // is read by the shell.
-        assert_eq!(
-            claude_command("/Users/a b/clipcraft-cli", false),
-            "claude mcp add clipcraft -- '/Users/a b/clipcraft-cli' mcp"
-        );
         assert_eq!(quoted("a\"b c", false), "'a\"b c'");
         assert_eq!(quoted("a$b!`c`", false), "'a$b!`c`'");
         assert_eq!(quoted("it's", false), "'it'\\''s'");
         // On Windows a backslash is a plain character, and a space needs the quotes.
         assert_eq!(
-            claude_command("C:\\Program Files\\ClipCraft\\clipcraft-cli.exe", true),
-            "claude mcp add clipcraft -- \"C:\\Program Files\\ClipCraft\\clipcraft-cli.exe\" mcp"
+            quoted("C:\\Program Files\\a.exe", true),
+            "\"C:\\Program Files\\a.exe\""
         );
         assert_eq!(
             quoted("C:\\Users\\me\\clipcraft-cli.exe", true),
