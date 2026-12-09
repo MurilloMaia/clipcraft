@@ -53,6 +53,20 @@ What happens to spotted text depends on Settings → Privacy & secrets: **Make t
 - Their contents stay hidden (`•••• •••• •••• 1111`, `•••••••• (13 chars)`) until you press **Show**. Search matches only their type, never their contents.
 - Pinning one stops the countdown, but it still isn't saved to disk.
 
+### Telling you when a copy becomes temporary
+
+Settings → Privacy & secrets → Temporary items → **When something becomes temporary, tell me**:
+
+- **System notification** (the default): the operating system's own notification (macOS Notification Center, the Windows notification area, the freedesktop service on Linux). **In ClipCraft** shows a short message in the window instead. **Off** says nothing.
+- It never contains what you copied, not even a part of it: only the kind ("Card number", "Password", "Secret key") and the time left ("It will be removed in 1 min."). One notice per copy, with no reminder before the item goes. A burst of copies within two seconds is one notice ("3 items are temporary").
+- It is quiet for a copy a password manager marked confidential or concealed (you did that on purpose), for items you make temporary yourself, and for `clipcraft-cli copy --temporary`.
+- Where the system has buttons, the notice offers **Keep it**, **Delete now** and **Save to Secrets…** (on Windows they work only while ClipCraft is running). Clicking the notice opens ClipCraft on the item.
+- **macOS asks for permission** when you choose "System notification", and, for the default, the first time a notice is due (never at launch). If you say no, or this is a build that runs from a build folder instead of the installed app, ClipCraft says so in Settings and uses its own message in the window instead.
+- On Windows ClipCraft registers its name for notifications under `HKEY_CURRENT_USER\Software\Classes\AppUserModelId` the first time it sends one.
+- While you are looking at ClipCraft's window the message appears there instead of in the system's notification.
+
+The menu-bar or tray icon shows a **small clock in its bottom-right corner** while a temporary item is waiting; its pie slice is the time left on the item that goes first. It is the same on every icon (black on the macOS menu-bar marks, which the system tints; orange on the others), is redrawn at most once a second, and disappears when no temporary item is left (kept, deleted, saved to Secrets or expired).
+
 ## 3. Secrets
 
 - **Save to Secrets…** stores the value in your system's secure vault:

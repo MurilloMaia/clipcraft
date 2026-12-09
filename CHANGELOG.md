@@ -16,6 +16,15 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **Tell me when a copy becomes temporary (#364).** Settings → Privacy & secrets → Temporary
+  items → *When something becomes temporary, tell me*: *System notification* (the default), *In
+  ClipCraft* or *Off*. The notice says only the kind ("Card number") and the time left, never the
+  text, and has *Keep it*, *Delete now* and *Save to Secrets…* where the system has buttons;
+  clicking it opens ClipCraft on the item. A burst is one notice; a copy a password manager marked
+  confidential is not announced. On macOS the permission is asked when you choose it (or at the
+  first notice), never at launch; a build that isn't the installed app uses the message in the
+  window and says so. The menu-bar and tray icon shows a small clock in its bottom-right corner
+  while a temporary item is waiting.
 - **MCP: the person's time zone (#361).** `status`, `history_search` and `history_get` now carry
   `time_zone` (an IANA name such as `America/Sao_Paulo`, the zone `since` and `until` dates are
   read in), so a client can show the times it is given. Every time stays UTC.
