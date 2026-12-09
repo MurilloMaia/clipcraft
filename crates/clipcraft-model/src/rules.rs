@@ -428,8 +428,8 @@ mod tests {
         let rules = read(json);
         assert_eq!(rules.0.len(), 7);
         assert!(matches!(&rules.0[0], RuleEntry::Rule(r) if r.extra.contains_key("from_later")));
-        for i in 1..7 {
-            assert!(matches!(rules.0[i], RuleEntry::Unread(_)), "{i}");
+        for (i, entry) in rules.0.iter().enumerate().skip(1) {
+            assert!(matches!(entry, RuleEntry::Unread(_)), "{i}");
         }
         let back: Value = serde_json::from_str(&written(&rules)).unwrap();
         let same: Value = serde_json::from_str(json).unwrap();
