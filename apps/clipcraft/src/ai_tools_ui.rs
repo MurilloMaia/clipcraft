@@ -789,24 +789,32 @@ mod tests {
     #[test]
     fn the_guide_names_this_computers_program() {
         use std::path::Path;
-        let mac = Path::new("/Applications/ClipCraft.app/Contents/MacOS/clipcraft");
-        assert_eq!(
-            cli_path_for(Some(mac), false),
-            "/Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli"
-        );
-        let deb = Path::new("/usr/bin/clipcraft");
-        assert_eq!(cli_path_for(Some(deb), false), "/usr/bin/clipcraft-cli");
+        // The macOS, Linux and AppImage paths are joined with the system's separator, so they
+        // are checked where that separator is `/`.
+        #[cfg(unix)]
+        {
+            let mac = Path::new("/Applications/ClipCraft.app/Contents/MacOS/clipcraft");
+            assert_eq!(
+                cli_path_for(Some(mac), false),
+                "/Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli"
+            );
+            let deb = Path::new("/usr/bin/clipcraft");
+            assert_eq!(cli_path_for(Some(deb), false), "/usr/bin/clipcraft-cli");
+        }
         assert!(
             cli_path_for(Some(Path::new("/x/clipcraft.exe")), true).ends_with("clipcraft-cli.exe")
         );
         assert_eq!(cli_path_for(None, false), "clipcraft-cli");
         // An AppImage: the program taken out beside it, never the folder it runs from.
-        let (path, extract) = appimage_cli(Path::new("/home/me/Apps/ClipCraft 1.AppImage"));
-        assert_eq!(path, "/home/me/Apps/squashfs-root/usr/bin/clipcraft-cli");
-        assert_eq!(
-            extract,
-            "cd /home/me/Apps && '/home/me/Apps/ClipCraft 1.AppImage' --appimage-extract usr/bin/clipcraft-cli"
-        );
+        #[cfg(unix)]
+        {
+            let (path, extract) = appimage_cli(Path::new("/home/me/Apps/ClipCraft 1.AppImage"));
+            assert_eq!(path, "/home/me/Apps/squashfs-root/usr/bin/clipcraft-cli");
+            assert_eq!(
+                extract,
+                "cd /home/me/Apps && '/home/me/Apps/ClipCraft 1.AppImage' --appimage-extract usr/bin/clipcraft-cli"
+            );
+        }
         assert_eq!(
             claude_command(
                 "/Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli",
