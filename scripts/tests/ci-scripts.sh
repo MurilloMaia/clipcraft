@@ -184,7 +184,7 @@ if command -v cargo > /dev/null; then
   fuzz "apps/clipcraft-cli/fuzz" apps/clipcraft-cli/src/main.rs
   fuzz "crates/clipcraft-color/fuzz" crates/clipcraft-color/fuzz/Cargo.lock
   # A crate reaches its own targets and those of everything built on it.
-  fuzz "crates/clipcraft-color/fuzz crates/clipcraft-import/fuzz crates/clipcraft-model/fuzz fuzz" crates/clipcraft-color/src/lib.rs
+  fuzz "crates/clipcraft-color/fuzz crates/clipcraft-import/fuzz crates/clipcraft-keymap/fuzz crates/clipcraft-model/fuzz fuzz" crates/clipcraft-color/src/lib.rs
   fuzz "apps/clipcraft-cli/fuzz crates/clipcraft-bridge/fuzz fuzz" crates/clipcraft-bridge/src/lib.rs
   fuzz "apps/clipcraft-cli/fuzz crates/clipcraft-text/fuzz" apps/clipcraft-cli/README.md crates/clipcraft-text/fuzz/corpus/smart/x
   # The matrix holds exactly the targets of the chosen crates.
