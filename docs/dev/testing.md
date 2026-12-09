@@ -300,6 +300,11 @@ first one, so no tour hook ever reads or writes your data folder.
   default), `done` (the success line, as if the step's action had come) or `shown` (after
   Show me).
 - `CLIPCRAFT_OPEN_TOUR=hub` opens Settings → Help, the tours hub.
+- `scripts/tour-video.sh <tour> [out.mp4]` makes a short video of one tour from these hooks:
+  every step as it waits and, when the screen changes, as it is after Show me, joined by
+  FFmpeg with a cross-fade. `TOUR_LANG`, `TOUR_THEME` and `TOUR_SIZE` choose the language, the
+  theme and the window; `--list` prints the table above. It runs on sample data in a temporary
+  folder, and the video is not committed.
 - `CLIPCRAFT_OPEN_TOUR=offer:<tour>` shows that tour's offer (§3.6) as on a new install with
   offers on and the tour not started: the card on the screen its trigger names for `popup`,
   `temporary`, `secrets`, `snippets`, `pictures` and `appearance`; "Show me how it works" in
