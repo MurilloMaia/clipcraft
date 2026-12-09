@@ -1,10 +1,13 @@
 # Shortcuts: one keymap, collision warnings, remapping (spec)
 
-Status: **proposal, waiting for the owner** (#366, part 1: review and design, no code).
+Status: **decided (2026-12-08), partly built in 0.15.0** (#366). §10 says what was built, what
+was decided differently while building, and what is left. §2 to §9 are the design as it was
+approved.
+
 Written against `release/0.14.0` at `2c7e929` (0.13.1 plus the Settings split, #336). Every
-`file:line` below is from that commit; paths are under `apps/clipcraft/src/` unless they start
-with `crates/`. Implementation (part 2) starts after the owner settles §9 and after #345, which
-moves the Shortcuts section and takes "While choosing an item" into it.
+`file:line` in §2 to §4 is from that commit and has moved since (the names have not); §10.1
+lists what changed in the code before the build started. Paths are under `apps/clipcraft/src/`
+unless they start with `crates/`.
 
 This spec builds on [slate.md](slate.md) (tokens, keycaps §4.12, the strip §5.3, the per-system
 words §5.2) and [tours.md](tours.md) (anchors, events, practice mode).
@@ -195,6 +198,8 @@ Shared code: `keys.rs:588` (`take_list_keys`, Snippets and Secrets), `keys.rs:68
 | Go to the tour card and back | `F6`, `⌥⌘T` | `F6` | during a tour or an offer | `tour_ui.rs:1248`, `tour_offer.rs:236` | card |
 | Stay inside the card | `⇥` `⇧⇥` | `Tab` `Shift+Tab` | tour card | `tour_ui.rs:1286`, `tour_offer.rs:272` | — |
 | Cancel recording a shortcut | `esc` | `Esc` | the recorder | `shortcuts.rs:324`, `:424` | recorder text |
+| A list in a dialog (#369: the text-rule catalogue) | `↑ ↓`, `⇞ ⇟` move; `⏎` adds or tries; `← → Home End` between tag chips | `↑ ↓`, `Page Up/Down`; `Enter`; `← → Home End` | the catalogue's search field and chips | `settings_ui/rules_dialog.rs` | — |
+| A grid of cards (#370: the AI apps gallery) | `← → ↑ ↓ Home End` move, `⏎` or `Space` opens | same | the gallery | `ai_apps_ui.rs` | — |
 
 ### 2.7 Text fields
 
@@ -953,3 +958,97 @@ In the app:
 | Q8 | **"Win" or "Super" on Linux** (P11). | "Super". |
 | Q9 | **The issue says "the type shortcuts"** must keep working. This spec reads it as the shortcuts typed by hand with "Type the shortcut" and the snippets' and folders' own shortcuts, all of which stay stored as they are. If it means something else (a shortcut per kind of item in Settings → Types does not exist today), say so. | Confirm the reading. |
 | Q10 | **Should the keymap go into the export of settings and to another computer?** It is in `settings.json`, so a backup carries it, per system. | Yes, as designed; no separate "export shortcuts" in this work. |
+
+
+## 10. What was built in 0.15.0
+
+The implementation (branch `wip/366-keymap`, milestone 0.15.0) follows §7 in order but stops
+where the work was too large to land whole. **No screen is half-migrated**: a screen reads the
+keymap for exactly the actions marked `Free` in the registry, and every other action is in the
+registry with its real defaults and the reason `NotYet`, so a clash with it is found, it cannot
+be taken, and it is not offered for remapping.
+
+### 10.1 What changed in the code since the inventory was written
+
+The inventory (§2) was checked against `release/0.15.0` at `3c954ff` before building on it.
+
+- **#345 (0.14.0), Settings in four groups.** Settings has 14 sections, so `⌥⌘↑ ↓` walks 14
+  (`help_ui.rs` pins it). Shortcuts is under "App", and the page now holds the settings that
+  change keys: "Paste when I let go of the shortcut keys", "Vim keys in lists", "While
+  choosing an item" (`⌥` deletes, `⇧` pastes and deletes), "Discover them" (badges and the
+  strip). §5.2's "How the keys behave" group is these.
+- **#369 (0.15.0), the text-rule catalogue.** A dialog (`settings_ui/rules_dialog.rs`) with keys
+  of its own, none of them global and none changeable: while its search field has the focus,
+  `↑ ↓` and `Page Up` `Page Down` move the selected entry and `⏎` adds it (or tries the text);
+  on the tag chips `← →`, `Home` and `End` move between chips (one tab stop for the row) and
+  `Space` or `⏎` switches one; `Esc` closes it. Added to §2.6 as "A list in a dialog".
+- **#370 (0.15.0), the gallery of AI apps.** `ai_apps_ui.rs`: the cards are a grid with one tab
+  stop; `← → ↑ ↓`, `Home` and `End` move between them (`ai_apps_ui.rs` reads them with
+  `key_pressed` and holds the arrows with an `EventFilter`), `⏎` or `Space` opens a card, `Esc`
+  closes the steps and the confirmation. Added to §2.6 as "A grid of cards". The confirmation
+  that fixes what Run starts has the same Cancel-focused buttons as every question (§5.9).
+- **Nothing else moved** that §2 lists: no default changed, and no binding was added or removed
+  outside those two dialogs. The line numbers of §2 to §4 are stale (`app.rs` `global_keys` is
+  `app.rs:2042`, `keys.rs::lines` starts at `keys.rs:58`); the names are right.
+- `theme::os()` already tells GNOME from KDE (`XDG_CURRENT_DESKTOP`), but treats any other Linux
+  desktop as GNOME. The keymap reads the variable itself (`Desktop::from_env_value`) so the
+  GNOME warning (Q4) is not shown on XFCE or Cinnamon.
+
+### 10.2 Where each step stands
+
+| Step (§7) | State |
+| --- | --- |
+| 1 The crate | **Done**: `crates/clipcraft-keymap` (types, the registry of 82 actions with today's defaults on three systems, the formatter, the scope table, `check`, `set` / `take` / `swap` / `restore` with undo, `to_file`, the advice and refusal tables) with 45 tests, and the test that no default clashes on any system. The comparison of `keys::lines` with the registry (§8, test 13) was **not** written: for the unmigrated screens `keys::lines` is still hand-written, and the registry rows were copied from the same inventory. |
+| 2 Showing | **Done for the migrated actions only**: the strip, the Settings reference, the badges and tooltips (the sidebar's tab keys, the Saving row, the pop-up footer and its preview button, the Help button), the tray menu's Settings accelerator, the tour steps that name one of these keys, and the Settings text about the preview key read the keymap. Every other screen still writes its keys by hand. |
+| 3 Sentences | **Not done.** About 30 translated sentences per language still carry a key literal (§2.8). The few that name a migrated key take it as `{}` (`Help and tours ({})`, `Preview ({})`, the welcome tour's Help line), with a second wording when the key is removed. |
+| 4 Handling | **Done for (a) the window's keys** (tabs, Settings, Help, pause, clear, quit, the Settings sections) **and the pop-up's Tab and preview key**, with exact modifiers. (b) Snippets and Secrets, (c) History, (d) the rest of the pop-up and (e) sheets, the chooser, the queue and the tours are **not migrated**: they still match loosely, so the ghost chords of C2 still work there. Q5 is therefore done for the migrated actions only. |
+| 5 Storage | **Done**: `clipcraft_model::keymap_file::KeymapFile` (the raw per-system maps, read leniently, written back as read), the `keymap` field of `Settings`, the test that an older build (the `Settings044` shape) reads a file that has one, that the store does not set it aside, and that a backup carries it per system. The fuzz target for the chord parser and the reader was **not** added. |
+| 6 The editor | **Done, in part**: one row per changeable action with up to three keys, recording with the keyboard and by typing the keys, the clash question (swap, take it, other keys, cancel; "use it anyway" for a warning), "Restore default" per shortcut, "Restore defaults…" for all with the list of what changes, one Undo, search by words, the screen reader names and the live announcements. **Left**: search by pressing keys (§5.3), the filter, "Restore this group", the per-row status of a global shortcut that stopped registering (§5.6: the old red block under the group is kept), the "Test it" step, `⌘Z` for the page's Undo (the Undo button is there), the list of the fixed shortcuts with their reasons (the old hand-written reference is kept below the editor), and the Wayland note. |
+| 7 The owner's answers | **Q2, Q3, Q4, Q7 done; Q1 is a warning only**: see §10.3. |
+| 8 Closing the door | **Not done**: no ast-grep rule against raw key reads (most screens still have them), and the README "Shortcuts" is not generated. `docs/dev/testing.md` has the new hook, `ARCHITECTURE.md` and `AGENTS.md` list the crate. |
+
+### 10.3 The decisions, as built
+
+- **Q1.** A line under the global shortcuts on Linux: "Ctrl+Shift+V also pastes in most Linux
+  terminals…", and the same sentence as a note when a person records it. **The default is not
+  changed**: the candidates (`Ctrl+Alt+V`, `Alt+Shift+V`) have to be tried on GNOME and KDE
+  first, which was not possible in this build. For a change to a new default for new installs
+  only, `Settings::first_install` is the place (it already carries one new-install difference).
+- **Q2.** `⇧⏎` in the pop-up pastes a History item as plain text (a snippet is what it is; several
+  picked items are joined as before). Taken exactly, before the plain Enter.
+- **Q3.** `Shift+Space` adds to or takes out of the selection on every system, in the window and
+  the pop-up (it was `Ctrl+Space` on Windows and Linux in the window); in the search box it works
+  only while the box is empty, as it already did on a Mac. The preview panel left `⌃Space` /
+  `Ctrl+Space` for **`⇧⌘Y` / `Ctrl+Shift+Y`**, chosen because no system, text field or other key of
+  ClipCraft uses it, it needs no layout-dependent punctuation and it is the same on every
+  system. This is a choice made while building; the owner may pick another (it is one default in
+  the registry and changeable by the person).
+- **Q4.** `Ctrl+Alt+arrows`, `Ctrl+Alt+P` and `Ctrl+Alt+1–4` stay. On GNOME, giving `Ctrl+Alt+`
+  an arrow shows "moves between workspaces in GNOME" (the first warning in the advice table).
+  The Settings sections got a second key on Windows and Linux: `Ctrl+PageUp` / `Ctrl+PageDown`.
+  The AltGr warning of S4 was **not** added: it is unverified on a real German or Polish layout.
+- **Q5.** Exact modifiers for the migrated actions (see step 4).
+- **Q6.** Up to three keys per action (`MAX_CHORDS`); a saved list is cut to three.
+- **Q7.** The pop-up's History / Snippets switch is `popup.switch`, default `Tab`, changeable.
+  With Tab given up, Tab (and `Shift+Tab`, which used to switch too) moves between the pop-up's
+  controls. `Tab` can be restored but never recorded (Tab leaves the box without changing
+  anything).
+- **Q8.** `Super` on Linux, `Win` on Windows, in the keymap's display and its spoken form. The
+  older recorder's own text (`platform::pretty_hotkey`, the "Type the shortcut" builder) still
+  says `Win` on Linux (P11 stays open there).
+- **Q9, Q10.** As decided: the folders' and snippets' own shortcuts stay where they are, are
+  named when one clashes, and cannot be taken from the page (the sentence sends the person to
+  the Snippets screen); the keymap is in `settings.json`, per system, and travels with backups.
+
+### 10.4 Deviations from §5 and §6, and why
+
+- `Keymap::check` answers with a `Report` (blocked, already, clashes, shared, advice) rather than
+  the `Verdict` enum: the page shows a clash and a warning together.
+- `Remap` has `Free` and `Fixed(why)`; there is no `ModifiersOnly` or `AddOnly` yet. `⌘1–9` is
+  one action with nine chords and `Fixed(NotYet)`; `⌥⌘1–4` are four actions.
+- The recorder is in the row and the question under it, as §5.4 and §5.5 draw them, but chips are
+  one tab stop each (not one for the whole list), and `← →` do not move between chips.
+- The registry has no `Setting` / `Flag` consumers yet: the `When` values are there (and tested)
+  for History's `⇧⏎` and the Vim keys, but only the migrated, always-on actions read the keymap.
+- Chords are by what the key types (egui's logical key) for in-app keys, as §6.3 says, and the
+  global ones keep the library's own names.

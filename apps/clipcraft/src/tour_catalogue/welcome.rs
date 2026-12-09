@@ -181,7 +181,7 @@ static WELCOME_STEPS: [Step; 6] = [
                     t("Things you copied during the tour are in your history as usual.")
                 )
             } else {
-                find.to_string()
+                find.clone()
             };
             StepCopy::new(t("Help is always here"), &body)
                 .finish(t("See all tours"), CardAction::OpenHub)

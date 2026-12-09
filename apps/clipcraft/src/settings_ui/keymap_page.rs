@@ -579,7 +579,7 @@ impl ShelfApp {
                 if chords.is_empty() {
                     let active = recording_idx == Some(None);
                     let label = tf("{}, no shortcut. Press Enter to add one.", &[&name]);
-                    let mut r = chip(ui, &t("Add a key…"), &label, active);
+                    let mut r = chip(ui, t("Add a key…"), &label, active);
                     if let Some(a) = hot_action(id) {
                         r = crate::tour_ui::TourAnchor::tour_anchor(
                             r,
@@ -600,7 +600,7 @@ impl ShelfApp {
                     act = Some(RowAct::Record(None));
                 }
                 if is_changed {
-                    note_inline(ui, &t("changed"));
+                    note_inline(ui, t("changed"));
                     let tip = if defaults.is_empty() {
                         t("Restore default (no key)").to_string()
                     } else {
@@ -640,15 +640,15 @@ impl ShelfApp {
                     list.remove(i);
                 }
                 let change = km.set(id, list);
-                self.finish(ui.ctx(), st, km, change, &name, None);
+                self.finish(ui.ctx(), st, km, change, name, None);
             }
             Some(RowAct::Restore) => {
-                self.restore_one(ui, st, km, id, &name);
+                self.restore_one(ui, st, km, id, name);
             }
             None => {}
         }
         if let Some(index) = recording_idx {
-            self.recorder_panel(ui, st, km, id, index, &name);
+            self.recorder_panel(ui, st, km, id, index, name);
         }
         if self
             .keys
@@ -657,7 +657,7 @@ impl ShelfApp {
             .as_ref()
             .is_some_and(|p| p.id == id)
         {
-            self.pending_panel(ui, st, km, &name);
+            self.pending_panel(ui, st, km, name);
         }
     }
 

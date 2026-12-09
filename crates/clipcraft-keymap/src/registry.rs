@@ -659,7 +659,7 @@ pub static ACTIONS: &[Action] = &[
         "Preview panel",
         &[Popup],
         &[d("Mod+Shift+Y")],
-        NY,
+        Remap::Free,
     ),
     // ---- Dialogs, sheets, the chooser, the queue, tours.
     a(

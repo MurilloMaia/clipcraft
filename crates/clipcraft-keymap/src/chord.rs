@@ -452,7 +452,7 @@ mod tests {
         ] {
             assert_eq!(Chord::parse(bad, Os::Linux), None, "{bad:?}");
         }
-        assert_eq!(c("alt+option+k", Os::Linux).mods.alt, true);
+        assert!(c("alt+option+k", Os::Linux).mods.alt);
         assert_eq!(c("Ctrl+KeyP", Os::Linux).key.name(), "P");
         assert_eq!(c("Ctrl+Digit1", Os::Linux).key.name(), "1");
         assert_eq!(c("Esc", Os::Linux).key.name(), "Escape");

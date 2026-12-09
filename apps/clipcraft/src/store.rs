@@ -5053,8 +5053,10 @@ pub(crate) mod tests {
     /// another shape reads as no changes and does not set the file aside.
     #[test]
     fn a_keymap_in_settings_json_reads_in_older_and_newer_builds() {
-        let mut st = Settings::default();
-        st.max_history = 123;
+        let mut st = Settings {
+            max_history: 123,
+            ..Settings::default()
+        };
         let mut km = crate::keymap::build(&st);
         let os = crate::keymap::os();
         let pause = clipcraft_keymap::Chord::parse("Ctrl+Alt+J", os).unwrap();
