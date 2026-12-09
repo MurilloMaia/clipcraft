@@ -48,15 +48,19 @@ screens. The README shows them at half their pixel size with `width` attributes:
 | Picture | Variables | Size (points → pixels) |
 | --- | --- | --- |
 | `history-light.png`, `history-dark.png` | `CLIPCRAFT_THEME=light` or `dark`, `CLIPCRAFT_SELECT=text` | 1100×657 → 2200×1314 (the list ends on a whole row) |
-| `snippets.png` | `CLIPCRAFT_THEME=light CLIPCRAFT_START_TAB=snippets` | 1100×680 → 2200×1360 |
+| `snippets.png`, `snippets-dark.png` | `CLIPCRAFT_THEME=light` or `dark`, `CLIPCRAFT_START_TAB=snippets` | 1100×680 → 2200×1360 |
 | `appearance.png` | `CLIPCRAFT_THEME=dark CLIPCRAFT_START_TAB=settings:appearance` | 1100×680 → 2200×1360 |
-| `popup.png` | `CLIPCRAFT_THEME=dark CLIPCRAFT_OPEN_POPUP=1 CLIPCRAFT_SELECT=temp` | 720×480 → 1440×960 |
+| `popup.png`, `popup-light.png` | `CLIPCRAFT_THEME=dark` or `light`, `CLIPCRAFT_OPEN_POPUP=1 CLIPCRAFT_SELECT=temp` | 720×480 → 1440×960 |
 
 A picture is 2x only when the window opens on a Retina display; check the PNG size, and on a
 setup with a 1x display first, render on the built-in screen. The Default theme has the Coral
 accent unless `CLIPCRAFT_ACCENT` says otherwise.
 
-Shrink them with `oxipng -o 4 --strip safe docs/images/*.png` before committing.
+Shrink them with `oxipng -o 4 --strip safe docs/images/*.png` before committing. The website
+shows its own WebP copies of them, and the link-preview card `social-preview.png` is drawn from
+`history-dark.png`: after changing a picture, run `site/assets.sh` (and
+`python3 scripts/make-social-preview.py` for that one) and commit the results; `site/check.py`
+fails when a copy is behind its picture.
 
 The variables below are read only together with `--screenshot`: without it, every one of them
 is ignored, so one left in your environment can't change a normal session (#129). They are all

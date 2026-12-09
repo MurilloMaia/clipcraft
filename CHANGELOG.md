@@ -11,7 +11,8 @@ and the same with `--manifest-path fuzz/Cargo.toml` and each `crates/*/fuzz/Carg
 crates carry the version), commit, and push a
 tag `v<version>`. The release workflow builds
 the installers and publishes them as a GitHub release, with a signed `SHA256SUMS.txt` and a
-build-provenance attestation for every file.
+build-provenance attestation for every file. Once it is published, set its version, date and
+installers in `site/release.toml`, so the website's download links move to it.
 
 ## [Unreleased]
 

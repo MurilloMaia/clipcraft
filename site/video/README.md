@@ -14,7 +14,7 @@ the finished files are published:
 | File | What |
 | --- | --- |
 | `site/media/clipcraft-film.mp4` | H.264, 1920×1080, 30 fps, 35 s, no sound |
-| `site/media/clipcraft-film-poster.jpg` | the frame at 2.4 s, shown before the film plays |
+| `site/media/clipcraft-film-poster.jpg` | the frame at 12 s (the pop-up with a search typed in), shown before the film plays |
 | `site/media/clipcraft-film.<tag>.vtt` | text descriptions of the scenes, one file per language of the site (written by hand) |
 | `site/media/clipcraft-whats-new.mp4`, `-poster.jpg`, `.<tag>.vtt` | the same for the 0.14 film (46 s; poster at 2.4 s) |
 

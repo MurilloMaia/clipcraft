@@ -11,7 +11,8 @@
 #
 # It writes, for the first film (or clipcraft-whats-new* for the second):
 #   site/media/clipcraft-film.mp4          H.264, 1920x1080, 30 fps, no sound
-#   site/media/clipcraft-film-poster.jpg   the frame at 2.4 s (the opening card)
+#   site/media/clipcraft-film-poster.jpg   the frame at 12 s (the pop-up with a search typed in:
+#                                          the page's own heading already says the opening card)
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,8 +41,8 @@ case "${1:-}" in
     npx hyperframes lint whats-new
     exit 0
     ;;
-  whats-new) src=whats-new name=clipcraft-whats-new ;;
-  "") src=. name=clipcraft-film ;;
+  whats-new) src=whats-new name=clipcraft-whats-new poster=2.4 ;;
+  "") src=. name=clipcraft-film poster=12 ;;
   *)
     echo "usage: $0 [--check | whats-new]" >&2
     exit 2
@@ -56,8 +57,8 @@ ffmpeg -hide_banner -loglevel error -y -i "$work/master.mp4" \
   -an -c:v libx264 -preset veryslow -crf 27 -pix_fmt yuv420p -profile:v high \
   -movflags +faststart -map_metadata -1 "$media/$name.mp4"
 
-npx hyperframes snapshot "$src" --at 2.4 --no-end --output "$work/poster"
-ffmpeg -hide_banner -loglevel error -y -i "$work/poster/frame-00-at-2.4s.png" \
+npx hyperframes snapshot "$src" --at "$poster" --no-end --output "$work/poster"
+ffmpeg -hide_banner -loglevel error -y -i "$work"/poster/frame-00-at-*.png \
   -vf scale=1600:-2 -q:v 4 -map_metadata -1 "$media/$name-poster.jpg"
 
 ls -l "$media"

@@ -11,21 +11,21 @@
 
 @font-face {
   font-family: "Inter";
-  src: url("fonts/inter-regular.otf") format("opentype");
+  src: url("fonts/inter-regular.woff2") format("woff2");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "Inter";
-  src: url("fonts/inter-medium.otf") format("opentype");
+  src: url("fonts/inter-medium.woff2") format("woff2");
   font-weight: 500;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "Inter";
-  src: url("fonts/inter-semibold.otf") format("opentype");
+  src: url("fonts/inter-semibold.woff2") format("woff2");
   font-weight: 600 800;
   font-style: normal;
   font-display: swap;
@@ -1002,6 +1002,10 @@ html.motion .button:hover {
   padding: 0;
   list-style: none;
 }
+/* Nine cards read best three to a row; the default would leave one alone on a fourth row. */
+.features-three {
+  grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+}
 .feature {
   padding: 1.5rem;
   background: var(--surface);
@@ -1246,10 +1250,10 @@ html.motion .button:hover {
   }
 }
 
-/* A phone's header has room for the logo, two links, the language menu and the light/dark
-   button, in any of the languages. Verify is one step below Install, and GitHub has a button
-   on the first screen and links in every section. */
-@media (max-width: 540px) {
+/* A phone's header (and a narrow window's) has room for the logo, two links, the language menu and the light/dark
+   button, in any of the languages. The AI tools section comes right after Privacy, and GitHub
+   has a button on the first screen and links in every section. */
+@media (max-width: 820px) {
   .nav-list li:nth-last-child(-n + 2) {
     display: none;
   }

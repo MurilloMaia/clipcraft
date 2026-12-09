@@ -6,12 +6,20 @@ The source of <https://murillomaia.github.io/clipcraft/>. It is not part of the 
   `{{key}}` where a text goes.
 - `locales/`: the texts, one file per language (`en`, `pt-BR`, `es`, `de`, `fr`), all with the
   same keys. English is the source.
-- `media/`: the rendered film, its poster and its text track in each language.
-- [`video/`](video/README.md): the film's source and how to render it again.
-- `build.sh`: writes the page in every language (`render.py`) and copies the pictures from
-  `docs/images/`, and the icons and fonts from `assets/`, into one folder. `check.py`: checks
-  that folder offline (links, anchors, links into this repository, the Content-Security-Policy
-  rules, sizes, and the languages: keys, `lang`, canonical and `hreflang` links, the sitemap).
+- `media/`: the rendered films, their posters and their text tracks in each language; and the
+  site's own lighter copies of the screenshots (`images/*.webp`, from `docs/images/`) and of
+  Inter (`fonts/*.woff2`, from `assets/fonts/`). `assets.sh` makes those copies (it needs `cwebp`
+  and Python's `fontTools` with `brotli`); run it after a screenshot or a font changes and
+  commit the result. `media/SOURCES.sha256` records what each copy was made from.
+- `release.toml`: the release the site offers (version, date, installer names and sizes). The
+  download links, the version next to them and the structured data in `<head>` come from it.
+  Update it **after** a release is published, never before: until then the files do not exist.
+- [`video/`](video/README.md): the films' source and how to render them again.
+- `build.sh`: writes the page in every language (`render.py`) and copies those files, the
+  link-preview picture from `docs/images/` and the icons from `assets/` into one folder.
+  `check.py`: checks that folder offline (links, anchors, links into this repository, the
+  Content-Security-Policy rules, sizes, the copies against their sources, `release.toml`, and
+  the languages: keys, `lang`, canonical and `hreflang` links, the sitemap).
 
 ```sh
 site/build.sh _site
