@@ -83,6 +83,32 @@ Two `sample` runs of 10 s each, with the window hidden:
   (`platform::clipboard_generation()`) is already read for the formatting check (#327), but it
   is not used to skip the pass.
 
+### The fix for the clipboard watcher (#346)
+
+The watcher now takes the change counter at the start of each pass and skips the clipboard
+read, the picture decode and the hashing when the counter is the one it saw after its last
+complete read (`monitor.rs`, `Gate`). It reads again, as before, when:
+
+- the counter differs (compared for equality, so a wrap-around is a change like any other);
+- the system has no counter (Linux), or this is the first pass after start-up;
+- something else the pass depends on changed: pause, "Save images", "Save files", "Keep
+  formatting", or the seen hash (a paste or a wiped secret resets it);
+- the last read failed for a reason other than "nothing of that kind on the clipboard";
+- the last read is 30 s old (`COUNTER_TRUST`), as a guard against a counter that wrapped onto
+  its old value or an owner that changes the clipboard without bumping it.
+
+The counter is read before the clipboard, so a copy that lands during a read shows as a change
+on the next pass. What still runs every 500 ms: the store housekeeping (expiry, save) and the
+query for the front app, which `prev_front` and the recent-apps list need on every pass. The
+front-app query is the rest of the "short text" cost above.
+
+Not measured: the run needs the real system clipboard (a PNG has to be copied for the
+"after" number, and the app would take whatever the user has copied into its history), and
+other sessions use this machine's clipboard at the same time. Repeat the two `sample` runs
+above, short text and a PNG on the clipboard, with the build before and after this change
+and a fresh `CLIPCRAFT_DATA_DIR`: the PNG case should fall from ~3 % to the level of the text
+case or below, since `png_read_filter_row_paeth3_apple` should no longer appear.
+
 ### Baseline memory ([#348](https://github.com/MurilloMaia/clipcraft/issues/348))
 
 Measured with a release build of `main` (5d97426) with symbols and an empty data folder:
