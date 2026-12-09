@@ -516,6 +516,41 @@ fn another_systems_map_and_unknown_entries_are_written_back() {
     assert!(text.contains(r#""window.pause":["Alt+Cmd+K"]"#), "{text}");
 }
 
+/// A keymap saved by the 0.15.0 build before #376 (only the window's keys, two of the pop-up's
+/// and the Settings sections could be changed) still loads: its keys work, and an entry under an
+/// id this build retired (`list.quick`, `tour.stay`, which a later or hand-edited file may hold)
+/// changes nothing here and is written back as it was read, so the build that wrote it reads it.
+#[test]
+fn a_keymap_from_before_376_loads_and_retired_ids_are_kept() {
+    let f = file(
+        r#"{"macos":{"window.pause":["Alt+Cmd+J"],"popup.preview":["Shift+Cmd+U"],"settings.section_prev":[],"list.quick":["Cmd+Alt+1"],"tour.stay":["Tab"]}}"#,
+    );
+    for id in ["list.quick", "tour.stay"] {
+        assert!(RETIRED.contains(&id), "{id}");
+        assert!(find(id).is_none(), "{id} is no action now");
+    }
+    let mut km = Keymap::new(Os::Mac, Desktop::Other, &f, &[]);
+    assert!(km.problems().is_empty(), "{:?}", km.problems());
+    assert_eq!(km.chords("window.pause"), [c("Alt+Cmd+J", Os::Mac)]);
+    assert_eq!(km.chords("popup.preview"), [c("Shift+Cmd+U", Os::Mac)]);
+    assert!(km.chords("settings.section_prev").is_empty());
+    assert_eq!(km.chords("list.quick_1"), [c("Cmd+1", Os::Mac)]);
+    assert_eq!(km.chords("tour.stay_next"), [c("Tab", Os::Mac)]);
+    assert!(!km.is_changed("list.quick_1") && !km.is_changed("tour.stay_next"));
+    // Written back whole, and again after a change elsewhere.
+    let back = km.to_file(&f);
+    assert_eq!(
+        back.system("macos").len(),
+        f.system("macos").len(),
+        "nothing dropped"
+    );
+    km.set("window.help", vec![c("Cmd+Alt+H", Os::Mac)]);
+    let text = serde_json::to_string(&km.to_file(&f)).unwrap();
+    assert!(text.contains(r#""list.quick":["Cmd+Alt+1"]"#), "{text}");
+    assert!(text.contains(r#""tour.stay":["Tab"]"#), "{text}");
+    assert!(text.contains(r#""window.pause":["Alt+Cmd+J"]"#), "{text}");
+}
+
 #[test]
 fn what_cannot_be_read_falls_back_and_is_kept() {
     let f = file(

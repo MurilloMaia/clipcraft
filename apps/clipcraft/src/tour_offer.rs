@@ -1148,6 +1148,50 @@ mod tests {
         assert_eq!(record(&app, TourId::Secrets).offers_ignored, 1);
     }
 
+    /// Tab and Shift+Tab keep the focus inside the card (§6.1), with the default keys
+    /// (`tour.stay_next`, `tour.stay_back`): from the last control Tab goes to the first, and
+    /// from the first Shift+Tab goes to the last; the focus never leaves for the window behind.
+    #[test]
+    fn tab_and_shift_tab_stay_inside_the_card() {
+        let (ctx, mut app) = new_install();
+        add_test_tour(&SECRETS);
+        app.tab = Tab::Secrets;
+        frames(&ctx, &mut app, 3);
+        frame(&ctx, &mut app, vec![key(egui::Key::F6)]);
+        let (_, focused) = frame(&ctx, &mut app, Vec::new());
+        assert_eq!(focused.as_deref(), Some("Start tour"));
+        let ids = app.tours.offers.ids.clone();
+        assert!(ids.len() > 1, "the card has more than one control");
+        for mods in [egui::Modifiers::NONE, egui::Modifiers::SHIFT] {
+            let mut seen = std::collections::HashSet::new();
+            for n in 0..ids.len() * 2 + 1 {
+                frame(
+                    &ctx,
+                    &mut app,
+                    vec![egui::Event::Key {
+                        key: egui::Key::Tab,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: mods,
+                    }],
+                );
+                frame(&ctx, &mut app, Vec::new());
+                let now = ctx.memory(egui::Memory::focused);
+                assert!(
+                    now.is_some_and(|f| ids.contains(&f)),
+                    "{mods:?} Tab {n} left the card"
+                );
+                seen.extend(now);
+            }
+            assert!(
+                seen.len() > 1,
+                "{mods:?} Tab moves between the card's controls"
+            );
+        }
+        assert!(app.tours.offers.showing.is_some(), "Tab answers nothing");
+    }
+
     /// "ClipCraft is still running" has "Show me how it works" when the catalogue has a tour
     /// for the first close and it may be offered; it starts that tour, with the window kept.
     #[test]

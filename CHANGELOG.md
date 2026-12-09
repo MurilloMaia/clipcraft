@@ -98,6 +98,7 @@ build-provenance attestation for every file.
 - **Every shortcut matches its keys exactly (#376).** ⌘P pins, but ⇧⌘P no longer does either;
   the same for ⌘T, ⌘S, ⌘I, ⌘⏎, ⇧⏎ with the setting off and the rest of the lists' keys. A key
   nobody listed that happened to work (⌥⏎ using an item, ⇧⌘Z undoing a delete) stops working.
+  Delete (fn+⌫ on a Mac) now deletes in Snippets and Secrets too, as in History, after asking.
 - **The window's own shortcuts match their keys exactly (#366).** ⌥⌘P pauses, but ⇧⌥⌘P no longer
   does; the same for the tab keys, Settings, Help, clear history, quit and the Settings sections.
   The Settings sections have a second key on Windows and Linux, Ctrl+Page Up and Ctrl+Page Down. The
@@ -114,7 +115,9 @@ build-provenance attestation for every file.
 ### Fixed
 - **A shortcut recorded on a non-US keyboard fires (#376).** On a Mac, ⌘A on an AZERTY keyboard was
   recorded as ⌘Q and never worked, and a key such as ⇧⌘1 (typed as "!") could be recorded but never
-  fired. Recording and matching name a key the same way now. The recorder on Linux says Super, not Win.
+  fired. Recording and matching name a key the same way now, also for a key whose character has no
+  key of its own (⌘ and the key printed 1 on AZERTY, which types &), and the /? key of a Brazilian
+  keyboard can be recorded. The recorder on Linux says Super, not Win.
 - **A pasted snippet could turn up in the history as plain text (#374).** When ClipCraft pasted a
   snippet (or an item or a secret) at the moment the clipboard watcher was reading, the watcher
   took ClipCraft's own copy for a new one and saved the filled-in text. It now checks again

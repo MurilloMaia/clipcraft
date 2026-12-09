@@ -1650,6 +1650,79 @@ mod tests {
         );
     }
 
+    /// The default keys of the Snippets and Secrets lists still do what they did before the
+    /// lists read the keymap (#376): each default press sets its own flag and no other. The
+    /// remap test above covers moved keys; this guards the keys nobody changed.
+    #[test]
+    fn the_default_list_keys_of_snippets_and_secrets_still_work() {
+        use crate::keymap::tests::chord_press;
+        let _defaults = crate::keymap::tests::remap(&[]);
+        let read = |screen, text: &str| {
+            let (key, mods) = chord_press(text);
+            let ctx = egui::Context::default();
+            let mut k = ListKeys::default();
+            let mut out = ctx.run_ui(press(key, mods), |ui| {
+                k = take_list_keys(ui.ctx(), screen, None, "", Nav::default());
+            });
+            out.textures_delta.clear();
+            k
+        };
+        type Flag = fn(&ListKeys) -> bool;
+        let common: [(&str, Flag); 8] = [
+            ("ArrowUp", |k| k.up),
+            ("ArrowDown", |k| k.down),
+            ("Enter", |k| k.enter),
+            ("Mod+Enter", |k| k.copy_only),
+            ("Mod+1", |k| k.quick == Some(0)),
+            ("Mod+9", |k| k.quick == Some(8)),
+            ("Mod+Backspace", |k| k.delete),
+            ("Delete", |k| k.delete),
+        ];
+        let secrets: [(&str, Flag); 3] = [
+            ("Mod+N", |k| k.new),
+            ("Mod+I", |k| k.show),
+            ("Mod+P", |k| k.pin),
+        ];
+        let snippets: [(&str, Flag); 4] = [
+            ("Mod+N", |k| k.new),
+            ("Mod+Shift+N", |k| k.new_folder),
+            ("ArrowLeft", |k| k.left),
+            ("ArrowRight", |k| k.right),
+        ];
+        let count = |k: &ListKeys| {
+            [
+                k.up,
+                k.down,
+                k.left,
+                k.right,
+                k.enter,
+                k.copy_only,
+                k.quick.is_some(),
+                k.new,
+                k.new_folder,
+                k.delete,
+                k.show,
+                k.pin,
+            ]
+            .iter()
+            .filter(|b| **b)
+            .count()
+        };
+        for (screen, own) in [
+            (KeyScreen::Secrets, &secrets[..]),
+            (KeyScreen::Snippets, &snippets[..]),
+        ] {
+            for (text, flag) in common.iter().chain(own) {
+                let k = read(screen, text);
+                assert!(flag(&k), "{text} on {screen:?}");
+                assert_eq!(count(&k), 1, "{text} on {screen:?} did one thing");
+            }
+        }
+        // ⌘I and ⌘P are Secrets' only.
+        assert!(!read(KeyScreen::Snippets, "Mod+I").show);
+        assert!(!read(KeyScreen::Snippets, "Mod+P").pin);
+    }
+
     /// A system's keymap with the defaults, installed for this thread.
     fn with_os(os: clipcraft_keymap::Os) -> std::sync::Arc<clipcraft_keymap::Keymap> {
         use clipcraft_keymap::{Desktop, Keymap};

@@ -12,7 +12,7 @@ for this repository.
 | `string-error` | error | `Result<_, String>` anywhere: a return type, a `type` alias, a nested type. Use a typed `thiserror` error. |
 | `no-script-host` | error | `Command::new` of `cmd`, `powershell`, `pwsh`, `rundll32`, `osascript`, `wscript`, `cscript` or `mshta` (any case, with or without `.exe` or a directory). |
 | `no-shell-c` | error | `Command::new("sh" \| "bash" \| "zsh" \| "dash" \| "ash" \| "ksh")` followed by `-c` (`.arg("-c")` or `.args(["-c", ...])`, also `-lc`). `apps/clipcraft/src/update_install.rs` is excluded: its update swap helper runs a script fixed at compile time with the paths as positional arguments (see [AGENTS.md](../../AGENTS.md), "Starting other programs"). |
-| `no-raw-key` | error | `consume_key`, `consume_shortcut` and `key_pressed` outside `keymap.rs`, `shortcuts.rs`, `keys.rs`, `widgets.rs` and test modules (#376): a shortcut is an action of `crates/clipcraft-keymap` and is read with `keymap::take`, `take_in` or `pressed_in`, so a person can change it. A text row's own Enter and a control's own arrows are marked on the line with `// ast-grep-ignore: no-raw-key (why)`. |
+| `no-raw-key` | error | `consume_key`, `consume_shortcut` and `key_pressed` outside `keymap.rs` and test modules (#376): a shortcut is an action of `crates/clipcraft-keymap` and is read with `keymap::take`, `take_in` or `pressed_in`, so a person can change it. A text row's own Enter and a control's own arrows are marked on the line with `// ast-grep-ignore: no-raw-key (why)`. |
 
 A warning is printed and the job still passes; an error fails the job.
 

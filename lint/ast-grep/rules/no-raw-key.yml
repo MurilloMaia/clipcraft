@@ -7,16 +7,12 @@ note: >-
   screen that shows it read the same registry, a person can change the key in Settings →
   Shortcuts, and a changed key works while the old one does not (#366, #376). A key literal read
   with egui's own `consume_key` or `key_pressed` cannot be changed and is shown nowhere.
-  The files below are excluded by `ignores`: `keymap.rs` and `shortcuts.rs` are where keys are
-  read and recorded, `keys.rs` takes the open shortcut with ⇧ (derived, not stored), and
-  `widgets.rs` holds a control's own arrows. A text row's own Enter and a list's or menu's own
-  arrows (the language menu, the sidebar, the gallery, the rule catalogue) are marked on the
-  line with `// ast-grep-ignore: no-raw-key`, with the reason next to it. A test may press any key.
+  `keymap.rs` is excluded by `ignores`: it is where keys are read. A text row's own Enter and a
+  control's, list's or menu's own arrows (a segmented control, the language menu, the sidebar,
+  the gallery, the rule catalogue) are marked on the line with `// ast-grep-ignore: no-raw-key`,
+  with the reason next to it. A test may press any key.
 ignores:
   - apps/clipcraft/src/keymap.rs
-  - apps/clipcraft/src/shortcuts.rs
-  - apps/clipcraft/src/keys.rs
-  - apps/clipcraft/src/widgets.rs
 rule:
   kind: call_expression
   has:

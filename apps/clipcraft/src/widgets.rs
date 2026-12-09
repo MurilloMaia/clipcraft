@@ -1321,7 +1321,9 @@ fn segmented_any<T: PartialEq + Copy>(
             });
             let (l, r) = ui.input(|inp| {
                 (
+                    // ast-grep-ignore: no-raw-key (a segmented control's own arrows)
                     inp.key_pressed(egui::Key::ArrowLeft),
+                    // ast-grep-ignore: no-raw-key (a segmented control's own arrows)
                     inp.key_pressed(egui::Key::ArrowRight),
                 )
             });

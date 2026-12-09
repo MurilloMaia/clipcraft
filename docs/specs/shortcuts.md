@@ -1067,7 +1067,7 @@ under "Fixed shortcuts" with the sentence for each). What was built, against the
 | 2 Showing | **Done.** `keys::lines`, the strip, the reference, every `.hint_action(id)` badge, the menus, the pop-up's strip, the tour steps (`caps_for`) and the row numbers read the keymap. `theme::sc` with a key literal is left in the components gallery only. |
 | 3 Sentences | **Done** for the 22 translated sentences that carried a key: each takes it as `{}` from the keymap (`keymap::key_or_none`, `pair_or_none`, `quick_or_none`), and a removed key reads "(no key)" instead of leaving a hole. The Mac and non-Mac pairs of one sentence became one string, so the English text is the new key; `Return` is gone as a word. A second, key-less wording of each sentence was **not** written: "(no key)" stands for it. |
 | 6 The editor | The rest of the list: search by pressing keys ("Find by keys": it lists what has the chord, and says whether those meet), the filter (All, Changed, Not working), "Restore this group", a row's status when a global shortcut did not register (`HotkeysState::failed`), "Test it" for the global shortcuts (the press is heard and does not act), `⌘Z` for the page's Undo, the fixed shortcuts with their reasons, the Wayland note, and `←` `→` between the chips of a row. The chips are still one tab stop each, not one for the row. |
-| 8 Closing the door | **Done** except where noted. The ast-grep rule `no-raw-key` (`consume_key`, `consume_shortcut` and `key_pressed` outside `keymap.rs`, `shortcuts.rs`, `keys.rs`, `widgets.rs` and tests; a text row's own Enter and a control's own arrows say so on the line), §8 test 13 (`keys::tests::every_screen_lists_the_keys_of_its_registry_actions`, on every system), the README table checked against the defaults (`the_readme_lists_the_registrys_keys`) and the fuzz targets `chord` and `keymap` (`crates/clipcraft-keymap/fuzz`). `fuzz.yml` lists them (its own commit: a workflow change). |
+| 8 Closing the door | **Done** except where noted. The ast-grep rule `no-raw-key` (`consume_key`, `consume_shortcut` and `key_pressed` outside `keymap.rs` and tests; a text row's own Enter and a control's own arrows say so on the line), §8 test 13 (`keys::tests::every_screen_lists_the_keys_of_its_registry_actions`, on every system), the README table checked against the defaults (`the_readme_lists_the_registrys_keys`) and the fuzz targets `chord` and `keymap` (`crates/clipcraft-keymap/fuzz`). `fuzz.yml` lists them (its own commit: a workflow change). |
 
 Registry changes this made: `list.quick` became nine actions (`list.quick_1` to `_9`, retired id
 `list.quick`), the Vim letters left `list.up` and friends for four fixed actions (`list.vim_*`: they
@@ -1078,7 +1078,10 @@ default, and a chord's clash check uses the action's own `when` for it.
 **Bugs fixed first.** A Mac's recorder named a key by its place on a US keyboard while matching
 used what it types, so `⌘A` on AZERTY was recorded as `⌘Q`; both go by the same rule now
 (`shortcuts::event_key`, `mac_recorded_key`, tested with a layout fake). A shifted symbol (`⇧⌘1`,
-which the window reports as `!`) is folded onto its key and its Shift, so it fires. The older
+which the window reports as `!`) is folded onto its key and its Shift, so it fires. A character egui has
+no key for (AZERTY's `&` on the key printed 1, QWERTZ's `"` on ⇧2) reaches the window as the key's
+place, so the recorder names it by its place too; a key with no place on a US keyboard (ABNT2's `/?`)
+is named by what it types. The older
 recorder and stored shortcuts say Super on Linux (P11).
 
 **Left for real hardware or later:** Q1 (the Linux default of "Open history"), S4 (the AltGr warning),
