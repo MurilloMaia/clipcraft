@@ -39,9 +39,6 @@ pub(crate) struct RecorderState {
     pub(crate) suspended: bool,
     /// The by-hand shortcut builder (▾ next to each shortcut box).
     pub(crate) manual: Manual,
-    /// The box that is recording hears every chord, whether or not it could be a global
-    /// shortcut (Settings → Shortcuts decides with the keymap).
-    pub(crate) raw: bool,
 }
 
 /// Which shortcut box is waiting for keys.
@@ -472,8 +469,10 @@ impl ShelfApp {
         if self.recorder.key.is_some() && !std::mem::take(&mut self.recorder.alive) {
             self.recorder.key = None;
         }
+        // Only a row of Settings → Shortcuts hears every chord: the boxes for a global, folder or
+        // snippet shortcut keep the rules of a global shortcut.
         RAW.store(
-            self.recorder.raw && self.recorder.key.is_some(),
+            matches!(self.recorder.key, Some(RecKey::Keymap(..))),
             Ordering::Relaxed,
         );
         if self.recorder.key.is_none() {
@@ -617,6 +616,9 @@ impl RecorderState {
             }
             // "Type the shortcut": tick the modifiers and choose the key (07-10).
             let button = w::icon_button(ui, Icon::Keyboard, "Type the shortcut");
+            // The builder is shared with Settings → Shortcuts, which builds any chord: here it
+            // builds only what can be a global shortcut.
+            self.manual.raw = false;
             let hook = matches!(key, RecKey::Action(HotAction::History))
                 && ui
                     .ctx()

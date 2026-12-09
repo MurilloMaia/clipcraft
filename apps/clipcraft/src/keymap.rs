@@ -66,26 +66,40 @@ pub(crate) fn install(km: Keymap) {
 /// The chord an egui key press is. None for a key the keymap has no name for. The Windows and
 /// Super key is not seen by egui, so a press never has `meta` off a Mac.
 pub(crate) fn chord_from_egui(key: egui::Key, mods: egui::Modifiers) -> Option<Chord> {
-    let mut name = crate::shortcuts::key_name(key);
-    let mut shift = mods.shift;
-    // "?" is Shift+/ on a US keyboard and a key of its own on others: either way it is the one
-    // key, with the Shift it needs not counted (as egui's own matching does).
-    if key == egui::Key::Questionmark || (key == egui::Key::Slash && shift && mods.command) {
-        name = "Question".to_string();
-        shift = false;
-    }
+    let name = if key == egui::Key::Questionmark {
+        "Question".to_string()
+    } else {
+        crate::shortcuts::key_name(key)
+    };
     // egui's `command` is ⌘ on a Mac and Ctrl elsewhere (a window system fills both it and
     // `mac_cmd` / `ctrl`; a test may set only `command`).
     let mac = os() == Os::Mac;
-    Some(Chord::new(
+    Some(canonical(Chord::new(
         Mods {
             ctrl: mods.ctrl || (!mac && mods.command),
             alt: mods.alt,
-            shift,
+            shift: mods.shift,
             meta: mac && (mods.mac_cmd || mods.command),
         },
         Key::parse(&name)?,
-    ))
+    )))
+}
+
+/// One spelling for the keys that have two: "?" is Shift+/ on a US keyboard and a key of its own
+/// on others, so ⌘? is always `Question` with the Shift it needs not counted (as egui's own
+/// matching does), whether it came from egui ("?" with Shift) or from the recorder (the Mac's
+/// key monitor names the key "/" with Shift, and the window names it "?" with Shift).
+pub(crate) fn canonical(mut c: Chord) -> Chord {
+    let named = |n: &str| Key::parse(n);
+    if Some(c.key) == named("Question") {
+        c.mods.shift = false;
+    } else if Some(c.key) == named("Slash") && c.mods.shift && (c.mods.ctrl || c.mods.meta) {
+        if let Some(q) = named("Question") {
+            c.key = q;
+            c.mods.shift = false;
+        }
+    }
+    c
 }
 
 /// What the keymap needs to know about this moment: only whether a text field is being edited
@@ -124,6 +138,61 @@ pub(crate) fn take_in(i: &mut egui::InputState, id: &str, typing: bool) -> bool 
         i.events.retain(|e| !matches!(e, egui::Event::Text(_)));
     }
     true
+}
+
+/// Does `pressed` match `bound` the way egui's own `consume_key` does: the same key, ⌘ (Ctrl)
+/// and ⌃ as they are, and Shift or ⌥ allowed on top? The screens that do not read the keymap
+/// yet still match like that.
+fn loosely(bound: &Chord, pressed: &Chord) -> bool {
+    bound.key == pressed.key
+        && bound.mods.ctrl == pressed.mods.ctrl
+        && bound.mods.meta == pressed.mods.meta
+        && (!bound.mods.shift || pressed.mods.shift)
+        && (!bound.mods.alt || pressed.mods.alt)
+}
+
+/// After a screen took the keys of `ids` from this frame: drop the presses that are one of
+/// their keys or defaults, or one of those with Shift or ⌥ added, but that no action in front
+/// (`active`) has now. A person who moved "Go to tab 1" off ⌥⌘1 gets a ⌥⌘1 that does nothing,
+/// not one that reaches History's ⌘1 (still matched loosely there) and pastes item 1; and ⇧⌥⌘P
+/// neither pauses nor pins.
+pub(crate) fn drop_freed_in(
+    i: &mut egui::InputState,
+    ids: &[&str],
+    active: &[clipcraft_keymap::Scope],
+    typing: bool,
+) {
+    let km = current();
+    let st = state(typing);
+    let near: Vec<Chord> = ids
+        .iter()
+        .flat_map(|id| {
+            let mut all = km.default_chords(id);
+            all.extend(km.chords(id));
+            all
+        })
+        .collect();
+    i.events.retain(|e| {
+        let egui::Event::Key {
+            key,
+            pressed: true,
+            modifiers,
+            ..
+        } = e
+        else {
+            return true;
+        };
+        let Some(c) = chord_from_egui(*key, *modifiers) else {
+            return true;
+        };
+        !(near.iter().any(|b| loosely(b, &c)) && km.actions_at(&c, active, &st).is_empty())
+    });
+}
+
+/// [`drop_freed_in`] for code that holds the context.
+pub(crate) fn drop_freed(ctx: &egui::Context, ids: &[&str], active: &[clipcraft_keymap::Scope]) {
+    let typing = ctx.text_edit_focused();
+    ctx.input_mut(|i| drop_freed_in(i, ids, active, typing));
 }
 
 /// [`take_in`] for code that holds the context.
@@ -211,7 +280,20 @@ pub(crate) fn run_label(ids: &[&str]) -> Option<String> {
         .filter_map(|id| km.bound(id).first().map(|b| b.chord))
         .collect();
     let (first, last) = (chords.first()?, chords.last()?);
-    if chords.len() == ids.len() && chords.iter().all(|c| c.mods == first.mods) {
+    // One digit after another (`1 2 3 4`), with the same modifiers: written as a run.
+    let digit = |c: &Chord| {
+        c.key
+            .name()
+            .parse::<u32>()
+            .ok()
+            .filter(|_| c.key.name().len() == 1)
+    };
+    let consecutive = chords.iter().enumerate().all(|(n, c)| {
+        digit(c)
+            .zip(digit(first))
+            .is_some_and(|(d, f)| d == f + n as u32)
+    });
+    if chords.len() == ids.len() && consecutive && chords.iter().all(|c| c.mods == first.mods) {
         let all = first.compact(os);
         let head = all.strip_suffix(&first.key.label(os)).unwrap_or(&all);
         return Some(format!(
@@ -386,6 +468,71 @@ pub(crate) mod tests {
         assert_eq!(a, b);
         assert_eq!(a.unwrap().key.name(), "Question");
         assert!(!a.unwrap().mods.shift);
+    }
+
+    /// A key moved off a window action reaches no screen that still matches loosely: ⌥⌘1 freed
+    /// from "Go to tab 1" is not History's ⌘1 (paste item 1), and ⇧⌥⌘P is neither pause nor
+    /// pin. Keys no window action had stay for the screen.
+    #[test]
+    fn a_freed_key_and_its_loose_forms_are_dropped() {
+        use clipcraft_keymap::Scope;
+        let mut st = Settings::default();
+        let mut km = build(&st);
+        let tab_1 = km.chords("window.tab_1")[0];
+        let new = Chord::parse("Ctrl+Alt+Shift+J", os()).unwrap();
+        km.set("window.tab_1", vec![new]);
+        st.keymap = km.to_file(&st.keymap);
+        install(build(&st));
+        let pause = current().chords("window.pause")[0];
+        let ids = ["window.tab_1", "window.pause"];
+        let active = [Scope::Window, Scope::History];
+        let left = |e: Event| {
+            frame(vec![e], |ctx| {
+                drop_freed(ctx, &ids, &active);
+                ctx.input(|i| i.events.len())
+            })
+        };
+        let cmd = egui_mods(&Chord::parse("Mod+1", os()).unwrap());
+        assert_eq!(left(press(K::Num1, egui_mods(&tab_1))), 0, "the freed key");
+        assert_eq!(
+            left(press(
+                K::P,
+                Modifiers {
+                    shift: true,
+                    ..egui_mods(&pause)
+                }
+            )),
+            0,
+            "the key with Shift added"
+        );
+        assert_eq!(left(press(K::Num1, cmd)), 1, "History's own ⌘1 stays");
+        assert_eq!(left(press(K::P, cmd)), 1, "and so does ⌘P");
+        install(build(&Settings::default()));
+    }
+
+    /// A key recorded as Shift+/ (the Mac's monitor) or "?" with Shift (the window) is the key
+    /// egui reports for ⌘?, so it works once saved.
+    #[test]
+    fn a_recorded_question_mark_is_the_pressed_one() {
+        let pressed = chord_from_egui(
+            K::Questionmark,
+            Modifiers {
+                shift: true,
+                ..egui_mods(&Chord::parse("Mod+J", os()).unwrap())
+            },
+        )
+        .unwrap();
+        for text in [
+            "CmdOrCtrl+Shift+Slash",
+            "CmdOrCtrl+Shift+?",
+            "CmdOrCtrl+Question",
+        ] {
+            let recorded = canonical(Chord::parse(text, os()).unwrap());
+            assert_eq!(recorded, pressed, "{text}");
+        }
+        // A plain Shift+/ (no command key) is left as it is.
+        let plain = Chord::parse("Shift+Slash", os()).unwrap();
+        assert_eq!(canonical(plain), plain);
     }
 
     #[test]

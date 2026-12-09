@@ -164,6 +164,12 @@ pub(crate) fn take_popup_keys_with(
     let clear = crate::keys::take_clear_key(ctx);
     // F1 edits no text, so it works from any field, as in the window.
     let help = crate::keys::take_help_key(ctx);
+    // A key moved off these does nothing now (the delete keys below would take a freed ⌥⌘⌫).
+    crate::keymap::drop_freed(
+        ctx,
+        &["window.clear", "window.help"],
+        &[clipcraft_keymap::Scope::Popup],
+    );
     // ⌘F goes to the search field from anywhere, a row, a chip or another field (#247).
     let find = crate::keys::take_find(ctx, popup_search_id(), search);
     // Any other text field keeps the list's keys (#182). Esc there only ends the editing: it is
@@ -177,6 +183,22 @@ pub(crate) fn take_popup_keys_with(
             ..PopupKeys::default()
         };
     }
+    // The keymap's keys first, exactly, before the keys below that still match loosely (⌘P
+    // would also take a ⇧⌘P given to the preview). The key that switches History and Snippets
+    // can be changed (Q7), and with Tab given up, Tab moves between the pop-up's controls.
+    let typing = ctx.text_edit_focused();
+    let (tab, preview, settings) = ctx.input_mut(|i| {
+        (
+            crate::keymap::take_in(i, "popup.switch", typing),
+            crate::keymap::take_in(i, "popup.preview", typing),
+            crate::keymap::take_in(i, "window.settings", typing),
+        )
+    });
+    crate::keymap::drop_freed(
+        ctx,
+        &["popup.preview", "window.settings"],
+        &[clipcraft_keymap::Scope::Popup],
+    );
     let delete = crate::history_ui::take_list_keys(
         ctx,
         popup_search_id(),
@@ -197,7 +219,6 @@ pub(crate) fn take_popup_keys_with(
     // ⇧⏎ pastes as plain text, as in History (Q2). Taken before the plain Enter below, which
     // egui would also match; from the search box too, where Enter uses the item.
     let plain_enter = crate::keys::take_combo(ctx, Key::Enter, Modifiers::SHIFT);
-    let typing = ctx.text_edit_focused();
     let moved = crate::keys::take_nav_keys(ctx, extra.nav, search);
     let keys = ctx.input_mut(|i| {
         let range_up = i.consume_key(Modifiers::SHIFT, Key::ArrowUp);
@@ -232,14 +253,12 @@ pub(crate) fn take_popup_keys_with(
             copy_only: i.consume_key(Modifiers::COMMAND, Key::Enter),
             enter: i.consume_key(Modifiers::NONE, Key::Enter),
             esc: i.consume_key(Modifiers::NONE, Key::Escape),
-            // The keymap's (Q7): the key that switches History and Snippets can be changed, and
-            // with Tab given up, Tab moves between the pop-up's controls.
-            tab: crate::keymap::take_in(i, "popup.switch", typing),
+            tab,
             pin: i.consume_key(Modifiers::COMMAND, Key::P) | i.consume_key(Modifiers::ALT, Key::P),
             show: i.consume_key(Modifiers::COMMAND, Key::I),
             secret: i.consume_key(Modifiers::COMMAND, Key::S),
-            preview: crate::keymap::take_in(i, "popup.preview", typing),
-            settings: crate::keymap::take_in(i, "window.settings", typing),
+            preview,
+            settings,
             help,
             quick: None,
         };
@@ -2441,6 +2460,33 @@ mod tests {
         popup_frame(&ctx, egui::RawInput::default(), &mut text); // the box takes the focus
         let k = popup_frame(&ctx, press(key, modifiers), &mut text);
         (k, text)
+    }
+
+    /// #366: the keymap's keys are read before the keys that still match loosely, so a key given
+    /// to the preview that ⌘P would also catch (⇧⌘P) opens the preview and pins nothing; and
+    /// "Clear history…" moved off ⌥⌘⌫ leaves ⌥⌘⌫ to nothing, not to the delete key ⌘⌫.
+    #[test]
+    fn keymap_keys_come_before_the_loose_ones() {
+        use crate::keymap::{build, install, tests::egui_mods};
+        let mut st = crate::store::Settings::default();
+        let mut km = build(&st);
+        let os = crate::keymap::os();
+        let clear = km.chords("window.clear")[0];
+        let new = clipcraft_keymap::Chord::parse("Mod+Shift+P", os).unwrap();
+        km.set("popup.preview", vec![new]);
+        km.set("window.clear", vec![]);
+        st.keymap = km.to_file(&st.keymap);
+        install(build(&st));
+        let (k, _) = keys_for("", Key::P, egui_mods(&new));
+        assert!(k.preview && !k.pin, "{k:?}");
+        let clear_key = if os == clipcraft_keymap::Os::Mac {
+            Key::Backspace
+        } else {
+            Key::Delete
+        };
+        let (k, _) = keys_for("", clear_key, egui_mods(&clear));
+        assert!(!k.delete && !k.clear, "{k:?}");
+        install(build(&crate::store::Settings::default()));
     }
 
     #[test]

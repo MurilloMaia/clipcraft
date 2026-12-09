@@ -1798,6 +1798,8 @@ impl eframe::App for ShelfApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         crate::startup::first_frame();
         self.handle_global_hotkeys(ctx);
+        // Before the tray menu is rebuilt, so its Settings… accelerator is the key just set.
+        self.sync_keymap();
         self.handle_tray(ctx);
         self.handle_control(ctx);
         self.apply_capture_hiding();
@@ -1939,6 +1941,11 @@ impl eframe::App for ShelfApp {
         self.tours.held = held;
         self.sync_keymap();
         self.capture_recording(&ctx);
+        // The window's own keys come first, exactly, so a key given to one of them is not taken
+        // by a screen that still matches its keys loosely (the undo key's ⌘Z also takes ⇧⌘Z).
+        if self.popup.open.is_none() && !self.shot.gallery {
+            self.global_keys(&ctx);
+        }
         self.undo_keys(&ctx);
         self.transform_keys(&ctx);
         self.queue_frame(&ctx);
@@ -1963,7 +1970,6 @@ impl eframe::App for ShelfApp {
             return;
         }
         self.demo_toasts(&ctx);
-        self.global_keys(&ctx);
         // The shell (spec §5): the status bar under everything, the sidebar (or its rail) on the
         // left, the screen in what is left, then the status bar's button (last in Tab order)
         // and the shortcut strip over the content.
@@ -2095,6 +2101,31 @@ impl ShelfApp {
         if crate::keys::take_help_key(ctx) {
             self.open_help();
         }
+        // A key moved off one of these does nothing now, rather than reaching a screen that
+        // still matches its keys loosely (History's ⌘1 would take a freed ⌥⌘1).
+        let screen = match self.tab {
+            Tab::History => clipcraft_keymap::Scope::History,
+            Tab::Snippets => clipcraft_keymap::Scope::Snippets,
+            Tab::Secrets => clipcraft_keymap::Scope::Secrets,
+            Tab::Settings => clipcraft_keymap::Scope::Settings,
+        };
+        let mut ids = vec![
+            "window.tab_prev",
+            "window.tab_next",
+            "window.tab_1",
+            "window.tab_2",
+            "window.tab_3",
+            "window.tab_4",
+            "window.settings",
+            "window.help",
+            "window.pause",
+            "window.clear",
+            "window.quit",
+        ];
+        if self.tab == Tab::Settings {
+            ids.extend(["settings.section_prev", "settings.section_next"]);
+        }
+        crate::keymap::drop_freed(ctx, &ids, &[clipcraft_keymap::Scope::Window, screen]);
     }
 
     /// Is a dialog open on top of the window? (The shortcuts card never shows over one.)

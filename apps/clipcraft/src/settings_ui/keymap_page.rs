@@ -16,7 +16,7 @@ use crate::store::Settings;
 use crate::theme::{self as th, Step, Weight, tok};
 use crate::widgets::{self as w, Kind, StatusKind};
 use clipcraft_keymap::{
-    Change, Chord, Dynamic, Keymap, MAX_CHORDS, OtherKind, Part, Remap, Report, Scope, Which, Why,
+    Change, Chord, Dynamic, Keymap, OtherKind, Part, Remap, Report, Scope, Which, Why,
 };
 use eframe::egui::{self, RichText};
 
@@ -605,7 +605,7 @@ impl ShelfApp {
                     if r.clicked() {
                         act = Some(RowAct::Record(None));
                     }
-                } else if chords.len() < MAX_CHORDS
+                } else if chords.len() < km.max_chords(id)
                     && w::icon_button(
                         ui,
                         crate::icons::Icon::Plus,
@@ -783,7 +783,6 @@ impl ShelfApp {
         name: &str,
     ) {
         self.recorder.alive = true;
-        self.recorder.raw = true;
         self.recorder.manual.raw = true;
         let os = km.os();
         let heard = self.recorder.recorded.take();
@@ -870,7 +869,9 @@ impl ShelfApp {
         text: &str,
     ) {
         let os = km.os();
-        let Some(chord) = Chord::parse(text, os) else {
+        // The window names "?" `Questionmark` (egui's name); the keymap calls it `Question`.
+        let text = text.replace("Questionmark", "Question");
+        let Some(chord) = Chord::parse(&text, os).map(crate::keymap::canonical) else {
             return;
         };
         // Tab leaves without changing; it is never recorded.
@@ -1466,6 +1467,34 @@ mod tests {
             crate::keymap::build(&st).default_chords("window.settings")
         );
         let _ = pause;
+    }
+
+    /// Only a row of this page hears any chord: after recording here, the box for a folder's
+    /// global shortcut still refuses a plain letter (it would be taken from every app).
+    #[test]
+    fn the_other_recorders_keep_the_global_rules_after_this_page() {
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = crate::app::tests::test_app(&ctx);
+        app.tab = Tab::Settings;
+        app.settings.section = super::super::Section::Shortcuts;
+        let mut t = 1.0;
+        let mut next = |app: &mut ShelfApp, events: Vec<Event>| {
+            t += 0.1;
+            frame(&ctx, app, t, events);
+        };
+        next(&mut app, vec![]);
+        app.recorder.key = Some(RecKey::Keymap("window.pause", 0));
+        app.recorder.alive = true;
+        next(&mut app, vec![]);
+        next(&mut app, vec![]);
+        app.recorder.key = Some(RecKey::Folder(1));
+        app.recorder.alive = true;
+        next(&mut app, vec![press(&chord("K"))]);
+        assert_eq!(
+            app.recorder.recorded, None,
+            "a plain K is not a global shortcut"
+        );
+        assert!(app.recorder.refused.is_some());
     }
 
     /// A changed key is the one the window answers to, and the old one no longer is.

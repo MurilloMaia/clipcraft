@@ -172,6 +172,20 @@ pub fn restored_settings(
     let mut merged = now.clone();
     if let (Some(m), Some(b)) = (merged.as_object_mut(), backup.as_object()) {
         for (k, v) in b {
+            // The keymap is per system (#366): each system's map in the backup replaces this
+            // computer's map for that system, and a system the backup has none for keeps its
+            // own, so a backup from a Windows PC leaves this Mac's keys as they are.
+            if k == "keymap"
+                && let (Some(here), Some(theirs)) =
+                    (now.get("keymap").and_then(Value::as_object), v.as_object())
+            {
+                let mut both = here.clone();
+                for (system, map) in theirs {
+                    both.insert(system.clone(), map.clone());
+                }
+                m.insert(k.clone(), Value::Object(both));
+                continue;
+            }
             m.insert(k.clone(), v.clone());
         }
     }
@@ -945,6 +959,15 @@ mod rich_backup_tests {
                 .unwrap()
                 .contains(other.storage_name()),
             "and are kept"
+        );
+        // Restored over a computer whose own keys were changed: they stay, and the backup's map
+        // for the other system is added beside them.
+        let (new, _) = restored_settings(&s.settings, &foreign, 0, |_| 0).unwrap();
+        assert_eq!(crate::keymap::build(&new).chords("window.pause"), [key]);
+        assert!(
+            serde_json::to_string(&new.keymap)
+                .unwrap()
+                .contains(other.storage_name())
         );
     }
 
