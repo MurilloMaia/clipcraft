@@ -982,7 +982,7 @@ fn the_look_only_tours_never_touch_data() {
         // are compared like every other file.
         let kept = |all: Vec<(PathBuf, Vec<u8>)>| -> Vec<(PathBuf, Vec<u8>)> {
             all.into_iter()
-                .filter(|(p, _)| p.extension().is_none_or(|e| e != "db-shm"))
+                .filter(|(p, _)| !p.ends_with("history.db-shm"))
                 .collect()
         };
         assert!(

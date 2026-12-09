@@ -266,6 +266,17 @@ impl ShelfApp {
             (s.data_dir.clone(), s.disk.clone())
         };
         let no_folder = dir.is_none();
+        // Where the data is (it was under Privacy & secrets → Your data until #345).
+        if let Some(d) = &dir {
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(d.display().to_string())
+                        .font(th::font_at(ui.ctx(), th::Step::Mono, th::Weight::Regular))
+                        .color(th::pal(ui.ctx()).text_secondary),
+                )
+                .wrap(),
+            );
+        }
         let (found, running) = {
             let m = meter.lock_or_recover();
             (m.sizes, m.running)

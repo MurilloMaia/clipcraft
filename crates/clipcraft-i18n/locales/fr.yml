@@ -9,7 +9,7 @@
 #   for the things, capitalized for the screen: "Enregistrer dans Secrets"). Settings is "Préférences".
 # * "vous", no exclamation marks. Typographic ’ and « » with no-break spaces; the no-break space
 #   before : ; ? ! % and between a number and its unit (5 min, 30 s).
-# * Exclude apps is "Apps ignorées" (never "exclure"); save is "enregistrer", delete is "supprimer",
+# * Exclusions is "À ignorer" (never "exclure"); save is "enregistrer", delete is "supprimer",
 #   clear (history) is "effacer"; pinned is "épinglé" / unpin "détacher"; tray is "zone de notification".
 
 # Tabs, sections, common words

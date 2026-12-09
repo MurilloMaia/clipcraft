@@ -9,7 +9,7 @@
 # Words for German (informal "du", like Maccy; Clipboard words follow i18n/GLOSSARY.md):
 # * "Secrets" and "Snippets" stay in English (#23): "das Secret" / "die Secrets", "das Snippet".
 # * Pinned is "Angeheftet" / unpin is "Lösen", delete is "Löschen", an item is an "Eintrag".
-# * The exclude-apps feature is "Ignorierte Apps" / "ignorieren", never "ausschließen" or "löschen".
+# * The Exclusions section is "Ignorieren" / "ignorieren", never "ausschließen" or "löschen".
 # * Show / Hide are "Zeigen" / "Verbergen"; the vault for secrets is the "Tresor".
 
 # Tabs, sections, common words

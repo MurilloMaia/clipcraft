@@ -72,8 +72,6 @@ build-provenance attestation for every file.
   marks with their names, and the tray uses the chosen mark on all three systems.
   New choices keep the setting readable to older releases.
 
-### Fixed
-
 ## [0.13.0] - 2026-12-08
 
 ### Changed

@@ -10,7 +10,7 @@
 # * "Secrets" and "Snippets" stay in English; masculine: "el secret" / "los secrets", "el
 #   snippet" / "los snippets". Lower case for the things, capitalized only for the screen.
 # * Settings = "Configuración" (the section; "preferencias" for settings in general); delete = "eliminar"; clear = "borrar"/"limpiar"; pin =
-#   "anclar"; clipboard = "portapapeles"; the exclude-apps feature is "Ignorar apps".
+#   "anclar"; clipboard = "portapapeles"; the Exclusions section is "Qué ignorar" ("ignorar apps").
 # * Pausing is "Guardando copias" / "En pausa" and "el guardado", never "grabar".
 
 # Tabs, sections, common words

@@ -11,7 +11,7 @@
 #   are masculine: "o secret" / "os secrets", "o snippet" / "os snippets". Lower case for the
 #   things ("Nenhum secret ainda", "Adicionar aos snippets"), capitalized only for the screen
 #   of that name, without an article ("Salvar em Secrets", "na tela Snippets").
-# * The exclude-apps feature is "Ignorar apps" / "apps ignorados", never "excluir", which
+# * The Exclusions section is "O que ignorar" ("ignorar apps" / "apps ignorados"), never "excluir", which
 #   reads as "delete" (#22).
 # * Pausing is "Salvando cópias" / "Pausado" and "o salvamento", never "gravar" (#20).
 
