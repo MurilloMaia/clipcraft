@@ -15,6 +15,66 @@ fn args(v: Value) -> Option<rmcp::model::JsonObject> {
 }
 
 #[test]
+fn every_time_is_utc_and_the_persons_zone_comes_once_at_the_top_of_a_result() {
+    let app = Fake::new(&WITH_HISTORY);
+    let mut s = Session::start(&app, "hist-zone");
+    let search = s.call("history_search", json!({}));
+    let get = s.call("history_get", json!({"id": 4}));
+    let status = s.call("status", json!({}));
+    let top = |r: &Value| r["result"]["structuredContent"]["time_zone"].clone();
+    for r in [&search, &get, &status] {
+        assert_eq!(top(r), "America/Sao_Paulo", "{r}");
+    }
+    // The zone is not repeated on each item: the times stay UTC, which is what it is for.
+    let item = &search["result"]["structuredContent"]["items"][0];
+    assert!(item.get("time_zone").is_none(), "{item}");
+    assert!(item["copied_at"].as_str().unwrap().ends_with('Z'), "{item}");
+    // The descriptions say it, so a model reads it before it reads a time.
+    let tools = s.list();
+    for name in ["history_search", "history_get", "status"] {
+        let t = tools.iter().find(|t| t["name"] == name).unwrap();
+        let d = t["description"].as_str().unwrap();
+        assert!(d.contains("UTC") && d.contains("time_zone"), "{name}: {d}");
+    }
+}
+
+#[test]
+fn an_item_without_an_app_says_why_instead_of_leaving_the_field_out() {
+    let app = Fake::new(&WITH_HISTORY);
+    let mut s = Session::start(&app, "hist-source");
+    let get = s.call("history_get", json!({"id": 4}));
+    let item = &get["result"]["structuredContent"]["item"];
+    let keys = item.as_object().unwrap();
+    assert_eq!(keys["source_app"], Value::Null, "{item}");
+    assert_eq!(keys["source_app_reason"], "unknown", "{item}");
+    let search = s.call("history_search", json!({}));
+    let first = search["result"]["structuredContent"]["items"][0]
+        .as_object()
+        .unwrap()
+        .clone();
+    // An app that is named has no reason; both fields are there all the same.
+    assert_eq!(first["source_app"], "Terminal");
+    assert_eq!(first["source_app_reason"], Value::Null);
+}
+
+#[test]
+fn a_reply_from_an_app_that_does_not_send_the_new_fields_is_still_answered() {
+    use crate::mcp::history::{get_result, search_result};
+    let mut page = super::page();
+    page.time_zone = String::new();
+    page.items[0].source_app = None;
+    page.items[0].source_app_reason = None;
+    let r = search_result(page).unwrap();
+    let out = r.structured_content.unwrap();
+    assert_eq!(out["time_zone"], Value::Null);
+    assert_eq!(out["items"][0]["source_app_reason"], "unknown");
+    let mut body = super::body(10);
+    body.time_zone = String::new();
+    let r = get_result(body).unwrap();
+    assert_eq!(r.structured_content.unwrap()["time_zone"], Value::Null);
+}
+
+#[test]
 fn history_tools_are_listed_only_with_the_grant_and_have_strict_schemas() {
     let app = Fake::new(&ALL);
     let mut s = Session::start(&app, "hist-no-history");
