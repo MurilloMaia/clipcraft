@@ -12,7 +12,8 @@
 //!   patterns) or any other enabled rule matches it now (also when it was copied before the rule was on, D8), and is answered
 //!   as if it did not exist.
 //! * A **snippet** is [`Verdict::Withheld`] when its text matches an enabled rule or a built-in
-//!   check (D6): it is listed by its title and folder, and its text is replaced by [`marker`].
+//!   check (D6), a "Don't save" rule included unless it was made from the old list (`migrated`,
+//!   which keeps doing only what that list did): it is listed by its title and folder, and its text is replaced by [`marker`].
 //!   It is [`Verdict::Hidden`], as a history item is, when its *title or description* matches a
 //!   rule: those are returned and searched, so the whole snippet is left out.
 //! * Rules match anywhere in a text here (D2) and whatever their action is, and whether
@@ -138,6 +139,12 @@ impl Gate {
             return Verdict::Hidden;
         }
         let mut names = self.rule_names(&sn.content);
+        // A "Don't save" rule the person set never shares more than "AI only" does.
+        for n in self.rules.dont_save_snippet_names(&sn.content) {
+            if !names.iter().any(|m| m == n) {
+                names.push(n.to_string());
+            }
+        }
         if names.is_empty() && flagged(&sn.content) {
             names.push(BUILT_IN.to_string());
         }

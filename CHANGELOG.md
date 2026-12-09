@@ -34,8 +34,10 @@ build-provenance attestation for every file.
   text like this* in Exclusions moved into it with nothing lost: every pattern and preset you had
   (6-digit codes, long numbers, words, your own patterns) is now a Don't save rule that blocks exactly
   the same copies, and the two presets are in the catalogue. Exclusions keeps the apps and *Skip one
-  copy*. AI tools still do not get a history item a Don't save rule matches, and `status` does not
-  list them. Going back to ClipCraft 0.13.x: it still does not save what your Don't save rules say
+  copy*. AI tools still do not get a history item a Don't save rule matches. A Don't save rule you
+  add or set in the list also keeps a snippet whose text it matches from AI tools, as AI only does
+  (and `status` names or counts it); a rule brought over from the old list keeps your snippets shared
+  as before until you edit it or choose its action. Going back to ClipCraft 0.13.x: it still does not save what your Don't save rules say
   (`settings.json` keeps the old `ignore_patterns` list, made from them), but it drops the Sensitive
   and AI only rules and the catalogue when it saves, so add those again after you update.
 - **AI tools: `snippet_delete` (#362).** An AI tool can ask to delete snippets by id, or a folder with

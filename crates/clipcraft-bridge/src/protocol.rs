@@ -727,10 +727,14 @@ pub struct Status {
     #[serde(default)]
     pub time_zone: String,
     /// The catalogue rules that are on (#360), by their English names ("CPF"): text they match
-    /// is kept from AI tools. Names only, never what they match.
+    /// is kept from AI tools, a snippet's included. A "Don't save" preset is listed when the
+    /// person set it in the list (it then keeps a matching snippet's text back too); one brought
+    /// over from the old "Don't save text like this" list is not. Names only, never what they
+    /// match.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<String>,
-    /// How many rules of the person's own are on: told as a number, never by name or pattern.
+    /// How many rules of the person's own are on: told as a number, never by name or pattern
+    /// (a "Don't save" one only when the person set it in the list, as for `rules`).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub own_rules: u32,
 }

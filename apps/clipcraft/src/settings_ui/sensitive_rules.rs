@@ -222,7 +222,7 @@ impl RuleList for SensitiveList<'_> {
             names: true,
             plain: true,
             actions: &[
-                "Don't save: a copy that matches is never saved",
+                "Don't save: a copy that matches is never saved, and AI tools don't get a snippet with it",
                 "Sensitive: temporary or hidden, like a password",
                 "AI only: it stays in your history, but no AI tool gets it",
             ],
@@ -373,6 +373,8 @@ impl RuleList for SensitiveList<'_> {
             && let Some(r) = self.rule_mut(slot)
         {
             r.action = Some(action);
+            // Chosen here: no longer only what the old list did (see `SensitiveRule::migrated`).
+            r.migrated = false;
         }
     }
 
@@ -459,6 +461,7 @@ impl RuleList for SensitiveList<'_> {
             r.description = d.description.trim().to_string();
             r.pattern = rules_list::pattern_of(d, d.plain);
             r.action = Some(action);
+            r.migrated = false;
             return;
         }
         let id = self.st.sensitive_rules.next_custom_id();
@@ -493,7 +496,9 @@ impl RuleList for SensitiveList<'_> {
 fn choices(current: RuleAction) -> Vec<Choice> {
     vec![
         Choice {
-            label: t("Don't save: a copy that matches is never saved"),
+            label: t(
+                "Don't save: a copy that matches is never saved, and AI tools don't get a snippet with it",
+            ),
             current: current == RuleAction::DontSave,
         },
         Choice {
@@ -743,7 +748,7 @@ mod tests {
         assert_eq!(
             labels,
             [
-                "Don't save: a copy that matches is never saved",
+                "Don't save: a copy that matches is never saved, and AI tools don't get a snippet with it",
                 "Sensitive: temporary or hidden, like a password",
                 "AI only: it stays in your history, but no AI tool gets it",
             ]

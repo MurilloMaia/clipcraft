@@ -305,7 +305,7 @@ impl ShelfApp {
             group(ui, "Text rules");
             note(
                 ui,
-                "Rules apply in this order: Don't save, then Sensitive, then AI only. A copy that matches a Don't save rule is never saved, so no other rule sees it.",
+                "Rules apply in this order: Don't save, then Sensitive, then AI only. A copy that matches a Don't save rule is never saved, so no other rule sees it. A rule brought over from the old “Don't save text like this” list keeps your snippets shared as before until you edit it or choose its action.",
             );
         });
         let mut list = super::sensitive_rules::SensitiveList { st };
