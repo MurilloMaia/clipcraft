@@ -895,10 +895,11 @@ mod tests {
     fn a_root_that_is_too_broad_is_refused_with_its_reason() {
         let w = world("client-broad");
         for broad in [
-            // The home folder itself, a folder that holds it, and the top of the file system.
+            // The home folder itself, a folder that holds it, and the top of the file system
+            // (`/`, or a drive on Windows, where a bare `/` is no local path).
             w.home.clone(),
             w.base.clone(),
-            PathBuf::from("/"),
+            PathBuf::from(if cfg!(windows) { r"C:\" } else { "/" }),
         ] {
             let o = from_client(&[uri(&broad)], &w.data, Some(&w.home));
             assert_eq!(o.roots, None, "{broad:?}");

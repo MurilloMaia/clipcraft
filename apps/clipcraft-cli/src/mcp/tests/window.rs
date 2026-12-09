@@ -259,7 +259,13 @@ fn roots_that_cannot_be_used_fall_back_to_the_window_and_say_why() {
     let cases: Vec<(String, RootRefusal)> = vec![
         (uri(&w.home), RootRefusal::TooBroad),
         (uri(&w.base), RootRefusal::TooBroad),
-        ("file:///".into(), RootRefusal::TooBroad),
+        // The top of the file system: `/`, or a drive on Windows (where a bare `/` is no local
+        // path at all).
+        if cfg!(windows) {
+            ("file:///C:/".into(), RootRefusal::TooBroad)
+        } else {
+            ("file:///".into(), RootRefusal::TooBroad)
+        },
         (uri(&w.data), RootRefusal::OverlapsData),
         ("https://example.com/project".into(), RootRefusal::NotLocal),
         (uri(&w.project.join("missing")), RootRefusal::NotAFolder),
