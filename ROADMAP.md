@@ -1,6 +1,6 @@
 # ClipCraft roadmap
 
-**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.13.1 (2026-12-08). **Last updated:** 2026-12-08.
+**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.13.1 (2026-12-08). **Last updated:** 2026-12-08. 0.14.0 is being built on `release/0.14.0`.
 
 The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the [project board](https://github.com/users/MurilloMaia/projects/3), where each item has a Priority (P0 to P3, or Maintenance). This file is the readable summary of it. What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). The design and usability review that started the work is [docs/archive/ux-review-2026-11.md](docs/archive/ux-review-2026-11.md); the "Slate" interface is in [docs/wireframes/](docs/wireframes/README.md) and [docs/specs/slate.md](docs/specs/slate.md).
 
@@ -13,6 +13,20 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 5. **Needs a decision** means an owner call is open before work starts (labelled `needs-decision`).
 
 ## Open work
+
+### 0.14.0: in progress
+
+Built on the branch `release/0.14.0` (draft PR to `main`); the version bump is the last commit of that PR. Order:
+
+| Wave | Issue | What |
+|---|---|---|
+| 1 | [#343](https://github.com/MurilloMaia/clipcraft/issues/343) | Flaky test: the Maccy database test and the fuzz-corpora test share a temporary folder |
+| 1 | [#346](https://github.com/MurilloMaia/clipcraft/issues/346) | Idle CPU: skip reading the clipboard when the system's change counter is unchanged |
+| 1 | [#336](https://github.com/MurilloMaia/clipcraft/issues/336) | Split the Settings UI into section modules (move only) |
+| 1 | [#335](https://github.com/MurilloMaia/clipcraft/issues/335) | Split the tour catalogue into focused modules (move only) |
+| 2 | [#345](https://github.com/MurilloMaia/clipcraft/issues/345) | Settings: regroup the sections under four headings, remove Advanced (after #336 and #335) |
+| 3 | [#328](https://github.com/MurilloMaia/clipcraft/issues/328) | Automatic backups (needs the owner's defaults) |
+| throughout | [#347](https://github.com/MurilloMaia/clipcraft/issues/347) | CI, next phase: faster builds and tests, after measuring |
 
 ### P2
 
