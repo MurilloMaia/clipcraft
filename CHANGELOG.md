@@ -15,6 +15,8 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-09
+
 ### Added
 - **Three new tours, and the others brought up to date.** Settings → Help has a tour of **AI
   tools** (what a tool gets only after you turn it on, pair it and choose, what no tool ever
@@ -72,7 +74,6 @@ build-provenance attestation for every file.
   by them, searches their names too, lists your country first, and has *Try a text*, which shows
   which rules, yours and the catalogue's, find a text you paste, and where. Nothing typed there is
   saved. It all works from the keyboard.
-
 - **Change any shortcut that works in the window or from any app (#366).** Settings → Shortcuts
   now lists every shortcut that can be changed, with up to three keys each: the tab keys, Settings,
   Help, pause saving, clear history, quit (not on a Mac, where ⌘Q is the system's), the Settings

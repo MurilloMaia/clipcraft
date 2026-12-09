@@ -1,6 +1,6 @@
 # ClipCraft roadmap
 
-**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.14.0 (2026-12-09). **Last updated:** 2026-12-09.
+**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.15.0 (2026-12-09). **Last updated:** 2026-12-09.
 
 The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the [project board](https://github.com/users/MurilloMaia/projects/3), where each item has a Priority (P0 to P3, or Maintenance). This file is the readable summary of it. What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). The design and usability review that started the work is [docs/archive/ux-review-2026-11.md](docs/archive/ux-review-2026-11.md); the "Slate" interface is in [docs/wireframes/](docs/wireframes/README.md) and [docs/specs/slate.md](docs/specs/slate.md).
 
@@ -14,13 +14,11 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 ## Open work
 
-### 0.15.0: planned
+### 0.16.0: planned
 
 | Issue | What |
 |---|---|
-| [#366](https://github.com/MurilloMaia/clipcraft/issues/366) | Shortcuts: a central keymap, collision warnings, and remapping any shortcut (spec approved: `docs/specs/shortcuts.md`) |
-| [#347](https://github.com/MurilloMaia/clipcraft/issues/347) | CI: faster builds and tests, after measuring (Windows linker, nextest, apt cache, sccache) |
-| [#368](https://github.com/MurilloMaia/clipcraft/issues/368) | The 0.14.0 adversarial review's minor findings and residuals (AI tools privacy, notices, automatic backups) |
+| [#347](https://github.com/MurilloMaia/clipcraft/issues/347) | CI: measure rust-lld on Windows once `main` has its cache, then a parallel job for the tour tests (77% of test time), nextest, the Defender exclusion |
 
 ### P2
 
@@ -31,7 +29,6 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 | Issue | What | Effort |
 |---|---|---|
-| [#328](https://github.com/MurilloMaia/clipcraft/issues/328) | Automatic backups from time to time (daily or weekly, keep the last N) | M |
 | [#303](https://github.com/MurilloMaia/clipcraft/issues/303) | Homebrew: a project tap updated by the release workflow | S |
 | [#304](https://github.com/MurilloMaia/clipcraft/issues/304) | winget: publish ClipCraft and update it from the release workflow | S |
 | [#305](https://github.com/MurilloMaia/clipcraft/issues/305) | Linux packages: AUR (`clipcraft-bin`), and evaluate Flathub | M |
@@ -46,12 +43,8 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 | Issue | What | Effort |
 |---|---|---|
-| [#335](https://github.com/MurilloMaia/clipcraft/issues/335) | Split the tour catalogue into focused modules | M |
-| [#336](https://github.com/MurilloMaia/clipcraft/issues/336) | Split the Settings UI into section modules | M |
 | [#337](https://github.com/MurilloMaia/clipcraft/issues/337) | Split the Snippets UI into focused modules | M |
 | [#338](https://github.com/MurilloMaia/clipcraft/issues/338) | Split `Store`'s internals while keeping the `Store` facade | L |
-| [#347](https://github.com/MurilloMaia/clipcraft/issues/347) | CI: no re-testing of a tree already tested (done in 0.13.1); next, faster builds and tests after measuring | |
-| [#343](https://github.com/MurilloMaia/clipcraft/issues/343) | Flaky test: the Maccy database test races the fuzz-corpora test over the temporary folder | |
 | [#78](https://github.com/MurilloMaia/clipcraft/issues/78) | Dependency Dashboard (Renovate's own tracking issue) | |
 
 ### Help wanted
@@ -72,6 +65,7 @@ Releases ([CHANGELOG.md](CHANGELOG.md) has the full notes):
 
 | Version | Date | What |
 |---|---|---|
+| 0.15.0 | 2026-12-09 | Every shortcut can be changed (Settings → Shortcuts, with clash warnings and the right keys on any keyboard layout), a `{selection}` placeholder for snippets, pasted snippets kept in the history and pasting as the snippet again, a gallery of AI apps with setup for each, a bigger text-rule catalogue with tags, search and "Try a text", a solid-clipboard menu-bar mark, and fixes from the 0.14.0 and 0.15.0 reviews |
 | 0.14.0 | 2026-12-09 | AI tools: setup without folders and a guide in Settings, approve several changes at once and trust a tool for a while, delete snippets (always asking), folders kept away from AI tools, sensitive-text rules (CPF, CNPJ, IBAN, phone, your own) in one Text rules list with Don't save, Sensitive and AI only; Settings regrouped under four headings; automatic backups; a notice and a tray clock when a copy becomes temporary; tray folders as a tree; lower idle CPU |
 | 0.13.1 | 2026-12-08 | Everything in 0.13.0 (tagged, never published), plus a new default menu-bar and tray icon (a monochrome ClipCraft mark on macOS, the colour ClipCraft icon on Windows and Linux), and a picker of marks (#344) |
 | 0.13.0 | 2026-12-08 | (Tagged, not published; shipped as 0.13.1.) `clipcraft-cli` in every download: a command line for scripts and an MCP server for AI tools (pairing, a grant for each thing a tool may do, your yes in the app and Undo for changes, secrets never), the website in five languages, one import button that detects the format |
