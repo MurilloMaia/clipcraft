@@ -242,6 +242,10 @@ pub(super) fn home_place() -> Option<engine::Tag> {
                 .then_some(engine::Tag::Brazil),
         };
     }
+    // Tests never read the machine's country: the order would depend on where they run.
+    if cfg!(test) {
+        return by_language();
+    }
     crate::i18n::system_country()
         .and_then(|c| engine::Tag::of_country(&c))
         .or_else(by_language)
@@ -1412,19 +1416,12 @@ mod tests {
             1,
             "on an added row it does nothing"
         );
-        // Several results: the arrows move, Enter adds the selected one.
-        frame(
-            &ctx,
-            &mut cat,
-            &mut st,
-            vec![egui::Event::Key {
-                key: egui::Key::A,
-                physical_key: Some(egui::Key::A),
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::COMMAND,
-            }],
-        );
+        // Several results: the arrows move, Enter adds the selected one. The words are erased
+        // with Backspace, which every system reads the same way (select-all is a different
+        // modifier on each).
+        for _ in 0.."cpf".len() {
+            frame(&ctx, &mut cat, &mut st, key(egui::Key::Backspace));
+        }
         frame(
             &ctx,
             &mut cat,

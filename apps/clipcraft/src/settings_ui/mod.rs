@@ -21,6 +21,7 @@ mod controls;
 mod exclude;
 mod general;
 mod history;
+pub(crate) mod keymap_page;
 mod language;
 mod lowering;
 mod menu;
@@ -310,11 +311,17 @@ impl ShelfApp {
                         .font(th::font_at(ui.ctx(), Step::Title, Weight::SemiBold))
                         .color(pal.text_primary),
                 );
-                th::paint_hint(
-                    ui.ctx(),
-                    title.rect.expand2(vec2(40.0, 0.0)),
-                    &format!("{} {}", th::sc("⌥⌘", "↑"), th::sc("⌥⌘", "↓")),
-                );
+                let keys: Vec<String> = ["settings.section_prev", "settings.section_next"]
+                    .iter()
+                    .filter_map(|id| crate::keymap::shown(id))
+                    .collect();
+                if !keys.is_empty() {
+                    th::paint_hint(
+                        ui.ctx(),
+                        title.rect.expand2(vec2(40.0, 0.0)),
+                        &keys.join(" "),
+                    );
+                }
                 ui.add_space(4.0);
                 if self.settings.section == Section::Help {
                     self.help_practice_banner(ui);

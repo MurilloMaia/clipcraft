@@ -710,6 +710,21 @@ impl ShelfApp {
                 None => t("Text"),
             },
         };
+        // Pasted from a snippet (#373): while it exists the item says so, with its name; once
+        // it is gone the item is plain text and says that instead.
+        let snip = crate::views::snippet_title(c, &self.secrets.names)
+            .filter(|_| c.text().is_some())
+            .map(str::to_string);
+        let snippet_gone = c.snippet.is_some()
+            && snip.is_none()
+            && c.sensitive.is_none()
+            && c.text().is_some()
+            && !self
+                .secrets
+                .names
+                .contains_key(&c.snippet.map_or(0, clipcraft_model::SnippetRef::id));
+        let title = if snip.is_some() { t("Snippet") } else { title };
+        let snippet_tile = Tile::Icon(Icon::Snippet, TileKind::Neutral);
         let badge = if c.expires_at.is_some() {
             Some((crate::i18n::tc("item", "Temporary"), BadgeKind::Temporary))
         } else if c.sensitive.is_some() {
@@ -719,7 +734,30 @@ impl ShelfApp {
         } else {
             None
         };
-        header(ui, &tile, title, badge);
+        header(
+            ui,
+            if snip.is_some() { &snippet_tile } else { &tile },
+            title,
+            badge,
+        );
+        if let Some(name) = &snip {
+            let line = if name.trim().is_empty() {
+                t("Using it pastes the snippet as it is now.").to_string()
+            } else {
+                crate::i18n::tf(
+                    "From the snippet “{}”. Using it pastes the snippet as it is now.",
+                    &[&name.trim()],
+                )
+            };
+            note(ui, &line);
+        } else if snippet_gone {
+            note(
+                ui,
+                t(
+                    "The snippet no longer exists. Using it pastes the text it had when it was pasted.",
+                ),
+            );
+        }
 
         if let Some(exp) = c.expires_at {
             ui.vertical(|ui| {

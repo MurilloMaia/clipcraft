@@ -97,6 +97,11 @@ pub(crate) fn export(store: &Mutex<Store>, p: &ExportParams) -> Result<Reply, Er
             if sn.image.is_some() {
                 return false;
             }
+            // A snippet hidden by its title or description does not exist for a tool: it is
+            // not counted either (no oracle, D7).
+            if gate.snippet(sn) == Verdict::Hidden {
+                return false;
+            }
             let ok = exportable(&s, &gate, sn);
             if !ok {
                 withheld += 1;
@@ -211,8 +216,11 @@ fn report(s: &Store, p: &CleanupParams, now: u64) -> CleanupReport {
                 .iter()
                 .filter(|f| f.enabled && !f.loose && super::shared(s, f))
             {
-                // A sub-folder kept away does not count: for the tool it is not there.
-                if f.snippets.is_empty()
+                // A sub-folder kept away does not count: for the tool it is not there. Nor does
+                // a snippet hidden by its title or description (D7).
+                if f.snippets
+                    .iter()
+                    .all(|sn| gate.snippet(sn) == Verdict::Hidden)
                     && !clipcraft_snippets::folder_tree::children(&s.folders, f.id)
                         .iter()
                         .any(|c| super::shared(s, c))

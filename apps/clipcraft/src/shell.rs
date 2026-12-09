@@ -235,7 +235,7 @@ impl Tab {
         }
     }
 
-    /// Its key with ⌥⌘ (⌥⌘1 … ⌥⌘4).
+    /// Its number: its key is `window.tab_<number>` (⌥⌘1 … ⌥⌘4 by default).
     fn number(self) -> &'static str {
         match self {
             Tab::History => "1",
@@ -288,7 +288,7 @@ pub fn nav_entries(m: &NavModel) -> Vec<NavEntry> {
         let mut e = NavEntry::new(NavTarget::Tab(tab), tab.icon(), tab.label());
         e.current = on && !has_children;
         e.open = on && has_children;
-        e.hint = Some(th::sc("⌥⌘", tab.number()));
+        e.hint = crate::keymap::shown(&format!("window.tab_{}", tab.number()));
         e = match tab {
             Tab::History => {
                 e.count = Some(total);
@@ -763,7 +763,7 @@ pub fn sidebar_contents(
             }
         };
         let resp = crate::tour_ui::TourAnchor::tour_anchor(
-            th::Hint::hint(resp, "⌥⌘", "P"),
+            th::Hint::hint_label(resp, crate::keymap::shown("window.pause")),
             crate::tour_ui::Anchor::SavingSwitch,
         );
         if resp.clicked() {
@@ -909,10 +909,9 @@ pub fn help_button(ui: &mut Ui, rect: Rect, dot: bool) -> Response {
         t("Help and tours").to_string()
     };
     th::accessible(ui, &resp, rect, r, egui::Role::Button, &name, None);
-    let tip = if th::os() == th::Os::Mac {
-        t("Help and tours (⌘?)")
-    } else {
-        t("Help and tours (F1)")
+    let tip = match crate::keymap::shown("window.help") {
+        Some(keys) => crate::i18n::tf("Help and tours ({})", &[&keys]),
+        None => t("Help and tours").to_string(),
     };
     crate::tour_ui::TourAnchor::tour_anchor(
         resp.on_hover_text(tip)

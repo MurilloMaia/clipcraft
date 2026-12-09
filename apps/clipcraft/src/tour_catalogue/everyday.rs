@@ -105,12 +105,25 @@ static POPUP_STEPS: [Step; 4] = [
         anchor: &[Anchor::PopupTabs],
         place: Side::Right,
         copy: |_| {
-            StepCopy::new(
-                t("Snippets are one key away"),
-                t("Press ⇥ to switch between History and Snippets."),
-            )
-            .try_it(t("Try it: press"), &["⇥".to_string()])
-            .success(t("These are your Snippets. Press ⇥ to go back."))
+            // The key that switches is the keymap's (Q7 of docs/specs/shortcuts.md): Tab until
+            // the person changes it, and nothing to name when they took it away.
+            match crate::keymap::shown("popup.switch") {
+                Some(keys) => StepCopy::new(
+                    t("Snippets are one key away"),
+                    &tf("Press {} to switch between History and Snippets.", &[&keys]),
+                )
+                .try_it(t("Try it: press"), &caps_for("popup.switch"))
+                .success(&tf(
+                    "These are your Snippets. Press {} to go back.",
+                    &[&keys],
+                )),
+                None => StepCopy::new(
+                    t("Snippets are one key away"),
+                    t("Click the tabs to switch between History and Snippets."),
+                )
+                .try_it(t("Try it: click Snippets."), &[])
+                .success(t("These are your Snippets.")),
+            }
         },
         setup: |app, ctx| app.popup_step_base(ctx),
         show_me: Some(|app, _| {

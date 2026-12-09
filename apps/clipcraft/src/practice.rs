@@ -339,6 +339,9 @@ impl Sandbox {
             None => p.new_id(),
         };
         c.id = pid;
+        // A pasted snippet's link (#373) names a real snippet, which the practice store does not
+        // have: there the item would say its snippet no longer exists.
+        c.snippet = None;
         if let Some(img) = img {
             p.images.insert(pid, img);
         }
@@ -2140,7 +2143,8 @@ pub(crate) mod tests {
         // Copied files (#221): the file list, and the paths as text when it fails or none is there.
         ("app.rs", "set_clipboard_files", 3),
         // Several snippets pasted together: pretends in practice mode, like `pick`.
-        ("app.rs", "use_snippets_joined_as", 1),
+        ("app.rs", "use_snippets_joined_as", 0),
+        ("app.rs", "use_snippets_joined_filled", 1),
         // Paste one by one (#257): ending a queue clears the clipboard if it still holds the
         // queue's item.
         ("queue.rs", "clear_queue_clipboard", 1),
@@ -2299,8 +2303,24 @@ pub(crate) mod tests {
             1,
             "reached only through `pick` and the paste queue, which pretends in practice mode",
         ),
-        ("app.rs", "use_snippet_id", 1, "reached only through `pick`"),
-        ("app.rs", "use_snippet", 1, "reached only through `pick`"),
+        (
+            "app.rs",
+            "use_snippet_id_keeping",
+            1,
+            "reached only through `pick`",
+        ),
+        (
+            "app.rs",
+            "use_snippet_filled",
+            1,
+            "reached only through `pick` (by way of `use_snippet`)",
+        ),
+        (
+            "selection.rs",
+            "restore",
+            2,
+            "puts the clipboard back after the copy-key fallback of `{selection}` (#375); that fallback starts only from `start_selection`, which does nothing while practising",
+        ),
         (
             "about_ui.rs",
             "about",
@@ -2694,7 +2714,13 @@ pub(crate) mod tests {
         let fns = functions();
         let mut bad = scan(&fns, GUARDED, ALLOWED);
         // The ones "reached only through `pick`" are called from nowhere else.
-        let only_pick = ["use_clip_as", "use_secret", "use_snippet_id", "use_snippet"];
+        let only_pick = [
+            "use_clip_as",
+            "use_secret",
+            "use_snippet_id",
+            "use_snippet_id_keeping",
+            "use_snippet",
+        ];
         for (file, name, body) in &fns {
             // (The sheet that asks for a snippet's fields is opened by a pick and finishes it.)
             let inside = file == "app.rs"

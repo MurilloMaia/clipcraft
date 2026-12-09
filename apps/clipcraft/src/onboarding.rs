@@ -469,6 +469,13 @@ impl ShelfApp {
             if let Some(e) = &self.hotkeys.error {
                 w::status(ui, StatusKind::Danger, e);
             }
+            if crate::keymap::takes_terminal_paste(&hotkey) {
+                w::status(
+                    ui,
+                    StatusKind::Info,
+                    t("Ctrl+Shift+V also pastes in most Linux terminals. If that bothers you, give Open history other keys."),
+                );
+            }
         });
     }
 

@@ -730,4 +730,44 @@ mod tests {
         assert!(ReleaseWatch::for_shortcut("F5", true).is_none());
         assert!(ReleaseWatch::for_shortcut("CmdOrCtrl+V", true).is_none());
     }
+    /// The keymap crate holds the same rule for what may be a global shortcut as `check_shortcut`
+    /// (it moved there for the page to use); the two must answer alike for every chord, so a key
+    /// the recorder refuses is a key the page refuses.
+    #[test]
+    fn the_keymap_and_check_shortcut_refuse_the_same_chords() {
+        use clipcraft_keymap::{Chord, Key, Mods, Os, Why, global_refusal};
+        let mut checked = 0;
+        for key in Key::all() {
+            for bits in 0..16u8 {
+                let chord = Chord::new(
+                    Mods {
+                        ctrl: bits & 1 != 0,
+                        alt: bits & 2 != 0,
+                        shift: bits & 4 != 0,
+                        meta: bits & 8 != 0,
+                    },
+                    key,
+                );
+                // Keys the shortcut library has no name for are not shortcuts at all.
+                let Ok(_) = HotKey::from_str(&chord.stored()) else {
+                    continue;
+                };
+                checked += 1;
+                let app = match check_shortcut(&chord.stored()) {
+                    Ok(_) => None,
+                    Err(Refused::NeedsModifier) => Some(Why::NeedsModifier),
+                    Err(Refused::Reserved) => Some(Why::SystemKey),
+                    Err(Refused::Unreadable(e)) => panic!("{chord:?}: {e}"),
+                };
+                assert_eq!(
+                    app,
+                    global_refusal(&chord),
+                    "{} on {:?}",
+                    chord.stored(),
+                    Os::current()
+                );
+            }
+        }
+        assert!(checked > 1000);
+    }
 }

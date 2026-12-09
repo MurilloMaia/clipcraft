@@ -903,7 +903,9 @@ mod tests {
         assert!(
             crate::keys::lines(crate::keys::KeyScreen::Window, true, false)
                 .iter()
-                .any(|(k, what)| *k == crate::keys::help_keys_label() && *what == "Help and tours")
+                .any(|(k, what)| Some(k.as_str())
+                    == crate::keymap::shown("window.help").as_deref()
+                    && *what == "Help and tours")
         );
     }
 

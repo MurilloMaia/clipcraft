@@ -41,6 +41,9 @@ pub(crate) struct HistoryState {
     pub(crate) focus_search: bool,
     /// Row that was just copied, and when (for the copy flash).
     pub(crate) flash: Option<(u64, f64)>,
+    /// The next `pick` is "Paste and delete" (#326): an item that acts as its snippet (#373)
+    /// pastes it without keeping a new item for it, or the item would come straight back.
+    pub(crate) then_delete: bool,
     /// "Copy text" on a picture, while it is being read (#227).
     pub(crate) ocr: crate::ocr::OnDemand,
     /// What "Check files" found for a Files item (#221), by item and in the order of its paths.
@@ -69,6 +72,7 @@ impl Default for HistoryState {
             edit: None,
             focus_search: true,
             flash: None,
+            then_delete: false,
             ocr: crate::ocr::OnDemand::default(),
             files_checked: std::collections::HashMap::new(),
             hits: std::cell::RefCell::default(),
@@ -468,7 +472,13 @@ impl ShelfApp {
     }
 
     /// Choosing an item while holding a modifier key (Settings → Shortcuts). Returns true if handled.
-    fn modified_use(&mut self, ctx: &egui::Context, id: u64, alt: bool, shift: bool) -> bool {
+    pub(crate) fn modified_use(
+        &mut self,
+        ctx: &egui::Context,
+        id: u64,
+        alt: bool,
+        shift: bool,
+    ) -> bool {
         let (alt_on, shift_on) = {
             let s = self.store.lock_or_recover();
             (s.settings.alt_deletes, s.settings.shift_paste_deletes)
@@ -480,6 +490,7 @@ impl ShelfApp {
         }
         if shift && shift_on {
             // Through `pick`, like every other use (it only pretends in practice mode).
+            self.history.then_delete = true;
             self.pick(ctx, crate::app::Pick::Clip(id), How::Paste);
             self.delete_clip(ctx, id);
             self.history.selected = None;
@@ -852,6 +863,7 @@ impl ShelfApp {
         let (clips, settings, paused, version, index) = {
             let s = self.store.lock_or_recover();
             self.secrets.names = s.secrets.iter().map(|x| (x.id, x.name.clone())).collect();
+            self.secrets.names.extend(s.linked_snippet_titles());
             let sort = s.settings.sort_by;
             let kept = self
                 .history
@@ -1345,11 +1357,20 @@ impl ShelfApp {
             Tile::Icon(i, k) => (i, k),
             _ => (Icon::Palette, TileKind::Neutral),
         };
+        // Pasted from a snippet that still exists (#373): its icon and the word, then its name
+        // as the title; never colour alone.
+        let from_snippet = crate::views::snippet_title(c, &self.secrets.names).is_some();
+        let (icon, tile_kind) = if from_snippet && c.text().is_some() {
+            (Icon::Snippet, TileKind::Neutral)
+        } else {
+            (icon, tile_kind)
+        };
         let time = match c.expires_at {
             Some(exp) => crate::views::time_left(exp.saturating_sub(now_secs())),
             None => crate::views::short_ago(c.created),
         };
         let badge = match (c.lang, c.sensitive) {
+            _ if from_snippet => Some(crate::i18n::t("Snippet")),
             (Some(lang), None) => Some(lang.tag()),
             // Kept formatting (#220); a code language's tag has the place before it.
             (None, None) if c.is_formatted() => Some(crate::i18n::t("Formatted")),
@@ -1364,6 +1385,11 @@ impl ShelfApp {
         };
         let spoken = if sample {
             crate::i18n::tf("{}, sample", &[&spoken])
+        } else {
+            spoken
+        };
+        let spoken = if from_snippet {
+            crate::i18n::tf("{}, snippet", &[&spoken])
         } else {
             spoken
         };

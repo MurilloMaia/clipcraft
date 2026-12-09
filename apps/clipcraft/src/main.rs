@@ -65,6 +65,7 @@ mod i18n;
 mod icon_render;
 mod icons;
 mod importer;
+mod keymap;
 mod keys;
 #[cfg(target_os = "linux")]
 mod linux_clip;
@@ -85,11 +86,14 @@ mod save;
 mod screenshot;
 mod secrets;
 mod secrets_ui;
+mod selection;
 mod settings_ui;
 mod shell;
 mod shortcuts;
 mod smart_ui;
 mod snippet_files;
+#[cfg(test)]
+mod snippet_history_tests;
 mod snippets_ui;
 mod sources;
 mod splash;

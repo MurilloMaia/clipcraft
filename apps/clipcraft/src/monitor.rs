@@ -126,7 +126,13 @@ impl Watcher {
         }
 
         // Which app is in front, to skip excluded apps and to offer recent ones in Settings.
-        let front = crate::platform::frontmost_app().filter(|a| !crate::platform::is_self(a));
+        let target =
+            crate::platform::frontmost_target().filter(|t| !crate::platform::is_self(&t.app));
+        let front = target.as_ref().map(|t| t.app.clone());
+        // Where `{selection}` is read from when ClipCraft's window comes forward (#375).
+        if let Some(t) = target {
+            crate::platform::remember_front(t);
+        }
         if let Some(a) = &front {
             self.store.lock_or_recover().note_recent_app(a);
         }
@@ -202,6 +208,9 @@ impl Watcher {
                     if files_hash(&list) != last_seen {
                         let marks = crate::platform::clipboard_marks();
                         let mut s = self.store.lock_or_recover();
+                        if claimed_meanwhile(&s, files_hash(&list)) {
+                            return complete.then_some(s.last_seen);
+                        }
                         if note_files_copy(&mut s, &list, &marks, front, before, paused, first) {
                             ctx.request_repaint();
                         }
@@ -226,8 +235,7 @@ impl Watcher {
                         None
                     };
                     let mut s = self.store.lock_or_recover();
-                    if note_text_copy_rich(&mut s, text, rich, &marks, front, before, paused, first)
-                    {
+                    if record_text(&mut s, text, rich, &marks, front, before, paused, first) {
                         ctx.request_repaint();
                     }
                     return complete.then_some(s.last_seen);
@@ -242,6 +250,9 @@ impl Watcher {
             if h != last_seen {
                 let marks = crate::platform::clipboard_marks();
                 let mut s = self.store.lock_or_recover();
+                if claimed_meanwhile(&s, h) {
+                    return complete.then_some(s.last_seen);
+                }
                 if note_image_copy(&mut s, img, h, &marks, front, before, paused) {
                     ctx.request_repaint();
                 }
@@ -301,6 +312,42 @@ impl Gate {
     ) {
         self.done = generation.filter(|_| complete).map(|g| (g, inputs, now));
     }
+}
+
+/// Whether ClipCraft itself put this copy on the clipboard after the pass took its `last_seen`
+/// (#374). The pass reads `last_seen` once at its start, with the store unlocked afterwards. A
+/// snippet, an item or a secret the window pastes in the middle of the pass marks its own hash
+/// as seen before it lands, so the pass, comparing with the value it took earlier, would take
+/// ClipCraft's own copy for a new one and save it (a pasted snippet then turned up in the
+/// history as plain text). With the store locked, the current mark decides.
+///
+/// The copies ClipCraft makes to read a selection (#375: the temporary copy of the copy-key
+/// fallback, and the clipboard it puts back) are its own too: `selection_claim` knows them.
+fn claimed_meanwhile(s: &Store, h: u64) -> bool {
+    s.last_seen == h || s.selection_claim.covers(h, std::time::Instant::now())
+}
+
+/// The watcher's text path once the store is locked: ClipCraft's own copy that landed during
+/// the pass is left alone ([`claimed_meanwhile`]); anything else goes to
+/// [`note_text_copy_rich`].
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the watcher's one call: the copy, what came with it and what is known about the moment"
+)]
+pub(crate) fn record_text(
+    s: &mut Store,
+    text: String,
+    rich: Option<clipcraft_model::Rich>,
+    marks: &crate::platform::Marks,
+    front: Option<&AppRef>,
+    before: Option<&AppRef>,
+    paused: bool,
+    first: bool,
+) -> bool {
+    if claimed_meanwhile(s, hash_text(&text)) {
+        return false;
+    }
+    note_text_copy_rich(s, text, rich, marks, front, before, paused, first)
 }
 
 /// New text on the clipboard, with the store locked: remember it as seen, note what happened
@@ -566,18 +613,37 @@ fn press_left(n: usize) {
     }
 }
 
-/// macOS: post Cmd+V straight to the system. Uses the fixed key position of V, so it never
-/// asks for the keyboard layout (that lookup may only run on the main thread and crashed the app).
+/// Press the system "copy" shortcut in the app in front (⌘C, Ctrl+C), for the fallback that reads
+/// a selection (#375). Sent the way the paste key is.
+pub fn press_copy() {
+    press_command_key(Letter::C);
+}
+
+/// The two letters the app presses together with ⌘ or Ctrl.
+#[derive(Clone, Copy)]
+enum Letter {
+    C,
+    V,
+}
+
+/// macOS: post ⌘+letter straight to the system. Uses the fixed key position of the letter, so it
+/// never asks for the keyboard layout (that lookup may only run on the main thread and crashed
+/// the app).
 #[cfg(target_os = "macos")]
-fn press_paste() {
+fn press_command_key(letter: Letter) {
     use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation};
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
+    const KEY_C: u16 = 8; // kVK_ANSI_C
     const KEY_V: u16 = 9; // kVK_ANSI_V
+    let key = match letter {
+        Letter::C => KEY_C,
+        Letter::V => KEY_V,
+    };
     let Ok(src) = CGEventSource::new(CGEventSourceStateID::CombinedSessionState) else {
         return;
     };
     for down in [true, false] {
-        if let Ok(ev) = CGEvent::new_keyboard_event(src.clone(), KEY_V, down) {
+        if let Ok(ev) = CGEvent::new_keyboard_event(src.clone(), key, down) {
             ev.set_flags(CGEventFlags::CGEventFlagCommand);
             ev.post(CGEventTapLocation::HID);
         }
@@ -586,14 +652,24 @@ fn press_paste() {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn press_paste() {
+fn press_command_key(letter: Letter) {
     use enigo::{Direction, Key, Keyboard, Settings};
     let Ok(mut enigo) = enigo::Enigo::new(&Settings::default()) else {
         return;
     };
     let _ = enigo.key(Key::Control, Direction::Press);
-    let _ = enigo.key(Key::Unicode('v'), Direction::Click);
+    let _ = enigo.key(
+        Key::Unicode(match letter {
+            Letter::C => 'c',
+            Letter::V => 'v',
+        }),
+        Direction::Click,
+    );
     let _ = enigo.key(Key::Control, Direction::Release);
+}
+
+fn press_paste() {
+    press_command_key(Letter::V);
 }
 
 #[cfg(test)]
@@ -939,6 +1015,44 @@ mod rich_copy_tests {
 
     fn rich() -> Option<Rich> {
         Rich::new(Some("<b>styled</b> words".into()), None)
+    }
+
+    /// #374: a snippet the window pastes while a watcher pass is under way is marked as seen
+    /// before it lands; the pass, which took `last_seen` before that, must not save it as a new
+    /// copy. A copy from another app in the same moment is still saved.
+    #[test]
+    fn our_own_paste_during_a_pass_is_not_saved() {
+        let mut s = Store::empty(None);
+        let none = crate::platform::Marks::default();
+        // The pass starts: it takes `last_seen` (nothing yet) and lets the store go.
+        let seen_at_start = s.last_seen;
+        // The window pastes a filled-in snippet in the meantime (`set_clipboard_text_rich`).
+        s.last_seen = hash_text("Hi Zoë");
+        // The pass reads the clipboard: new to it, so it goes on with the store locked.
+        assert_ne!(hash_text("Hi Zoë"), seen_at_start);
+        assert!(!record_text(
+            &mut s,
+            "Hi Zoë".into(),
+            None,
+            &none,
+            None,
+            None,
+            false,
+            false
+        ));
+        assert!(s.clips.is_empty(), "ClipCraft's own paste is not a copy");
+        // A real copy from another app is saved as before.
+        assert!(record_text(
+            &mut s,
+            "copied elsewhere".into(),
+            None,
+            &none,
+            None,
+            None,
+            false,
+            false
+        ));
+        assert_eq!(s.clips[0].text(), Some("copied elsewhere"));
     }
 
     /// The watcher's path (#220): a copy with formatting is kept beside its text; one its app

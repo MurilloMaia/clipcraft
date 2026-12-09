@@ -36,7 +36,14 @@ static PRIVACY_STEPS: [Step; 5] = [
                 t("Pause saving"),
                 t("Turn this off and ClipCraft stops saving copies until you turn it on again."),
             )
-            .try_it(t("Try it: click Saving copies, or press"), &caps("⌥⌘", "P"))
+            .try_it(
+                try_text(
+                    "window.pause",
+                    t("Try it: click Saving copies, or press"),
+                    t("Try it: click Saving copies."),
+                ),
+                &caps_for("window.pause"),
+            )
             .success(if c.shown {
                 t("That's the switch. Nothing was changed.")
             } else if c.paused {

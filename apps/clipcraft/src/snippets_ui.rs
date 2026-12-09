@@ -1779,15 +1779,19 @@ impl ShelfApp {
     }
 
     /// Delete in the notice about a tool folder (#360): what tools put there is taken back as the
-    /// AI Undo takes it back, never anything of the person's. True when the folder is gone.
+    /// AI Undo takes it back, never anything of the person's, and Undo is offered (#368). True
+    /// when the folder is gone.
     pub(crate) fn take_back_tool_folder(&mut self, ctx: &egui::Context, id: u64) -> bool {
-        let gone = self.store.lock_or_recover().take_back_tool_folder(id);
-        if gone {
-            if self.snippets.sel_folder == Some(id) {
-                let s = self.store.lock_or_recover();
-                self.snippets.sel_folder = s.default_folder_id();
-                self.snippets.sel_snippet = None;
-            }
+        let (gone, change) = self.store.lock_or_recover().take_back_tool_folder(id);
+        if gone && self.snippets.sel_folder == Some(id) {
+            let s = self.store.lock_or_recover();
+            self.snippets.sel_folder = s.default_folder_id();
+            self.snippets.sel_snippet = None;
+        }
+        // What was taken can be brought back, as after an AI tool's own deletion (#368).
+        if let Some(change) = change {
+            self.offer_undo(ctx, crate::undo::Deleted::Ai(change));
+        } else if gone {
             self.toasts
                 .success(ctx, t("Removed what the AI tool added"));
         }
@@ -1973,7 +1977,11 @@ impl ShelfApp {
                         })
                         .inner;
                     if changed {
-                        self.edit_folder(f.id, |x| x.share_with_ai = !keep);
+                        self.edit_folder(f.id, |x| {
+                            x.share_with_ai = !keep;
+                            // The person's own choice now (#368).
+                            x.kept_by_deletion = false;
+                        });
                     }
                     help_line(
                         ui,
@@ -2433,6 +2441,7 @@ impl ShelfApp {
                                 ("{date}", t("Today's date when the snippet is pasted, like 2026-11-25")),
                                 ("{time}", t("The time when the snippet is pasted, like 14:05")),
                                 ("{clipboard}", t("What is on the clipboard when the snippet is pasted")),
+                                ("{selection}", t("The text selected in the app you were in, read when the snippet is pasted. Empty when nothing is selected.")),
                                 ("{date:long}", t("The date written out, like 25 November 2026. Also {date:short} and {date:iso}. Move it with an offset: {date+7d} is a week from now, {time+2h} is two hours from now.")),
                                 ("{ask:Name}", t("Asks for a value before pasting. Replace Name with the label you want; a label used twice is asked once.")),
                                 ("{cursor}", t("After pasting, the cursor goes back to this point. Needs permission to paste for you; a few apps ignore it.")),
@@ -3245,6 +3254,93 @@ mod tests {
         }
     }
 
+    /// #374: pasting a snippet with a field, through the whole window with the snippet open in
+    /// the editor, asks for the field, pastes the filled text, and leaves the snippet as it was:
+    /// it still has its field, and asks again next time.
+    #[test]
+    fn pasting_a_snippet_with_a_field_keeps_the_field() {
+        use egui::Modifiers as M;
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, ids) = four(&ctx);
+        app.store
+            .lock_or_recover()
+            .snippet_mut(ids[0])
+            .unwrap()
+            .content = "Hi {ask:Name}".into();
+        let mut f = eframe::Frame::_new_kittest();
+        let mut t = 1.0;
+        let mut whole = |app: &mut ShelfApp, events: Vec<egui::Event>| {
+            let mut input = crate::theme::a11y_check::input(events);
+            t += 0.1;
+            input.time = Some(t);
+            let mut out = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut f));
+            out.textures_delta.clear();
+            out.platform_output
+                .accesskit_update
+                .take()
+                .map(|u| u.nodes)
+                .unwrap_or_default()
+        };
+        for round in 0..2 {
+            let mut nodes = Vec::new();
+            for _ in 0..3 {
+                nodes = whole(&mut app, vec![]);
+            }
+            // Into the snippet's text, as a person reading it before pasting would.
+            let text = named(&nodes, "Text");
+            whole(&mut app, vec![click(text)]);
+            whole(&mut app, vec![]);
+            // Paste it: the window's paste key for the selected snippet.
+            whole(&mut app, vec![key_with(egui::Key::Enter, M::COMMAND)]);
+            for _ in 0..3 {
+                whole(&mut app, vec![]);
+            }
+            if !app.ask_open() {
+                // ⌘Enter is not the paste key here: use the row.
+                let nodes = whole(&mut app, vec![]);
+                let at = row_center(&nodes, "A");
+                let button = |pressed| egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: M::NONE,
+                };
+                whole(
+                    &mut app,
+                    vec![egui::Event::PointerMoved(at), button(true), button(false)],
+                );
+                whole(&mut app, vec![button(true), button(false)]);
+                for _ in 0..3 {
+                    whole(&mut app, vec![]);
+                }
+            }
+            assert!(app.ask_open(), "round {round}: the field is asked for");
+            whole(&mut app, vec![egui::Event::Text("Zoë".into())]);
+            whole(&mut app, vec![key_with(egui::Key::Enter, M::NONE)]);
+            for _ in 0..3 {
+                whole(&mut app, vec![]);
+            }
+            assert!(!app.ask_open(), "round {round}");
+            assert_eq!(
+                app.clipboard.last_text.as_deref(),
+                Some("Hi Zoë"),
+                "round {round}"
+            );
+            let content = app
+                .store
+                .lock_or_recover()
+                .snippet(ids[0])
+                .unwrap()
+                .1
+                .content
+                .clone();
+            assert_eq!(
+                content, "Hi {ask:Name}",
+                "round {round}: the snippet keeps its field"
+            );
+        }
+    }
+
     /// Shift-click picks a range, ⌘-click (Ctrl-click) adds one, and clicking it again takes it
     /// out; picking it again puts it at the end. A plain click is only that row.
     #[test]
@@ -3324,23 +3420,20 @@ mod tests {
         assert_eq!(app.snippets.picks.ids(), [ids[1]], "toggled off again");
     }
 
-    /// The toggle key doesn't toggle while the search box has the focus on a Mac, where ⇧Space
-    /// would type a space there; Space itself never does anything to the picks.
+    /// The toggle key doesn't toggle while the search box has the focus, on every system (⇧Space
+    /// types a space there; it was Ctrl+Space outside the Mac before Q3 of docs/specs/shortcuts.md);
+    /// Space itself never does anything to the picks.
     #[test]
     fn the_toggle_key_leaves_the_search_box_alone() {
         use egui::Modifiers as M;
         let ctx = crate::theme::a11y_check::context();
-        let (mut app, ids) = four(&ctx);
+        let (mut app, _) = four(&ctx);
         frame_mods(&ctx, &mut app, 1.0, M::NONE, vec![]);
         ctx.memory_mut(|m| m.request_focus(super::snippet_search_id()));
         frame_mods(&ctx, &mut app, 1.1, M::NONE, vec![]);
         let (mods, key) = crate::keys::toggle_keys();
         frame_mods(&ctx, &mut app, 1.2, M::NONE, vec![key_with(key, mods)]);
-        if cfg!(target_os = "macos") {
-            assert!(app.snippets.picks.ids().is_empty());
-        } else {
-            assert_eq!(app.snippets.picks.ids(), [ids[0]]);
-        }
+        assert!(app.snippets.picks.ids().is_empty());
         frame_mods(
             &ctx,
             &mut app,
@@ -3352,7 +3445,8 @@ mod tests {
     }
 
     /// Enter pastes the picks joined in pick order with Settings' separator; ⌘Enter only copies;
-    /// each snippet fills its own placeholders; nothing joined becomes a History item.
+    /// each snippet fills its own placeholders; the joined text is not a History item, each
+    /// snippet is one (#373).
     #[test]
     fn enter_pastes_the_picks_joined_in_pick_order() {
         use clipcraft_selection::JoinSeparator as J;
@@ -3386,8 +3480,14 @@ mod tests {
         let s = app.store.lock_or_recover();
         assert_eq!(
             s.clips.len(),
-            clips,
-            "the joined text is not a History item"
+            clips + 3,
+            "the joined text is not a History item: each snippet is one, once however often it is pasted"
+        );
+        assert!(
+            s.clips
+                .iter()
+                .all(|c| c.text() != Some("charlie\nalpha\ndelta")),
+            "no joined item"
         );
         drop(s);
         // Enter pastes (here: copies, as in a check picture); each use counts for each snippet

@@ -27,12 +27,14 @@ pub type Stream = std::os::unix::net::UnixStream;
 const WAIT_SECS: u64 = 10;
 
 /// How long a call waits when the person may be asked first (`snippet_update` on a snippet the
-/// tool did not make): the app waits 30 s for the answer.
-pub const ASKING_WAIT_SECS: u64 = 45;
+/// tool did not make): the app waits up to 60 s for the question to be shown (behind other
+/// tools' questions), then 30 s for the answer (#368): 90 s at most, and a margin.
+pub const ASKING_WAIT_SECS: u64 = 100;
 
 /// How long a call waits when the person chooses a file in a window ClipCraft shows (#358): the
-/// app waits 150 s for the window, then up to 30 s for the question that follows an import.
-pub const FILE_WINDOW_WAIT_SECS: u64 = 200;
+/// app waits 150 s for the window, then up to 90 s for the question that follows an import (as
+/// [`ASKING_WAIT_SECS`]), and a margin.
+pub const FILE_WINDOW_WAIT_SECS: u64 = 260;
 
 #[cfg(unix)]
 pub fn connect(data_dir: &Path) -> Result<Stream, ConnectError> {

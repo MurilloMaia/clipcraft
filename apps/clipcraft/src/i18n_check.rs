@@ -625,6 +625,56 @@ fn every_entry_is_used() {
     }
 }
 
+/// The texts the keymap crate holds as data (an action's name, a group's title, a warning about
+/// a key) are looked up by the app, so the scan above cannot see them used: each needs an entry
+/// in every language (docs/specs/shortcuts.md §8, test 4).
+#[test]
+fn every_keymap_text_has_an_entry_in_every_language() {
+    use clipcraft_keymap::{ACTIONS, Chord, Desktop, Os, Scope, advice};
+    let mut texts: Vec<&str> = ACTIONS.iter().map(|a| a.name).collect();
+    texts.extend(Scope::ALL.iter().map(|s| s.title()));
+    // Every warning any key can get, on any system.
+    for os in Os::ALL {
+        for desktop in [Desktop::Other, Desktop::Gnome, Desktop::Kde] {
+            for key in clipcraft_keymap::Key::all() {
+                for bits in 0..16u8 {
+                    let chord = Chord::new(
+                        clipcraft_keymap::Mods {
+                            ctrl: bits & 1 != 0,
+                            alt: bits & 2 != 0,
+                            shift: bits & 4 != 0,
+                            meta: bits & 8 != 0,
+                        },
+                        key,
+                    );
+                    for scopes in [
+                        &[Scope::Global][..],
+                        &[Scope::Window][..],
+                        &[Scope::Popup][..],
+                    ] {
+                        texts.extend(advice(os, desktop, &chord, scopes).iter().map(|n| n.text));
+                    }
+                }
+            }
+        }
+    }
+    texts.sort_unstable();
+    texts.dedup();
+    for lang in Language::TRANSLATED {
+        let have: std::collections::HashSet<String> =
+            translated(*lang).into_iter().map(|(en, _)| en).collect();
+        let missing: Vec<&&str> = texts
+            .iter()
+            .filter(|t| !have.contains(**t) && !KEEP.contains(*t))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "{}: no translation for {missing:?}",
+            lang.tag().unwrap_or_default()
+        );
+    }
+}
+
 /// What a translator can get wrong that no screen shows until it runs: an entry left empty, one
 /// English text written twice, and `{}` placeholders that do not match the English ones.
 #[test]

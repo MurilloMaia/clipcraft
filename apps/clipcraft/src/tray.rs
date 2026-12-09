@@ -542,7 +542,11 @@ pub(crate) fn menu_lines(store: &Store, newer: Option<&str>, os: crate::theme::O
     out.push(item(SHOW, t("Open ClipCraft…"), None));
     out.push(item(SNIPPETS, t("Edit snippets…"), None));
     out.push(item(SECRETS, t("Manage secrets…"), None));
-    out.push(item(SETTINGS, t("Settings…"), Some("CmdOrCtrl+Comma")));
+    out.push(item(
+        SETTINGS,
+        t("Settings…"),
+        crate::keymap::accelerator("window.settings").as_deref(),
+    ));
     out.push(Line::Separator);
     // The quiet indicator (#74, #91): one line when a newer version is out (it opens About),
     // and the manual check.

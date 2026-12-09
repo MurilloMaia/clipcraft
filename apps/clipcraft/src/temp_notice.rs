@@ -26,7 +26,7 @@ pub const BATCH_SECS: f64 = 2.0;
 pub const MAX_PENDING: usize = 256;
 
 /// One copy that became temporary. No text, by design.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TempEvent {
     /// The history item.
     pub id: u64,
@@ -34,6 +34,18 @@ pub struct TempEvent {
     pub kind: Sensitive,
     /// When it goes (seconds since 1970).
     pub expires_at: u64,
+    /// The name of the rule that made it temporary, as the person reads it (#368): said in the
+    /// notice instead of "Sensitive text". A rule's name, never the text or the pattern.
+    pub rule: Option<String>,
+}
+
+impl TempEvent {
+    /// What the notice calls this copy: the rule's name, else the kind.
+    fn label(&self) -> String {
+        self.rule
+            .clone()
+            .unwrap_or_else(|| t(kind_label(self.kind)).to_string())
+    }
 }
 
 /// What a notice says, and which items it is about.
@@ -48,6 +60,13 @@ pub struct Notice {
 }
 
 impl Notice {
+    /// Does a system notification carry the buttons "Keep it", "Delete now" and "Save to
+    /// Secrets…"? Only for one item: the buttons act on the first, so a burst's notice has none
+    /// and a click on it opens ClipCraft (#368).
+    pub fn buttons(&self) -> bool {
+        self.items.len() == 1
+    }
+
     /// Both lines as one sentence pair, for the message in the window.
     pub fn message(&self) -> String {
         format!("{}. {}", self.title, self.body)
@@ -79,7 +98,7 @@ pub fn compose(events: &[TempEvent], now: u64) -> Option<Notice> {
     let left_secs = first.expires_at.saturating_sub(now);
     Some(if events.len() == 1 {
         Notice {
-            title: tf("{} is temporary", &[&t(kind_label(first.kind))]),
+            title: tf("{} is temporary", &[&first.label()]),
             body: tf("It will be removed in {}.", &[&left(soonest)]),
             items,
             left: left_secs,
@@ -148,6 +167,9 @@ pub enum Action {
     Delete,
     /// "Save to Secrets…".
     SaveToSecrets,
+    /// The system could not show the notification after it was handed over (no notification
+    /// service, or the permission was refused): say it in the window instead (#368).
+    NotShown,
 }
 
 /// What the system's notification buttons asked for since the last frame; the platform code
@@ -182,6 +204,8 @@ pub struct State {
     pub clock_at: f64,
     /// The items a system notification was sent for and may still be showing.
     pub delivered: Vec<u64>,
+    /// What each of them said, to say in the window if the system turns out not to show it.
+    pub messages: std::collections::HashMap<u64, String>,
     /// Whether the system's answer about notifications has been looked up (it doesn't ask).
     pub support_read: bool,
 }
@@ -217,6 +241,7 @@ mod tests {
             id,
             kind,
             expires_at: 1_000 + in_secs,
+            rule: None,
         }
     }
 
@@ -275,6 +300,55 @@ mod tests {
         assert_eq!(n.body, "It will be removed in 1 min.");
         assert_eq!(n.items, [5]);
         assert!(compose(&[], 1_000).is_none());
+    }
+
+    /// #368: a copy a rule made temporary is named by the rule, not "Sensitive text"; the text
+    /// never gets in.
+    #[test]
+    fn a_rule_made_copy_is_named_by_its_rule() {
+        use clipcraft_model::rules::{RuleAction, RuleEntry, SensitiveRule};
+        crate::i18n::set_language(crate::i18n::Language::English);
+        let mut s = Store::empty(None);
+        s.settings
+            .sensitive_rules
+            .0
+            .push(RuleEntry::Rule(SensitiveRule::custom(
+                "u-1".into(),
+                "Project code",
+                "",
+                "PROJ-\\d+",
+                RuleAction::Sensitive,
+            )));
+        s.add_text_rich("see PROJ-4821 for details".into(), false, None);
+        let events = drain(&mut s);
+        let n = compose(&events, now_for(&events)).expect("a notice");
+        assert_eq!(n.title, "Project code is temporary");
+        assert!(!format!("{n:?}").contains("4821"));
+        // Without a rule the kind is what is said, as before.
+        assert_eq!(
+            compose(&[ev(1, Sensitive::Rule(0), 30)], 1_000)
+                .unwrap()
+                .title,
+            "Sensitive text is temporary"
+        );
+    }
+
+    fn now_for(events: &[TempEvent]) -> u64 {
+        events
+            .first()
+            .map_or(0, |e| e.expires_at.saturating_sub(60))
+    }
+
+    /// #368: the buttons act on the first item only, so a burst's notice has none.
+    #[test]
+    fn only_a_notice_about_one_item_has_buttons() {
+        let one = compose(&[ev(1, Sensitive::Card, 60)], 1_000).unwrap();
+        let burst = compose(
+            &[ev(2, Sensitive::Card, 60), ev(1, Sensitive::Card, 60)],
+            1_000,
+        )
+        .unwrap();
+        assert!(one.buttons() && !burst.buttons());
     }
 
     #[test]
