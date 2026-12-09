@@ -7,7 +7,8 @@
 //! * [`tools`]: the tools, their schemas and what a call becomes on the bridge.
 //! * [`link`]: the way to the app (the control channel), behind a trait for the tests.
 //! * [`clients`]: `mcp-clients.json`, the tokens of the paired tools.
-//! * [`roots`]: `--automation-read-root` and `--automation-write-root`.
+//! * [`roots`]: `--automation-read-root` and `--automation-write-root`, and the roots a client
+//!   offers (#358).
 //!
 //! Standard output is the protocol and nothing else; messages for a person go to standard error.
 //! This process holds no policy: it never reads ClipCraft's settings or history, and a tool's
@@ -45,12 +46,12 @@ pub enum RunError {
 }
 
 /// Serve MCP on standard input and output until the client closes it.
-pub fn run(data_dir: PathBuf, roots: roots::Roots) -> Result<(), RunError> {
+pub fn run(data_dir: PathBuf, files: files::FileAccess) -> Result<(), RunError> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     let app = Arc::new(link::Socket::new(data_dir.clone()));
-    let server = server::ClipCraftMcp::new(app, clients::Clients::new(&data_dir), roots);
+    let server = server::ClipCraftMcp::with_files(app, clients::Clients::new(&data_dir), files);
     let outcome = rt.block_on(async move {
         let running = server
             .serve(rmcp::transport::stdio())

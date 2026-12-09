@@ -65,6 +65,12 @@ fn wait_secs(command: &Command) -> u64 {
     // (a plan asks no one) and deleting history items.
     if matches!(
         command,
+        Command::SnippetsExportAsk(_) | Command::SnippetsImportAsk(_)
+    ) {
+        // The person chooses a file in a window (and, to add, answers a question after it).
+        connect::FILE_WINDOW_WAIT_SECS
+    } else if matches!(
+        command,
         Command::SnippetUpdate(_) | Command::HistoryDelete(_)
     ) || matches!(&command, Command::SnippetsImport(p) if !p.dry_run)
     {

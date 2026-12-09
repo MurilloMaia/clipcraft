@@ -127,17 +127,24 @@ pub fn run_process(args: &[OsString]) -> u8 {
     }
 }
 
-/// `mcp`: check the two roots against the data folder, then serve until the client closes
-/// standard input. Standard output belongs to the protocol: only standard error is written to.
+/// `mcp`: check the two roots against the data folder when they are given, then serve until the
+/// client closes standard input. Standard output belongs to the protocol: only standard error is
+/// written to.
 fn run_mcp(dir: std::path::PathBuf, args: &args::McpArgs) -> u8 {
-    let roots = match mcp::roots::check(&args.read_root, &args.write_root, &dir) {
-        Ok(r) => r,
-        Err(e) => {
-            complain(&e.to_string());
-            return FAILED;
-        }
+    let files = match &args.folders {
+        Some(f) => match mcp::roots::check(&f.read_root, &f.write_root, &dir) {
+            Ok(r) => mcp::files::FileAccess::Flags(r),
+            Err(e) => {
+                complain(&e.to_string());
+                return FAILED;
+            }
+        },
+        None => mcp::files::FileAccess::Auto {
+            data: dir.clone(),
+            home: dirs::home_dir(),
+        },
     };
-    match mcp::run(dir, roots) {
+    match mcp::run(dir, files) {
         Ok(()) => OK,
         Err(e) => {
             complain(&e.to_string());

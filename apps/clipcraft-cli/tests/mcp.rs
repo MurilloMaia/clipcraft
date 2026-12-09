@@ -213,9 +213,14 @@ impl Sandbox {
     }
 
     fn start_mcp(&self) -> Mcp {
+        self.start_mcp_with(self.mcp_args("roots/read", "roots/write"))
+    }
+
+    /// `clipcraft-cli mcp` with these arguments (none: #358).
+    fn start_mcp_with(&self, args: Vec<String>) -> Mcp {
         let mut p = Process::new(CLI);
         self.envs(&mut p);
-        p.args(self.mcp_args("roots/read", "roots/write"))
+        p.args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -354,6 +359,34 @@ impl Mcp {
         }
     }
 
+    /// The tool list of a tool that was approved just now. `id` is its first `tools/list`, sent
+    /// before the person answered: it is answered at once with `status` alone, and the server
+    /// says when the whole list is there (`notifications/tools/list_changed`, #358). The list the
+    /// client then asks for is returned.
+    fn full_list(&mut self, id: u64, name: &str) -> Value {
+        let first = self.read(id);
+        assert_eq!(
+            first["result"]["tools"].as_array().map(Vec::len),
+            Some(1),
+            "{first}"
+        );
+        let told = |line: &str| line.contains("notifications/tools/list_changed");
+        if !self.seen.iter().any(|l| told(l)) {
+            loop {
+                let line = self
+                    .lines
+                    .recv_timeout(Duration::from_secs(30))
+                    .expect("a tools/list_changed notification");
+                self.seen.push(line.clone());
+                if told(&line) {
+                    break;
+                }
+            }
+        }
+        let again = self.send("tools/list", json!({}), name);
+        self.read(again)
+    }
+
     fn request(&mut self, method: &str, params: Value) -> Value {
         let id = self.send(method, params, "Test Agent");
         self.read(id)
@@ -413,7 +446,7 @@ fn an_ai_tool_pairs_lists_reads_and_fills_snippets_through_a_real_app() {
     // The first request asks to pair; the person approves; the same request then goes through.
     let id = mcp.send("tools/list", json!({}), "Test Agent");
     assert_eq!(sandbox.approve_when_asked(&ASKED), 1);
-    let r = mcp.read(id);
+    let r = mcp.full_list(id, "Test Agent");
     let names: Vec<&str> = r["result"]["tools"]
         .as_array()
         .expect("tools")
@@ -572,7 +605,7 @@ fn a_tool_with_no_grant_for_a_scope_is_refused_and_logged_and_an_old_revision_is
     // Approved for status and pause only.
     let id = mcp.send("tools/list", json!({}), "Test Agent");
     assert_eq!(sandbox.approve_when_asked(&[Scope::Control]), 1);
-    let names: Vec<String> = mcp.read(id)["result"]["tools"]
+    let names: Vec<String> = mcp.full_list(id, "Test Agent")["result"]["tools"]
         .as_array()
         .unwrap()
         .iter()
@@ -614,16 +647,22 @@ fn a_tool_with_no_grant_for_a_scope_is_refused_and_logged_and_an_old_revision_is
 }
 
 #[test]
-fn the_roots_are_required_and_must_stay_out_of_the_data_folder() {
+fn the_flags_come_in_pairs_and_their_folders_must_stay_out_of_the_data_folder() {
     let sandbox = Sandbox::new("mcp-roots");
     let args = |extra: &[&str]| -> Output {
         let list: Vec<&str> = extra.to_vec();
         sandbox.cli(&list)
     };
-    // Missing: a usage error, and nothing on standard output.
-    let out = args(&["mcp"]);
-    assert_eq!(out.status.code(), Some(64), "{}", text(&out.stderr));
-    assert!(out.stdout.is_empty());
+    // One alone: a usage error, and nothing on standard output (with neither, #358, the server
+    // starts: the client's roots or a file window are used).
+    for one in [
+        &["mcp", "--automation-read-root", "/x"][..],
+        &["mcp", "--automation-write-root", "/x"],
+    ] {
+        let out = args(one);
+        assert_eq!(out.status.code(), Some(64), "{}", text(&out.stderr));
+        assert!(out.stdout.is_empty());
+    }
     // A root that is the data folder, inside it, or holds it.
     std::fs::create_dir_all(sandbox.data().join("inside")).unwrap();
     let (data, inside, root) = (
@@ -682,7 +721,7 @@ fn an_ai_tool_reads_the_history_only_with_the_grant_and_never_what_is_hidden() {
     let mut limited = sandbox.start_mcp();
     let id = limited.send("tools/list", json!({}), "Limited Agent");
     assert_eq!(sandbox.approve_when_asked(&[Scope::Control]), 1);
-    let r = limited.read(id);
+    let r = limited.full_list(id, "Limited Agent");
     assert!(
         !r["result"]["tools"].to_string().contains("history_"),
         "{r}"
@@ -709,7 +748,7 @@ fn an_ai_tool_reads_the_history_only_with_the_grant_and_never_what_is_hidden() {
     let mut mcp = sandbox.start_mcp();
     let id = mcp.send("tools/list", json!({}), "Test Agent");
     assert_eq!(sandbox.approve_when_asked(&HISTORY_ASKED), 1);
-    let r = mcp.read(id);
+    let r = mcp.full_list(id, "Test Agent");
     let names: Vec<&str> = r["result"]["tools"]
         .as_array()
         .expect("tools")
@@ -853,7 +892,7 @@ fn an_ai_tool_saves_and_changes_snippets_through_a_real_app_and_the_person_answe
     // Paired with the write grants: the three write tools are listed.
     let id = mcp.send("tools/list", json!({}), "Test Agent");
     assert_eq!(sandbox.approve_when_asked(&WRITING), 1);
-    let r = mcp.read(id);
+    let r = mcp.full_list(id, "Test Agent");
     let names: Vec<&str> = r["result"]["tools"]
         .as_array()
         .expect("tools")
@@ -993,7 +1032,7 @@ fn an_ai_tool_exports_and_imports_snippets_only_inside_its_roots_through_a_real_
     let mut mcp = sandbox.start_mcp();
     let id = mcp.send("tools/list", json!({}), "Test Agent");
     assert_eq!(sandbox.approve_when_asked(&FILING), 1);
-    let r = mcp.read(id);
+    let r = mcp.full_list(id, "Test Agent");
     let names: Vec<&str> = r["result"]["tools"]
         .as_array()
         .expect("tools")
@@ -1136,7 +1175,7 @@ fn an_ai_tool_loads_pins_and_opens_through_a_real_app_without_pasting_or_leaking
     let mut mcp = sandbox.start_mcp();
     let id = mcp.send("tools/list", json!({}), "Test Agent");
     assert_eq!(sandbox.approve_when_asked(&CLIPBOARDING), 1);
-    let r = mcp.read(id);
+    let r = mcp.full_list(id, "Test Agent");
     let names: Vec<&str> = r["result"]["tools"]
         .as_array()
         .expect("tools")
@@ -1210,6 +1249,41 @@ fn an_ai_tool_loads_pins_and_opens_through_a_real_app_without_pasting_or_leaking
         "No such secret",
     ] {
         assert!(!log.contains(content), "{content} is in the log: {log}");
+    }
+    let out = mcp.finish();
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+}
+
+/// #358: `clipcraft-cli mcp` with no options starts and pairs, and a file tool with no path asks
+/// the app for a file window, which a run with no window cannot show.
+#[test]
+fn mcp_with_no_options_works_and_the_file_window_is_unsupported_without_a_window() {
+    let sandbox = Sandbox::new("mcp-noflags");
+    sandbox.seed();
+    let _app = sandbox.start_app();
+    let mut mcp = sandbox.start_mcp_with(vec!["mcp".to_string()]);
+    let id = mcp.send("tools/list", json!({}), "Test Agent");
+    assert_eq!(sandbox.approve_when_asked(&FILING), 1);
+    let r = mcp.full_list(id, "Test Agent");
+    let tool = |n: &str| {
+        r["result"]["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .find(|t| t["name"] == n)
+            .cloned()
+            .expect("the tool is listed")
+    };
+    assert!(
+        tool("snippets_export")["inputSchema"]
+            .get("required")
+            .is_none()
+    );
+    for tool in ["snippets_export", "snippets_import"] {
+        let r = mcp.call_tool(tool, json!({}));
+        assert_eq!(r["result"]["isError"], true, "{r}");
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("without a window"), "{text}");
     }
     let out = mcp.finish();
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));

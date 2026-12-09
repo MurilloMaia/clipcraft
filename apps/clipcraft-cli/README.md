@@ -11,8 +11,9 @@ It comes with every download, next to the app
   from standard input). No command prints the history or a secret. Exit status: 0 done, 1 refused
   or failed, 2 ClipCraft is not running, 64 wrong usage.
 - **`mcp`** ([`src/mcp/`](src/mcp)): an MCP server over standard input and output (the `rmcp`
-  SDK, revision 2026-07-28 only), with `--automation-read-root` and `--automation-write-root`,
-  both required. It holds no policy: the person pairs each tool and sets its grants in ClipCraft,
+  SDK, revision 2026-07-28 only), with no options needed (`--automation-read-root` and
+  `--automation-write-root` together are optional: without them the file tools use the client's
+  roots, else a file window ClipCraft shows). It holds no policy: the person pairs each tool and sets its grants in ClipCraft,
   Settings → AI tools, and the app checks every call. It keeps the paired tools' tokens in
   `mcp-clients.json` in the data folder, and it is the only code that touches a path a tool
   names (`src/mcp/roots.rs`).

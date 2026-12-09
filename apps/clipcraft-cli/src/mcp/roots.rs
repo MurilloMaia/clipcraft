@@ -31,7 +31,7 @@
 //!   network path (`\\server\share`) or a device path (`\\.\…`) is refused before anything is
 //!   opened, since even looking one up makes the system connect to that server.
 
-use clipcraft_bridge::files::MAX_FILE_BYTES;
+use clipcraft_bridge::files::{MAX_FILE_BYTES, RootRefusal};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
@@ -439,6 +439,173 @@ impl Roots {
     }
 }
 
+// ---------------------------------------------------------------------------- the client's roots
+
+/// The most roots a client may offer that are looked at (the rest are ignored), and the longest
+/// URI of one, in characters.
+const MAX_CLIENT_ROOTS: usize = 8;
+const MAX_ROOT_URI_CHARS: usize = 2_048;
+
+/// The folders of a client's roots (#358) that passed every rule, or none. A path a tool names is
+/// held to them as it is to the two folders of the flags (they are both its read and its write
+/// folder). A relative path is relative to the first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RootSet(Vec<Roots>);
+
+/// What a client's list of roots came to: the folders that can be used, and, if one was not, the
+/// first reason (for Settings; never the folder's path).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offered {
+    pub roots: Option<RootSet>,
+    pub refused: Option<RootRefusal>,
+}
+
+/// The local path a `file://` URI names, or None for any other URI (a remote host, a query, an
+/// escape that is not text, a NUL). `windows_style`: a `/C:/dir` path is `C:/dir`.
+fn file_uri_path(uri: &str, windows_style: bool) -> Option<PathBuf> {
+    let t = uri.trim();
+    if t.chars().count() > MAX_ROOT_URI_CHARS || t.chars().any(char::is_control) {
+        return None;
+    }
+    let rest = t.get(..7).filter(|p| p.eq_ignore_ascii_case("file://"))?;
+    let rest = &t[rest.len()..];
+    if rest.contains(['?', '#']) {
+        return None;
+    }
+    let (authority, path) = match rest.find('/') {
+        Some(i) => rest.split_at(i),
+        None => (rest, ""),
+    };
+    // Only this computer: no host, or `localhost`.
+    if !(authority.is_empty() || authority.eq_ignore_ascii_case("localhost")) {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(path.len());
+    let raw = path.as_bytes();
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] == b'%' {
+            let hex = std::str::from_utf8(raw.get(i + 1..i + 3)?).ok()?;
+            bytes.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            bytes.push(raw[i]);
+            i += 1;
+        }
+    }
+    let decoded = String::from_utf8(bytes).ok()?;
+    if decoded.is_empty() || decoded.contains('\0') {
+        return None;
+    }
+    let mut p = decoded.as_str();
+    if windows_style {
+        let b = p.as_bytes();
+        if b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' {
+            p = &p[1..];
+        }
+    }
+    Some(PathBuf::from(p))
+}
+
+/// One root, checked: the folder as the file system names it, or why it is not used.
+fn client_root(uri: &str, data: &Path, home: Option<&Path>) -> Result<PathBuf, RootRefusal> {
+    let path = file_uri_path(uri, cfg!(windows)).ok_or(RootRefusal::NotLocal)?;
+    // A root is a place, not a way to somewhere else.
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(RootRefusal::NotAFolder);
+    }
+    let real = path.canonicalize().map_err(|_| RootRefusal::NotAFolder)?;
+    if !real.is_dir() {
+        return Err(RootRefusal::NotAFolder);
+    }
+    // The top of a drive, the home folder, and any folder that holds it: a whole account is no
+    // project folder.
+    let home = home.map(resolved);
+    if real.parent().is_none()
+        || home
+            .as_ref()
+            .is_some_and(|h| *h == real || h.starts_with(&real))
+    {
+        return Err(RootRefusal::TooBroad);
+    }
+    if overlap(&real, data) {
+        return Err(RootRefusal::OverlapsData);
+    }
+    Ok(real)
+}
+
+/// The roots a client listed (`roots/list`, as the URIs it gave), checked as a root of the flags
+/// is, and for being too broad. `home` is the person's home folder (None when it is not known).
+pub fn from_client(uris: &[String], data_dir: &Path, home: Option<&Path>) -> Offered {
+    let data = resolved(data_dir);
+    let mut usable = Vec::new();
+    let mut refused = None;
+    for uri in uris.iter().take(MAX_CLIENT_ROOTS) {
+        match client_root(uri, &data, home) {
+            Ok(root) => {
+                if !usable.iter().any(|r: &Roots| r.read == root) {
+                    usable.push(Roots {
+                        read: root.clone(),
+                        write: root,
+                        data: data.clone(),
+                    });
+                }
+            }
+            Err(why) => {
+                refused.get_or_insert(why);
+            }
+        }
+    }
+    Offered {
+        roots: (!usable.is_empty()).then_some(RootSet(usable)),
+        refused,
+    }
+}
+
+impl RootSet {
+    /// The two folders of the flags, as the one set of roots the file tools work in.
+    pub fn from_flags(roots: Roots) -> Self {
+        Self(vec![roots])
+    }
+
+    /// `f` on the root `path` belongs to: a relative path is the first root's; an absolute one is
+    /// tried against each, and `Outside` only means "not in this one".
+    fn each<T>(
+        &self,
+        path: &str,
+        mut f: impl FnMut(&Roots) -> Result<T, FileError>,
+    ) -> Result<T, FileError> {
+        let absolute = Path::new(path.trim()).is_absolute();
+        let roots = if absolute { &self.0[..] } else { &self.0[..1] };
+        let mut first = None;
+        for r in roots {
+            match f(r) {
+                Ok(v) => return Ok(v),
+                Err(FileError::Outside(v)) => {
+                    first.get_or_insert(FileError::Outside(v));
+                }
+                Err(other) => return Err(other),
+            }
+        }
+        Err(first.unwrap_or(FileError::BadPath))
+    }
+
+    /// [`Roots::read_file`] in the root `path` belongs to.
+    pub fn read_file(&self, path: &str) -> Result<(String, String), FileError> {
+        self.each(path, |r| r.read_file(path))
+    }
+
+    /// [`Roots::plan_new_file`] in the root `path` belongs to.
+    pub fn plan_new_file(&self, path: &str) -> Result<PathBuf, FileError> {
+        self.each(path, |r| r.plan_new_file(path))
+    }
+
+    /// [`Roots::write_new_file`] in the root `path` belongs to.
+    pub fn write_new_file(&self, path: &str, bytes: &[u8]) -> Result<PathBuf, FileError> {
+        self.each(path, |r| r.write_new_file(path, bytes))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -550,5 +717,254 @@ mod tests {
             Err(RootError::OverlapsData { .. })
         ));
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // ---- the client's roots (#358)
+
+    fn uri(p: &Path) -> String {
+        format!("file://{}", p.display())
+    }
+
+    #[test]
+    fn a_file_uri_is_a_local_path_and_nothing_else_is() {
+        let p = |u: &str| file_uri_path(u, false);
+        assert_eq!(p("file:///a/b"), Some(PathBuf::from("/a/b")));
+        assert_eq!(p("FILE:///a/b"), Some(PathBuf::from("/a/b")));
+        assert_eq!(p("file://localhost/a/b"), Some(PathBuf::from("/a/b")));
+        assert_eq!(p("  file:///a  "), Some(PathBuf::from("/a")));
+        // Escapes are decoded, as text.
+        assert_eq!(
+            p("file:///a%20b/%C3%A9"),
+            Some(PathBuf::from("/a b/\u{e9}"))
+        );
+        // Not this computer, not a file, not a path.
+        for no in [
+            "file://server/share/x",
+            "file://10.0.0.1/x",
+            "http://localhost/a",
+            "https://example.com/a",
+            "ssh://host/a",
+            "/just/a/path",
+            "file:",
+            "file://",
+            "file:///a?x=1",
+            "file:///a#frag",
+            "file:///a%00b",
+            "file:///a%zz",
+            "file:///a%2",
+            "file:///a%FF%FE",
+            "file:///a\nb",
+            "",
+        ] {
+            assert_eq!(p(no), None, "{no:?}");
+        }
+        assert_eq!(
+            p(&format!("file:///{}", "a".repeat(MAX_ROOT_URI_CHARS))),
+            None
+        );
+        // A drive on Windows: the slash before the letter is not part of the path.
+        assert_eq!(
+            file_uri_path("file:///C:/Users/me/p", true),
+            Some(PathBuf::from("C:/Users/me/p"))
+        );
+        assert_eq!(
+            file_uri_path("file:///C%3A/Users/me/p", true),
+            Some(PathBuf::from("C:/Users/me/p"))
+        );
+        assert_eq!(
+            file_uri_path("file:///C:/Users/me/p", false),
+            Some(PathBuf::from("/C:/Users/me/p"))
+        );
+    }
+
+    struct World {
+        base: PathBuf,
+        home: PathBuf,
+        data: PathBuf,
+        project: PathBuf,
+    }
+
+    /// A temporary home with a project in it, and a data folder beside the home.
+    fn world(name: &str) -> World {
+        let base = scratch(name).canonicalize().unwrap();
+        let (home, data) = (base.join("home"), base.join("data"));
+        let project = home.join("work").join("project");
+        for d in [&home, &data, &project] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        World {
+            base,
+            home,
+            data,
+            project,
+        }
+    }
+
+    #[test]
+    fn a_project_folder_in_the_home_folder_is_a_root() {
+        let w = world("client-ok");
+        let o = from_client(&[uri(&w.project)], &w.data, Some(&w.home));
+        assert_eq!(o.refused, None);
+        let set = o.roots.unwrap();
+        assert_eq!(set.0.len(), 1);
+        assert_eq!(set.0[0].read, w.project);
+        assert_eq!(set.0[0].write, w.project);
+        assert_eq!(set.0[0].data, w.data);
+        // The same folder twice is one root; a second folder is another.
+        let other = w.home.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        let o = from_client(
+            &[uri(&w.project), uri(&w.project), uri(&other)],
+            &w.data,
+            Some(&w.home),
+        );
+        assert_eq!(o.roots.unwrap().0.len(), 2);
+        let _ = std::fs::remove_dir_all(&w.base);
+    }
+
+    #[test]
+    fn a_root_that_is_too_broad_is_refused_with_its_reason() {
+        let w = world("client-broad");
+        for broad in [
+            // The home folder itself, a folder that holds it, and the top of the file system.
+            w.home.clone(),
+            w.base.clone(),
+            PathBuf::from("/"),
+        ] {
+            let o = from_client(&[uri(&broad)], &w.data, Some(&w.home));
+            assert_eq!(o.roots, None, "{broad:?}");
+            assert_eq!(o.refused, Some(RootRefusal::TooBroad), "{broad:?}");
+        }
+        // The folder above home is refused even when home is spelled through a link.
+        #[cfg(unix)]
+        {
+            let via = w.base.join("home-link");
+            std::os::unix::fs::symlink(&w.home, &via).unwrap();
+            let o = from_client(&[uri(&via)], &w.data, Some(&w.home));
+            assert_eq!(o.refused, Some(RootRefusal::TooBroad));
+        }
+        let _ = std::fs::remove_dir_all(&w.base);
+    }
+
+    #[test]
+    fn a_root_of_the_data_folder_or_not_a_folder_or_not_local_is_refused() {
+        let w = world("client-bad");
+        let inside = w.data.join("exports");
+        std::fs::create_dir_all(&inside).unwrap();
+        let file = w.project.join("a-file");
+        std::fs::write(&file, b"x").unwrap();
+        // Data folders in the home folder: the data folder, inside it, and one that holds it.
+        let data_in_home = w.home.join("data-here");
+        std::fs::create_dir_all(data_in_home.join("deep")).unwrap();
+        let cases: Vec<(String, &Path, RootRefusal)> = vec![
+            (uri(&w.data), &w.data, RootRefusal::OverlapsData),
+            (uri(&inside), &w.data, RootRefusal::OverlapsData),
+            (uri(&data_in_home), &data_in_home, RootRefusal::OverlapsData),
+            (
+                uri(&data_in_home.join("deep")),
+                &data_in_home,
+                RootRefusal::OverlapsData,
+            ),
+            (
+                uri(&w.project.join("nope")),
+                &w.data,
+                RootRefusal::NotAFolder,
+            ),
+            (uri(&file), &w.data, RootRefusal::NotAFolder),
+            (
+                format!("file://{}/../home", w.project.display()),
+                &w.data,
+                RootRefusal::NotAFolder,
+            ),
+            (
+                "https://example.com/p".into(),
+                &w.data,
+                RootRefusal::NotLocal,
+            ),
+            ("file://server/share".into(), &w.data, RootRefusal::NotLocal),
+            (
+                w.project.display().to_string(),
+                &w.data,
+                RootRefusal::NotLocal,
+            ),
+        ];
+        for (u, data, why) in cases {
+            let o = from_client(std::slice::from_ref(&u), data, Some(&w.home));
+            assert_eq!((o.roots, o.refused), (None, Some(why)), "{u}");
+        }
+        // A folder that holds the data folder, below home.
+        let holder = w.home.join("holder");
+        let data_below = holder.join("data");
+        std::fs::create_dir_all(&data_below).unwrap();
+        let o = from_client(&[uri(&holder)], &data_below, Some(&w.home));
+        assert_eq!(o.refused, Some(RootRefusal::OverlapsData));
+        let _ = std::fs::remove_dir_all(&w.base);
+    }
+
+    #[test]
+    fn one_good_root_is_used_and_the_refusal_of_another_is_still_told() {
+        let w = world("client-mixed");
+        let o = from_client(
+            &[uri(&w.home), uri(&w.project), "https://x/y".into()],
+            &w.data,
+            Some(&w.home),
+        );
+        assert_eq!(o.roots.unwrap().0.len(), 1);
+        assert_eq!(o.refused, Some(RootRefusal::TooBroad));
+        // No roots at all: nothing to use, nothing refused.
+        let o = from_client(&[], &w.data, Some(&w.home));
+        assert_eq!((o.roots, o.refused), (None, None));
+        let _ = std::fs::remove_dir_all(&w.base);
+    }
+
+    /// The rules of the flags hold for a client's roots too: the same code does the work.
+    #[test]
+    fn a_path_in_a_client_root_is_held_to_the_rules_of_a_root() {
+        let w = world("client-paths");
+        let other = w.home.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        let set = from_client(&[uri(&w.project), uri(&other)], &w.data, Some(&w.home))
+            .roots
+            .unwrap();
+        // A relative path is the first root's; an absolute one is in whichever root holds it.
+        assert_eq!(
+            set.write_new_file("a.json", b"[]").unwrap(),
+            w.project.join("a.json")
+        );
+        let abs = other.join("b.json");
+        assert_eq!(
+            set.write_new_file(&abs.display().to_string(), b"[]")
+                .unwrap(),
+            abs
+        );
+        // Never over a file, never outside every root, never `..`, never a hidden folder, never
+        // the data folder.
+        assert_eq!(set.write_new_file("a.json", b"x"), Err(FileError::Exists));
+        let outside = w.home.join("c.json").display().to_string();
+        assert_eq!(
+            set.write_new_file(&outside, b"x"),
+            Err(FileError::Outside("write"))
+        );
+        assert_eq!(
+            set.write_new_file("../c.json", b"x"),
+            Err(FileError::DotDot)
+        );
+        std::fs::create_dir_all(w.project.join(".hidden")).unwrap();
+        assert_eq!(
+            set.write_new_file(".hidden/c.json", b"x"),
+            Err(FileError::HiddenFolder)
+        );
+        assert_eq!(
+            set.write_new_file("c.txt", b"x"),
+            Err(FileError::BadName("`.json`"))
+        );
+        std::fs::write(w.data.join("secret.json"), b"[]").unwrap();
+        let in_data = w.data.join("secret.json").display().to_string();
+        assert!(set.read_file(&in_data).is_err());
+        // Reading: the files of either root, nothing else.
+        assert_eq!(set.read_file("a.json").unwrap().1, "[]");
+        assert_eq!(set.read_file(&abs.display().to_string()).unwrap().1, "[]");
+        assert!(set.read_file(&outside).is_err());
+        let _ = std::fs::remove_dir_all(&w.base);
     }
 }
