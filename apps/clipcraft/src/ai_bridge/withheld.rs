@@ -70,6 +70,16 @@ impl Gate {
                 }
             }
         }
+        // A history item pasted from a snippet in such a folder (#373) is the kept text, whatever
+        // the answers to its fields made of it, and also after the snippet is deleted.
+        for c in &s.clips {
+            if let Some(t) = c.text()
+                && s.link_kept_from_ai(c)
+                && !t.trim().is_empty()
+            {
+                kept.insert(t.trim().to_string());
+            }
+        }
         Self {
             rules: RuleSet::new(&s.settings),
             kept,

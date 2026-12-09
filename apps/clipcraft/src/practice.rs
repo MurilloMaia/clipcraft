@@ -317,6 +317,9 @@ impl Sandbox {
             None => p.new_id(),
         };
         c.id = pid;
+        // A pasted snippet's link (#373) names a real snippet, which the practice store does not
+        // have: there the item would say its snippet no longer exists.
+        c.snippet = None;
         if let Some(img) = img {
             p.images.insert(pid, img);
         }
@@ -2277,7 +2280,12 @@ pub(crate) mod tests {
             1,
             "reached only through `pick` and the paste queue, which pretends in practice mode",
         ),
-        ("app.rs", "use_snippet_id", 1, "reached only through `pick`"),
+        (
+            "app.rs",
+            "use_snippet_id_keeping",
+            1,
+            "reached only through `pick`",
+        ),
         ("app.rs", "use_snippet", 1, "reached only through `pick`"),
         (
             "about_ui.rs",
@@ -2672,7 +2680,13 @@ pub(crate) mod tests {
         let fns = functions();
         let mut bad = scan(&fns, GUARDED, ALLOWED);
         // The ones "reached only through `pick`" are called from nowhere else.
-        let only_pick = ["use_clip_as", "use_secret", "use_snippet_id", "use_snippet"];
+        let only_pick = [
+            "use_clip_as",
+            "use_secret",
+            "use_snippet_id",
+            "use_snippet_id_keeping",
+            "use_snippet",
+        ];
         for (file, name, body) in &fns {
             // (The sheet that asks for a snippet's fields is opened by a pick and finishes it.)
             let inside = file == "app.rs"

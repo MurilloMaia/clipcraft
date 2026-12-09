@@ -36,6 +36,8 @@ pub(crate) use clipboard::{
 };
 pub(crate) use deletes::{apply as apply_snippet_delete, prepare as prepare_snippet_delete};
 pub(crate) use files::{apply_delete, apply_import, deleted_reply, prepare_delete, prepare_import};
+#[cfg(test)]
+pub(crate) use history::shareable as history_shareable;
 pub(crate) use writes::{
     AiChange, Allowed, AskKind, ChangeLine, ConfirmQueue, Draft, Fact, Who, apply as apply_write,
     ask_person, ask_window, check_not_held as check_held, prepare as prepare_write,

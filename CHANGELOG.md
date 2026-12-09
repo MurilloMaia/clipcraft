@@ -16,6 +16,17 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **A pasted snippet goes into the history, marked as a snippet (#373).** Settings → History has
+  *Keep pasted snippets in the history*, on by default. A snippet you paste or copy adds an item
+  with its filled-in text, shown with the snippet's icon, the word *Snippet* and its name. Using
+  that item (Enter, a click, the number keys) acts as the snippet **as it is now**: its current
+  text, its `{ask:…}` fields asked again, `{date}` and the like filled in again. If the snippet is
+  deleted, the item is plain text that pastes what it held, and says the snippet no longer exists.
+  Several snippets pasted together add one item each. The item is kept like a copy of the same
+  text (nothing while saving is paused, nothing a *Don't save* rule matches, a hidden item for a
+  sensitive text), and it never reaches an AI tool when its snippet is in a folder kept from AI
+  tools, also after the snippet is deleted. `history.db` stores the link as one more field, so
+  older builds open it and read the item as plain text.
 - **A gallery of AI apps in Settings → AI tools (#370).** *Connect an AI tool* is now a gallery:
   pick Claude Code, Claude Desktop, Cline, Codex, Copilot CLI, Devin Desktop (formerly Windsurf),
   Gemini CLI, Goose, Grok Build (formerly Cursor), LM Studio, OpenCode, VS Code or Zed, or *Another

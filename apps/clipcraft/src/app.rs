@@ -1188,6 +1188,8 @@ impl ShelfApp {
 
     /// `pick` with a chosen form of the text (#220); only a History item has one.
     pub(crate) fn pick_as(&mut self, ctx: &egui::Context, item: Pick, how: How, fmt: Format) {
+        // Taken first, so it never outlives this pick (practice mode returns early).
+        let then_delete = std::mem::take(&mut self.history.then_delete);
         // Practice mode only pretends: no clipboard, no key press (docs/specs/tours.md §4.3).
         if self.practising() {
             return self.practice_pick(ctx, item, how);
@@ -1198,7 +1200,14 @@ impl ShelfApp {
             How::Paste => true,
         };
         match item {
-            Pick::Clip(id) => self.use_clip_as(ctx, id, paste, fmt),
+            Pick::Clip(id) => match self.snippet_to_use(id, fmt) {
+                // An item pasted from a snippet acts as the snippet as it is now (#373).
+                Some(sid) => {
+                    self.history.flash = Some((id, ctx.input(|i| i.time)));
+                    self.use_snippet_id_keeping(ctx, sid, paste, !then_delete);
+                }
+                None => self.use_clip_as(ctx, id, paste, fmt),
+            },
             Pick::Snippet(id) => self.use_snippet_id(ctx, id, paste),
             Pick::Secret(id) => self.use_secret(ctx, id, paste),
         }
@@ -1218,8 +1227,27 @@ impl ShelfApp {
         }
     }
 
+    /// The snippet that history item `id` stands for, when using the item should use the
+    /// snippet instead (#373): the item points to a snippet that still exists, and the person
+    /// asked for the item's own form (not "as plain text" and the like, which are about the
+    /// stored text).
+    fn snippet_to_use(&self, id: u64, fmt: Format) -> Option<u64> {
+        if fmt != Format::Default {
+            return None;
+        }
+        let s = self.store.lock_or_recover();
+        let c = s.clips.iter().find(|c| c.id == id)?;
+        s.linked_snippet(c).map(|sn| sn.id)
+    }
+
     /// Use a snippet by id: text (with placeholders filled) or a picture.
     pub(crate) fn use_snippet_id(&mut self, ctx: &egui::Context, id: u64, paste: bool) {
+        self.use_snippet_id_keeping(ctx, id, paste, true);
+    }
+
+    /// [`ShelfApp::use_snippet_id`]; `keep`: the paste may be kept in the history (#373), which
+    /// "Paste and delete" on the snippet's own item does not want.
+    fn use_snippet_id_keeping(&mut self, ctx: &egui::Context, id: u64, paste: bool, keep: bool) {
         let (content, image) = {
             let mut s = self.store.lock_or_recover();
             let found = s
@@ -1247,12 +1275,15 @@ impl ShelfApp {
         match image {
             Some((true, img)) => {
                 if self.set_clipboard_image(&img) {
+                    if keep {
+                        self.store.lock_or_recover().record_snippet_image(id, &img);
+                    }
                     self.after_use(ctx, paste, 0);
                 } else {
                     self.toasts.clipboard_error(ctx);
                 }
             }
-            Some((false, _)) => self.use_snippet(ctx, &content, paste, None),
+            Some((false, _)) => self.use_snippet(ctx, id, &content, paste, None, keep),
             None => self.toasts.error(
                 ctx,
                 crate::i18n::t("That picture is missing from ClipCraft's files."),
@@ -1463,7 +1494,8 @@ impl ShelfApp {
     /// Use several snippets at once, joined in the order given with Settings' separator (#248).
     /// Each snippet fills its own placeholders (date, clipboard) like a single paste does.
     /// Pictures are left out and the toast says so. The joined text goes to the clipboard
-    /// marked as seen, so it is never saved as a History item, as for one snippet.
+    /// marked as seen, so the watcher never saves it; each snippet is kept as its own History
+    /// item instead, as for one snippet (#373).
     pub(crate) fn use_snippets_joined(&mut self, ctx: &egui::Context, ids: &[u64], how: How) {
         self.use_snippets_joined_as(ctx, ids, how, None, None);
     }
@@ -1497,7 +1529,7 @@ impl ShelfApp {
             .as_mut()
             .and_then(|c| c.get_text().ok());
         let now = store::local_datetime(store::now_secs());
-        let (parts, skipped, sep, cursor_on) = {
+        let (parts, skipped, sep, cursor_on, used) = {
             let mut s = self.store.lock_or_recover();
             let sep = s.settings.join_separator;
             let cursor_on = s.settings.snippet_cursor;
@@ -1533,6 +1565,7 @@ impl ShelfApp {
                 answers: answers.unwrap_or(&[]),
             };
             let (mut parts, mut skipped) = (Vec::new(), 0usize);
+            let mut used: Vec<u64> = Vec::new();
             for id in ids {
                 let Some((_, sn)) = s.snippet(*id) else {
                     continue;
@@ -1545,6 +1578,7 @@ impl ShelfApp {
                     &sn.content,
                     &env(current.as_deref()),
                 ));
+                used.push(*id);
                 for f in &mut s.folders {
                     if let Some(sn) = f.snippets.iter_mut().find(|x| x.id == *id) {
                         sn.uses += 1;
@@ -1552,7 +1586,7 @@ impl ShelfApp {
                 }
             }
             s.dirty = true;
-            (parts, skipped, sep, cursor_on)
+            (parts, skipped, sep, cursor_on, used)
         };
         if parts.is_empty() {
             self.toasts.info(
@@ -1581,6 +1615,15 @@ impl ShelfApp {
             s.touch();
         }
         if self.set_clipboard_text(&text, false) {
+            // One history item per snippet, each with its own filled-in text and its link, so
+            // that using it later acts as that snippet (a joined item could not point to one).
+            // Last first, so the list reads in the order they were pasted. (#373)
+            {
+                let mut s = self.store.lock_or_recover();
+                for (id, t) in used.iter().zip(&texts).rev() {
+                    s.record_snippet_paste(*id, t.clone());
+                }
+            }
             self.after_use(ctx, paste, back);
             if skipped > 0 {
                 self.toasts.info(
@@ -1607,9 +1650,11 @@ impl ShelfApp {
     pub(crate) fn use_snippet(
         &mut self,
         ctx: &egui::Context,
+        id: u64,
         content: &str,
         paste: bool,
         answers: Option<&[(String, String)]>,
+        keep: bool,
     ) {
         if answers.is_none() {
             let labels = crate::placeholders::asks(content);
@@ -1617,7 +1662,9 @@ impl ShelfApp {
                 self.dialogs.ask = Some(crate::ask_ui::AskSheet::new(
                     labels,
                     crate::ask_ui::AskJob::One {
+                        id,
                         content: content.to_string(),
+                        keep,
                     },
                     paste,
                 ));
@@ -1643,6 +1690,14 @@ impl ShelfApp {
             0
         };
         if self.set_clipboard_text(&out.text, false) {
+            // On purpose, after the clipboard is set (which marks its text as seen, so the
+            // watcher never saves ClipCraft's own copy, #374): the history keeps the paste as
+            // an item that points to the snippet (#373).
+            if keep {
+                self.store
+                    .lock_or_recover()
+                    .record_snippet_paste(id, out.text);
+            }
             self.after_use(ctx, paste, back);
         } else {
             self.toasts.clipboard_error(ctx);

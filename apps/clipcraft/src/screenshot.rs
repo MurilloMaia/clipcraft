@@ -733,6 +733,30 @@ pub(crate) fn check_store() -> Store {
             ),
         );
     }
+    // Pasted snippets (#373): the first two text snippets as they are pasted, newest first, and
+    // under them an item whose snippet no longer exists. `CLIPCRAFT_SELECT=snippet` selects the
+    // first of the pasted ones, `snippet-gone` the plain one.
+    if crate::hooks::is_set("CLIPCRAFT_SNIPPET_ITEMS") {
+        let env = crate::placeholders::Env {
+            clipboard: None,
+            now: crate::store::local_datetime(crate::store::now_secs()),
+            answers: &[],
+        };
+        let picks: Vec<(u64, String)> = s
+            .folders
+            .iter()
+            .flat_map(|f| &f.snippets)
+            .filter(|sn| sn.image.is_none() && !sn.content.trim().is_empty())
+            .take(2)
+            .map(|sn| (sn.id, crate::placeholders::expand(&sn.content, &env).text))
+            .collect();
+        if s.add_text("Meeting moved to Thursday, 10:00, room 4".to_string()) {
+            s.clips[0].snippet = clipcraft_model::SnippetRef::new(999_999, false);
+        }
+        for (id, text) in picks.into_iter().rev() {
+            s.record_snippet_paste(id, text);
+        }
+    }
     // Pins you can name and order (#228): five more pins, three of them with a title, put in the
     // order Build, Order, Thanks, Home address, SELECT.
     if crate::hooks::is_set("CLIPCRAFT_PINS") {
@@ -931,6 +955,8 @@ impl ShelfApp {
                         }
                     })
             }
+            "snippet" => c.snippet.is_some_and(|r| s.snippet(r.id()).is_some()),
+            "snippet-gone" => c.snippet.is_some_and(|r| s.snippet(r.id()).is_none()),
             "files" => c.files().is_some(),
             "rich" => c.is_formatted(),
             "json" => c.sensitive.is_none() && c.lang == Some(crate::code::Lang::Json),

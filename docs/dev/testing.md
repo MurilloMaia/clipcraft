@@ -98,6 +98,7 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 - `CLIPCRAFT_FILES=1` adds a copied file and a copy of three files (#221), newest first; `CLIPCRAFT_SELECT=files` selects the first.
 - `CLIPCRAFT_SHIFT_DELETES=1` turns on Settings → Shortcuts "Hold ⇧ Shift to paste it and then delete it" (#326), so the key lists and Settings → Shortcuts say "Paste and delete" for ⇧⏎.
 - `CLIPCRAFT_RICH=1` adds a text that kept HTML and RTF and one that kept HTML only (#220), newest first; `CLIPCRAFT_SELECT=rich` selects the first.
+- `CLIPCRAFT_SNIPPET_ITEMS=1` adds two items pasted from the first two sample snippets and one whose snippet no longer exists (#373), newest first; `CLIPCRAFT_SELECT=snippet` selects the first of the pasted ones and `CLIPCRAFT_SELECT=snippet-gone` the plain one.
 - `CLIPCRAFT_SELECT=text|image|temp|secret|color|link` opens History on the first item of that
   kind.
 - `CLIPCRAFT_PICK=3,1,2` opens Snippets with those rows of the list (counted from 1) picked, in

@@ -14,8 +14,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub use clipcraft_model::TrayIconStyle;
 pub use clipcraft_model::{
     AppRef, ClearEvery, Clip, ClipData, ConfidentialAction, Folder, Highlight, OpenMode,
-    PopupPosition, Rich, SearchMode, Sensitive, SensitiveAction, Settings, Snippet, SortBy,
-    ThemeChoice, TrayIconMark, default_picture_name,
+    PopupPosition, Rich, SearchMode, Sensitive, SensitiveAction, Settings, Snippet, SnippetRef,
+    SortBy, ThemeChoice, TrayIconMark, default_picture_name,
 };
 // The date forms and the local time zone are in `clipcraft-model` too (`dates`), for the same
 // reason.
@@ -764,6 +764,7 @@ impl Store {
     pub fn touch(&mut self) {
         self.dirty = true;
         self.version += 1;
+        self.note_kept_links();
     }
 
     /// Is a save due at `now`? When something changed, but not again within
@@ -1410,6 +1411,9 @@ impl Store {
 
     /// Delete a snippet (and its picture file, if it had one).
     pub fn remove_snippet(&mut self, id: u64) {
+        // Where it is now decides whether its history items stay kept from AI tools (#373),
+        // also if that changed without a `touch` since.
+        self.note_kept_links();
         let mut had_image = false;
         for f in &mut self.folders {
             if let Some(pos) = f.snippets.iter().position(|s| s.id == id) {
@@ -1464,6 +1468,7 @@ impl Store {
                     rich: None,
                     ocr_text: None,
                     ocr_failed: None,
+                    snippet: None,
                 },
             );
             self.trim();
@@ -1644,6 +1649,145 @@ impl Store {
         true
     }
 
+    /// Keep a pasted snippet in the history (#373): one text item with the filled-in `text` and
+    /// the link to snippet `id`. Only when "Keep pasted snippets in the history" is on, and held
+    /// to what a copy of that text would be held to: nothing while saving is paused or "Text" is
+    /// off, nothing for a text "Don't save" matches or a saved secret's value; a text that is
+    /// sensitive is the hidden or temporary item a copy would make, with no link (it is never
+    /// written). The same snippet pasted again with the same text moves its item to the top (or
+    /// leaves it, or adds another) as the settings for copying the same thing say. The item is
+    /// not from any app. True when the history changed.
+    pub fn record_snippet_paste(&mut self, id: u64, text: String) -> bool {
+        if !self.settings.keep_pasted_snippets
+            || self.paused
+            || text.trim().is_empty()
+            || !self.settings.save_text
+            || self.ignored_by_pattern(&text)
+            || self.recognize_secret(&text).is_some()
+        {
+            return false;
+        }
+        let Some(kept) = self.snippet_kept(id) else {
+            return false;
+        };
+        if self.sensitive_for(&text).is_some() {
+            let before = self.copy_source.take();
+            let changed = self.add_text(text);
+            self.copy_source = before;
+            if changed && let Some(c) = self.clips.first_mut() {
+                c.source = None;
+            }
+            return changed;
+        }
+        let hash = hash_text(&text);
+        let now = now_secs();
+        let Some(link) = SnippetRef::new(id, kept) else {
+            return false;
+        };
+        if let Some(pos) = self
+            .clips
+            .iter()
+            .position(|c| c.hash == hash && c.snippet.is_some_and(|r| r.id() == id))
+        {
+            if !self.settings.save_duplicates {
+                return false;
+            }
+            if self.settings.replace_duplicate {
+                let mut c = self.clips.remove(pos);
+                c.created = now;
+                c.copies = c.copies.max(1) + 1;
+                c.snippet = Some(link);
+                self.clips.insert(0, c);
+                self.touch();
+                return true;
+            }
+        }
+        let new = self.insert_text_clip(text, hash, None, false, None, now);
+        if let Some(c) = self.clips.iter_mut().find(|c| c.id == new) {
+            c.source = None;
+            c.snippet = Some(link);
+        }
+        true
+    }
+
+    /// Keep a pasted picture snippet in the history, as a copy of the picture would be kept
+    /// (#373): only when pictures are saved, and a picture already there (the same pixels) is
+    /// moved to the top and linked to the snippet. True when the history changed.
+    pub fn record_snippet_image(&mut self, id: u64, img: &Arc<(usize, usize, Vec<u8>)>) -> bool {
+        if !self.settings.keep_pasted_snippets || self.paused || !self.settings.save_images {
+            return false;
+        }
+        let Some(kept) = self.snippet_kept(id) else {
+            return false;
+        };
+        let hash = hash_image(img.0, img.1, &img.2);
+        let added = self.add_image(img.0, img.1, img.2.clone(), hash);
+        if added && let Some(c) = self.clips.iter_mut().find(|c| c.hash == hash) {
+            c.snippet = SnippetRef::new(id, kept);
+        }
+        added
+    }
+
+    /// Is snippet `id` in a folder kept from AI tools? `None`: there is no such snippet.
+    fn snippet_kept(&self, id: u64) -> Option<bool> {
+        let (f, _) = self.snippet(id)?;
+        Some(clipcraft_snippets::folder_tree::kept_from_ai(
+            &self.folders,
+            f.id,
+        ))
+    }
+
+    /// The snippet a history item points to, if it still exists (#373). A text item whose
+    /// snippet is gone is plain text.
+    pub(crate) fn linked_snippet(&self, c: &Clip) -> Option<&Snippet> {
+        self.snippet(c.snippet?.id()).map(|(_, sn)| sn)
+    }
+
+    /// The titles of the snippets history items point to, by snippet id, for the lists.
+    pub(crate) fn linked_snippet_titles(&self) -> Vec<(u64, String)> {
+        self.clips
+            .iter()
+            .filter_map(|c| {
+                let (_, sn) = self.snippet(c.snippet?.id())?;
+                Some((sn.id, sn.title.clone()))
+            })
+            .collect()
+    }
+
+    /// Must an AI tool not be given the text of this item because of the snippet it was pasted
+    /// from: the snippet is in a folder kept from AI tools now, or was when it was deleted?
+    pub(crate) fn link_kept_from_ai(&self, c: &Clip) -> bool {
+        match c.snippet {
+            None => false,
+            Some(r) => self.snippet_kept(r.id()).unwrap_or(r.kept()),
+        }
+    }
+
+    /// Bring every link's `kept` mark up to date with where its snippet is now, so that a
+    /// snippet deleted later leaves an item that is still kept from AI tools (#373). Runs with
+    /// every change (`touch`), and again right before a snippet is deleted (`remove_snippet`,
+    /// `take_snippet`), so a change that skipped `touch` cannot leave a stale mark.
+    pub(crate) fn note_kept_links(&mut self) {
+        if !self.clips.iter().any(|c| c.snippet.is_some()) {
+            return;
+        }
+        let now: Vec<(usize, bool)> = self
+            .clips
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| {
+                let r = c.snippet?;
+                let k = self.snippet_kept(r.id())?;
+                (k != r.kept()).then_some((i, k))
+            })
+            .collect();
+        for (i, k) in now {
+            if let Some(r) = self.clips[i].snippet {
+                self.clips[i].snippet = SnippetRef::new(r.id(), k);
+            }
+        }
+    }
+
     /// The new item of [`Store::add_text_rich`]: put first, temporary if it is sensitive and the
     /// settings say so. Its id.
     fn insert_text_clip(
@@ -1691,6 +1835,7 @@ impl Store {
                 rich,
                 ocr_text: None,
                 ocr_failed: None,
+                snippet: None,
             },
         );
         // Said to the person (#364) unless the system marked the copy confidential: a password
@@ -1792,6 +1937,7 @@ impl Store {
                 rich: None,
                 ocr_text: None,
                 ocr_failed: None,
+                snippet: None,
             },
         );
         self.trim();
@@ -1855,6 +2001,7 @@ impl Store {
                 rich: None,
                 ocr_text: None,
                 ocr_failed: None,
+                snippet: None,
             },
         );
         self.trim();
@@ -2080,6 +2227,7 @@ impl Store {
                 rich: None,
                 ocr_text: None,
                 ocr_failed: None,
+                snippet: None,
             },
         );
         self.trim();
