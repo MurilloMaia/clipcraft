@@ -374,6 +374,9 @@ pub(super) fn page(
         cat.selected = None;
         cat.scroll_to_selected = true;
     }
+    // The rows follow the words as typed this frame, not as they were before the field took
+    // them (the arrows above use the earlier ones, since they act before the field is drawn).
+    let query_words = words(&cat.search);
 
     if browse {
         tag_chips(ui, cat, &chips);

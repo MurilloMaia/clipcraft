@@ -360,16 +360,18 @@ impl Mcp {
     }
 
     /// The tool list of a tool that was approved just now. `id` is its first `tools/list`, sent
-    /// before the person answered: it is answered at once with `status` alone, and the server
-    /// says when the whole list is there (`notifications/tools/list_changed`, #358). The list the
-    /// client then asks for is returned.
+    /// before the person answered: it is answered with `status` alone while the pairing waits,
+    /// and the server says when the whole list is there (`notifications/tools/list_changed`,
+    /// #358). The list the client then asks for is returned. On a loaded machine the approval
+    /// can land before that first answer is made; the first list is then already whole, and is
+    /// returned as it is.
     fn full_list(&mut self, id: u64, name: &str) -> Value {
         let first = self.read(id);
-        assert_eq!(
-            first["result"]["tools"].as_array().map(Vec::len),
-            Some(1),
-            "{first}"
-        );
+        let count = first["result"]["tools"].as_array().map(Vec::len);
+        assert!(count.is_some_and(|n| n >= 1), "{first}");
+        if count != Some(1) {
+            return first;
+        }
         let told = |line: &str| line.contains("notifications/tools/list_changed");
         if !self.seen.iter().any(|l| told(l)) {
             loop {
