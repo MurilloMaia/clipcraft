@@ -28,7 +28,7 @@ Words used here:
 6. [Architecture](#6-architecture)
 7. [Migration plan](#7-migration-plan)
 8. [Tests](#8-tests)
-9. [Open questions for the owner](#9-open-questions-for-the-owner)
+9. [Open questions for the owner (decided)](#9-open-questions-for-the-owner)
 
 ## 1. What is decided here
 
@@ -938,6 +938,8 @@ In the app:
     question; English and Portuguese, light, dark and High contrast, 900 and 520 points wide.
 
 ## 9. Open questions for the owner
+
+**Decided on 2026-12-08: the owner accepted every recommendation below (Q1–Q10), and confirmed Q9's reading.** The record is on issue #366.
 
 | # | Question | Recommendation |
 | --- | --- | --- |
