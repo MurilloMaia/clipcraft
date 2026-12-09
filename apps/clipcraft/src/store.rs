@@ -1560,6 +1560,19 @@ impl Store {
     /// text alone). The text decides everything else, as it always did: the hash (so the same
     /// text copied plain and copied formatted is one item), the detection and the search.
     pub fn add_text_rich(&mut self, text: String, confidential: bool, rich: Option<Rich>) -> bool {
+        self.add_text_among(text, confidential, rich, &|_| true)
+    }
+
+    /// [`Store::add_text_rich`], where a copy of a text already in the history lands only on an
+    /// item `lands_on` allows (an AI tool's copy lands only on an item the tool made, #360); with
+    /// none allowed, it is a new item.
+    pub(crate) fn add_text_among(
+        &mut self,
+        text: String,
+        confidential: bool,
+        rich: Option<Rich>,
+        lands_on: &dyn Fn(&Clip) -> bool,
+    ) -> bool {
         if text.trim().is_empty() || !self.settings.save_text {
             return false;
         }
@@ -1591,7 +1604,11 @@ impl Store {
             .filter(|_| self.settings.keep_formatting && sensitive.is_none() && !confidential)
             .and_then(Rich::checked);
         let now = now_secs();
-        if let Some(pos) = self.clips.iter().position(|c| c.hash == hash) {
+        if let Some(pos) = self
+            .clips
+            .iter()
+            .position(|c| c.hash == hash && lands_on(c))
+        {
             if !self.settings.save_duplicates {
                 // Already in the history; leave it where it is. A copy with formatting gives an
                 // item that has none its formatting, and changes nothing else.
@@ -1625,26 +1642,6 @@ impl Store {
         }
         self.insert_text_clip(text, hash, sensitive, confidential, rich, now);
         true
-    }
-
-    /// Add copied text as an item of its own even when an item with the same text is there
-    /// already: an AI tool's copy that must not land on the person's own item (#360, see
-    /// `ai_bridge::clipboard::keep_text`). Otherwise the rules of [`Store::add_text_marked`]; the
-    /// new item's id, or None when such a copy would not be kept or is a saved secret's value.
-    pub(crate) fn add_text_apart(&mut self, text: String) -> Option<u64> {
-        if text.trim().is_empty()
-            || !self.settings.save_text
-            || self.ignored_by_pattern(&text)
-            || self.find_secret(&text).is_some()
-        {
-            return None;
-        }
-        let sensitive = self.sensitive_for(&text);
-        if sensitive.is_some() && self.settings.sensitive_action == SensitiveAction::Ignore {
-            return None;
-        }
-        let hash = hash_text(&text);
-        Some(self.insert_text_clip(text, hash, sensitive, false, None, now_secs()))
     }
 
     /// The new item of [`Store::add_text_rich`]: put first, temporary if it is sensitive and the
@@ -1727,6 +1724,16 @@ impl Store {
     /// is left as it is (it is not made hidden behind the person's back). True when the text is
     /// now a temporary item.
     pub fn add_temporary_text(&mut self, text: String) -> bool {
+        self.add_temporary_among(text, &|_| true)
+    }
+
+    /// [`Store::add_temporary_text`], landing only on an item `lands_on` allows (see
+    /// [`Store::add_text_among`]).
+    pub(crate) fn add_temporary_among(
+        &mut self,
+        text: String,
+        lands_on: &dyn Fn(&Clip) -> bool,
+    ) -> bool {
         if self.paused
             || text.trim().is_empty()
             || !self.settings.save_text
@@ -1742,7 +1749,11 @@ impl Store {
         let hash = hash_text(&text);
         let now = now_secs();
         let expires_at = Some(now + self.settings.sensitive_ttl_secs as u64);
-        if let Some(pos) = self.clips.iter().position(|c| c.hash == hash) {
+        if let Some(pos) = self
+            .clips
+            .iter()
+            .position(|c| c.hash == hash && lands_on(c))
+        {
             if self.clips[pos].sensitive.is_none() || self.clips[pos].expires_at.is_none() {
                 return false;
             }

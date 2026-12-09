@@ -291,48 +291,47 @@ fn left_out(s: &mut Store, text: &str) -> bool {
             && s.sensitive_for(text).is_some())
 }
 
-/// The history item `text` is now: its own, or the entry of the saved secret it is the value of.
-fn item_of(s: &Store, text: &str) -> Option<u64> {
-    let hash = crate::store::hash_text(text);
-    let by_text = s.clips.iter().find(|c| c.hash == hash).map(|c| c.id);
-    by_text.or_else(|| {
-        let sid = s.find_secret(text).map(|(i, _)| s.secrets[i].id)?;
-        s.clips
-            .iter()
-            .find(|c| c.secret_id() == Some(sid))
-            .map(|c| c.id)
-    })
-}
-
-/// Keep a tool's `text` in the history as a copy (the capture rules are checked already), and
-/// give the item it is now. Where it came from decides what a tool is told about it (#360, D7):
-/// an item the copy makes is the tool's; and when the person's own item with that text is one a
-/// kept snippet holds (withheld from tools), the copy does not land on it but makes an item of
-/// its own, as it would in a world with no kept folder and no such item. Otherwise the person's
-/// item would show up the moment a tool copied a guess at a kept text.
-fn land(s: &mut Store, text: &str) -> Option<u64> {
-    let hash = crate::store::hash_text(text);
-    let persons = s
+/// Keep a tool's `text` in the history as a copy (the capture rules are checked already), as a
+/// temporary item with `temporary`, and give the item it is now. Where an item came from decides
+/// what a tool is told about it (#360, D7), so a tool's copy lands only on an item that tool's
+/// copies made itself: never on the person's item, a hidden or a temporary one, whether or not a
+/// kept snippet holds the text. Otherwise it makes an item of its own, exactly as it would in a
+/// world with no kept folder and no such item, and the two worlds answer the same. (A saved
+/// secret's value is its entry, as for any copy: never shared either way.)
+fn land(s: &mut Store, text: &str, temporary: bool) -> Option<u64> {
+    let mine: std::collections::HashSet<u64> = s
         .clips
         .iter()
-        .find(|c| c.hash == hash && c.text().is_some())
+        .filter(|c| s.tool_texts.made_item(c.id))
         .map(|c| c.id)
-        .filter(|id| !s.tool_texts.made_item(*id));
-    let fresh = if persons.is_some() && super::withheld::Gate::new(s).is_kept(text) {
-        s.add_text_apart(text.to_string())
+        .collect();
+    let before: std::collections::HashSet<u64> = s.clips.iter().map(|c| c.id).collect();
+    let lands_on = |c: &clipcraft_model::Clip| mine.contains(&c.id);
+    if temporary {
+        s.add_temporary_among(text.to_string(), &lands_on);
     } else {
-        let before = item_of(s, text);
-        s.add_text_marked(text.to_string(), false);
-        let now = item_of(s, text);
-        now.filter(|id| before != Some(*id))
-    };
-    if let Some(id) = fresh {
+        s.add_text_among(text.to_string(), false, None, &lands_on);
+    }
+    if let Some((i, _)) = s.find_secret(text) {
+        let sid = s.secrets[i].id;
+        return s
+            .clips
+            .iter()
+            .find(|c| c.secret_id() == Some(sid))
+            .map(|c| c.id);
+    }
+    let hash = crate::store::hash_text(text);
+    let id = s
+        .clips
+        .iter()
+        .find(|c| c.hash == hash && (mine.contains(&c.id) || !before.contains(&c.id)))
+        .map(|c| c.id)?;
+    if !mine.contains(&id) {
         s.tool_texts.note_item(id);
         let live: std::collections::HashSet<u64> = s.clips.iter().map(|c| c.id).collect();
         s.tool_texts.forget_gone(|id| live.contains(&id));
-        return Some(id);
     }
-    item_of(s, text)
+    Some(id)
 }
 
 /// Keep what a copy put on the clipboard in the history, as `keep` says; true when it is there
@@ -348,7 +347,7 @@ pub(crate) fn keep_text(s: &mut Store, text: &str, keep: KeepCopy) -> bool {
             if s.paused || left_out(s, text) {
                 return false;
             }
-            land(s, text).is_some()
+            land(s, text, false).is_some()
         }
         KeepCopy::Temporary => {
             // As for a copied password: the clipboard is wiped after the temporary time,
@@ -365,8 +364,7 @@ pub(crate) fn keep_text(s: &mut Store, text: &str, keep: KeepCopy) -> bool {
             {
                 return false;
             }
-            s.add_temporary_text(text.to_string());
-            item_of(s, text).is_some()
+            land(s, text, true).is_some()
         }
     }
 }
@@ -390,7 +388,7 @@ pub(crate) fn keep_all(s: &mut Store, texts: &[String]) -> Result<Vec<u64>, Erro
         if left_out(s, text) {
             continue;
         }
-        if let Some(id) = land(s, text)
+        if let Some(id) = land(s, text, false)
             && !ids.contains(&id)
         {
             ids.push(id);

@@ -428,13 +428,15 @@ fn import_draft(who: &Who, p: &ImportParams, r: &ImportReport) -> Draft {
 /// A snippet of the file that is the value of a saved secret is never added. This is checked only
 /// after the person's yes (`apply_import`): a plan, or a refusal before anyone is asked, would
 /// let a tool try hundreds of guesses at a secret's value per call, with nobody seeing it.
-fn check_no_secret_values(s: &Store, file: &SnippetsFile) -> Result<(), ErrorBody> {
-    let held = file
-        .folders
+fn holds_secret_values(s: &Store, file: &SnippetsFile) -> bool {
+    file.folders
         .iter()
         .flat_map(|f| &f.snippets)
-        .any(|sn| s.find_secret(&sn.content).is_some());
-    if held {
+        .any(|sn| s.find_secret(&sn.content).is_some())
+}
+
+fn check_no_secret_values(s: &Store, file: &SnippetsFile) -> Result<(), ErrorBody> {
+    if holds_secret_values(s, file) {
         return Err(refuse(
             "A snippet in the file is the value of a secret saved in ClipCraft, which is never kept as a snippet. Nothing was added.",
         ));
@@ -451,10 +453,27 @@ pub(crate) fn prepare_import(
     p: &ImportParams,
 ) -> Result<(ImportReport, Option<Draft>), ErrorBody> {
     let mut s = store.lock_or_recover();
+    stopped(&s, who, p)?;
     let plan = plan_import(&mut s, p)?;
     let adds = plan.report.add > 0 || plan.report.new_folders > 0;
-    let draft = (!p.dry_run && adds).then(|| import_draft(who, p, &plan.report));
+    // A file holding a saved secret's value is refused only after the person's yes, and that yes
+    // is always the person's: "allow this tool's changes for a while" never answers for it, or a
+    // trusted tool could guess at a secret with nobody seeing it (re-check of the 0.14.0 fixes).
+    let secret = holds_secret_values(&s, &plan.file);
+    let draft = (!p.dry_run && adds).then(|| Draft {
+        always_ask: secret,
+        ..import_draft(who, p, &plan.report)
+    });
     Ok((plan.report, draft))
+}
+
+/// A tool whose snippet writes stopped (it kept sending saved secrets' values,
+/// `writes::SECRET_GUESSES`) adds nothing from a file either; a plan is still a plan.
+fn stopped(s: &Store, who: &Who, p: &ImportParams) -> Result<(), ErrorBody> {
+    if !p.dry_run && s.ai_confirm.writes_stopped(&who.id) {
+        return Err(refuse(super::writes::WRITES_STOPPED));
+    }
+    Ok(())
 }
 
 /// Step two: add the snippets (the window's thread, so that it can offer Undo; a `--headless`
@@ -467,6 +486,7 @@ pub(crate) fn apply_import(
     asked: bool,
 ) -> Result<(Reply, Option<AiChange>), ErrorBody> {
     let mut s = store.lock_or_recover();
+    stopped(&s, who, p)?;
     let plan = plan_import(&mut s, p)?;
     let adds = plan.report.add > 0 || plan.report.new_folders > 0;
     if p.dry_run || !adds {
@@ -477,7 +497,11 @@ pub(crate) fn apply_import(
             "Adding snippets from a file needs the person's yes in ClipCraft, and it was not asked.",
         ));
     }
-    check_no_secret_values(&s, &plan.file)?;
+    // One strike for the tool per import refused this way (`writes::SECRET_GUESSES`).
+    if let Err(e) = check_no_secret_values(&s, &plan.file) {
+        s.ai_confirm.note_secret_refusal(who);
+        return Err(e);
+    }
     let now = now_secs();
     // A safety backup first, as for any import. A store with no folder (sample data) has no
     // place for it and nothing to lose.

@@ -135,7 +135,11 @@ impl Gate {
 
     /// What a tool may see of `sn`.
     pub(crate) fn snippet(&self, sn: &Snippet) -> Verdict {
-        if self.rules.matches(&sn.title) || self.rules.matches(&sn.description) {
+        // A title or description is shown and searched, so a rule that matches one hides the
+        // snippet; a "Don't save" rule the person set counts as the others do (it never shares
+        // more than "AI only", in any field).
+        let hides = |t: &str| self.rules.matches(t) || self.rules.dont_save_snippet_matches(t);
+        if hides(&sn.title) || hides(&sn.description) {
             return Verdict::Hidden;
         }
         let mut names = self.rule_names(&sn.content);

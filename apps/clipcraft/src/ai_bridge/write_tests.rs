@@ -1203,7 +1203,7 @@ fn ask_in_thread(
 }
 
 impl ConfirmQueue {
-    fn waiting_for_tests(&self) -> usize {
+    pub(super) fn waiting_for_tests(&self) -> usize {
         self.first().map_or(0, |(_, n)| n)
     }
     fn ids_for_tests(&self) -> Vec<u64> {

@@ -157,3 +157,26 @@ fn a_dont_save_rule_withholds_a_snippet_unless_it_came_from_the_old_list() {
         Verdict::Withheld(_)
     ));
 }
+
+/// Re-check of the 0.14.0 fixes: a "Don't save" rule the person set hides a snippet whose title
+/// or description it matches, exactly as an "AI only" rule does (so the snippet is the same for a
+/// tool either way); one migrated from the old list does not.
+#[test]
+fn a_dont_save_rule_hides_a_snippet_by_its_title_or_description_as_ai_only_does() {
+    let by_title = sn("482913", "", "the door");
+    let by_description = sn("Door", "482913", "the door");
+    for action in [RuleAction::AiOnly, RuleAction::DontSave] {
+        let own = SensitiveRule::custom("u-1".into(), "Codes", "", r"^\d{6}$", action);
+        let g = Gate::new(&store(vec![RuleEntry::Rule(own)]));
+        assert_eq!(g.snippet(&by_title), Verdict::Hidden, "{action:?}");
+        assert_eq!(g.snippet(&by_description), Verdict::Hidden, "{action:?}");
+        assert_eq!(g.snippet(&sn("Door", "", "the door")), Verdict::Open);
+    }
+    let preset = SensitiveRule::catalog("six_digits", RuleAction::DontSave);
+    let g = Gate::new(&store(vec![RuleEntry::Rule(preset)]));
+    assert_eq!(g.snippet(&by_title), Verdict::Hidden);
+    let mut s = store(Vec::new());
+    s.settings.add_dont_save_pattern(r"^\d{6}$");
+    let g = Gate::new(&s);
+    assert_eq!(g.snippet(&by_title), Verdict::Open, "migrated: as before");
+}

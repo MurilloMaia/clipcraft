@@ -272,7 +272,7 @@ pub(crate) const SECRET_GUESSES: u32 = 3;
 
 /// What a tool's snippet write gets once its writes stopped: the same for every request, so it
 /// says nothing about what the request held.
-const WRITES_STOPPED: &str =
+pub(crate) const WRITES_STOPPED: &str =
     "ClipCraft is not taking snippet changes from this tool until it is restarted. Ask the person.";
 
 /// What a tool is told when the text it sent is a saved secret's value.
@@ -305,7 +305,7 @@ impl ConfirmQueue {
 
     /// The tool `who` was told that its text is a saved secret's value: count it, and stop its
     /// writes at [`SECRET_GUESSES`] (the window then tells the person, never the text).
-    fn note_secret_refusal(&mut self, who: &Who) {
+    pub(crate) fn note_secret_refusal(&mut self, who: &Who) {
         let n = self.secret_refusals.entry(who.id.clone()).or_insert(0);
         *n = n.saturating_add(1);
         if *n == SECRET_GUESSES {

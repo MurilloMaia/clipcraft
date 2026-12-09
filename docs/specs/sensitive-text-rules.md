@@ -383,8 +383,8 @@ The code wins where it differs from the text above. What differs, or was decided
   a rule or built-in check matching the text withholds it (marker `[not shared: CPF]`, `withheld`
   in `snippet_get`, placeholders empty, `snippet_render` refused as `denied`); a rule matching the
   title or description makes the snippet not exist for a tool, as a history item that is withheld.
-  A Don't save rule set in the list withholds a snippet's text too, one migrated from the old
-  list does not (§14).
+  A Don't save rule set in the list withholds a snippet's text and hides it by its title or
+  description too, as AI only does; one migrated from the old list does neither (§14).
   Withheld and hidden snippets are not searched, not exported (they count in `withheld`), not
   grouped as duplicates, and an import compares nothing with them: the plan and the added snippets
   are the same as if they were not there (a copy of a withheld snippet is added, not skipped).
@@ -398,10 +398,23 @@ The code wins where it differs from the text above. What differs, or was decided
   text came from, never by the text: `{clipboard}` holding a text a tool gave ClipCraft in this
   run (`clipboard_copy` with a text, `queue_load` with texts, a `history_pin` title; kept by hash
   in memory, the last 65,536) is filled in; a history item a tool's copy made, and a pin title a
-  tool chose, are the tool's own. The person's own history item with a kept text stays withheld
-  whatever a tool copies: a tool's copy that would land on it (the same text) makes an item of
-  its own instead, as it would in a world with no kept folder and no such item (adversarial
-  review of 0.14.0).
+  tool chose, are the tool's own. A tool's copy (`clipboard_copy` with `keep: history` or
+  `temporary`, `queue_load` with texts) lands only on an item an AI tool's copy made
+  (found by its text among those items, whatever the history's order): never on the person's
+  item, a hidden or a temporary one, kept text or not. Otherwise it makes an item of its own (a
+  temporary one for `temporary`), as in a world with no kept folder and no such item. The
+  person's own history item with a kept text stays withheld whatever a tool copies (adversarial
+  review of 0.14.0 and its re-check).
+- **Guessing a saved secret's value through writes** (adversarial review of 0.14.0 and its
+  re-check). `snippet_create` and `snippet_update` refuse a text that is a saved secret's value
+  before anyone is asked; `snippets_import` refuses a file holding one only after the person's
+  yes, and such an import is always put to the person (`Draft::always_ask`: "allow this tool's
+  changes for a while" never answers for it). Each refusal is one strike for the tool (an import
+  is one, whatever it holds), counted in memory for the run; at three (`SECRET_GUESSES`) every
+  snippet write and every import (not a plan) of that tool is refused with one sentence that says
+  nothing of the request, until ClipCraft restarts, and the window says so once by the tool's
+  name. The first strike still tells the tool its guess was right: the count stops a search,
+  and the person is told.
 - **`status`** carries `rules` (the catalogue rules that are on, in English) and `own_rules` (a
   number); the tool's `never_available` lists them.
 - **Not done:** text read from pictures (OCR) still goes through the built-in checks only; "Test a
@@ -428,8 +441,11 @@ The code wins where it differs from the text above. What differs, or was decided
   independent of it) or AI only; the note under the switch says so when it is off.
 - **Don't save never shares more than AI only** (adversarial review of 0.14.0). A Don't save
   rule the person set in this list (a catalogue preset or a rule of their own) also withholds a
-  snippet whose whole text it matches, with the marker and the rule's name like the other actions
-  (`RuleSet::dont_save_snippet_names`, asked by `Gate::snippet`); `status` names such a preset in
+  snippet whose text it matches, with the marker and the rule's name like the other actions
+  (`RuleSet::dont_save_snippet_names`, asked by `Gate::snippet`), and hides a snippet whose title
+  or description it matches, exactly as an AI only rule does there
+  (`RuleSet::dont_save_snippet_matches`; the snippet does not exist for a tool). It is asked as
+  for a copy, about the whole trimmed field; `status` names such a preset in
   `rules` and counts such a rule of the person's own in `own_rules`. A rule made from the old
   `ignore_patterns` list carries `migrated: true` (`SensitiveRules::add_dont_save`, at reading a
   file and at a restore) and keeps doing only what that list did: a copy is never saved and a
