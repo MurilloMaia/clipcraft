@@ -150,7 +150,11 @@ fn shared_text<'a>(s: &Store, gate: &Gate, c: &'a Clip) -> Option<&'a str> {
     if s.excluded_copy(c.source.as_ref(), None, &[]).is_some() {
         return None;
     }
-    if gate.history_blocked(text) {
+    // An item a tool's copy made holds the tool's own text: it is not withheld for being a
+    // kept snippet's text (it would be there just the same with no kept folder). The person's own
+    // item with that text is, whatever a tool copies since (no oracle, D7).
+    let tools = s.tool_texts.made_item(c.id);
+    if gate.item_blocked(text, tools) {
         return None;
     }
     if flagged(text) || s.find_secret(text).is_some() {
@@ -158,14 +162,17 @@ fn shared_text<'a>(s: &Store, gate: &Gate, c: &'a Clip) -> Option<&'a str> {
     }
     // What a preview shows is looked at on its own too: a start that reads as a password is
     // not shown because the rest of a long text hides it from the detector.
-    if flagged(head(text, PREVIEW_CHARS)) || gate.history_blocked(head(text, PREVIEW_CHARS)) {
+    if flagged(head(text, PREVIEW_CHARS)) || gate.item_blocked(head(text, PREVIEW_CHARS), tools) {
         return None;
     }
     // A pinned item's title is returned and searched too, so it is held to the same rule: a
-    // title that is a key, a card number or a saved secret withholds the whole item.
-    if c.pin_title()
-        .is_some_and(|t| flagged(t) || s.find_secret(t).is_some() || gate.history_blocked(t))
-    {
+    // title that is a key, a card number or a saved secret withholds the whole item. A title a
+    // tool chose is the tool's own text, as above.
+    if c.pin_title().is_some_and(|t| {
+        flagged(t)
+            || s.find_secret(t).is_some()
+            || gate.item_blocked(t, tools || s.tool_texts.chose_title(c.id, t))
+    }) {
         return None;
     }
     Some(text)

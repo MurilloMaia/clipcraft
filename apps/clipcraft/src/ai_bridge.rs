@@ -1054,7 +1054,7 @@ pub(crate) fn render(
             if text.chars().count() <= MAX_CLIPBOARD_CHARS
                 && crate::store::detect_sensitive(text).is_none()
                 && !history::flagged(text)
-                && !gate.history_blocked(text)
+                && !gate.clipboard_blocked(text)
                 && s.find_secret(text).is_none()
                 && s.shows_text(text) =>
         {

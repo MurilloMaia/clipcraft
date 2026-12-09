@@ -867,3 +867,130 @@ fn the_person_is_told_that_a_folder_with_a_kept_sub_folder_stays() {
     assert!(!said.contains("Cousins"), "{said}");
     assert_eq!(draft.deletes, Some((4, 1)), "Mail goes, Support stays");
 }
+
+// ------------------------------------------------------------------ a guess through the history
+
+fn find_in_history(q: &str) -> Command {
+    Command::HistorySearch(clipcraft_bridge::history::HistorySearch {
+        query: Some(q.into()),
+        mode: Some(clipcraft_bridge::history::HistoryMode::Exact),
+        since: None,
+        until: None,
+        source_app: None,
+        pinned: None,
+        limit: 20,
+        cursor: None,
+    })
+}
+
+/// One item as a search shows it, without what differs between two rigs anyway (ids, times):
+/// characters, pinned, pin title, preview.
+type Shown = (u64, bool, Option<String>, String);
+
+/// What a search shows: the total and the items.
+fn found(r: &Response) -> (u64, Vec<Shown>) {
+    match &r.outcome {
+        Ok(Reply::HistoryPage(p)) => (
+            p.total,
+            p.items
+                .iter()
+                .map(|i| (i.chars, i.pinned, i.pin_title.clone(), i.preview.clone()))
+                .collect(),
+        ),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn copy_guess(text: &str, keep: clipcraft_bridge::clipboard::KeepCopy) -> Command {
+    Command::ClipboardCopy(clipcraft_bridge::clipboard::ClipboardCopy {
+        text: Some(text.into()),
+        clip_id: None,
+        keep: Some(keep),
+    })
+}
+
+/// A tool must not confirm a guess at a kept snippet's text by copying the guess and searching
+/// the history (adversarial review of 0.14.0): world A has a kept folder holding the text and the
+/// person's own history item with it; world B has neither. Whatever the tool copies, and however
+/// it keeps it, the history answers the same in both: the person's item never comes into view.
+#[test]
+fn a_tools_copy_of_a_kept_text_never_brings_the_persons_item_into_view() {
+    use clipcraft_bridge::clipboard::KeepCopy;
+    const GUESS: &str = "gate code 4521 then ring twice";
+    let mut grants = all_grants();
+    grants.push((Scope::ClipboardWrite, Grant::Always));
+    grants.push((Scope::HistoryWrite, Grant::Always));
+    let (a, _) = history_rig(&grants);
+    let (b, _) = history_rig(&grants);
+    let person_item = {
+        let mut s = a.store.lock_or_recover();
+        s.folders.push(kept(folder(
+            900,
+            "Home",
+            None,
+            vec![snippet(901, "Gate", GUESS)],
+        )));
+        assert!(s.add_text(GUESS.to_string()));
+        s.clips[0].id
+    };
+    let search = || {
+        let (ra, rb) = (
+            a.call(find_in_history("gate code")),
+            b.call(find_in_history("gate code")),
+        );
+        assert_eq!(found(&ra), found(&rb));
+        found(&ra).0
+    };
+    assert_eq!(search(), 0);
+    // Copied and kept nowhere: still nothing in either world.
+    let (ra, rb) = (
+        a.call(copy_guess(GUESS, KeepCopy::None)),
+        b.call(copy_guess(GUESS, KeepCopy::None)),
+    );
+    assert_eq!(format!("{:?}", ra.outcome), format!("{:?}", rb.outcome));
+    assert_eq!(search(), 0, "the person's item came into view");
+    // Copied and kept in the history: the tool's own item, the same in both worlds.
+    let (ra, rb) = (
+        a.call(copy_guess(GUESS, KeepCopy::History)),
+        b.call(copy_guess(GUESS, KeepCopy::History)),
+    );
+    assert_eq!(format!("{:?}", ra.outcome), format!("{:?}", rb.outcome));
+    assert_eq!(search(), 1);
+    // The person's own item is still there for them, and still withheld from the tool.
+    {
+        let s = a.store.lock_or_recover();
+        assert!(s.clips.iter().any(|c| c.id == person_item));
+        assert!(history::shareable(&s, person_item).is_none());
+    }
+    let e = a.call(Command::HistoryGet {
+        id: person_item,
+        max_chars: 100,
+    });
+    assert!(e.outcome.is_err(), "{:?}", e.outcome);
+    // A pin title a tool gives the person's item is the tool's own text: the item answers as it
+    // did before, whether or not a kept snippet holds that title.
+    let other = {
+        let mut sa = a.store.lock_or_recover();
+        let mut sb = b.store.lock_or_recover();
+        assert!(sa.add_text("parking level 3".into()) && sb.add_text("parking level 3".into()));
+        (sa.clips[0].id, sb.clips[0].id)
+    };
+    let pin = |id: u64| {
+        Command::HistoryPin(clipcraft_bridge::clipboard::HistoryPin {
+            id,
+            pinned: true,
+            title: Some(GUESS.into()),
+        })
+    };
+    let (ra, rb) = (a.call(pin(other.0)), b.call(pin(other.1)));
+    assert_eq!(
+        format!("{:?}", ra.outcome).replace(&other.0.to_string(), "ID"),
+        format!("{:?}", rb.outcome).replace(&other.1.to_string(), "ID")
+    );
+    let (fa, fb) = (
+        found(&a.call(find_in_history("parking"))),
+        found(&b.call(find_in_history("parking"))),
+    );
+    assert_eq!(fa, fb);
+    assert_eq!(fa.0, 1);
+}

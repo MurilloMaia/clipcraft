@@ -44,6 +44,10 @@ pub(crate) struct Gate {
     /// paste leaves them (placeholders filled in with no answers): a clipboard or a history item
     /// that is one of them is the kept text itself, pasted by the person.
     kept: std::collections::HashSet<String>,
+    /// Those of `kept` that a tool also gave ClipCraft itself in this run: the clipboard holding
+    /// one may be the tool's own copy, so `{clipboard}` is not withheld for it (D7). A history
+    /// item is judged by where it came from instead ([`Gate::item_blocked`]).
+    own: std::collections::HashSet<String>,
 }
 
 impl Gate {
@@ -69,21 +73,54 @@ impl Gate {
                 }
             }
         }
-        // A text a tool gave itself (on the clipboard, in a queue) is the tool's own: it is never
-        // withheld for being a kept snippet's text, or the answer would tell the tool that a kept
-        // snippet holds its guess (no oracle, D7).
-        kept.retain(|t| !s.tool_texts.contains(t));
+        // A text a tool gave itself (on the clipboard, in a queue) is the tool's own: the
+        // clipboard holding it is never withheld for being a kept snippet's text, or the answer
+        // would tell the tool that a kept snippet holds its guess (no oracle, D7). The person's
+        // own history item with that text stays withheld: see `item_blocked`.
+        let own = kept
+            .iter()
+            .filter(|t| s.tool_texts.contains(t))
+            .cloned()
+            .collect();
         Self {
             rules: RuleSet::new(&s.settings),
             kept,
+            own,
         }
     }
 
-    /// Is a history item's text (or the clipboard's) kept from a tool by a "Don't save"
-    /// rule, any other rule, or because it is the text of a snippet in a folder kept away from AI
-    /// tools?
+    /// Is `text` kept from a tool by a "Don't save" rule or any other rule?
+    fn rule_blocked(&self, text: &str) -> bool {
+        self.rules.dont_save(text) || self.rules.matches(text)
+    }
+
+    /// Is `text` the text of a snippet in a folder kept away from AI tools?
+    pub(crate) fn is_kept(&self, text: &str) -> bool {
+        self.kept.contains(text.trim())
+    }
+
+    /// Is a history item's text kept from a tool by a "Don't save" rule, any other rule, or
+    /// because it is the text of a snippet in a folder kept away from AI tools? The person's
+    /// item: see [`Gate::item_blocked`] for one a tool put there.
+    #[cfg(test)]
     pub(crate) fn history_blocked(&self, text: &str) -> bool {
-        self.rules.dont_save(text) || self.rules.matches(text) || self.kept.contains(text.trim())
+        self.item_blocked(text, false)
+    }
+
+    /// [`Gate::history_blocked`] for one text of a history item. `tools`: the tool put this text
+    /// there itself (the item is one a tool's copy made, or the title is one a tool chose), so
+    /// it is not withheld for being a kept snippet's text (it is the tool's own guess; in a world
+    /// with no kept folder it would be there just the same). Provenance decides, never the text:
+    /// the person's own item with that text stays withheld whatever a tool copies (D7).
+    pub(crate) fn item_blocked(&self, text: &str, tools: bool) -> bool {
+        self.rule_blocked(text) || (!tools && self.is_kept(text))
+    }
+
+    /// Is the clipboard's text (for `{clipboard}`) kept from a tool? As for a history item,
+    /// except that a kept snippet's text a tool gave ClipCraft itself in this run is not: the
+    /// clipboard may hold the tool's own copy of its guess.
+    pub(crate) fn clipboard_blocked(&self, text: &str) -> bool {
+        self.rule_blocked(text) || (self.is_kept(text) && !self.own.contains(text.trim()))
     }
 
     /// The names of the rules that match `text`, in English.
@@ -114,10 +151,14 @@ impl Gate {
 
 /// The texts AI tools gave ClipCraft themselves in this run (`clipboard_copy` with a text,
 /// `queue_load` with texts, a `history_pin` title), by hash. The oldest go once there are [`ToolTexts::MAX`].
+/// With them, the history items a tool's copy made and the pin titles a tool chose (by item and
+/// the title's hash), so that what a tool is told about those is judged by where they came from.
 #[derive(Debug, Default)]
 pub(crate) struct ToolTexts {
     order: std::collections::VecDeque<u64>,
     set: std::collections::HashSet<u64>,
+    clips: std::collections::HashSet<u64>,
+    titles: std::collections::HashSet<(u64, u64)>,
 }
 
 impl ToolTexts {
@@ -143,6 +184,35 @@ impl ToolTexts {
 
     pub(crate) fn contains(&self, text: &str) -> bool {
         self.set.contains(&Self::key(text))
+    }
+
+    /// History item `id` was made by a tool's copy (not one the person had).
+    pub(crate) fn note_item(&mut self, id: u64) {
+        self.clips.insert(id);
+    }
+
+    /// Did a tool's copy make history item `id`?
+    pub(crate) fn made_item(&self, id: u64) -> bool {
+        self.clips.contains(&id)
+    }
+
+    /// A tool gave history item `id` the pin title `title`.
+    pub(crate) fn note_title(&mut self, id: u64, title: &str) {
+        self.titles.insert((id, Self::key(title)));
+    }
+
+    /// Is `title` the pin title a tool gave item `id` (and not one the person typed since)?
+    pub(crate) fn chose_title(&self, id: u64, title: &str) -> bool {
+        self.titles.contains(&(id, Self::key(title)))
+    }
+
+    /// Forget the items that are no longer in the history (`live` says which are), once the
+    /// lists grow past [`ToolTexts::MAX`].
+    pub(crate) fn forget_gone(&mut self, live: impl Fn(u64) -> bool) {
+        if self.clips.len() + self.titles.len() > Self::MAX {
+            self.clips.retain(|id| live(*id));
+            self.titles.retain(|(id, _)| live(*id));
+        }
     }
 }
 
