@@ -1,5 +1,6 @@
 //! What an AI tool may write (#316, docs/dev/mcp.md decision 8): `snippet_create`,
-//! `snippet_update` and `snippet_from_history`.
+//! `snippet_update` and `snippet_from_history`. `snippet_delete` (#362) is in `deletes.rs`; it
+//! shares this module's question, queue and Undo.
 //!
 //! * **Marked.** A snippet a tool makes carries `origin` (`clipcraft_model::Origin`: the kind
 //!   `ai`, the tool's name and id, the time). The snippets list and the editor show "Made by AI".
@@ -79,14 +80,14 @@ pub(crate) struct Who {
 impl Who {
     /// Did this tool make `sn`? By the id ClipCraft gave it, never its name, and not before it
     /// was paired.
-    fn made(&self, sn: &Snippet) -> bool {
+    pub(super) fn made(&self, sn: &Snippet) -> bool {
         sn.origin.as_ref().is_some_and(|o| {
             o.is_ai() && !self.id.is_empty() && o.client_id == self.id && o.at >= self.paired_at
         })
     }
 
     /// May it read snippets (`snippets:read`)? A tool without it only sees the snippets it made.
-    fn reads_snippets(&self, s: &Store) -> bool {
+    pub(super) fn reads_snippets(&self, s: &Store) -> bool {
         s.settings
             .ai_tools
             .decide(
@@ -155,18 +156,31 @@ pub(crate) enum AskKind {
     Import,
     /// A tool deletes history items (#319): `facts` list them.
     Delete,
+    /// A tool deletes snippets, or a folder with what is in it (#362): `facts` list them and
+    /// `deletes` counts them. Asked every time, whoever made the snippet.
+    DeleteSnippets,
 }
 
 impl AskKind {
     /// May a question of this kind be answered together with others of the same tool, as one
-    /// list (#359)? A deletion is always asked about by itself. (#362's `snippet_delete` joins
-    /// the list by returning true here and giving its rows a summary in `ai_confirm_ui`.)
+    /// list (#359)? Snippet changes and imports, and, in a list of their own, snippet deletions
+    /// (#362). A history deletion is always asked about by itself.
     pub(crate) fn joins_batch(self) -> bool {
-        matches!(self, AskKind::Change | AskKind::Import)
+        matches!(
+            self,
+            AskKind::Change | AskKind::Import | AskKind::DeleteSnippets
+        )
+    }
+
+    /// Which list a question joins: changes and imports are one, deletions another, so an
+    /// "Allow all" of changes can never allow a deletion (#362).
+    fn batch_class(self) -> u8 {
+        u8::from(self == AskKind::DeleteSnippets)
     }
 
     /// May the person's "allow this tool's changes for a while" cover it (#359)? Snippet
-    /// changes and imports only: `history_delete` is never covered (docs/dev/mcp.md decision 8).
+    /// changes and imports only: `history_delete` and `snippet_delete` are never covered
+    /// (docs/dev/mcp.md decision 8).
     pub(crate) fn trustable(self) -> bool {
         matches!(self, AskKind::Change | AskKind::Import)
     }
@@ -194,6 +208,8 @@ pub(crate) struct Draft {
     pub(crate) folder: String,
     pub(crate) lines: Vec<ChangeLine>,
     pub(crate) facts: Vec<Fact>,
+    /// For a snippet deletion: how many snippets and folders go (the list's row says it).
+    pub(crate) deletes: Option<(usize, usize)>,
 }
 
 /// A question that waits for the person.
@@ -294,7 +310,8 @@ impl ConfirmQueue {
 
     /// The questions the dialog shows together, oldest first: the first one, and, when its kind
     /// joins a list, every other waiting question of the same tool (by id, never by name) that
-    /// does too. One tool per list, always.
+    /// joins the same list. One tool per list, always, and deletions never share one with
+    /// changes.
     pub(crate) fn group(&self) -> Vec<&Confirm> {
         let Some(first) = self.waiting.first() else {
             return Vec::new();
@@ -302,9 +319,14 @@ impl ConfirmQueue {
         if !first.draft.kind.joins_batch() || first.draft.client_id.is_empty() {
             return vec![first];
         }
+        let class = first.draft.kind.batch_class();
         self.waiting
             .iter()
-            .filter(|c| c.draft.kind.joins_batch() && c.draft.client_id == first.draft.client_id)
+            .filter(|c| {
+                c.draft.kind.joins_batch()
+                    && c.draft.kind.batch_class() == class
+                    && c.draft.client_id == first.draft.client_id
+            })
             .collect()
     }
 
@@ -329,12 +351,12 @@ impl ConfirmQueue {
     /// allowed from one list shares a batch, whichever row was answered first. How many were
     /// answered.
     pub(crate) fn answer_group(&mut self, ids: &[u64], allow: bool) -> usize {
-        let tool = ids
+        let first = ids
             .iter()
             .find_map(|id| self.waiting.iter().find(|c| c.id == *id))
             .filter(|c| c.draft.kind.joins_batch())
-            .map(|c| c.draft.client_id.clone());
-        let Some(tool) = tool else {
+            .map(|c| (c.draft.client_id.clone(), c.draft.kind.batch_class()));
+        let Some((tool, class)) = first else {
             return 0;
         };
         // A list left over from a tool that has nothing waiting any more is not this one.
@@ -354,7 +376,11 @@ impl ConfirmQueue {
         let mut at = 0;
         while at < self.waiting.len() {
             let c = &self.waiting[at];
-            if ids.contains(&c.id) && c.draft.kind.joins_batch() && c.draft.client_id == tool {
+            if ids.contains(&c.id)
+                && c.draft.kind.joins_batch()
+                && c.draft.kind.batch_class() == class
+                && c.draft.client_id == tool
+            {
                 let c = self.waiting.remove(at);
                 let _ = c.answer.send(if allow {
                     Verdict::Yes { batch: Some(batch) }
@@ -515,7 +541,7 @@ fn ask(store: &Mutex<Store>, draft: Draft, wake: impl Fn()) -> Result<Option<u64
     let result = match draft.kind {
         AskKind::Change => "the snippet was not changed",
         AskKind::Import => "nothing was added",
-        AskKind::Delete => "nothing was deleted",
+        AskKind::Delete | AskKind::DeleteSnippets => "nothing was deleted",
     };
     let (id, rx, wait) = {
         let mut s = store.lock_or_recover();
@@ -566,6 +592,15 @@ pub(crate) enum AiChange {
         snippets: Vec<u64>,
         folders: Vec<u64>,
     },
+    /// Snippets were deleted by a tool (#362), and the folders that went with them (each with
+    /// the place it had in the list of folders, outermost first). Undo puts the folders back,
+    /// then the snippets, each where it was. `hidden`: the folders that stayed for a sub-folder
+    /// kept away from AI tools and were kept away with it; Undo shares them again.
+    Deleted {
+        snippets: Vec<crate::undo::DeletedSnippet>,
+        folders: Vec<(usize, Folder)>,
+        hidden: Vec<u64>,
+    },
     /// Several changes made together (#359: "Allow all"): Undo takes them all back, the last one
     /// first.
     Many(Vec<AiChange>),
@@ -587,6 +622,35 @@ impl AiChange {
     /// Were snippets added from a file?
     pub(crate) fn is_import(&self) -> bool {
         matches!(self, AiChange::Imported { .. })
+    }
+
+    /// Was something deleted (and nothing else)?
+    pub(crate) fn is_delete(&self) -> bool {
+        matches!(self, AiChange::Deleted { .. })
+    }
+
+    /// How many snippets deletions in it took away.
+    pub(crate) fn deleted_snippets(&self) -> usize {
+        match self {
+            AiChange::Deleted { snippets, .. } => snippets.len(),
+            AiChange::Many(all) => all.iter().map(AiChange::deleted_snippets).sum(),
+            _ => 0,
+        }
+    }
+
+    /// Did a deletion take away a snippet or a folder with a global shortcut? (The shortcuts are registered
+    /// again after the deletion and after its Undo.)
+    pub(crate) fn has_hotkey(&self) -> bool {
+        match self {
+            AiChange::Deleted {
+                snippets, folders, ..
+            } => {
+                snippets.iter().any(crate::undo::DeletedSnippet::has_hotkey)
+                    || folders.iter().any(|(_, f)| !f.hotkey.trim().is_empty())
+            }
+            AiChange::Many(all) => all.iter().any(AiChange::has_hotkey),
+            _ => false,
+        }
     }
 
     /// How many changes it holds (one for anything but [`AiChange::Many`]).
@@ -639,6 +703,32 @@ impl Store {
                     }
                 }
                 (any, folders)
+            }
+            AiChange::Deleted {
+                snippets,
+                folders,
+                hidden,
+            } => {
+                // The folders first, each at the place it had (the list is now the one they were
+                // taken out of, so putting them back in order restores every place), then the
+                // snippets into them. What the person made again meanwhile is left alone.
+                let mut any = false;
+                for (at, folder) in folders {
+                    if self.folders.iter().all(|f| f.id != folder.id) {
+                        self.folders.insert(at.min(self.folders.len()), folder);
+                        any = true;
+                    }
+                }
+                crate::folder_tree::repair(&mut self.folders);
+                any |= self.restore_snippets(snippets) > 0;
+                for f in &mut self.folders {
+                    if hidden.contains(&f.id) && !f.share_with_ai {
+                        f.share_with_ai = true;
+                        any = true;
+                    }
+                }
+                self.touch();
+                (any, Vec::new())
             }
             AiChange::Updated {
                 before,
@@ -879,7 +969,7 @@ fn make_folders(s: &mut Store, target: &Target, origin: &Origin) -> (u64, Vec<u6
     (made.last().copied().unwrap_or(0), made)
 }
 
-fn path_of(s: &Store, folder: u64) -> String {
+pub(super) fn path_of(s: &Store, folder: u64) -> String {
     clean(
         &clipcraft_snippets::folder_tree::path_label(&s.folders, folder),
         TITLE_CHARS,

@@ -84,6 +84,10 @@ impl Deleted {
             Deleted::Ai(change) if change.count() > 1 => {
                 crate::i18n::tf("{} changes by an AI tool", &[&change.count()])
             }
+            Deleted::Ai(change) if change.is_delete() && change.deleted_snippets() > 1 => {
+                crate::i18n::tf("{} snippets deleted", &[&change.deleted_snippets()])
+            }
+            Deleted::Ai(change) if change.is_delete() => crate::i18n::t("Deleted").to_string(),
             Deleted::Ai(change) if change.is_new() => {
                 crate::i18n::t("Snippet added by an AI tool").to_string()
             }

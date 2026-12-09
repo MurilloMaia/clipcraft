@@ -1183,6 +1183,80 @@ fn an_ai_tool_exports_and_imports_snippets_only_inside_its_roots_through_a_real_
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
 }
 
+/// #362: `snippet_delete` through the real processes. It is listed and says it is destructive;
+/// a call that does not fit never reaches the app; and a headless app, which has no window to ask
+/// in and so no Undo, deletes nothing, not even a snippet the tool made itself, and asks no one.
+/// What the question, the answers, Undo and a folder do needs the window and is tested in the
+/// app (`control.rs`, `ai_bridge/delete_tests.rs`).
+#[test]
+fn an_ai_tool_cannot_delete_a_snippet_in_a_headless_app_and_nothing_is_asked() {
+    let sandbox = Sandbox::new("mcp-snippet-delete");
+    sandbox.seed();
+    let _app = sandbox.start_app();
+    let mut mcp = sandbox.start_mcp();
+
+    let id = mcp.send("tools/list", json!({}), "Test Agent");
+    assert_eq!(sandbox.approve_when_asked(&WRITING), 1);
+    let r = mcp.full_list(id, "Test Agent");
+    let tools = r["result"]["tools"].as_array().expect("tools");
+    let tool = tools
+        .iter()
+        .find(|t| t["name"] == "snippet_delete")
+        .expect("snippet_delete is listed for a tool that may write snippets");
+    assert_eq!(tool["annotations"]["destructiveHint"], json!(true));
+    assert_eq!(tool["inputSchema"]["additionalProperties"], json!(false));
+    assert!(
+        tool["description"].as_str().unwrap().contains("ALWAYS"),
+        "it says it always asks"
+    );
+
+    // A snippet the tool made itself, and one the person made.
+    let r = mcp.call_tool(
+        "snippet_create",
+        json!({"title": "Mine", "content": "made by the tool", "folder": "Support"}),
+    );
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    let own = r["result"]["structuredContent"]["id"].as_u64().expect("id");
+    for args in [
+        json!({"ids": [own]}),
+        json!({"ids": [11]}),
+        json!({"folder": "Support"}),
+        json!({"ids": [999_999]}),
+    ] {
+        let r = mcp.call_tool("snippet_delete", args.clone());
+        assert_eq!(r["result"]["isError"], true, "{args}: {r}");
+        let said = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(!said.is_empty());
+    }
+    // Arguments that do not fit are invalid parameters, and never reach the app.
+    for args in [
+        json!({}),
+        json!({"ids": []}),
+        json!({"ids": [1], "folder": "Support"}),
+        json!({"ids": ["1"]}),
+        json!({"folder": "Support", "all": true}),
+    ] {
+        let r = mcp.call_tool("snippet_delete", args.clone());
+        assert_eq!(r["error"]["code"], -32602, "{args}: {r}");
+    }
+    // Nothing was deleted, and the person was not asked: no question waits.
+    let r = mcp.call_tool("snippets_list", json!({"folder": "Support"}));
+    assert_eq!(r["result"]["structuredContent"]["total"], 3, "{r}");
+    let Reply::Approved { count } = sandbox.bridge(Command::TestConfirm { allow: true }) else {
+        panic!("not an answer")
+    };
+    assert_eq!(count, 0, "a refused deletion asks no one");
+
+    // The log has a row for each call and no text or id in it.
+    let log = std::fs::read_to_string(sandbox.data().join("ai_activity.jsonl")).expect("the log");
+    assert!(log.contains("\"tool\":\"snippet_delete\""), "{log}");
+    for never in ["made by the tool", "Refund approved", "Thanks", "999999"] {
+        assert!(!log.contains(never), "{never} is in the log: {log}");
+    }
+    let out = mcp.finish();
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+}
+
 const CLIPBOARDING: [Scope; 4] = [
     Scope::Control,
     Scope::ClipboardWrite,

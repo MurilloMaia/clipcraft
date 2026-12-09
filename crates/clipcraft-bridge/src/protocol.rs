@@ -21,7 +21,9 @@ use crate::files::{
     ImportAskParams, ImportParams, ImportReport, WindowAnswer,
 };
 use crate::history::{DEFAULT_GET_CHARS, HistoryBody, HistoryPage, HistorySearch, check_max_chars};
-use crate::write::{Saved, SnippetCreate, SnippetFromHistory, SnippetUpdate};
+use crate::write::{
+    Saved, SnippetCreate, SnippetDelete, SnippetFromHistory, SnippetUpdate, SnippetsDeleted,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
@@ -123,6 +125,9 @@ pub enum Command {
     /// Save a history item's text as a snippet, marked as made by the calling AI tool. Needs
     /// `history:read` as well ([`Command::also_needs`]).
     SnippetFromHistory(SnippetFromHistory),
+    /// Delete snippets, or a folder with what is in it (`snippets:write`, #362). The person is
+    /// always asked, even for a snippet the tool made, and Undo brings everything back.
+    SnippetDelete(SnippetDelete),
     /// Make ClipCraft's own snippets export and hand back its text (`files` and `snippets:read`,
     /// #319). The MCP process writes the file, inside its write root.
     SnippetsExport(ExportParams),
@@ -330,6 +335,7 @@ impl Command {
             Command::SnippetCreate(_) => "snippet_create",
             Command::SnippetUpdate(_) => "snippet_update",
             Command::SnippetFromHistory(_) => "snippet_from_history",
+            Command::SnippetDelete(_) => "snippet_delete",
             Command::SnippetsExport(_) => "snippets_export",
             Command::SnippetsImport(_) => "snippets_import",
             Command::SnippetsExportAsk(_) => "snippets_export_ask",
@@ -363,6 +369,7 @@ impl Command {
             Command::SnippetCreate(_)
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_)
+            | Command::SnippetDelete(_)
             | Command::SnippetsImport(_)
             | Command::SnippetsImportAsk(_) => Some(Scope::SnippetsWrite),
             Command::SnippetsExport(_)
@@ -427,6 +434,7 @@ impl Command {
             Command::SnippetCreate(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::SnippetUpdate(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::SnippetFromHistory(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::SnippetDelete(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::SnippetsExport(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::SnippetsImport(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::SnippetsExportAsk(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
@@ -559,6 +567,12 @@ impl Command {
                 p.check()
                     .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
                 Ok(Command::SnippetFromHistory(p))
+            }
+            "snippet_delete" => {
+                let p: SnippetDelete = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::SnippetDelete(p))
             }
             "snippets_export" => {
                 let p: ExportParams = parse(method, text)?;
@@ -702,9 +716,9 @@ pub struct Status {
     /// Snippets, in all folders an AI tool may know about (not the ones the person keeps away
     /// from AI tools, #360).
     pub snippets: u64,
-    /// How many snippet folders the person keeps away from AI tools (#360). Only the number:
-    /// never a name, a count of their snippets, or which. Missing in an answer of an older
-    /// ClipCraft: none.
+    /// How many snippet folders the person keeps away from AI tools (#360), not counting one
+    /// that holds only sub-folders (#362). Only the number: never a name, a count of their
+    /// snippets, or which. Missing in an answer of an older ClipCraft: none.
     #[serde(default)]
     pub kept_folders: u64,
     /// The person's time zone (IANA name, or an offset like "+02:00" when the system names none):
@@ -772,6 +786,8 @@ pub enum Reply {
     Cleanup(CleanupReport),
     /// `history_delete`.
     Deleted(Deleted),
+    /// `snippet_delete`: how many snippets and folders went.
+    SnippetsDeleted(SnippetsDeleted),
     /// `queue_load`: how many items the paste queue holds now.
     Queued { items: u64 },
     /// `history_pin`: the item, and whether it is pinned now.
@@ -1189,6 +1205,14 @@ mod tests {
                 folder: None,
                 title: Some("From history".into()),
             }),
+            Command::SnippetDelete(SnippetDelete {
+                ids: vec![4, 5],
+                folder: None,
+            }),
+            Command::SnippetDelete(SnippetDelete {
+                ids: Vec::new(),
+                folder: Some("DevOps/Old \u{1F511}".into()),
+            }),
             Command::TestApprove {
                 scopes: vec![Scope::Control, Scope::HistoryRead],
             },
@@ -1361,6 +1385,10 @@ mod tests {
                 total: 1,
             }),
             Reply::Deleted(Deleted { deleted: 2 }),
+            Reply::SnippetsDeleted(SnippetsDeleted {
+                snippets: 3,
+                folders: 1,
+            }),
             Reply::Saved(Saved {
                 id: 7,
                 folder_id: 2,
@@ -1545,6 +1573,7 @@ mod tests {
                 Command::SnippetCreate(_)
                 | Command::SnippetUpdate(_)
                 | Command::SnippetFromHistory(_)
+                | Command::SnippetDelete(_)
                 | Command::SnippetsImport(_)
                 | Command::SnippetsImportAsk(_) => Some(Scope::SnippetsWrite),
                 Command::SnippetsExport(_)
@@ -1680,7 +1709,22 @@ mod tests {
         ] {
             assert_eq!(params_error("history_delete", params), bad, "{params}");
         }
+        // `snippet_delete` names ids or a folder, never both and never nothing.
+        let ids51 = format!("[{}]", vec!["1"; 51].join(","));
+        for params in [
+            r"{}",
+            r#"{"ids":[]}"#,
+            r#"{"folder":" "}"#,
+            r#"{"ids":["1"]}"#,
+            r#"{"ids":[1],"folder":"A"}"#,
+            r#"{"ids":[1],"all":true}"#,
+            &format!(r#"{{"ids":{ids51}}}"#),
+        ] {
+            assert_eq!(params_error("snippet_delete", params), bad, "{params}");
+        }
         for (method, params) in [
+            ("snippet_delete", r#"{"ids":[1,2]}"#),
+            ("snippet_delete", r#"{"folder":"A/B"}"#),
             ("snippets_export", r"{}"),
             ("snippets_export", r#"{"folder":"A/B"}"#),
             (
