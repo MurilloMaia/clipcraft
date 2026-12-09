@@ -165,6 +165,7 @@ impl App for Fake {
                 items: 3,
                 pinned: 1,
                 snippets: 2,
+                kept_folders: 1,
                 time_zone: "America/Sao_Paulo".into(),
             }),
             Command::Pause => Reply::State {

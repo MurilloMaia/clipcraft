@@ -669,6 +669,33 @@ impl Store {
         done
     }
 
+    /// Take back what AI tools put in folder `id` (#360, the notice about a tool folder named
+    /// like a kept one): as the AI Undo does, the snippets a tool made there and the person never
+    /// edited go, and then the folders a tool made there, if they hold nothing. Nothing of the
+    /// person's is touched: a snippet they added or edited, or a folder they made, stays (and so
+    /// does the folder around it). True when the folder is gone.
+    pub(crate) fn take_back_tool_folder(&mut self, id: u64) -> bool {
+        if !self.folders.iter().any(|f| f.id == id && f.made_by_ai()) {
+            return false;
+        }
+        let tree = crate::folder_tree::with_children(&self.folders, id);
+        let in_tree = self.folders.iter().filter(|f| tree.contains(&f.id));
+        let snippets: Vec<u64> = in_tree
+            .clone()
+            .flat_map(|f| f.snippets.iter())
+            .filter(|sn| sn.origin.as_ref().is_some_and(|o| o.is_ai() && !o.edited))
+            .map(|sn| sn.id)
+            .collect();
+        let folders: Vec<u64> = tree
+            .iter()
+            .copied()
+            .filter(|t| self.folders.iter().any(|f| f.id == *t && f.made_by_ai()))
+            .collect();
+        drop(in_tree);
+        self.undo_ai_change(AiChange::Imported { snippets, folders });
+        !self.folders.iter().any(|f| f.id == id)
+    }
+
     /// Delete these folders (the tree is kept) when they hold nothing: the ones a tool made for a
     /// change that was undone.
     fn drop_empty_folders(&mut self, ids: &[u64]) {
@@ -737,8 +764,14 @@ fn folder_part(part: &str) -> Result<String, ErrorBody> {
 /// folder that is switched on, else a new "Saved") leads. A path that is not there is to be made,
 /// so a request for a folder that is wrong in itself (a third level, an empty part, a name with
 /// control characters, a folder that is switched off) is refused here, before anything is written.
+///
+/// A folder the person keeps away from AI tools (#360) is not there: not found by id, and not by
+/// name, so what is asked for is answered exactly as for a folder that does not exist (a path
+/// is then made new). Nothing here can tell the two apart.
 pub(crate) fn resolve_folder(s: &Store, spec: Option<&str>) -> Result<Target, ErrorBody> {
-    let folders = &s.folders;
+    let all = &s.folders;
+    let shown: Vec<&Folder> = all.iter().filter(|f| super::shared(s, f)).collect();
+    let folders = &shown;
     let Some(spec) = spec.map(str::trim).filter(|f| !f.is_empty()) else {
         return Ok(folders.iter().find(|f| f.enabled && !f.loose).map_or_else(
             || Target::Make {
@@ -778,14 +811,20 @@ pub(crate) fn resolve_folder(s: &Store, spec: Option<&str>) -> Result<Target, Er
         ));
     }
     let top = pick_folder(
-        folders.iter().filter(|f| f.parent.is_none() && !f.loose),
+        folders
+            .iter()
+            .copied()
+            .filter(|f| f.parent.is_none() && !f.loose),
         &names[0],
     )?;
     match (top, names.get(1)) {
         (Some(t), None) => on(t).map(Target::Existing),
         (Some(t), Some(sub)) => {
             on(t)?;
-            match pick_folder(folders.iter().filter(|f| f.parent == Some(t.id)), sub)? {
+            match pick_folder(
+                folders.iter().copied().filter(|f| f.parent == Some(t.id)),
+                sub,
+            )? {
                 Some(f) => on(f).map(Target::Existing),
                 None => Ok(Target::Make {
                     parent: Some(t.id),
@@ -809,7 +848,7 @@ fn makes(target: &Target) -> usize {
 }
 
 /// Make the folders of `target`; the folder to save into and the ids of the ones that are new.
-fn make_folders(s: &mut Store, target: &Target) -> (u64, Vec<u64>) {
+fn make_folders(s: &mut Store, target: &Target, origin: &Origin) -> (u64, Vec<u64>) {
     let Target::Make { parent, names } = target else {
         return match target {
             Target::Existing(id) => (*id, Vec::new()),
@@ -826,6 +865,8 @@ fn make_folders(s: &mut Store, target: &Target) -> (u64, Vec<u64>) {
                 id,
                 name: name.clone(),
                 enabled: true,
+                // A folder a tool made says so (#360), for the person.
+                origin: Some(origin.clone()),
                 ..Folder::default()
             },
             under,
@@ -892,9 +933,7 @@ fn check_content(s: &Store, content: &str) -> Result<(), ErrorBody> {
 
 /// A tool may not make snippets without end: at most [`MAX_NEW`] in [`NEW_WINDOW_SECS`].
 fn check_rate(s: &Store, who: &Who, now: u64) -> Result<(), ErrorBody> {
-    let recent = s
-        .folders
-        .iter()
+    let recent = crate::folder_tree::shared_with_ai(&s.folders)
         .flat_map(|f| f.snippets.iter())
         .filter(|sn| {
             sn.origin.as_ref().is_some_and(|o| {
@@ -915,7 +954,9 @@ fn check_rate(s: &Store, who: &Who, now: u64) -> Result<(), ErrorBody> {
 }
 
 fn check_folder_room(s: &Store, target: &Target) -> Result<(), ErrorBody> {
-    if makes(target) > 0 && s.folders.len() + makes(target) > MAX_FOLDERS {
+    // The folders kept away from AI tools are not counted: for a tool they are not there.
+    let known = crate::folder_tree::shared_with_ai(&s.folders).count();
+    if makes(target) > 0 && known + makes(target) > MAX_FOLDERS {
         return Err(bad(format!(
             "ClipCraft has {MAX_FOLDERS} folders already; name one that is there"
         )));
@@ -1005,7 +1046,7 @@ fn plan_history(
 }
 
 fn commit_create(s: &mut Store, who: &Who, plan: CreatePlan, now: u64) -> (Reply, AiChange) {
-    let (folder_id, made) = make_folders(s, &plan.target);
+    let (folder_id, made) = make_folders(s, &plan.target, &Origin::ai(&who.name, &who.id, now));
     let id = s.new_id();
     let snippet = Snippet {
         id,
@@ -1192,7 +1233,12 @@ fn plan_update(s: &Store, who: &Who, p: &SnippetUpdate) -> Result<UpdatePlan, Er
     Ok(plan)
 }
 
-fn commit_update(s: &mut Store, plan: UpdatePlan) -> Result<(Reply, AiChange), ErrorBody> {
+fn commit_update(
+    s: &mut Store,
+    who: &Who,
+    plan: UpdatePlan,
+    now: u64,
+) -> Result<(Reply, AiChange), ErrorBody> {
     let id = plan.id;
     let Some((fi, pos)) = s
         .folders
@@ -1222,7 +1268,7 @@ fn commit_update(s: &mut Store, plan: UpdatePlan) -> Result<(Reply, AiChange), E
     let mut made = Vec::new();
     let mut now_in = folder_id;
     if let Some(target) = plan.target {
-        let (to, new) = make_folders(s, &target);
+        let (to, new) = make_folders(s, &target, &Origin::ai(&who.name, &who.id, now));
         made = new;
         if to != folder_id
             && let Some(from) = s.folders.iter().position(|f| f.id == folder_id)
@@ -1323,7 +1369,7 @@ pub(crate) fn apply(
                     "The snippet changed while ClipCraft was checking the request, so it was not changed. Ask again.",
                 ));
             }
-            let (reply, change) = commit_update(&mut s, plan)?;
+            let (reply, change) = commit_update(&mut s, who, plan, now)?;
             Ok((reply, Some(change)))
         }
         _ => Err(ErrorBody::new(ErrorCode::Unsupported, "not a write")),

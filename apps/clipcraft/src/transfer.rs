@@ -101,7 +101,7 @@ impl Plan {
 }
 
 /// The snippets of `file` that would be added to `store`, found by merging a copy of its folders.
-fn preview_snippets(store: &Store, file: &SnippetsFile) -> Imported {
+fn preview_snippets(store: &Store, file: &SnippetsFile, for_ai: bool) -> Imported {
     let mut scratch = Store::empty(None);
     scratch.settings = store.settings.clone();
     scratch.folders = store.folders.clone();
@@ -110,7 +110,11 @@ fn preview_snippets(store: &Store, file: &SnippetsFile) -> Imported {
         folders: file.folders.clone(),
         pictures: Default::default(),
     };
-    importer::merge_folders(&mut scratch, copy, None)
+    if for_ai {
+        importer::merge_folders_for_ai(&mut scratch, copy)
+    } else {
+        importer::merge_folders(&mut scratch, copy, None)
+    }
 }
 
 /// How many snippets of the file look like a password or key (by the sensitive-text rules).
@@ -124,9 +128,18 @@ fn looks_secret(file: &SnippetsFile) -> usize {
 
 /// What adding `parsed` to `store` would do. Changes nothing.
 pub fn preview(store: &mut Store, parsed: &Parsed) -> Plan {
+    preview_as(store, parsed, false)
+}
+
+/// [`preview`] for an AI tool (#360): the folders kept away from AI tools are not there.
+pub fn preview_for_ai(store: &mut Store, parsed: &Parsed) -> Plan {
+    preview_as(store, parsed, true)
+}
+
+fn preview_as(store: &mut Store, parsed: &Parsed, for_ai: bool) -> Plan {
     Plan {
         snippets_in_file: parsed.snippet_count(),
-        snippets: preview_snippets(store, &parsed.folders),
+        snippets: preview_snippets(store, &parsed.folders, for_ai),
         history: history(store, &parsed.history, false),
         snippets_look_secret: looks_secret(&parsed.folders),
         unusable: parsed.unusable,
@@ -143,7 +156,20 @@ pub struct Done {
 /// Add `parsed` to `store`. Nothing in it is replaced or removed. The shortcuts that came with
 /// snippets are left off (`Done::snippets.offered`: the caller asks).
 pub fn apply(store: &mut Store, parsed: Parsed) -> Done {
-    let snippets = importer::merge_folders(store, parsed.folders, None);
+    apply_as(store, parsed, false)
+}
+
+/// [`apply`] for an AI tool (#360): the folders kept away from AI tools are not there.
+pub fn apply_for_ai(store: &mut Store, parsed: Parsed) -> Done {
+    apply_as(store, parsed, true)
+}
+
+fn apply_as(store: &mut Store, parsed: Parsed, for_ai: bool) -> Done {
+    let snippets = if for_ai {
+        importer::merge_folders_for_ai(store, parsed.folders)
+    } else {
+        importer::merge_folders(store, parsed.folders, None)
+    };
     let history = history(store, &parsed.history, true);
     store.touch();
     Done { snippets, history }
