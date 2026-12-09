@@ -423,7 +423,7 @@ fn caret_along(center: f32, edge: egui::Rangef) -> f32 {
 // ------------------------------------------------------------------ the tour catalogue
 
 /// Every tour the overlay can show, by its stored key: the catalogue's tours
-/// (`tour_catalogue.rs`: the welcome tour so far; the rest arrive with T7–T9), and the overlay's
+/// (`tour_catalogue/`: the welcome tour so far; the rest arrive with T7–T9), and the overlay's
 /// [`DEMO`], which only the check-picture hook and the tests open.
 pub fn catalogue(key: &str) -> Option<&'static Tour> {
     crate::tour_catalogue::tours()
