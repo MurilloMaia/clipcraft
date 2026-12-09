@@ -536,7 +536,7 @@ fn cleanup_result(r: CleanupReport) -> Option<CallToolResult> {
                 })
                 .collect(),
             total: r.total,
-            note: "This is a suggestion. Nothing was changed, and no tool deletes snippets or folders: the person does that in ClipCraft.".to_string(),
+            note: "This is a suggestion. Nothing was changed. To delete what it lists, use snippet_delete (it needs Save snippets): ClipCraft always asks the person first, and they can undo it.".to_string(),
             notice: NOTICE.to_string(),
         },
         true,

@@ -130,8 +130,12 @@ ClipCraft holds everything you copy, so it is built to keep that to itself.
   unavailable.
 - **Rules for sensitive text.** Settings → Privacy & secrets lists what ClipCraft treats as
   sensitive: the built-in card, password and key checks, a short catalogue (CPF, CNPJ, IBAN, a card
-  number in a text, a phone number) and rules of your own. Each rule either makes a copy temporary
-  like a password or only keeps the text from AI tools.
+  number in a text, a phone number, 6-digit codes, long numbers) and rules of your own. Each rule
+  has one of three actions: **Don't save** (a copy that matches is never saved), **Sensitive** (it
+  becomes temporary or hidden, like a password) or **AI only** (it stays in your history, and no AI
+  tool gets it). Whatever the action, an AI tool gets no history item and no snippet text a rule
+  matches (a Don't save rule brought over from the old list keeps snippets shared as before until
+  you edit it).
 - **Folders kept from AI tools.** Mark a snippet folder "Don't share with AI tools" and, for
   any tool, it and its snippets do not exist, not even their names.
 - **AI tools only if you invite them.** Settings → AI tools is off until you turn it
@@ -147,8 +151,10 @@ ClipCraft holds everything you copy, so it is built to keep that to itself.
   a picture, a copy of files, a copy from the apps in Exclusions, or text a "Don't save"
   rule matches, and it is not told that such items exist. Three more grants, each on
   Never until you change it, let a tool put text on your clipboard or load "paste one by one"
-  (it never pastes or types for you), export and import snippets inside two folders you name,
-  and pin history items or delete the ones you allow, with Undo. What each tool asked for is listed in the app
+  (it never pastes or types for you), export and import snippets in a file you choose in the
+  system's Save or Open window (or inside folders you name), and pin history items or delete the
+  ones you allow, with Undo. With "Save snippets" it can also ask to delete snippets, which always
+  waits for your yes. What each tool asked for is listed in the app
   for 7 days (which tool, when, how many items, the text it searched for, never the content of
   an item) and you can delete it. ClipCraft answers for its own boundaries: what it hands out,
   and to whom. Once you let a tool have something, what that tool and its provider do with it
@@ -374,7 +380,7 @@ The tools: `status` (saving or paused, counts, and what this tool may do), `snip
 fields from the answers the tool gives; `{clipboard}` is filled only if you also gave it "Read
 history", and what it could not fill is reported), `capture_control` (pause, resume or skip
 the next copy) and, with "Read history", `history_search` and `history_get` (below). A tool sees
-only the tools its access allows: there are 18 in all, and the rest are described below. Text that
+only the tools its access allows: there are 19 in all, and the rest are described below. Text that
 comes from a snippet or the history is marked as
 data the model should not obey; that lowers the chance a model follows what it says, and does
 not prevent it.
@@ -408,7 +414,8 @@ a backup or Clipy's XML, 1 MiB at most: the tool gets a plan first, and adding
 asks you in ClipCraft, writes a safety backup, marks the snippets as made by AI and can be undone).
 With folders (options or the tool's app), a path with `..`, a link that leads out of them and anything in
 ClipCraft's data folder are refused. `cleanup_plan` (with "Read snippets") only suggests: copies of a snippet, empty
-folders, snippets never used. No tool deletes a snippet or a folder.
+folders, snippets never used; it changes nothing, and deleting what it suggests is
+`snippet_delete`, which always asks you (above).
 
 **What "Read history" shares.** It is its own switch for each tool (Always, Never or a limited
 time; it starts on Never, and when a limited time ends the answer is Never again).
