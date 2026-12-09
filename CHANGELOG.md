@@ -15,6 +15,14 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Added
+- **Automatic backups (#328).** Settings → Backup & import → *Automatic backups*, off until you
+  turn it on: choose how often (every day, week or month), how many to keep, and what goes in
+  (snippets, settings, history; secrets never). Backups are the same files as *Back up now*, in
+  an `auto` folder inside the backup folder, so Restore reads them (and says which parts a backup
+  leaves out). Only the oldest automatic backups beyond the number you chose are removed. A
+  failure is shown in Settings and tried again later.
+
 ## [0.13.1] - 2026-12-08
 
 0.13.0 was tagged but never published: its release build stopped on a wrong check of the Linux

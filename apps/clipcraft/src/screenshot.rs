@@ -378,6 +378,21 @@ pub(crate) fn check_store() -> Store {
     if let Some(mode) = crate::hooks::var("CLIPCRAFT_AI_TOOLS") {
         sample_ai_tools(&mut s, mode.trim());
     }
+    // Settings → Backup & import → Automatic backups (#328): `on` is on (weekly, keep 5, all three
+    // parts) with a last backup two days ago; `failed` is the same with the last one failed;
+    // anything else leaves it off.
+    if let Some(mode) = crate::hooks::var("CLIPCRAFT_AUTO_BACKUP") {
+        let now = crate::store::now_secs();
+        let a = &mut s.settings.auto_backup;
+        if matches!(mode.trim(), "on" | "failed") {
+            a.enabled = true;
+            a.last = now.saturating_sub(2 * 86_400);
+        }
+        if mode.trim() == "failed" {
+            s.auto_run.error =
+                Some(crate::i18n::t("The automatic backup couldn't be saved.").to_string());
+        }
+    }
     // Snippets an AI tool made show their badge (#316); the question for a change of one.
     if crate::hooks::is_set("CLIPCRAFT_AI_SNIPPETS") {
         sample_ai_snippets(&mut s);
