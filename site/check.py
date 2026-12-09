@@ -232,7 +232,10 @@ def check_sitemap(site, languages):
 
 def github_slug(heading):
     """The anchor GitHub gives a Markdown heading."""
-    text = re.sub(r"[`*_\[\]]|\(.*?\)", "", heading).strip().lower()
+    # A link in a heading keeps its text, not its target; other brackets keep their words:
+    # "Connect an AI tool (MCP)" is #connect-an-ai-tool-mcp.
+    text = re.sub(r"\]\(.*?\)", "", heading)
+    text = re.sub(r"[`*_\[\]]", "", text).strip().lower()
     text = re.sub(r"[^\w\- ]", "", text)
     return text.replace(" ", "-")
 
@@ -274,15 +277,16 @@ def main():
             errors.append(f"the page in {lang!r} is missing ({home_of(lang).relative_to(site)})")
     errors += check_sitemap(site, languages)
 
-    times = {}
-    for lang in languages:
-        track = site / "media" / f"clipcraft-film.{lang}.vtt"
-        if track.is_file():
-            times[lang] = cue_times(track)
-            if not track.read_text(encoding="utf-8").startswith("WEBVTT"):
-                errors.append(f"media/{track.name}: does not start with WEBVTT")
-            if times[lang] != times.get(DEFAULT_LANG, times[lang]) or not times[lang]:
-                errors.append(f"media/{track.name}: its cues are not timed like the English ones")
+    for film in ("clipcraft-film", "clipcraft-whats-new"):
+        times = {}
+        for lang in languages:
+            track = site / "media" / f"{film}.{lang}.vtt"
+            if track.is_file():
+                times[lang] = cue_times(track)
+                if not track.read_text(encoding="utf-8").startswith("WEBVTT"):
+                    errors.append(f"media/{track.name}: does not start with WEBVTT")
+                if times[lang] != times.get(DEFAULT_LANG, times[lang]) or not times[lang]:
+                    errors.append(f"media/{track.name}: its cues are not timed like the English ones")
 
     outside = set()
     not_text = {}  # per page: what a translation must leave as it is

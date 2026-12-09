@@ -1,0 +1,31 @@
+WEBVTT
+
+NOTE
+Descripciones en texto de la película de ClipCraft 0.14 (site/media/clipcraft-whats-new.mp4), en
+español. La película no tiene sonido y el texto en pantalla está en inglés: estas pistas dicen lo
+que aparece, para tecnologías de apoyo que leen pistas de descripción. Keep the times in step
+with clipcraft-whats-new.en.vtt (site/check.py compares them).
+
+00:00:00.000 --> 00:00:03.200
+ClipCraft 0.14. Ahora tus herramientas de IA también pueden usarlo, a tu manera.
+
+00:00:03.200 --> 00:00:10.000
+Conectar: la herramienta pide, tú eliges qué puede hacer. Un asistente se configura para iniciar clipcraft-cli mcp. En los Ajustes de ClipCraft, en Herramientas de IA, su solicitud espera: leer snippets, guardar snippets, poner texto en el portapapeles. Leer el historial pasa de Nunca a Durante 1 día, y Aprobar lo empareja. Las herramientas de IA vienen apagadas.
+
+00:00:10.000 --> 00:00:17.000
+Snippets: tu asistente los escribe. Cuando se le pide guardar una respuesta sobre reembolsos, el asistente llama a snippet_create. El snippet “Refund policy” aparece arriba en la carpeta Replies de ClipCraft, marcado como IA.
+
+00:00:17.000 --> 00:00:25.000
+Historial: encuentra lo que copiaste, tú pegas. Cuando se le pide el comando de despliegue de ayer, el asistente llama a history_search y clipboard_copy, y el comando sube al principio del Historial. En una terminal, pulsas ⌘V y aparece. ClipCraft nunca escribe ni pulsa teclas por una herramienta.
+
+00:00:25.000 --> 00:00:32.000
+Tú decides: los secrets nunca salen, borrar espera tu sí. Un secret guardado, un número de tarjeta copiado, un token y una copia de una app excluida aparecen como nunca compartidos. Cuando el asistente pide borrar dos snippets, ClipCraft te pregunta, con Rechazar seleccionado; sin respuesta en 30 segundos cuenta como Rechazar. Después de permitirlo, Deshacer los recupera durante unos segundos.
+
+00:00:32.000 --> 00:00:36.000
+Actividad: cada llamada queda registrada. Los Ajustes listan cada llamada: qué herramienta, cuándo, cuántos elementos y qué buscó, nunca el texto de los elementos.
+
+00:00:36.000 --> 00:00:42.000
+También nuevo desde la 0.8. Pegar uno a uno, texto de imágenes, archivos copiados, mantener el formato, copias de seguridad automáticas, un aviso cuando una copia pasa a ser temporal, y cinco idiomas: inglés, portugués, español, alemán y francés.
+
+00:00:42.000 --> 00:00:46.000
+Sin cuenta. Sin sincronización. Sin telemetría. ClipCraft: gratuito y de código abierto, para macOS, Windows y Linux.

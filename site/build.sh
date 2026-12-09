@@ -31,9 +31,11 @@ for image in history-light history-dark popup snippets appearance social-preview
   cp "$root/docs/images/$image.png" "$out/images/"
 done
 
-# The film, its poster, and its text track in every language.
+# The two films, their posters, and their text tracks in every language.
 cp "$root/site/media/clipcraft-film.mp4" "$root/site/media/clipcraft-film-poster.jpg" \
   "$root"/site/media/clipcraft-film.*.vtt "$out/media/"
+cp "$root/site/media/clipcraft-whats-new.mp4" "$root/site/media/clipcraft-whats-new-poster.jpg" \
+  "$root"/site/media/clipcraft-whats-new.*.vtt "$out/media/"
 
 cp "$root/assets/icons/clipcraft-32.svg" "$root/assets/icons/png/32.png" \
   "$root/assets/icons/png/256.png" "$out/icons/"
