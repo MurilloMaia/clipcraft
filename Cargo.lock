@@ -928,6 +928,7 @@ name = "clipcraft-text"
 version = "0.13.1"
 dependencies = [
  "jiff",
+ "regex",
  "serde",
  "serde_json",
 ]

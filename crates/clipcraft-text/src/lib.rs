@@ -5,6 +5,7 @@
 //! app (`apps/clipcraft`) calls these functions and puts the results on screen.
 
 pub mod link;
+pub mod rules;
 pub mod smart;
 pub mod transform;
 
