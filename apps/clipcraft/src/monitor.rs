@@ -152,17 +152,27 @@ impl Watcher {
         {
             return;
         }
-        let complete =
+        let settled =
             self.read_clipboard(&inputs, generation, front.as_ref(), before.as_ref(), first);
-        // What the pass itself did to the seen hash is part of the state it leaves behind.
-        inputs.last_seen = self.store.lock_or_recover().last_seen;
-        self.gate
-            .record(generation, inputs, std::time::Instant::now(), complete);
+        // The seen hash the pass itself left behind, not whatever the store holds by now: a
+        // change made by the window while the pass ran must still count as a change next time.
+        if let Some(seen) = settled {
+            inputs.last_seen = seen;
+        }
+        self.gate.record(
+            generation,
+            inputs,
+            std::time::Instant::now(),
+            settled.is_some(),
+        );
     }
 
-    /// Read what is on the clipboard and record a new copy. True when the pass reached a
-    /// verdict on the clipboard (a copy, or nothing there to keep); false when a read failed
-    /// for a reason that may pass, so the next pass must try again even if the counter holds.
+    /// Read what is on the clipboard and record a new copy. `Some(seen)` when the pass found
+    /// something on the clipboard and reached a verdict on it, `seen` being the seen hash it
+    /// left (taken under the same lock as the verdict). None when a read failed for a reason
+    /// that may pass, or nothing was found: on macOS the change count moves when an app clears
+    /// the pasteboard, not when it then writes to it, so an empty read may be the moment in
+    /// between, and the next pass must look again even if the counter holds (#346).
     fn read_clipboard(
         &mut self,
         inputs: &Inputs,
@@ -170,7 +180,7 @@ impl Watcher {
         front: Option<&AppRef>,
         before: Option<&AppRef>,
         first: bool,
-    ) -> bool {
+    ) -> Option<u64> {
         let ctx = &self.ctx;
         let Inputs {
             paused,
@@ -193,8 +203,9 @@ impl Watcher {
                         if note_files_copy(&mut s, &list, &marks, front, before, paused, first) {
                             ctx.request_repaint();
                         }
+                        return complete.then_some(s.last_seen);
                     }
-                    return true;
+                    return complete.then_some(last_seen);
                 }
                 Ok(_) | Err(arboard::Error::ContentNotAvailable) => {}
                 Err(_) => complete = false,
@@ -217,29 +228,26 @@ impl Watcher {
                     {
                         ctx.request_repaint();
                     }
+                    return complete.then_some(s.last_seen);
                 }
-                return complete;
+                return complete.then_some(last_seen);
             }
             Ok(_) | Err(arboard::Error::ContentNotAvailable) => {}
             Err(_) => complete = false,
         }
-        if save_images {
-            match self.cb.get_image() {
-                Ok(img) => {
-                    let h = hash_image(img.width, img.height, &img.bytes);
-                    if h != last_seen {
-                        let marks = crate::platform::clipboard_marks();
-                        let mut s = self.store.lock_or_recover();
-                        if note_image_copy(&mut s, img, h, &marks, front, before, paused) {
-                            ctx.request_repaint();
-                        }
-                    }
+        if save_images && let Ok(img) = self.cb.get_image() {
+            let h = hash_image(img.width, img.height, &img.bytes);
+            if h != last_seen {
+                let marks = crate::platform::clipboard_marks();
+                let mut s = self.store.lock_or_recover();
+                if note_image_copy(&mut s, img, h, &marks, front, before, paused) {
+                    ctx.request_repaint();
                 }
-                Err(arboard::Error::ContentNotAvailable) => {}
-                Err(_) => complete = false,
+                return complete.then_some(s.last_seen);
             }
+            return complete.then_some(last_seen);
         }
-        complete
+        None
     }
 }
 

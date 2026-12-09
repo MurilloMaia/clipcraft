@@ -93,7 +93,10 @@ complete read (`monitor.rs`, `Gate`). It reads again, as before, when:
 - the system has no counter (Linux), or this is the first pass after start-up;
 - something else the pass depends on changed: pause, "Save images", "Save files", "Keep
   formatting", or the seen hash (a paste or a wiped secret resets it);
-- the last read failed for a reason other than "nothing of that kind on the clipboard";
+- the last read failed for a reason other than "nothing of that kind on the clipboard", or
+  found nothing at all to read (on macOS the change count moves when an app clears the
+  pasteboard, not when it then writes to it, so an empty read may fall in between; reading an
+  empty clipboard is cheap);
 - the last read is 30 s old (`COUNTER_TRUST`), as a guard against a counter that wrapped onto
   its old value or an owner that changes the clipboard without bumping it.
 
