@@ -388,7 +388,8 @@ The code wins where it differs from the text above. What differs, or was decided
   Withheld and hidden snippets are not searched, not exported (they count in `withheld`), not
   grouped as duplicates, and an import compares nothing with them: the plan and the added snippets
   are the same as if they were not there (a copy of a withheld snippet is added, not skipped).
-  `snippet_update` asks the person about a withheld snippet even when nothing would change.
+  `snippet_update` asks the person about a withheld snippet even when nothing would change, and
+  "allow this tool's changes for a while" (#359) never covers that question (`Draft::always_ask`).
 - **`{clipboard}` and history items** are also withheld when the text equals (or, with its
   placeholders filled in with no answers, is what a paste leaves of) a snippet in a folder kept
   away from AI tools. A paste that needed answers for `{ask:…}` cannot be matched this way.

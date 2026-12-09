@@ -1439,6 +1439,60 @@ fn trust_covers_changes_and_imports_but_never_a_deletion() {
     assert!(other.join().unwrap().is_err() && del.join().unwrap().is_err());
 }
 
+/// A snippet whose text a rule keeps from AI tools is asked about every time (spec §8): the
+/// trust a tool was given for a while does not cover a change to it, not even one that changes
+/// nothing (adversarial review of 0.14.0). Another snippet of the person's is still covered.
+#[test]
+fn trust_never_covers_a_change_to_a_snippet_a_rule_withholds() {
+    use clipcraft_model::rules::{RuleAction, RuleEntry, SensitiveRule};
+    let rig = Rig::new(&write_grants());
+    long_wait(&rig);
+    {
+        let mut s = rig.store.lock_or_recover();
+        s.settings.sensitive_rules.0 = vec![RuleEntry::Rule(SensitiveRule::catalog(
+            "cpf",
+            RuleAction::AiOnly,
+        ))];
+        s.folders[0].snippets[0].content = "CPF 529.982.247-25".into();
+        s.ai_confirm.trust("c1", now_secs());
+    }
+    let creds = creds("c1", TOKEN);
+    let caller = clipcraft_bridge::auth::Caller {
+        client: &clipcraft_bridge::protocol::ClientInfo::new("t", None),
+        credentials: Some(&creds),
+        transport: clipcraft_bridge::auth::Transport::LocalSocket,
+    };
+    // The same text it has: nothing would change, and the person is still asked.
+    let same = Command::SnippetUpdate(SnippetUpdate {
+        content: Some("CPF 529.982.247-25".into()),
+        ..update(100)
+    });
+    let draft = writes::prepare(&rig.store, &caller, &same)
+        .unwrap()
+        .expect("asked");
+    assert!(draft.always_ask);
+    let asked = ask_in_thread(&rig.store, draft);
+    assert_eq!(
+        rig.store.lock_or_recover().ai_confirm.waiting_for_tests(),
+        1,
+        "trust skipped the question"
+    );
+    rig.store.lock_or_recover().ai_confirm.answer_all(false);
+    assert!(asked.join().unwrap().is_err());
+    // A snippet no rule withholds: the trust covers it, as before.
+    rig.store.lock_or_recover().folders[0].snippets[0].content = "plain words".into();
+    let change = Command::SnippetUpdate(SnippetUpdate {
+        title: Some("Renamed".into()),
+        ..update(100)
+    });
+    let draft = writes::prepare(&rig.store, &caller, &change)
+        .unwrap()
+        .expect("asked");
+    assert!(!draft.always_ask);
+    let r = writes::ask_window(&rig.store, draft, || {}).unwrap();
+    assert!(r.trusted, "{r:?}");
+}
+
 #[test]
 fn trust_runs_out_and_can_be_revoked() {
     let rig = Rig::new(&write_grants());

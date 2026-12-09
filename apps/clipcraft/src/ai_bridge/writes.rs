@@ -211,6 +211,10 @@ pub(crate) struct Draft {
     pub(crate) facts: Vec<Fact>,
     /// For a snippet deletion: how many snippets and folders go (the list's row says it).
     pub(crate) deletes: Option<(usize, usize)>,
+    /// The person is asked every time (a snippet whose text a rule keeps from AI tools, #360):
+    /// "allow this tool's changes for a while" never covers it (spec §8; adversarial review of
+    /// 0.14.0), or a change that changes nothing would go through silently and confirm a guess.
+    pub(crate) always_ask: bool,
 }
 
 /// A question that waits for the person.
@@ -560,7 +564,7 @@ pub(crate) fn ask_window(
     draft: Draft,
     wake: impl Fn(),
 ) -> Result<Allowed, ErrorBody> {
-    if draft.kind.trustable() {
+    if draft.kind.trustable() && !draft.always_ask {
         let batch = {
             let s = store.lock_or_recover();
             let now = now_secs();
@@ -1478,6 +1482,7 @@ fn prepare_locked(s: &Store, who: &Who, command: &Command) -> Result<Option<Draf
             let plan = plan_update(s, who, p)?;
             let asks = !plan.own && (!plan.is_empty() || plan.always_ask);
             let mut draft = plan.draft;
+            draft.always_ask = plan.always_ask;
             if asks && draft.lines.is_empty() {
                 // Nothing differs, and the person is asked all the same (the text is one a rule
                 // keeps from AI tools): the question says what the tool sent.
