@@ -26,7 +26,6 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 | Issue | What | Effort |
 |---|---|---|
-| [#355](https://github.com/MurilloMaia/clipcraft/issues/355) | Tray icon styles: confirm the source and licence of the five SVG Repo marks, or redraw them | S |
 
 ### P3: backlog
 
