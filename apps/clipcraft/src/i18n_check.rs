@@ -394,17 +394,18 @@ fn every_source() -> Vec<(String, String)> {
     }
     let mut files = Vec::new();
     for dir in &dirs {
-        rust_files(dir, &mut files);
+        let mut found = Vec::new();
+        rust_files(dir, &mut found);
+        // Named by the path below `src/`, so a file in a module folder reads
+        // `tour_catalogue/keeping.rs`, not a `keeping.rs` that isn't there.
+        files.extend(found.into_iter().map(|path| {
+            let name = path.strip_prefix(dir).unwrap_or(&path);
+            (name.to_string_lossy().replace('\\', "/"), path)
+        }));
     }
     files.sort();
     files
         .into_iter()
-        .map(|path| {
-            (
-                path.file_name().unwrap().to_string_lossy().to_string(),
-                path,
-            )
-        })
         .filter(|(name, _)| name != "i18n_check.rs")
         .map(|(name, path)| (name, code_only(&std::fs::read_to_string(&path).unwrap())))
         .collect()
