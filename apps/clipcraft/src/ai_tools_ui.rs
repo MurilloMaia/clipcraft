@@ -323,6 +323,7 @@ impl ShelfApp {
             .wrap(),
         );
         ui.add_space(4.0);
+        let top = ui.cursor().top();
         row(ui, "Allow AI tools", |ui| {
             w::switch(ui, &mut st.ai_tools.enabled, "Allow AI tools");
             note(
@@ -330,6 +331,7 @@ impl ShelfApp {
                 "Off: no tool can connect or ask for anything, whatever is set below.",
             );
         });
+        crate::settings_ui::anchor_since(ui, crate::tours::SettingKey::AllowAiTools, top);
         if was_on && !st.ai_tools.enabled {
             self.store.lock_or_recover().ai_pairing.clear();
             self.real_store().lock_or_recover().ai_confirm.revoke_all();
@@ -338,6 +340,7 @@ impl ShelfApp {
         let names: Vec<String> = st.ai_tools.clients.iter().map(|c| c.name.clone()).collect();
         self.ai_gallery(ui, st.ai_tools.enabled, &names);
 
+        let top = ui.cursor().top();
         group(ui, "What stays private");
         ui.spacing_mut().item_spacing.y = 4.0;
         note(
@@ -353,6 +356,7 @@ impl ShelfApp {
             "What a tool does with what you allow is up to that tool and its provider. ClipCraft decides only what it hands out, and to whom.",
         );
         ui.spacing_mut().item_spacing.y = 8.0;
+        crate::settings_ui::anchor_since(ui, crate::tours::SettingKey::AiPrivate, top);
         if let Some(e) = &self.settings.ai_approve_error {
             w::status(ui, StatusKind::Danger, e);
         }
@@ -508,7 +512,11 @@ impl ShelfApp {
 
     /// The paired tools: a grant per scope, and Remove.
     fn ai_clients(&mut self, ui: &mut egui::Ui, st: &mut store::Settings, now: u64) {
+        // The tour points at the heading only: with the long note the mark would leave the
+        // card no room for its words.
+        let top = ui.cursor().top();
         group(ui, "Paired tools");
+        crate::settings_ui::anchor_since(ui, crate::tours::SettingKey::AiPaired, top);
         note(
             ui,
             "Today a tool can read and fill in your snippets, see ClipCraft's status, and pause or resume saving. “Read history” also lets it search and read the text of your history, except hidden and temporary items, saved secrets, anything that looks like a password, key or card number, and pictures; what it reads goes to that tool's provider. “Save snippets” lets it save new snippets, marked as made by AI, and change its own; changing one it did not make asks you first, and deleting snippets always asks you. With both, it can save a copied item as a snippet. “Put text on the clipboard” lets it put text on your clipboard and load the paste queue; it can also ask ClipCraft to open one of your Secrets for you to use yourself. “Pin and delete history items”, together with “Read history”, lets it pin items and delete the ones you allow. It never presses paste or types for you, and it never gets a secret's value.",
@@ -618,11 +626,13 @@ impl ShelfApp {
 
     /// The last 7 days of what tools asked for, and Clear.
     fn ai_activity(&mut self, ui: &mut egui::Ui) {
+        let top = ui.cursor().top();
         group(ui, "Activity");
         note(
             ui,
             "What each tool asked for in the last 7 days: which tool, when, how many items and which, and the text it searched for. Never the content of an item.",
         );
+        crate::settings_ui::anchor_since(ui, crate::tours::SettingKey::AiActivity, top);
         let (entries, total): (Vec<Entry>, usize) = {
             let s = self.store.lock_or_recover();
             let all = s.ai_activity.entries();

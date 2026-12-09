@@ -372,11 +372,13 @@ impl ShelfApp {
         let ctx = ui.ctx().clone();
         self.ai_apps_detect(&ctx, false);
         let (cli, extract, cli_ok) = self.ai_apps_cli();
+        let top = ui.cursor().top();
         group(ui, "Connect an AI tool");
         note(
             ui,
             "Pick your app to see how to add ClipCraft to it. No folders or other settings are needed. The first time the app connects, it appears below and you approve it here.",
         );
+        crate::settings_ui::anchor_since(ui, crate::tours::SettingKey::AiConnect, top);
         if !enabled {
             ui.add_space(4.0);
             w::status(
