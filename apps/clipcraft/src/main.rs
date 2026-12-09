@@ -29,6 +29,7 @@ mod about_ui;
 mod ai_activity;
 mod ai_apps;
 mod ai_apps_detect;
+mod ai_apps_run;
 mod ai_bridge;
 mod ai_clipboard;
 mod ai_confirm_ui;
