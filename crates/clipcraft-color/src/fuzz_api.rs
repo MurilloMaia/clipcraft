@@ -15,7 +15,7 @@
 use crate as color;
 use crate::{Format, Options};
 
-/// Any copied text, as Settings → Types and the swatches read it as a colour (#219). Whatever
+/// Any copied text, as Settings → Content types and the swatches read it as a colour (#219). Whatever
 /// reads is one short line with no control characters; it is written as HEX and as RGB and reads
 /// back as exactly the same colour, and as HSL reads back too, with the same opacity.
 pub fn color(data: &[u8]) {

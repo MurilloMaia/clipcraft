@@ -306,7 +306,7 @@ fn mixed(rig: &Rig) -> Vec<(&'static str, u64)> {
         },
         1_011,
     );
-    let mut excluded = text_clip(12, "needle from an app now in Exclude apps");
+    let mut excluded = text_clip(12, "needle from an app now in Exclusions");
     excluded.source = Some(app("Bank App", "com.bank.app"));
     // A long text: the detector gives up past 4096 bytes, so a key deep inside is found by
     // windows, and a start that reads as a key is found on its own.

@@ -68,7 +68,7 @@ pub(crate) fn row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui
 
 /// What `add` draws (a row, a group, a button), named as a tour anchor (docs/specs/tours.md
 /// §5.2) so a step can point at it; it scrolls into view when a step that points at it starts.
-pub(super) fn anchored<R>(
+pub(crate) fn anchored<R>(
     ui: &mut egui::Ui,
     key: crate::tours::SettingKey,
     add: impl FnOnce(&mut egui::Ui) -> R,

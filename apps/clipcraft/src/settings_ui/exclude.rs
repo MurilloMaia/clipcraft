@@ -1,4 +1,5 @@
-//! Settings → Exclude apps: the list of apps, and the "Don't save text like this" patterns.
+//! Settings → Exclusions: the list of apps, the "Don't save text like this" patterns, and the note
+//! about skipping one copy.
 
 use super::SettingsState;
 use super::controls::*;
@@ -258,6 +259,16 @@ impl ShelfApp {
             });
         });
         self.settings.ignore_text(ui, st);
+        anchored(ui, crate::tours::SettingKey::SkipOneCopy, |ui| {
+            group(ui, "Skip one copy");
+            note(
+                ui,
+                th::per_os(
+                    "Use “Ignore next copy” in the menu-bar menu before copying something you don't want saved.",
+                    "Use “Ignore next copy” in the tray menu before copying something you don't want saved.",
+                ),
+            );
+        });
     }
 }
 

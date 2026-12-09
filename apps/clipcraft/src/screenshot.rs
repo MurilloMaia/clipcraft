@@ -508,7 +508,7 @@ pub(crate) fn check_store() -> Store {
         s.settings.ui_scale = v;
     }
     // History as if history.db couldn't be read, or was saved by a newer ClipCraft: the
-    // banner, the toast, Settings → Advanced and "Set the old history aside…" (#137).
+    // banner, the toast, Settings → Backup & data and "Set the old history aside…" (#137).
     match crate::hooks::var("CLIPCRAFT_HISTORY").as_deref() {
         Some("unreadable") => s
             .unreadable
@@ -526,7 +526,7 @@ pub(crate) fn check_store() -> Store {
     if crate::hooks::is_set("CLIPCRAFT_PAUSED") {
         s.paused = true;
     }
-    // Settings → Advanced "⇧⏎ pastes and deletes" on, so ⇧⏎'s help says "Paste and delete" (#326).
+    // Settings → Shortcuts "Hold ⇧ Shift to paste it and then delete it" on, so ⇧⏎'s help says "Paste and delete" (#326).
     if crate::hooks::is_set("CLIPCRAFT_SHIFT_DELETES") {
         s.settings.shift_paste_deletes = true;
     }
@@ -535,7 +535,7 @@ pub(crate) fn check_store() -> Store {
     if let Some(mode) = crate::hooks::var("CLIPCRAFT_AI_TOOLS") {
         sample_ai_tools(&mut s, mode.trim());
     }
-    // Settings → Backup & import → Automatic backups (#328): `on` is on (weekly, keep 5, all three
+    // Settings → Backup & data → Automatic backups (#328): `on` is on (weekly, keep 5, all three
     // parts) with a last backup two days ago; `failed` is the same with the last one failed;
     // anything else leaves it off.
     if let Some(mode) = crate::hooks::var("CLIPCRAFT_AUTO_BACKUP") {
@@ -777,7 +777,7 @@ impl ShelfApp {
             self.toasts.current = None;
         }
         // Check pictures only: pasting blocked by macOS, as after choosing an item without the
-        // Accessibility permission (the History banner, Settings → General and About).
+        // Accessibility permission (the History banner, Settings → Pasting and About).
         if self.screenshot.is_some() && crate::hooks::is_set("CLIPCRAFT_PASTE_BLOCKED") {
             platform::force_paste_blocked();
             self.clipboard.paste_blocked = true;
@@ -927,7 +927,7 @@ impl ShelfApp {
                 Some("still-running") => self.dialogs.close_hint = true,
                 // A snippet's `{ask:...}` fields (#225).
                 Some("ask") => self.open_ask_demo(),
-                // Backup & import (#217): the preview of a backup and of a Maccy history.
+                // Backup & data (#217): the preview of a backup and of a Maccy history.
                 Some(d @ ("restore" | "import")) => {
                     self.tab = Tab::Settings;
                     self.settings.section = crate::settings_ui::Section::Data;

@@ -1,4 +1,4 @@
-//! Automatic backups (#328): off until the person turns them on in Settings → Backup & import.
+//! Automatic backups (#328): off until the person turns them on in Settings → Backup & data.
 //!
 //! They are the manual backup (`backup::save_backup_text`: a `.part` file, read back, renamed,
 //! never over an existing file), made on a schedule, with the parts the person ticked, into the

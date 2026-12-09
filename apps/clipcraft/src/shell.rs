@@ -173,6 +173,9 @@ pub struct NavEntry {
     pub fold: Option<bool>,
     /// Where there is no indent (the narrow pop-up button): "Folder › Sub-folder".
     pub path: String,
+    /// A heading drawn above this item (a Settings group, docs/specs/settings-ia.md §2):
+    /// a label only, never a stop for the keyboard.
+    pub heading: Option<String>,
 }
 
 impl NavEntry {
@@ -193,6 +196,7 @@ impl NavEntry {
             depth: 0,
             fold: None,
             path: label.to_string(),
+            heading: None,
         }
     }
 
@@ -365,6 +369,7 @@ pub fn nav_entries(m: &NavModel) -> Vec<NavEntry> {
                     c.child = true;
                     c.current = m.section == s;
                     c.dot = s == Section::About && m.update;
+                    c.heading = s.heading().map(|g| g.title().to_string());
                     out.push(if c.dot { c.say(news) } else { c });
                 }
             }
@@ -603,6 +608,9 @@ pub fn sidebar_contents(
                             .iter()
                             .filter(|e| mode == SidebarMode::Full || !e.child)
                         {
+                            if let (Some(h), SidebarMode::Full) = (&e.heading, mode) {
+                                widgets::sidebar_heading(ui, h);
+                            }
                             let resp = ui
                                 .push_id(e.target, |ui| match mode {
                                     SidebarMode::Full => widgets::sidebar_item(
@@ -1259,6 +1267,9 @@ fn popup_menu(button: &Response, entries: &[NavEntry]) -> Option<NavTarget> {
                 if e.target == NavTarget::NewFolder {
                     widgets::menu_separator(ui);
                 }
+                if let Some(h) = &e.heading {
+                    widgets::menu_heading(ui, h);
+                }
                 let right = match (&e.second, e.count.filter(|n| *n > 0)) {
                     (Some(s), Some(n)) => Some(format!("{n}   {s}")),
                     (Some(s), None) => Some(s.clone()),
@@ -1870,7 +1881,45 @@ mod tests {
             s.iter()
                 .filter(|e| matches!(e.target, NavTarget::Section(_)))
                 .count(),
-            13
+            14
+        );
+        // The sections sit under four headings (docs/specs/settings-ia.md §2): each heading is
+        // on the first section of its group, in the list's order, and nowhere else.
+        let headed: Vec<(Section, String)> = s
+            .iter()
+            .filter_map(|e| match (e.target, &e.heading) {
+                (NavTarget::Section(sec), Some(h)) => Some((sec, h.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            headed.iter().map(|(sec, _)| *sec).collect::<Vec<_>>(),
+            [
+                Section::General,
+                Section::History,
+                Section::Privacy,
+                Section::Data
+            ]
+        );
+        assert_eq!(
+            headed.iter().map(|(_, h)| h.as_str()).collect::<Vec<_>>(),
+            [
+                "App",
+                "Copy and paste",
+                "Privacy and access",
+                "Data and help"
+            ]
+        );
+        // A group's sections are neighbours: no group shows twice.
+        let groups: Vec<_> = Section::ALL.iter().map(|s| s.group()).collect();
+        let mut runs = groups.clone();
+        runs.dedup();
+        assert_eq!(runs.len(), 4, "{groups:?}");
+        assert!(
+            nav_entries(&model(Tab::History))
+                .iter()
+                .all(|e| e.heading.is_none()),
+            "only Settings has headings"
         );
         assert!(
             !s.iter()

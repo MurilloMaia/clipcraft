@@ -498,7 +498,14 @@ fn the_privacy_tour_offers_resume_after_a_pause() {
     do_batch_c_step(&ctx, &mut app, "pause-saving");
     assert!(app.real_store().lock_or_recover().paused);
     app.tour_input(&ctx, Input::Next, true);
-    tick(&ctx, &mut app, WIDE);
+    // "Skip one copy" is at the foot of Exclusions: until it has scrolled into view and the
+    // card shows.
+    for _ in 0..40 {
+        tick(&ctx, &mut app, WIDE);
+        if names(&ctx, &mut app).iter().any(|n| n == "Resume saving") {
+            break;
+        }
+    }
     assert!(names(&ctx, &mut app).iter().any(|n| n == "Resume saving"));
     click_named(&ctx, &mut app, "Resume saving");
     assert!(!app.real_store().lock_or_recover().paused, "saving again");
@@ -969,7 +976,26 @@ fn the_look_only_tours_never_touch_data() {
         );
         assert_eq!(data(&s), before, "{key}: the data in memory");
         drop(s);
-        assert_eq!(files(&dir), before_files, "{key}: the files, byte for byte");
+        // All but SQLite's wal-index (`history.db-shm`): `import-export` and `reset` now end on
+        // Backup & data, whose Storage line asks the database how large its index is, and any
+        // reader rewrites that file's lock table. It holds no data: the database and its log
+        // are compared like every other file.
+        let kept = |all: Vec<(PathBuf, Vec<u8>)>| -> Vec<(PathBuf, Vec<u8>)> {
+            all.into_iter()
+                .filter(|(p, _)| !p.ends_with("history.db-shm"))
+                .collect()
+        };
+        assert!(
+            kept(before_files.clone())
+                .iter()
+                .any(|(p, _)| p.ends_with("history.db")),
+            "{key}: the database is among the files compared"
+        );
+        assert_eq!(
+            kept(files(&dir)),
+            kept(before_files),
+            "{key}: the files, byte for byte"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

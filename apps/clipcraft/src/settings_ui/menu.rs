@@ -30,26 +30,6 @@ pub(super) fn menu(ui: &mut egui::Ui, st: &mut store::Settings, tray_error: Opti
         w::status(ui, StatusKind::Danger, e);
     }
 
-    group(ui, "When a copy is saved");
-    ui.add_enabled_ui(st.show_tray, |ui| {
-        checkbox(
-            ui,
-            &mut st.blink_on_copy,
-            "Blink the icon when a copy is saved",
-            None,
-        );
-    });
-    checkbox(
-        ui,
-        &mut st.sound_on_copy,
-        "Play a sound when a copy is saved",
-        None,
-    );
-    note(
-        ui,
-        "Both are off by default. A copy that is left out (an excluded app, a pattern, saving paused) dims the icon instead and plays no sound. Nothing appears on screen. With Reduce motion the blink is one short, steady change.",
-    );
-
     anchored(ui, crate::tours::SettingKey::TrayItems, |ui| {
         group(ui, "Items");
         row(ui, "Items shown at the top level", |ui| {
@@ -98,21 +78,13 @@ pub(super) fn menu(ui: &mut egui::Ui, st: &mut store::Settings, tray_error: Opti
             )
         })
     });
-    note(ui, "Secrets always show with a lock and their name only.");
-
-    group(ui, "Clear history");
     checkbox(
         ui,
         &mut st.tray_clear_item,
         "Add a menu item to clear the history",
         None,
     );
-    checkbox(
-        ui,
-        &mut st.confirm_clear,
-        "Ask before clearing the history",
-        None,
-    );
+    note(ui, "Secrets always show with a lock and their name only.");
 
     group(ui, "Previews");
     checkbox(ui, &mut st.tray_show_images, "Show pictures", None);
@@ -150,6 +122,26 @@ pub(super) fn menu(ui: &mut egui::Ui, st: &mut store::Settings, tray_error: Opti
         &mut st.tray_color_preview,
         "Show a color swatch for color codes like #4078FF",
         None,
+    );
+
+    group(ui, "When a copy is saved");
+    ui.add_enabled_ui(st.show_tray, |ui| {
+        checkbox(
+            ui,
+            &mut st.blink_on_copy,
+            "Blink the icon when a copy is saved",
+            None,
+        );
+    });
+    checkbox(
+        ui,
+        &mut st.sound_on_copy,
+        "Play a sound when a copy is saved",
+        None,
+    );
+    note(
+        ui,
+        "Both are off by default. A copy that is left out (an excluded app, a pattern, saving paused) dims the icon instead and plays no sound. Nothing appears on screen. With Reduce motion the blink is one short, steady change.",
     );
 }
 

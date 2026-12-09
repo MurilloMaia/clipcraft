@@ -93,7 +93,7 @@ impl ShelfApp {
         };
         drop(s);
         if let Some(c) = change {
-            self.settings.section = Section::General;
+            self.settings.section = Section::History;
             ctx.data_mut(|d| d.insert_temp(lowering_id(), c));
         }
     }

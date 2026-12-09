@@ -1,12 +1,12 @@
-//! Settings → Types, with the "Search" choice that sits beside it.
+//! Settings → Content types, with the "Search" choice that sits beside it.
 
 use super::controls::*;
 use crate::i18n::{t, tf};
-use crate::store::{self, ConfidentialAction};
+use crate::store;
 use crate::widgets::{self as w, StatusKind, checkbox};
 use eframe::egui;
 
-/// Settings → Types.
+/// Settings → Content types.
 pub(super) fn types(ui: &mut egui::Ui, st: &mut store::Settings, ocr: Option<&crate::ocr::State>) {
     anchored(ui, crate::tours::SettingKey::SaveText, |ui| {
         group(ui, "Save to history");
@@ -26,37 +26,6 @@ pub(super) fn types(ui: &mut egui::Ui, st: &mut store::Settings, ocr: Option<&cr
         )
     });
 
-    // The formatting kept beside the text (#220).
-    group(ui, "Formatting");
-    checkbox(
-        ui,
-        &mut st.keep_formatting,
-        "Keep the formatting of copied text (bold, links, tables)",
-        None,
-    );
-    ui.add_enabled_ui(st.keep_formatting, |ui| {
-        checkbox(
-            ui,
-            &mut st.paste_formatting,
-            "Paste with the formatting",
-            None,
-        );
-    });
-    note(
-        ui,
-        "It is kept beside the plain text, which is what the list and the search use, and only put back on the clipboard: ClipCraft never shows it or loads anything it points to. Temporary items never keep it.",
-    );
-    if st.shift_paste_deletes {
-        note(
-            ui,
-            "With this off, Enter pastes the text only. “Paste as plain text” and “Paste with formatting” in More actions, or P and F after “Paste as…”, always do what they say. ⇧⏎ pastes and deletes while that is on in Advanced.",
-        );
-    } else {
-        note(
-            ui,
-            "With this off, Enter pastes the text only. “Paste as plain text” (⇧⏎) and “Paste with formatting” in More actions always do what they say.",
-        );
-    }
     // Text in pictures (#227): read on this computer, off by default.
     group(ui, "Text in pictures");
     if crate::ocr::system().is_some() {
@@ -75,41 +44,6 @@ pub(super) fn types(ui: &mut egui::Ui, st: &mut store::Settings, ocr: Option<&cr
         };
         w::status(ui, kind, &s.text);
     }
-
-    group(ui, "Confidential copies");
-    anchored(ui, crate::tours::SettingKey::Confidential, |ui| {
-        row(ui, "Marked confidential", |ui| {
-            pick(
-                ui,
-                &mut st.confidential,
-                &[
-                    (ConfidentialAction::Temporary, "Keep it as temporary"),
-                    (ConfidentialAction::Ignore, "Don't save it"),
-                    (ConfidentialAction::Record, "Save it like anything else"),
-                ],
-                240.0,
-            );
-            note(
-                ui,
-                "Password managers and some other apps mark what they copy as confidential.",
-            );
-            if !cfg!(target_os = "macos") {
-                note(ui, "Only macOS tells apps about this mark.");
-            }
-        });
-    });
-    ui.add_enabled_ui(cfg!(target_os = "macos"), |ui| {
-        checkbox(
-            ui,
-            &mut st.ignore_remote,
-            "Don't save what was copied on my other Apple devices",
-            None,
-        );
-    });
-    note(
-        ui,
-        "Copies that apps mark as short-lived (like auto-generated one-time codes) are never saved.",
-    );
 
     // Code: any text can be shown as code in a language, and tidied with the formatter.
     group(ui, "Code");
@@ -135,16 +69,13 @@ pub(super) fn types(ui: &mut egui::Ui, st: &mut store::Settings, ocr: Option<&cr
             "The language used when you turn a text into code. You can always pick another one on the item.",
         );
     });
-    row(ui, "Tidying", |ui| {
-        ui.horizontal(|ui| {
-            unit_label(ui, t("Indent with"));
-            let labels: Vec<(usize, String)> = with_current(&[2usize, 4, 8], st.code_indent)
-                .into_iter()
-                .map(|n| (n, tf("{} spaces", &[&n])))
-                .collect();
-            let opts: Vec<(usize, &str)> = labels.iter().map(|(n, s)| (*n, s.as_str())).collect();
-            pick(ui, &mut st.code_indent, &opts, 120.0);
-        });
+    row(ui, "Indent with", |ui| {
+        let labels: Vec<(usize, String)> = with_current(&[2usize, 4, 8], st.code_indent)
+            .into_iter()
+            .map(|n| (n, tf("{} spaces", &[&n])))
+            .collect();
+        let opts: Vec<(usize, &str)> = labels.iter().map(|(n, s)| (*n, s.as_str())).collect();
+        pick(ui, &mut st.code_indent, &opts, 120.0);
     });
     checkbox(
         ui,
@@ -175,7 +106,7 @@ pub(super) fn types(ui: &mut egui::Ui, st: &mut store::Settings, ocr: Option<&cr
     );
 
     // Smart details (#226): what else a text can be, read only when the whole text is it.
-    group(ui, "Recognise");
+    group(ui, "Dates, numbers and addresses");
     note(
         ui,
         "A text that is only a date, a number, an email address or a file path gets its parts in the details, each with a Copy. Nothing is opened, and ClipCraft doesn't look at the file.",

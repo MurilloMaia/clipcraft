@@ -1,13 +1,13 @@
-//! Settings → Privacy & secrets: how sensitive text is spotted, the secrets count and the history export.
+//! Settings → Privacy & secrets: temporary items, sensitive text, confidential copies, secrets and
+//! screen sharing.
 
 use super::controls::*;
 use crate::app::ShelfApp;
 use crate::i18n::{t, tf};
 use crate::platform;
-use crate::store::{self, SensitiveAction};
+use crate::store::{self, ConfidentialAction, SensitiveAction};
 use crate::sync::LockExt;
 use crate::theme::{self as th, Step, Weight};
-use crate::tour_ui::TourAnchor;
 use crate::widgets::{self as w, Kind, checkbox};
 use eframe::egui::{self, RichText};
 
@@ -49,7 +49,7 @@ pub(super) fn how_it_works(ui: &mut egui::Ui) {
                         "Card number: only digits, spaces or dashes, 13–19 digits, and it passes the Luhn check-digit rule that real cards follow.",
                         "Secret key: a private-key block, a 16+ character word starting with a known key prefix (sk-, ghp_, github_pat_, glpat-, xoxb-, AIza, AKIA…), or a login token (eyJ… with three dot-separated parts).",
                         "Password-like: one word of 8–64 characters mixing at least 3 of lowercase, UPPERCASE, digits and symbols — but not a link, path, e-mail or code.",
-                        "macOS: password managers mark what they copy as confidential; Types decides what happens to it. Short-lived copies (one-time codes) are never saved.",
+                        "macOS: password managers mark what they copy as confidential; “Confidential copies” above decides what happens to it. Short-lived copies (one-time codes) are never saved.",
                         "Text longer than 4096 characters is never checked. You can fix a wrong guess with “Make temporary” or “Keep it”.",
                     ],
                 );
@@ -94,6 +94,44 @@ pub(crate) fn export_history(
 ) -> std::io::Result<()> {
     let bytes = store.lock_or_recover().history_export()?;
     crate::private::write(path, bytes)
+}
+
+/// Privacy & secrets → Confidential copies: what password managers mark, and other devices.
+pub(super) fn confidential(ui: &mut egui::Ui, st: &mut store::Settings) {
+    group(ui, "Confidential copies");
+    anchored(ui, crate::tours::SettingKey::Confidential, |ui| {
+        row(ui, "Marked confidential", |ui| {
+            pick(
+                ui,
+                &mut st.confidential,
+                &[
+                    (ConfidentialAction::Temporary, "Keep it as temporary"),
+                    (ConfidentialAction::Ignore, "Don't save it"),
+                    (ConfidentialAction::Record, "Save it like anything else"),
+                ],
+                240.0,
+            );
+            note(
+                ui,
+                "Password managers and some other apps mark what they copy as confidential.",
+            );
+            if !cfg!(target_os = "macos") {
+                note(ui, "Only macOS tells apps about this mark.");
+            }
+        });
+    });
+    ui.add_enabled_ui(cfg!(target_os = "macos"), |ui| {
+        checkbox(
+            ui,
+            &mut st.ignore_remote,
+            "Don't save what was copied on my other Apple devices",
+            None,
+        );
+    });
+    note(
+        ui,
+        "Copies that apps mark as short-lived (like auto-generated one-time codes) are never saved.",
+    );
 }
 
 impl ShelfApp {
@@ -188,6 +226,8 @@ impl ShelfApp {
             None,
         );
 
+        confidential(ui, st);
+
         let (place, count) = {
             let s = self.store.lock_or_recover();
             (s.vault.place(), s.secrets.len())
@@ -241,54 +281,6 @@ impl ShelfApp {
             },
         );
 
-        group(ui, "Network");
-        anchored(ui, crate::tours::SettingKey::CheckUpdates, |ui| {
-            checkbox(
-                ui,
-                &mut st.check_updates,
-                "Check for updates automatically",
-                Some(
-                    "Once a day ClipCraft asks GitHub whether a newer version is out. It sends only its version and the name of your system, never what you copy. “Check for updates” in About and in the menu still works when this is off.",
-                ),
-            )
-        });
-
-        group(ui, "Your data");
-        let dir = self.store.lock_or_recover().data_dir.clone();
-        let where_ = dir
-            .map(|d| d.display().to_string())
-            .unwrap_or_else(|| "memory only (sample data)".into());
-        ui.add(
-            egui::Label::new(
-                RichText::new(where_)
-                    .font(th::font_at(ui.ctx(), Step::Mono, Weight::Regular))
-                    .color(pal.text_secondary),
-            )
-            .wrap(),
-        );
-        ui.horizontal(|ui| {
-            if w::button_icon(
-                ui,
-                Kind::Secondary,
-                Some(crate::icons::Icon::Export),
-                "Export history…",
-            )
-            .tour_anchor(crate::tour_ui::Anchor::SettingsRow(
-                crate::tours::SettingKey::ExportHistory,
-            ))
-            .clicked()
-                && !self.practising()
-                && let Some(path) = rfd::FileDialog::new()
-                    .set_file_name("history.json")
-                    .save_file()
-            {
-                let done = export_history(&self.store, &path);
-                self.history_exported(ui.ctx(), done);
-            }
-            if w::button(ui, Kind::Danger, "Clear history…").clicked() {
-                self.dialogs.confirm_clear = true;
-            }
-        });
         ui.add_space(16.0);
         how_it_works(ui);
     }

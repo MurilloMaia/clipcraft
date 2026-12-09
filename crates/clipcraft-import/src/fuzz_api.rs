@@ -60,7 +60,7 @@ pub fn import_snippets(data: &[u8]) {
     let _ = imported_message(&Imported::default(), None);
 }
 
-/// A file someone picks in Settings → Backup & import (#217): a backup, or what any source reads
+/// A file someone picks in Settings → Backup & data (#217): a backup, or what any source reads
 /// (Clipy's XML, text, CSV, JSON, and Maccy's database). Whatever reads stays within the limits
 /// of a source: no text longer than `MAX_TEXT_BYTES`, and no blank history text.
 pub fn import_sources(data: &[u8]) {

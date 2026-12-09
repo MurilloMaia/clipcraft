@@ -591,7 +591,7 @@ fn never_available() -> Vec<String> {
     [
         "secret values",
         "hidden and temporary items",
-        "copies from the apps in Exclude apps",
+        "copies from the apps in Exclusions",
         "text that looks like a password, a key or a card number",
         "pictures and files",
     ]

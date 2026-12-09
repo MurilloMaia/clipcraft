@@ -2108,7 +2108,7 @@ pub(crate) mod tests {
         // Connect an AI tool (#358): the Copy buttons of the guide.
         ("ai_tools_ui.rs", "ai_guide", 1),
         ("app.rs", "pick_as", 0),
-        // Backup & import (#217): choosing a file to read.
+        // Backup & data (#217): choosing a file to read.
         ("data_ui.rs", "pick_restore", 1),
         ("data_ui.rs", "pick_import", 1),
         ("app.rs", "set_clipboard_text_rich", 4),
@@ -2144,7 +2144,7 @@ pub(crate) mod tests {
         ("snippets_ui.rs", "import_snippets", 1),
         ("snippets_ui.rs", "export_snippets", 1),
         // Export history…
-        ("settings_ui/privacy.rs", "privacy", 1),
+        ("data_ui.rs", "export_history_button", 1),
         // Start ClipCraft when I log in.
         ("settings_ui/general.rs", "general", 1),
         // Read-only in practice mode.
@@ -2201,7 +2201,7 @@ pub(crate) mod tests {
             "backup.rs",
             "save_backup_text",
             5,
-            "writes a backup file; reached from Settings → Backup & import, which is read-only in practice mode, and from the restore and import dialogs (`data_dialog` stops while practising)",
+            "writes a backup file; reached from Settings → Backup & data, which is read-only in practice mode, and from the restore and import dialogs (`data_dialog` stops while practising)",
         ),
         (
             "auto_backup.rs",
@@ -2317,7 +2317,7 @@ pub(crate) mod tests {
             "platform.rs",
             "pick_apps",
             1,
-            "only from the Exclude apps window (app_picker_ui)",
+            "only from the Exclusions window (app_picker_ui)",
         ),
         (
             "monitor.rs",
@@ -2396,7 +2396,7 @@ pub(crate) mod tests {
             "settings_ui/privacy.rs",
             "export_history",
             1,
-            "only from Export history… in `privacy`, after its file dialog",
+            "only from Export history… in `export_history_button`, after its file dialog",
         ),
         (
             "snippets_ui.rs",

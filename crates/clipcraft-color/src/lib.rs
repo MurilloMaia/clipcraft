@@ -4,7 +4,7 @@
 //! the detail panel (one parser, not one per screen). A text is a colour only when the *whole*
 //! item is one: `#fff`, `#3999D8CC`, `rgb(57, 153, 216)`, `rgba(57 153 216 / 80%)` or
 //! `hsl(204, 67%, 54%)`. Text that merely contains one gets nothing. Two more spellings are off
-//! until Settings → Types turns them on, because they would take ordinary words and numbers
+//! until Settings → Content types turns them on, because they would take ordinary words and numbers
 //! for colours: hex without the `#` (`3999d8`) and the CSS colour names (`tan`, `red`).
 //!
 //! `#123` is a colour here (it is `#112233`, as the web reads it), and so is an issue number
@@ -68,7 +68,7 @@ impl Format {
     }
 }
 
-/// The spellings that are off by default (Settings → Types).
+/// The spellings that are off by default (Settings → Content types).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Options {
     /// `3999d8` and `3999d8cc`: six or eight hex digits with no `#`.

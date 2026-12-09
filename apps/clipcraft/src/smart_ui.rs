@@ -45,7 +45,7 @@ pub enum Press {
     Reveal,
 }
 
-/// The details of `c`, if it is a text that is one of the things in Settings → Types →
+/// The details of `c`, if it is a text that is one of the things in Settings → Content types →
 /// Recognise. Nothing for a hidden item.
 pub fn read(c: &Clip, st: &store::Settings) -> Option<Smart> {
     let (ClipData::Text(text), None) = (&c.data, c.sensitive) else {

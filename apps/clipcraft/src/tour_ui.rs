@@ -1012,6 +1012,10 @@ impl ShelfApp {
             Effect::None => {}
             Effect::RunSetup(i) => {
                 self.tours.step_at = None;
+                // Each step measures its own card: a docked card's height is only ever raised
+                // while docked (see the placement), so the last step's height must not carry
+                // over to words of another length.
+                self.tours.full_h = 0.0;
                 self.tours.missing = 0;
                 self.tours.warned_missing = false;
                 self.tours.more_open = false;
@@ -1523,7 +1527,12 @@ impl ShelfApp {
             && !compact
         {
             let h = r.height();
-            if (h - self.tours.full_h).abs() > 0.5 {
+            // A docked card is wider than one beside its anchor, so the same words make it
+            // shorter. That shorter height must not become the height the next frame places
+            // with: where the room beside the anchor lies between the two, the card would fit
+            // there again, grow, dock again, and jump between the two places on every frame.
+            let shorter_docked = placement.docked && h < self.tours.full_h;
+            if (h - self.tours.full_h).abs() > 0.5 && !shorter_docked {
                 self.tours.full_h = h;
                 ctx.request_repaint();
             }

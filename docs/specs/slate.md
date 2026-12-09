@@ -964,6 +964,10 @@ names are PNG names under `docs/wireframes/png/`.
 
 ### 6.4 Settings (ten sections)
 
+> The sections and what each holds changed after this spec was built: fourteen sections under
+> four sidebar headings. [settings-ia.md](settings-ia.md) is the current map; the layout rules
+> below (column, groups, rows, helper text) still hold.
+
 - **Frames:** `04-01` General, `04-02` Appearance, `04-03` Pop-up, `04-04` Menu bar, `04-05`
   Types, `04-06` Exclude apps, `04-07` Shortcuts, `04-08` Privacy, `04-09` Advanced, `04-12`
   General pt, `04-13` narrow; dialogs `07-02`, `07-03`, `07-07`, `07-08`, `07-09`, `07-10`,
