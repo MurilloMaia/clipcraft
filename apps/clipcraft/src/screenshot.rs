@@ -1214,6 +1214,7 @@ impl ShelfApp {
                                 id: 0,
                                 kind: clipcraft_model::Sensitive::Card,
                                 expires_at: at,
+                                rule: None,
                             };
                             if let Some(n) = crate::temp_notice::compose(&[sample], at - 42) {
                                 self.toasts.info(ctx, n.message());

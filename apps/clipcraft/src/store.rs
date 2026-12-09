@@ -1708,10 +1708,16 @@ impl Store {
     /// a script copying secrets all day cannot grow it.
     fn note_temporary(&mut self, id: u64, kind: Sensitive, expires_at: u64) {
         if self.temp_events.len() < crate::temp_notice::MAX_PENDING {
+            // A copy a rule of Settings made temporary is said by the rule's name (#368).
+            let rule = match kind {
+                Sensitive::Rule(i) => self.rules().shown_name(i),
+                _ => None,
+            };
             self.temp_events.push(crate::temp_notice::TempEvent {
                 id,
                 kind,
                 expires_at,
+                rule,
             });
         }
     }
