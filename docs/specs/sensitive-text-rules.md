@@ -405,6 +405,16 @@ The code wins where it differs from the text above. What differs, or was decided
   temporary one for `temporary`), as in a world with no kept folder and no such item. The
   person's own history item with a kept text stays withheld whatever a tool copies (adversarial
   review of 0.14.0 and its re-check).
+- **Guessing a saved secret's value through writes** (adversarial review of 0.14.0 and its
+  re-check). `snippet_create` and `snippet_update` refuse a text that is a saved secret's value
+  before anyone is asked; `snippets_import` refuses a file holding one only after the person's
+  yes, and such an import is always put to the person (`Draft::always_ask`: "allow this tool's
+  changes for a while" never answers for it). Each refusal is one strike for the tool (an import
+  is one, whatever it holds), counted in memory for the run; at three (`SECRET_GUESSES`) every
+  snippet write and every import (not a plan) of that tool is refused with one sentence that says
+  nothing of the request, until ClipCraft restarts, and the window says so once by the tool's
+  name. The first strike still tells the tool its guess was right: the count stops a search,
+  and the person is told.
 - **`status`** carries `rules` (the catalogue rules that are on, in English) and `own_rules` (a
   number); the tool's `never_available` lists them.
 - **Not done:** text read from pictures (OCR) still goes through the built-in checks only; "Test a

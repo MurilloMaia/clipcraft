@@ -1157,3 +1157,80 @@ fn a_file_that_cannot_be_read_is_refused_without_quoting_it() {
     let e = rig.error(import("f.json", "{\n\n\"snippets\": [1,]}", true));
     assert!(e.message.contains("line 3"), "{}", e.message);
 }
+
+/// Re-check of the 0.14.0 fixes: `snippets_import` is held to the same strike count as the
+/// snippet writes. A file holding a saved secret's value is always put to the person ("allow
+/// this tool's changes for a while" never answers for it, so trust cannot automate guessing);
+/// each import refused for it after their yes is one strike; at `SECRET_GUESSES` the tool's
+/// imports (and snippet writes) stop for the run, with one generic sentence, and the window is
+/// told once.
+#[test]
+fn imports_holding_a_secrets_value_always_ask_and_count_toward_the_stop() {
+    let rig = Rig::new(&import_grants());
+    let now = crate::store::now_secs();
+    {
+        let mut s = rig.store.lock_or_recover();
+        s.add_secret("Door PIN", "4521").unwrap();
+        s.ai_confirm.wait = std::time::Duration::from_secs(20);
+        s.ai_confirm.trust("c1", now);
+    }
+    let file = |content: &str| {
+        numbered(
+            &serde_json::json!([{"name": "Guesses", "enabled": true, "snippets": [
+                {"title": "T", "content": content, "uses": 0}]}])
+            .to_string(),
+        )
+    };
+    let params = |content: &str| ImportParams {
+        name: "g.json".into(),
+        text: file(content),
+        dry_run: false,
+    };
+    // Trusted: a harmless file goes through with no question; one with the secret's value asks.
+    let (_, draft) = super::files::prepare_import(&rig.store, &who(), &params("plain")).unwrap();
+    let draft = draft.expect("adds");
+    assert!(!draft.always_ask);
+    assert!(
+        writes::ask_window(&rig.store, draft, || {})
+            .unwrap()
+            .trusted
+    );
+    let (_, draft) = super::files::prepare_import(&rig.store, &who(), &params("4521")).unwrap();
+    let draft = draft.expect("adds");
+    assert!(draft.always_ask);
+    let st = Arc::clone(&rig.store);
+    let asked =
+        std::thread::spawn(move || writes::ask_window(&st, draft, || {}).map(|a| a.trusted));
+    let mut waiting = 0;
+    for _ in 0..400 {
+        waiting = rig.store.lock_or_recover().ai_confirm.waiting_for_tests();
+        if waiting > 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(
+        waiting, 1,
+        "trust answered for a file with a secret's value"
+    );
+    rig.store.lock_or_recover().ai_confirm.answer_all(false);
+    assert!(asked.join().unwrap().is_err());
+    rig.store.lock_or_recover().ai_confirm.wait = std::time::Duration::from_millis(300);
+    // Three imports refused after the person's yes: then no more, whatever the file holds.
+    for n in 0..writes::SECRET_GUESSES {
+        let answers = rig.person_answers(true);
+        let e = rig.error(import("g.json", &file("4521"), false));
+        assert_eq!(answers.join().unwrap(), 1, "asked, round {n}");
+        assert!(e.message.contains("value of a secret"), "{e:?}");
+    }
+    let e = rig.error(import("g.json", &file("hello there"), false));
+    assert!(e.message.contains("not taking snippet changes"), "{e:?}");
+    assert!(
+        rig.store.lock_or_recover().ai_confirm.first().is_none(),
+        "nobody asked"
+    );
+    let told = rig.store.lock_or_recover().ai_confirm.take_stopped();
+    assert_eq!(told.len(), 1);
+    // A plan is still only a plan.
+    rig.plan(import("g.json", &file("hello there"), true));
+}

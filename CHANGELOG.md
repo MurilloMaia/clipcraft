@@ -134,11 +134,13 @@ build-provenance attestation for every file.
   your own snippets file merges a folder into one of the same name you already have; when the file's
   folder was kept away from AI tools and yours was not, yours is now kept away too (its snippets
   never become shared by the merge), and the preview and the result say so.
-- **AI tools cannot keep guessing a Secret through snippet writes.** `snippet_update` and
-  `snippet_create` refuse a text that is the value of one of your Secrets, which told a tool its
-  guess was right. After three such refusals ClipCraft takes no more snippet changes from that tool
-  until it restarts, says so in a message (with the tool's name, never the value), and the
-  refusals are in the activity log.
+- **AI tools cannot keep guessing a Secret through snippet writes.** `snippet_update`,
+  `snippet_create` and `snippets_import` refuse a text that is the value of one of your Secrets,
+  which told a tool its guess was right. After three such refusals (an import counts once)
+  ClipCraft takes no more snippet changes or imports from that tool until it restarts, says so in a
+  message (with the tool's name, never the value), and the refusals are in the activity log. An
+  import whose file holds a Secret's value is always put to you, even while you allow the tool's
+  changes for a while.
 - `tools/list` no longer waits up to 25 seconds for you to approve a new tool, which made
   `claude mcp list` report a timeout: until you approve it answers at once with `status` alone, and the
   tool is told to list again when you do. (#358)
