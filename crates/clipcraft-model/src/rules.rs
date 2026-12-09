@@ -290,9 +290,13 @@ impl SensitiveRules {
         if p.is_empty() || self.has_dont_save(p) {
             return false;
         }
+        // A preset whose catalogue rule is already here with another action (an older build
+        // added the pattern back) becomes a rule of the person's own: one id, one rule.
         let rule = match clipcraft_text::rules::preset_for_pattern(p) {
-            Some(preset) => SensitiveRule::catalog(preset.id, RuleAction::DontSave),
-            None => SensitiveRule::custom(self.next_custom_id(), "", "", p, RuleAction::DontSave),
+            Some(preset) if self.find(preset.id).is_none() => {
+                SensitiveRule::catalog(preset.id, RuleAction::DontSave)
+            }
+            _ => SensitiveRule::custom(self.next_custom_id(), "", "", p, RuleAction::DontSave),
         };
         self.0.push(RuleEntry::Rule(rule));
         true
@@ -564,6 +568,27 @@ mod tests {
             r.action = Some(RuleAction::Sensitive);
         }
         assert!(s.sensitive_rules.dont_save_patterns().is_empty());
+    }
+
+    /// A preset pattern in the old key while its catalogue rule is here with another action
+    /// still stops the copy, without a second rule of the same id.
+    #[test]
+    fn a_preset_whose_rule_has_another_action_comes_back_as_its_pattern() {
+        let s = file(
+            r#"{"ignore_patterns":["^\\d{6}$"],"sensitive_rules":[{"id":"six_digits","kind":"catalog","action":"sensitive"}]}"#,
+        );
+        let ids: Vec<&str> = s
+            .sensitive_rules
+            .0
+            .iter()
+            .filter_map(|e| match e {
+                RuleEntry::Rule(r) => Some(r.id.as_str()),
+                RuleEntry::Unread(_) => None,
+            })
+            .collect();
+        assert_eq!(ids, ["six_digits", "u-1"]);
+        assert_eq!(s.ignore_patterns, [r"^\d{6}$"]);
+        assert_eq!(file(&saved(&s)).sensitive_rules, s.sensitive_rules);
     }
 
     /// What a newer version might add to this list (an action this build lacks) is still

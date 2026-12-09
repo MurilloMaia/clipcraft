@@ -389,7 +389,11 @@ pub fn backup_json_parts(
         "version": env!("CARGO_PKG_VERSION"),
     });
     if settings {
-        out["settings"] = serde_json::json!(store.settings);
+        // The old `ignore_patterns` key made from the "Don't save" rules as they are now, as
+        // `settings.json` is written (#367): what is in memory is only made so when read.
+        let mut st = store.settings.clone();
+        st.sync_ignore_patterns();
+        out["settings"] = serde_json::json!(st);
     }
     if snippets {
         // With each picture snippet's PNG, so a backup's snippets import whole (#120).

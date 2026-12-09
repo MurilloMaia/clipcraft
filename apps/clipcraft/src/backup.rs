@@ -164,7 +164,11 @@ pub fn restored_settings(
 ) -> Option<(Settings, bool)> {
     // The backup's settings laid over this computer's: a setting an older backup doesn't have
     // (it was added later) stays as it is here instead of going back to its default.
-    let now = serde_json::to_value(current).ok()?;
+    // With the old `ignore_patterns` key made from the "Don't save" rules as they are now
+    // (#367), so a stale copy of it can't bring back a rule removed since the file was read.
+    let mut current = current.clone();
+    current.sync_ignore_patterns();
+    let now = serde_json::to_value(&current).ok()?;
     let mut merged = now.clone();
     if let (Some(m), Some(b)) = (merged.as_object_mut(), backup.as_object()) {
         for (k, v) in b {
@@ -211,10 +215,13 @@ pub fn restored_settings(
 
 /// The names of the settings the backup would change, as a person can read them ("max history").
 pub fn settings_changes(current: &Settings, restored: &Settings) -> Vec<String> {
-    let (Ok(Value::Object(a)), Ok(Value::Object(b))) = (
-        serde_json::to_value(current),
-        serde_json::to_value(restored),
-    ) else {
+    // The old `ignore_patterns` key as it would be written on both sides (#367).
+    let synced = |s: &Settings| {
+        let mut s = s.clone();
+        s.sync_ignore_patterns();
+        serde_json::to_value(&s)
+    };
+    let (Ok(Value::Object(a)), Ok(Value::Object(b))) = (synced(current), synced(restored)) else {
         return Vec::new();
     };
     b.iter()
@@ -897,5 +904,39 @@ mod rich_backup_tests {
         assert!(card.is_some_and(|c| c.sensitive.is_some() && c.rich.is_none()));
         assert!(s.clips.iter().any(|c| c.text() == Some("big one")));
         assert!(s.clips.iter().filter(|c| c.rich.is_some()).count() == 0);
+    }
+
+    /// #367: a "Don't save" rule removed in Settings after the file was read is not written to a
+    /// backup's old `ignore_patterns` key (an older build restoring it would block it again, and
+    /// this build would bring the rule back), and a stale key in memory brings nothing back on a
+    /// restore either.
+    #[test]
+    fn a_backup_writes_the_old_key_from_the_dont_save_rules_as_they_are_now() {
+        let mut s = Store::empty(None);
+        s.settings =
+            Settings::from_file(br#"{"ignore_patterns":["(?i)drop me","^keep$"]}"#).expect("reads");
+        // Settings removes the first rule; the in-memory key is only synced on write.
+        s.settings.sensitive_rules.0.remove(0);
+        let added = s.settings.sensitive_rules.add_dont_save("^new$");
+        assert!(added);
+        let b = parse_backup(&crate::importer::backup_json(&s)).unwrap();
+        let raw = b.settings.as_ref().unwrap();
+        assert_eq!(
+            raw["ignore_patterns"],
+            serde_json::json!(["^keep$", "^new$"]),
+            "what an older build restoring it would block"
+        );
+        let (new, _) = restored_settings(&s.settings, raw, 0, |_| 0).unwrap();
+        assert_eq!(new.sensitive_rules, s.settings.sensitive_rules);
+        // A backup with no settings key for the patterns: the stale copy in memory adds nothing.
+        let (new, _) = restored_settings(
+            &s.settings,
+            &serde_json::json!({"max_history": 9}),
+            0,
+            |_| 0,
+        )
+        .unwrap();
+        assert_eq!(new.sensitive_rules, s.settings.sensitive_rules);
+        assert!(settings_changes(&s.settings, &new) == ["max history"]);
     }
 }
