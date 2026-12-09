@@ -122,10 +122,11 @@ fn spawn(spec: &Spec) -> std::io::Result<std::process::Child> {
     }
 }
 
+/// A pipe being read: what it has given so far, and the thread reading it.
+type Reader = (Arc<Mutex<Vec<u8>>>, std::thread::JoinHandle<()>);
+
 /// Read a pipe to its end, keeping the first [`KEPT_BYTES`].
-fn drain(
-    mut pipe: impl Read + Send + 'static,
-) -> (Arc<Mutex<Vec<u8>>>, std::thread::JoinHandle<()>) {
+fn drain(mut pipe: impl Read + Send + 'static) -> Reader {
     let kept = Arc::new(Mutex::new(Vec::new()));
     let k = Arc::clone(&kept);
     let handle = std::thread::spawn(move || {
@@ -189,7 +190,7 @@ fn run(spec: &Spec, stop: &AtomicBool) -> Finished {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
-    let text = |p: &Option<(Arc<Mutex<Vec<u8>>>, std::thread::JoinHandle<()>)>| {
+    let text = |p: &Option<Reader>| {
         p.as_ref()
             .and_then(|(k, _)| {
                 k.lock()
@@ -458,7 +459,7 @@ mod tests {
         let woke = Arc::new(AtomicBool::new(false));
         let w = Arc::clone(&woke);
         let r = Running::start(fake::spec(prog, &[]), move || {
-            w.store(true, Ordering::SeqCst)
+            w.store(true, Ordering::SeqCst);
         });
         fake::wait(&r);
         let t = Instant::now();

@@ -1303,7 +1303,7 @@ mod tests {
             let mut out = ctx.run_ui(inp, |ui| app.ai_gallery(ui, true, &[]));
             out.textures_delta.clear();
         };
-        let focused = |ctx: &egui::Context| ctx.memory(|m| m.focused());
+        let focused = |ctx: &egui::Context| ctx.memory(egui::Memory::focused);
         for _ in 0..2 {
             frame(crate::theme::a11y_check::input(vec![]), &mut app);
         }
@@ -1354,7 +1354,7 @@ mod tests {
     fn every_dialog_draws_and_escape_backs_out() {
         let ctx = crate::theme::a11y_check::context();
         let mut app = crate::app::tests::test_app(&ctx);
-        let mut frame = |inp: egui::RawInput, app: &mut ShelfApp| {
+        let frame = |inp: egui::RawInput, app: &mut ShelfApp| {
             let mut out = ctx.run_ui(inp, |ui| app.ai_apps_dialog(ui.ctx()));
             out.textures_delta.clear();
         };
