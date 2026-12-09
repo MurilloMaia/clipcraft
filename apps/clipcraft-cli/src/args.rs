@@ -14,9 +14,16 @@ pub enum Parsed {
     Mcp(McpArgs),
 }
 
-/// The two folders an AI tool's file access is limited to (docs/dev/mcp.md decision 5).
+/// The two folders an AI tool's file access is limited to (docs/dev/mcp.md decision 5): both,
+/// or neither (#358: then the client's roots, or a file window the person uses, say where).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct McpArgs {
+    pub folders: Option<McpFolders>,
+}
+
+/// `--automation-read-root` and `--automation-write-root`, as given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpFolders {
     pub read_root: PathBuf,
     pub write_root: PathBuf,
 }
@@ -52,11 +59,16 @@ Commands for the running ClipCraft (it must be open):
                           printf %s \"$SECRET\" | clipcraft-cli copy --temporary
 
 An MCP server for AI tools (the person approves each tool in ClipCraft, Settings → AI tools):
+  mcp                   speak MCP (revision 2026-07-28 only) on standard input and output.
+                        Add it to an AI tool's MCP settings; nothing else is needed. The two
+                        tools that use a file (snippets_export, snippets_import) find it in
+                        this order: the folders given with the two options below; else the
+                        folders the tool's client works in (its MCP roots), when it offers
+                        them (never your home folder or anything that holds it); else the
+                        system's file window, where you choose the file each time.
   mcp --automation-read-root <folder> --automation-write-root <folder>
-                        speak MCP (revision 2026-07-28 only) on standard input and output.
-                        Both folders are required and must not overlap ClipCraft's data
-                        folder; snippet export and import stay inside them. Add it to an AI
-                        tool's MCP settings.
+                        the same, with the file tools kept inside these two folders (give both
+                        or neither; neither may overlap ClipCraft's data folder).
 
 Options: -h, --help   -V, --version
 
@@ -130,7 +142,7 @@ pub fn parse(args: &[OsString]) -> Result<Parsed, UsageError> {
 const READ_ROOT: &str = "--automation-read-root";
 const WRITE_ROOT: &str = "--automation-write-root";
 
-/// `mcp`'s options: both roots, each once, as `--flag folder` or `--flag=folder`.
+/// `mcp`'s options: both roots, each once, as `--flag folder` or `--flag=folder`, or none.
 fn parse_mcp(options: &[&str]) -> Result<Parsed, UsageError> {
     let (mut read, mut write): (Option<PathBuf>, Option<PathBuf>) = (None, None);
     let mut rest = options.iter();
@@ -160,11 +172,14 @@ fn parse_mcp(options: &[&str]) -> Result<Parsed, UsageError> {
     }
     match (read, write) {
         (Some(read_root), Some(write_root)) => Ok(Parsed::Mcp(McpArgs {
-            read_root,
-            write_root,
+            folders: Some(McpFolders {
+                read_root,
+                write_root,
+            }),
         })),
+        (None, None) => Ok(Parsed::Mcp(McpArgs { folders: None })),
         _ => Err(UsageError(format!(
-            "`mcp` needs {READ_ROOT} <folder> and {WRITE_ROOT} <folder>: the folders an AI tool's file access is limited to (no tool uses them yet; use empty folders of your own)"
+            "`mcp` takes {READ_ROOT} <folder> and {WRITE_ROOT} <folder> together, or neither (then the tool's own folders, or a file window, are used)"
         ))),
     }
 }
@@ -215,10 +230,14 @@ mod tests {
     }
 
     #[test]
-    fn mcp_needs_both_roots_once_each() {
+    fn mcp_takes_both_roots_once_each_or_none() {
+        // #358: no flags is the normal setup.
+        assert_eq!(p(&["mcp"]), Ok(Parsed::Mcp(McpArgs { folders: None })));
         let ok = Parsed::Mcp(McpArgs {
-            read_root: "/r".into(),
-            write_root: "/w".into(),
+            folders: Some(McpFolders {
+                read_root: "/r".into(),
+                write_root: "/w".into(),
+            }),
         });
         assert_eq!(
             p(&[
@@ -239,8 +258,7 @@ mod tests {
             Ok(ok)
         );
         for bad in [
-            &["mcp"][..],
-            &["mcp", "--automation-read-root", "/r"],
+            &["mcp", "--automation-read-root", "/r"][..],
             &["mcp", "--automation-write-root", "/w"],
             &[
                 "mcp",

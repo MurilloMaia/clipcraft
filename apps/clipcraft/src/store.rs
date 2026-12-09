@@ -240,6 +240,9 @@ pub struct Store {
     pub ai_confirm: crate::ai_bridge::ConfirmQueue,
     /// The automatic backup in hand and how the last one went (#328); not saved.
     pub auto_run: crate::auto_backup::Run,
+    /// How each paired tool's file tools find their files, by client id, as the tool last said
+    /// (#358); not saved.
+    pub ai_file_modes: HashMap<String, clipcraft_bridge::files::FileModeNote>,
     /// What the clipboard tools of AI tools added and pinned, for their limits (#318); not saved.
     pub ai_marks: crate::ai_bridge::ToolMarks,
     /// What AI tools asked for, kept 7 days in `ai_activity.jsonl` (#314).
@@ -328,6 +331,7 @@ impl Store {
             ai_pairing: clipcraft_model::ai_tools::PairingQueue::default(),
             ai_confirm: crate::ai_bridge::ConfirmQueue::default(),
             auto_run: crate::auto_backup::Run::default(),
+            ai_file_modes: HashMap::new(),
             ai_marks: crate::ai_bridge::ToolMarks::default(),
             ai_activity: crate::ai_activity::ActivityLog::default(),
             disk: Arc::default(),

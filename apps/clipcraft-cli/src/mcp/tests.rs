@@ -32,6 +32,13 @@ struct State {
     seen: Vec<String>,
     /// The imports the app was asked for: the file's name and text, and whether it was a plan.
     imports: Vec<(String, String, bool)>,
+    /// What the file window "did" for `snippets_export_ask` and `snippets_import_ask`: the person
+    /// saved (true) or cancelled (false).
+    window_saves: bool,
+    /// An error the app answers a file window with (busy, unsupported), if any.
+    window_error: Option<ErrorCode>,
+    /// How the tool's files were found, as the tool said (`ai_file_mode`).
+    modes: Vec<clipcraft_bridge::files::FileModeNote>,
 }
 
 struct Fake(Mutex<State>);
@@ -46,6 +53,9 @@ impl Fake {
             paired: None,
             seen: Vec::new(),
             imports: Vec::new(),
+            window_saves: true,
+            window_error: None,
+            modes: Vec::new(),
         })))
     }
 
@@ -206,6 +216,41 @@ impl App for Fake {
                 folders: 1,
                 withheld: 1,
             }),
+            Command::AiFileMode(note) => {
+                s.modes.push(note);
+                Reply::Done
+            }
+            Command::SnippetsExportAsk(_) | Command::SnippetsImportAsk(_) => {
+                if let Some(code) = s.window_error {
+                    return Err(refused(code, "the app says no to the window"));
+                }
+                if !s.window_saves {
+                    return Ok(Reply::FileWindow(
+                        clipcraft_bridge::files::WindowAnswer::cancelled(),
+                    ));
+                }
+                match command {
+                    Command::SnippetsExportAsk(_) => {
+                        Reply::FileWindow(clipcraft_bridge::files::WindowAnswer {
+                            saved: true,
+                            snippets: 2,
+                            folders: 1,
+                            withheld: 1,
+                        })
+                    }
+                    Command::SnippetsImportAsk(p) => {
+                        Reply::ImportPlan(clipcraft_bridge::files::ImportReport {
+                            applied: !p.dry_run,
+                            in_file: 3,
+                            add: 2,
+                            new_folders: 1,
+                            already_there: 1,
+                            ..Default::default()
+                        })
+                    }
+                    _ => return Err(refused(ErrorCode::Unsupported, "no")),
+                }
+            }
             Command::SnippetsImport(p) => {
                 s.imports.push((p.name.clone(), p.text.clone(), p.dry_run));
                 Reply::ImportPlan(clipcraft_bridge::files::ImportReport {
@@ -318,13 +363,15 @@ struct Session {
     data: PathBuf,
     /// The folder was made for this session alone.
     own_data: bool,
+    /// What the client says it can do (`{}`, or `{"roots": {}}`).
+    caps: Value,
 }
 
-fn meta(name: &str) -> Value {
+fn meta(name: &str, caps: &Value) -> Value {
     json!({
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientInfo": {"name": name, "version": "1.2"},
-        "io.modelcontextprotocol/clientCapabilities": {}
+        "io.modelcontextprotocol/clientCapabilities": caps
     })
 }
 
@@ -366,7 +413,55 @@ impl Session {
             server: handle,
             data,
             own_data: false,
+            caps: json!({}),
         }
+    }
+
+    /// A session whose server has no flags (#358): the client's roots, or the file window.
+    fn start_auto(app: &Arc<Fake>, data: PathBuf, home: Option<PathBuf>) -> Self {
+        let files = crate::mcp::files::FileAccess::Auto {
+            data: data.clone(),
+            home,
+        };
+        let mut s = Self::start_with(
+            app,
+            "auto",
+            data.clone(),
+            Roots {
+                read: data.clone(),
+                write: data.clone(),
+                data: data.clone(),
+            },
+        );
+        s.server.abort();
+        let rt = &s.rt;
+        let (client, server_io) = tokio::io::duplex(1 << 20);
+        let server = ClipCraftMcp::with_files(Arc::clone(app), Clients::new(&data), files)
+            .with_pair_wait(Duration::from_millis(150), Duration::from_millis(10));
+        s.server = rt.spawn(async move {
+            if let Ok(running) = server.serve(server_io).await {
+                let _ = running.waiting().await;
+            }
+        });
+        s.io = BufReader::new(client);
+        s
+    }
+
+    /// The client says it can list its roots.
+    fn with_roots(mut self) -> Self {
+        self.caps = json!({"roots": {}});
+        self
+    }
+
+    /// The next line the server sends on its own (a notification), or None after `wait`.
+    fn next_line(&mut self, wait: Duration) -> Option<Value> {
+        self.rt.block_on(async {
+            let mut line = String::new();
+            match tokio::time::timeout(wait, self.io.read_line(&mut line)).await {
+                Ok(Ok(n)) if n > 0 => serde_json::from_str(&line).ok(),
+                _ => None,
+            }
+        })
     }
 
     /// Send one line and read one back.
@@ -387,7 +482,7 @@ impl Session {
     }
 
     fn request_as(&mut self, client: &str, method: &str, mut params: Value) -> Value {
-        params["_meta"] = meta(client);
+        params["_meta"] = meta(client, &self.caps);
         let id = self.next;
         self.next += 1;
         self.line(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
@@ -507,6 +602,7 @@ const WRITES_AND_HISTORY: [&str; 3] = ["snippets:read", "snippets:write", "histo
 mod clipboard;
 mod files;
 mod history;
+mod window;
 
 #[test]
 fn only_revision_2026_07_28_is_discovered_and_initialize_is_refused() {

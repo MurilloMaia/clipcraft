@@ -26,6 +26,7 @@
 //! reaches a preview is cleaned of control, direction and invisible characters.
 
 mod files;
+pub(crate) mod window;
 mod writes;
 pub(crate) use clipboard::{
     Plan as ClipboardPlan, ToolMarks, keep_all, keep_text, limits as clipboard_limits,
@@ -164,7 +165,7 @@ fn judge<'a>(
     let client = client.ok_or(Refusal::NotPaired)?;
     match command {
         // Which tools to offer: any paired client may ask what it holds.
-        Command::AiGrants => Ok(client),
+        Command::AiGrants | Command::AiFileMode(_) => Ok(client),
         Command::Show | Command::Clear { .. } | Command::Copy { .. } | Command::Shutdown => {
             Err(Refusal::NotForAi)
         }
@@ -204,8 +205,8 @@ fn tool_name(command: &Command) -> Option<&'static str> {
         Command::SnippetCreate(_) => "snippet_create",
         Command::SnippetUpdate(_) => "snippet_update",
         Command::SnippetFromHistory(_) => "snippet_from_history",
-        Command::SnippetsExport(_) => "snippets_export",
-        Command::SnippetsImport(_) => "snippets_import",
+        Command::SnippetsExport(_) | Command::SnippetsExportAsk(_) => "snippets_export",
+        Command::SnippetsImport(_) | Command::SnippetsImportAsk(_) => "snippets_import",
         Command::CleanupPlan(_) => "cleanup_plan",
         Command::HistoryDelete(_) => "history_delete",
         Command::ClipboardCopy(_) => "clipboard_copy",
@@ -358,6 +359,8 @@ impl<E: Executor> Executor for Logged<E> {
                 // The file and tidy-up tools (#319): counts only, never an id of what a request
                 // named (a deletion may name ones that were withheld), a path or a text.
                 Ok(Reply::Exported(e)) => (e.snippets, Vec::new()),
+                // The file window (#358): how many were saved; never where.
+                Ok(Reply::FileWindow(a)) => (a.snippets, Vec::new()),
                 Ok(Reply::ImportPlan(r)) => (if r.applied { r.add } else { 0 }, Vec::new()),
                 Ok(Reply::Cleanup(r)) => (
                     u32::try_from(r.groups.len()).unwrap_or(u32::MAX),
@@ -531,6 +534,21 @@ fn grants(store: &Mutex<Store>, caller: &Caller<'_>) -> Result<Reply, ErrorBody>
     }))
 }
 
+/// Keep how this tool's file tools find their files, for Settings → AI tools to show (#358). Held
+/// in memory only: the tool says it again at its next call.
+fn file_mode(
+    store: &Mutex<Store>,
+    caller: &Caller<'_>,
+    note: clipcraft_bridge::files::FileModeNote,
+) {
+    if let Some(creds) = caller.credentials {
+        store
+            .lock_or_recover()
+            .ai_file_modes
+            .insert(creds.client_id.clone(), note);
+    }
+}
+
 /// Approve every request waiting, with these scopes always (a `--headless` test only: the
 /// authorizer refuses it anywhere else, and so does the app's executor).
 fn test_approve(store: &Mutex<Store>, scopes: &[WireScope]) -> Result<Reply, ErrorBody> {
@@ -571,6 +589,15 @@ pub(crate) fn handle(
         Command::AiPair { scopes, claim } => pair_request(store, caller, scopes, claim).0,
         Command::AiPairStatus { request, claim } => Ok(pair_status(store, *request, claim)),
         Command::AiGrants => grants(store, caller),
+        Command::AiFileMode(note) => {
+            file_mode(store, caller, *note);
+            Ok(Reply::Done)
+        }
+        // In the app these go through the window (`control.rs`); a run with none cannot show one.
+        Command::SnippetsExportAsk(_) | Command::SnippetsImportAsk(_) => Err(ErrorBody::new(
+            ErrorCode::Unsupported,
+            "ClipCraft is running without a window, so it cannot show a file window",
+        )),
         Command::SnippetsList(p) => list(&store.lock_or_recover(), p),
         Command::SnippetGet { id } => get(&store.lock_or_recover(), *id),
         Command::SnippetRender { id, answers } => render(store, *id, answers, Clip::Off),

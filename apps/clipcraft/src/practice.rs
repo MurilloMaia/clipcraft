@@ -2105,6 +2105,8 @@ pub(crate) mod tests {
     /// sure the guard covers it, and update the count.
     const GUARDED: &[(&str, &str, usize)] = &[
         ("ai_clipboard.rs", "ai_copy", 1),
+        // Connect an AI tool (#358): the Copy buttons of the guide.
+        ("ai_tools_ui.rs", "ai_guide", 1),
         ("app.rs", "pick_as", 0),
         // Backup & import (#217): choosing a file to read.
         ("data_ui.rs", "pick_restore", 1),
@@ -2165,6 +2167,24 @@ pub(crate) mod tests {
     /// Places that may make those calls without a check of their own, how many they make, and
     /// why.
     const ALLOWED: &[(&str, &str, usize, &str)] = &[
+        (
+            "ai_bridge/window.rs",
+            "save",
+            1,
+            "the system's Save window an AI tool asked for (#358); reached only through `run_file_window`, which answers `busy` without showing it while practising",
+        ),
+        (
+            "ai_bridge/window.rs",
+            "open",
+            1,
+            "the system's Open window an AI tool asked for (#358); reached only through `run_file_window`, which answers `busy` without showing it while practising",
+        ),
+        (
+            "ai_bridge/window.rs",
+            "write_whole",
+            3,
+            "writes the export to the file the person chose in the Save window (#358), through a temporary file beside it; reached only from that window, which is never shown while practising",
+        ),
         (
             "ai_activity.rs",
             "record",

@@ -130,6 +130,78 @@ pub struct ImportReport {
     pub unusable: u32,
 }
 
+/// `snippets_export_ask` takes `ExportParams` (a folder, no path). `snippets_import_ask` takes
+/// only this: whether to make a plan or to add (#358). Neither says where the file is: the
+/// person chooses it in the system's file window, which the app shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImportAskParams {
+    /// True: say what would happen and change nothing.
+    pub dry_run: bool,
+}
+
+/// What came of a file window (#358): the person saved the export, or cancelled. It carries no
+/// path: the tool is never told where the person put the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowAnswer {
+    /// True: the person chose a place and the file was written.
+    pub saved: bool,
+    pub snippets: u32,
+    pub folders: u32,
+    pub withheld: u32,
+}
+
+impl WindowAnswer {
+    /// The person closed the window without choosing.
+    pub const fn cancelled() -> Self {
+        Self {
+            saved: false,
+            snippets: 0,
+            folders: 0,
+            withheld: 0,
+        }
+    }
+}
+
+/// How an AI tool's file tools find their files (#358): shown in Settings → AI tools.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileMode {
+    /// The folders the server was started with (`--automation-read-root` and `-write-root`).
+    Flags,
+    /// The folders the tool's client works in (MCP roots).
+    Roots,
+    /// The system's file window, each time: the person chooses the file.
+    Window,
+}
+
+/// Why a folder the client offered was not used (#358). The reason only: never its path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RootRefusal {
+    /// The home folder itself, a folder that holds it, or the top of a drive.
+    TooBroad,
+    /// Not a `file://` folder on this computer.
+    NotLocal,
+    /// There is no such folder.
+    NotAFolder,
+    /// It is ClipCraft's data folder, inside it, or a folder that holds it.
+    OverlapsData,
+    /// It is a hidden folder (its name starts with a dot) or inside one.
+    Hidden,
+}
+
+/// What the MCP process tells the app about a tool's files (`ai_file_mode`, #358): for the
+/// person to read in Settings, nothing more. The app decides nothing from it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileModeNote {
+    pub mode: FileMode,
+    /// Why a folder the client offered was not used, if one was not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<RootRefusal>,
+}
+
 /// What `cleanup_plan` looks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

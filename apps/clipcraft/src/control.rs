@@ -43,6 +43,9 @@ use std::time::{Duration, Instant};
 
 /// How long a connection waits for the UI thread to answer `show`, `clear` or `copy`.
 const UI_WAIT: Duration = Duration::from_secs(5);
+/// How long a connection waits for the person to choose a file in the window (#358): the window
+/// waits for them, and `clipcraft-cli` waits a little longer than this and the question after it.
+const FILE_WINDOW_WAIT: Duration = Duration::from_secs(150);
 /// How many connections are served at once; one more is told `busy`.
 const MAX_CONNECTIONS: usize = 8;
 
@@ -321,6 +324,8 @@ pub(crate) struct UiRequest {
     /// The person allowed this write in the question (`ai_bridge::apply_write` refuses a change
     /// that needs their yes without it).
     asked: bool,
+    /// A request for the file window (#358): the slot it holds, and where an import's file goes.
+    window: Option<ai_bridge::window::WindowAsk>,
 }
 
 /// The UI thread's end of the channel to the server: empty when there is no server (a
@@ -352,6 +357,8 @@ struct AppExecutor {
     store: Arc<Mutex<Store>>,
     ui: Sender<UiRequest>,
     ctx: egui::Context,
+    /// The file windows that are open (#358): one per tool.
+    asks: ai_bridge::window::Asks,
 }
 
 impl Executor for AppExecutor {
@@ -372,6 +379,7 @@ impl Executor for AppExecutor {
                         allow_clipboard: false,
                         who: None,
                         asked: false,
+                        window: None,
                     };
                     let _ = self.ui.send(notice);
                 }
@@ -418,6 +426,56 @@ impl Executor for AppExecutor {
                 };
                 return self.through_the_ui_as(command, Some(who), asked);
             }
+            // Export or import with no path (#358): the person chooses the file in the system's
+            // window. The window's thread shows it; this connection waits for them.
+            Command::SnippetsExportAsk(_) => {
+                let slot = self.asks.take(ai_bridge::window::Which::Export)?;
+                let ask = ai_bridge::window::WindowAsk {
+                    _slot: slot,
+                    picked: Arc::default(),
+                };
+                return self.hand_over(command, false, None, false, Some(ask), FILE_WINDOW_WAIT);
+            }
+            Command::SnippetsImportAsk(p) => {
+                let who = ai_bridge::who_of(&self.store, caller).ok_or_else(not_paired)?;
+                let slot = self.asks.take(ai_bridge::window::Which::Import)?;
+                let picked = Arc::new(Mutex::new(None));
+                let ask = ai_bridge::window::WindowAsk {
+                    _slot: Arc::clone(&slot),
+                    picked: Arc::clone(&picked),
+                };
+                let answer = self.hand_over(
+                    Command::SnippetsImportAsk(p),
+                    false,
+                    None,
+                    false,
+                    Some(ask),
+                    FILE_WINDOW_WAIT,
+                )?;
+                // Cancelled (or refused, above): the window's answer is the answer.
+                let Reply::FileWindow(_) = answer else {
+                    return Err(ops::failed("the file window gave no file"));
+                };
+                let file = picked.lock_or_recover().take();
+                let Some(mut file) = file else {
+                    return Ok(answer);
+                };
+                // What the person chose is read like any import: a plan, or the question first.
+                file.dry_run = p.dry_run;
+                let (_, draft) = ai_bridge::prepare_import(&self.store, &who, &file)?;
+                let asked = match draft {
+                    Some(draft) => {
+                        let ctx = self.ctx.clone();
+                        ai_bridge::ask_person(&self.store, draft, move || ctx.request_repaint())?;
+                        true
+                    }
+                    None => false,
+                };
+                let outcome =
+                    self.through_the_ui_as(Command::SnippetsImport(file), Some(who), asked);
+                drop(slot);
+                return outcome;
+            }
             // Deleting history items (#319): only the ones the tool could read, shown to the
             // person, who allows exactly those; the window deletes them and offers Undo.
             Command::HistoryDelete(ref p) => {
@@ -447,6 +505,7 @@ impl Executor for AppExecutor {
             }
             Command::AiPairStatus { .. }
             | Command::AiGrants
+            | Command::AiFileMode(_)
             | Command::SnippetsExport(_)
             | Command::SnippetsImport(_)
             | Command::CleanupPlan(_)
@@ -499,21 +558,35 @@ impl AppExecutor {
         who: Option<ai_bridge::Who>,
         asked: bool,
     ) -> Result<Reply, ErrorBody> {
+        self.hand_over(command, allow_clipboard, who, asked, None, UI_WAIT)
+    }
+
+    /// [`Self::hand_to_the_ui`], waiting `wait` for the window (a file window waits for a person).
+    fn hand_over(
+        &self,
+        command: Command,
+        allow_clipboard: bool,
+        who: Option<ai_bridge::Who>,
+        asked: bool,
+        window: Option<ai_bridge::window::WindowAsk>,
+        wait: Duration,
+    ) -> Result<Reply, ErrorBody> {
         let (reply, answer) = channel();
         let request = UiRequest {
             command,
             reply,
-            expires: Instant::now() + UI_WAIT,
+            expires: Instant::now() + wait,
             allow_clipboard,
             who,
             asked,
+            window,
         };
         self.ui
             .send(request)
             .map_err(|_| ops::failed("ClipCraft is closing"))?;
         self.ctx.request_repaint();
         answer
-            .recv_timeout(UI_WAIT)
+            .recv_timeout(wait)
             .map_err(|_| ErrorBody::new(ErrorCode::Busy, "ClipCraft did not answer in time"))?
     }
 }
@@ -554,6 +627,7 @@ fn start_in(
             store: Arc::clone(store),
             ui,
             ctx: ctx.clone(),
+            asks: ai_bridge::window::Asks::default(),
         },
         store: Arc::clone(store),
     });
@@ -577,6 +651,8 @@ impl crate::app::ShelfApp {
                     ErrorCode::Busy,
                     "ClipCraft did not answer in time",
                 ))
+            } else if let Some(window) = &request.window {
+                self.run_file_window(ctx, &request.command, window, request.expires)
             } else {
                 self.run_control(
                     ctx,
@@ -663,6 +739,83 @@ impl crate::app::ShelfApp {
                 self.run_ai_clipboard(ctx, &who, &command)
             }
             command => self.run_window_control(ctx, command),
+        }
+    }
+
+    /// A tool asked for the file window (#358): show the system's Save or Open window, once, if
+    /// nothing else of ClipCraft is in the way. Export: the file the person chose is written, and
+    /// the answer is saved or cancelled. Import: the file they chose is read and left for the
+    /// connection's thread, which asks the question and adds. The window thread waits for the
+    /// person, as the manual export and import do. A person who took longer than the tool waited
+    /// is not acted on (the tool was told it failed): nothing is written or read, and the person
+    /// is told so.
+    fn run_file_window(
+        &mut self,
+        ctx: &egui::Context,
+        command: &Command,
+        window: &ai_bridge::window::WindowAsk,
+        expires: Instant,
+    ) -> Result<Reply, ErrorBody> {
+        use ai_bridge::window as win;
+        let import = matches!(command, Command::SnippetsImportAsk(_));
+        if self.practising() || self.tours.acting {
+            return Err(win::busy(
+                "The person is taking a practice tour in ClipCraft, so no file window is shown now. Try again in a few minutes.",
+            ));
+        }
+        if self.dialog_open() {
+            return Err(win::busy(
+                "Another window of ClipCraft is open, so no file window is shown now. Try again in a moment.",
+            ));
+        }
+        if import && self.persons_undo_open(ctx) {
+            return Err(win::busy(
+                "ClipCraft cannot import right now without a way to undo it. Try again in a few seconds.",
+            ));
+        }
+        self.show_full(ctx);
+        // The tool was told it failed when its wait ran out: what the person chose after that is
+        // not used, and they are told why nothing happened.
+        let too_late = |app: &mut Self| {
+            app.toasts.info(
+                ctx,
+                crate::i18n::t(
+                    "An AI tool stopped waiting for the file window, so nothing was saved or read.",
+                ),
+            );
+            win::busy(
+                "The file window was left open longer than this tool waited, so nothing was done.",
+            )
+        };
+        match command {
+            Command::SnippetsExportAsk(p) => match win::with_picker(win::pick_export) {
+                None => Ok(Reply::FileWindow(
+                    clipcraft_bridge::files::WindowAnswer::cancelled(),
+                )),
+                Some(_) if Instant::now() > expires => Err(too_late(self)),
+                Some(path) => win::write_export(self.real_store(), p, &path),
+            },
+            Command::SnippetsImportAsk(_) => {
+                let picked = win::with_picker(win::pick_import);
+                if Instant::now() > expires && !matches!(picked, Ok(None)) {
+                    return Err(too_late(self));
+                }
+                match picked? {
+                    None => Ok(Reply::FileWindow(
+                        clipcraft_bridge::files::WindowAnswer::cancelled(),
+                    )),
+                    Some(file) => {
+                        *window.picked.lock_or_recover() = Some(file);
+                        Ok(Reply::FileWindow(clipcraft_bridge::files::WindowAnswer {
+                            saved: true,
+                            snippets: 0,
+                            folders: 0,
+                            withheld: 0,
+                        }))
+                    }
+                }
+            }
+            _ => Err(ops::unsupported("not a file window")),
         }
     }
 
@@ -798,6 +951,9 @@ impl crate::app::ShelfApp {
             | Command::SnippetFromHistory(_)
             | Command::SnippetsExport(_)
             | Command::SnippetsImport(_)
+            | Command::SnippetsExportAsk(_)
+            | Command::SnippetsImportAsk(_)
+            | Command::AiFileMode(_)
             | Command::CleanupPlan(_)
             | Command::HistoryDelete(_)
             | Command::ClipboardCopy(_)
@@ -920,6 +1076,7 @@ mod tests {
             store: s,
             ui,
             ctx: egui::Context::default(),
+            asks: ai_bridge::window::Asks::default(),
         };
         let client = ClientInfo::new("t", None);
         let caller = Caller {
@@ -941,6 +1098,7 @@ mod tests {
             store: store(),
             ui,
             ctx: egui::Context::default(),
+            asks: ai_bridge::window::Asks::default(),
         };
         // The wait is long; the test checks the request instead of waiting it out.
         exec.ui
@@ -951,6 +1109,7 @@ mod tests {
                 allow_clipboard: false,
                 who: None,
                 asked: false,
+                window: None,
             })
             .unwrap();
         let request = requests.try_recv().unwrap();
@@ -993,6 +1152,7 @@ mod tests {
             allow_clipboard,
             who: None,
             asked: false,
+            window: None,
         })
         .unwrap();
         app.handle_control(ctx);
@@ -1016,6 +1176,7 @@ mod tests {
             allow_clipboard: false,
             who,
             asked: false,
+            window: None,
         })
         .unwrap();
         app.handle_control(ctx);
@@ -1128,6 +1289,7 @@ mod tests {
             allow_clipboard: false,
             who: Some(who()),
             asked: true,
+            window: None,
         })
         .unwrap();
         app.handle_control(ctx);
@@ -1363,6 +1525,7 @@ mod tests {
             store: Arc::clone(&app.store),
             ui: tx,
             ctx: ctx.clone(),
+            asks: ai_bridge::window::Asks::default(),
         };
         let store = Arc::clone(&app.store);
         let answer = std::thread::spawn(move || {
@@ -1575,6 +1738,7 @@ mod tests {
             allow_clipboard: false,
             who: None,
             asked: false,
+            window: None,
         })
         .unwrap();
         let before = app.store.lock_or_recover().clips.len();
@@ -1627,6 +1791,7 @@ mod tests {
                 store: Arc::clone(&s),
                 ui,
                 ctx: egui::Context::default(),
+                asks: ai_bridge::window::Asks::default(),
             });
             let l = listen(&d).unwrap();
             spawn_server(l, authorizer(&s, false), exec).unwrap();
@@ -1645,6 +1810,7 @@ mod tests {
                 store: Arc::clone(&s),
                 ui,
                 ctx: egui::Context::default(),
+                asks: ai_bridge::window::Asks::default(),
             });
             spawn_server(listen(&d).unwrap(), authorizer(&s, false), exec).unwrap();
             let send = |command: Command| {
@@ -1722,6 +1888,7 @@ mod tests {
                 store: Arc::clone(&s),
                 ui,
                 ctx: egui::Context::default(),
+                asks: ai_bridge::window::Asks::default(),
             });
             spawn_server(listen(&d).unwrap(), authorizer(&s, false), exec).unwrap();
             let path = endpoint::socket_path(&d);
@@ -1737,6 +1904,282 @@ mod tests {
             .unwrap();
             assert!(matches!(reply.outcome, Ok(Reply::Status(_))));
             let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+
+    // ---- the file window (#358)
+
+    use ai_bridge::window::{self, FilePicker, Which, WindowAsk};
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    /// A picker of the test's own: no real window. It says what the person "chose" and counts
+    /// how many windows were shown.
+    struct Fake {
+        save: Option<PathBuf>,
+        open: Option<PathBuf>,
+        shown: Rc<Cell<u32>>,
+    }
+
+    impl FilePicker for Fake {
+        fn save(&self, suggested: &str) -> Option<PathBuf> {
+            self.shown.set(self.shown.get() + 1);
+            assert!(suggested.starts_with("clipcraft-snippets-") && suggested.ends_with(".json"));
+            self.save.clone()
+        }
+        fn open(&self) -> Option<PathBuf> {
+            self.shown.set(self.shown.get() + 1);
+            self.open.clone()
+        }
+    }
+
+    fn pick(save: Option<&Path>, open: Option<&Path>) -> Rc<Cell<u32>> {
+        let shown = Rc::new(Cell::new(0));
+        window::use_picker(Fake {
+            save: save.map(Path::to_path_buf),
+            open: open.map(Path::to_path_buf),
+            shown: Rc::clone(&shown),
+        });
+        shown
+    }
+
+    fn ask_window() -> WindowAsk {
+        WindowAsk {
+            _slot: Asks::default().take(Which::Export).unwrap(),
+            picked: Arc::default(),
+        }
+    }
+
+    use ai_bridge::window::Asks;
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("cc-window-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn export_ask() -> Command {
+        Command::SnippetsExportAsk(clipcraft_bridge::files::ExportParams { folder: None })
+    }
+
+    fn import_ask(dry_run: bool) -> Command {
+        Command::SnippetsImportAsk(clipcraft_bridge::files::ImportAskParams { dry_run })
+    }
+
+    fn in_a_second() -> Instant {
+        Instant::now() + Duration::from_secs(60)
+    }
+
+    /// The person chooses where the export goes; ClipCraft writes that file and the tool is told
+    /// only that it was saved, with counts, never where.
+    #[test]
+    fn an_export_through_the_window_is_written_where_the_person_chose_and_no_path_is_told() {
+        let (mut app, _tx, ctx) = app_with_link();
+        let dir = scratch("export");
+        let target = dir.join("mine.json");
+        let shown = pick(Some(&target), None);
+        let r = app
+            .run_file_window(&ctx, &export_ask(), &ask_window(), in_a_second())
+            .unwrap();
+        assert_eq!(shown.get(), 1);
+        assert!(matches!(r, Reply::FileWindow(a) if a.saved), "{r:?}");
+        let text = std::fs::read_to_string(&target).unwrap();
+        assert!(
+            serde_json::from_str::<serde_json::Value>(&text).is_ok(),
+            "{text}"
+        );
+        // No path on the wire, and no temporary file left beside the result.
+        let wire = String::from_utf8(clipcraft_bridge::protocol::encode_response(&Response::ok(
+            1, r,
+        )))
+        .unwrap();
+        assert!(
+            !wire.contains("mine") && !wire.contains(dir.to_str().unwrap()),
+            "{wire}"
+        );
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        // The system's window asked about replacing; if the person said yes, the file is replaced
+        // whole.
+        std::fs::write(&target, "old").unwrap();
+        let r = app
+            .run_file_window(&ctx, &export_ask(), &ask_window(), in_a_second())
+            .unwrap();
+        assert!(matches!(r, Reply::FileWindow(a) if a.saved));
+        assert_ne!(std::fs::read_to_string(&target).unwrap(), "old");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cancelling_the_window_writes_nothing_and_says_so() {
+        let (mut app, _tx, ctx) = app_with_link();
+        let shown = pick(None, None);
+        let r = app
+            .run_file_window(&ctx, &export_ask(), &ask_window(), in_a_second())
+            .unwrap();
+        assert_eq!(
+            r,
+            Reply::FileWindow(clipcraft_bridge::files::WindowAnswer::cancelled())
+        );
+        let r = app
+            .run_file_window(&ctx, &import_ask(true), &ask_window(), in_a_second())
+            .unwrap();
+        assert!(matches!(r, Reply::FileWindow(a) if !a.saved));
+        assert_eq!(shown.get(), 2);
+    }
+
+    /// No window opens while ClipCraft is busy: a practice tour, another dialog, the person's own
+    /// Undo (for an import, which promises Undo). The picker is never asked.
+    #[test]
+    fn no_file_window_opens_while_clipcraft_is_busy() {
+        let (mut app, _tx, ctx) = app_with_link();
+        let dir = scratch("busy");
+        let file = dir.join("a.json");
+        let shown = pick(Some(&file), Some(&file));
+        let busy = |app: &mut crate::app::ShelfApp, c: &Command| {
+            app.run_file_window(&ctx, c, &ask_window(), in_a_second())
+                .unwrap_err()
+                .code
+        };
+        // Another dialog.
+        app.dialogs.confirm_clear = true;
+        assert_eq!(busy(&mut app, &export_ask()), ErrorCode::Busy);
+        assert_eq!(busy(&mut app, &import_ask(true)), ErrorCode::Busy);
+        app.dialogs.confirm_clear = false;
+        // A practice tour.
+        app.enter_practice(&ctx, None);
+        assert!(app.practising());
+        assert_eq!(busy(&mut app, &export_ask()), ErrorCode::Busy);
+        assert_eq!(busy(&mut app, &import_ask(false)), ErrorCode::Busy);
+        assert_eq!(shown.get(), 0, "no window was shown");
+        assert!(!file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// One window per tool: a call while one is open is `busy`, and the slot is free again when
+    /// the call and its request are gone.
+    #[test]
+    fn a_second_window_of_a_tool_is_busy_until_the_first_is_gone() {
+        let asks = Asks::default();
+        let first = asks.take(Which::Export).unwrap();
+        assert_eq!(asks.take(Which::Export).unwrap_err().code, ErrorCode::Busy);
+        // The other tool has its own.
+        let other = asks.take(Which::Import).unwrap();
+        // The request still holds it after the call let go.
+        let held = Arc::clone(&first);
+        drop(first);
+        assert!(asks.take(Which::Export).is_err());
+        drop(held);
+        assert!(asks.take(Which::Export).is_ok());
+        drop(other);
+        assert!(asks.take(Which::Import).is_ok());
+    }
+
+    #[test]
+    fn an_import_through_the_window_reads_the_chosen_file_and_leaves_it_for_the_question() {
+        let (mut app, _tx, ctx) = app_with_link();
+        let dir = scratch("import");
+        let file = dir.join("snippets.json");
+        std::fs::write(
+            &file,
+            r#"[{"name":"F","snippets":[{"title":"t","content":"c"}]}]"#,
+        )
+        .unwrap();
+        pick(None, Some(&file));
+        let window = ask_window();
+        let r = app
+            .run_file_window(&ctx, &import_ask(true), &window, in_a_second())
+            .unwrap();
+        assert!(matches!(r, Reply::FileWindow(a) if a.saved));
+        let got = window.picked.lock_or_recover().take().unwrap();
+        assert_eq!(got.name, "snippets.json");
+        assert!(got.text.contains("\"content\""));
+        // A file that is not a snippets file, one that is too long and one that is not text are
+        // refused before anything is asked.
+        let txt = dir.join("a.txt");
+        std::fs::write(&txt, "x").unwrap();
+        let big = dir.join("big.json");
+        std::fs::write(
+            &big,
+            vec![b'a'; clipcraft_bridge::files::MAX_FILE_BYTES + 1],
+        )
+        .unwrap();
+        let bin = dir.join("bin.json");
+        std::fs::write(&bin, [0xff, 0xfe, 0x00]).unwrap();
+        for (bad, code) in [
+            (&txt, ErrorCode::BadRequest),
+            (&big, ErrorCode::TooLarge),
+            (&bin, ErrorCode::BadRequest),
+            (&dir, ErrorCode::BadRequest),
+        ] {
+            pick(None, Some(bad));
+            let w = ask_window();
+            let e = app
+                .run_file_window(&ctx, &import_ask(true), &w, in_a_second())
+                .unwrap_err();
+            assert_eq!(e.code, code, "{bad:?}");
+            assert!(w.picked.lock_or_recover().is_none());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A person who took longer than the tool waited is not acted on (the tool was told it
+    /// failed): an import reads nothing, an export writes nothing, and the person is told.
+    #[test]
+    fn a_window_left_open_past_the_tools_wait_reads_and_writes_nothing() {
+        let (mut app, _tx, ctx) = app_with_link();
+        let dir = scratch("late");
+        let file = dir.join("s.json");
+        std::fs::write(&file, "[]").unwrap();
+        let target = dir.join("new.json");
+        pick(Some(&target), Some(&file));
+        let w = ask_window();
+        let late = Instant::now() - Duration::from_secs(1);
+        let e = app
+            .run_file_window(&ctx, &import_ask(true), &w, late)
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Busy);
+        assert!(w.picked.lock_or_recover().is_none());
+        assert!(app.toasts.current.is_some(), "the person is told");
+        app.toasts.current = None;
+        let e = app
+            .run_file_window(&ctx, &export_ask(), &ask_window(), late)
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Busy);
+        assert!(
+            !target.exists(),
+            "nothing is written after the tool gave up"
+        );
+        assert!(app.toasts.current.is_some(), "the person is told");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ClipCraft's own data folder is never written for a tool, even if the person points there.
+    #[test]
+    fn an_export_is_never_written_into_the_data_folder() {
+        let dir = scratch("data");
+        let s = Arc::new(Mutex::new(Store::empty(Some(dir.clone()))));
+        let p = clipcraft_bridge::files::ExportParams { folder: None };
+        let e = window::write_export(&s, &p, &dir.join("x.json")).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Failed);
+        assert!(!dir.join("x.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// With no window (`--headless`) a call for one is `unsupported`.
+    #[test]
+    fn a_run_with_no_window_cannot_show_a_file_window() {
+        let s = store();
+        let client = ClientInfo::new("t", None);
+        let caller = Caller {
+            client: &client,
+            credentials: None,
+            transport: Transport::LocalSocket,
+        };
+        for c in [export_ask(), import_ask(true)] {
+            let r = ai_bridge::handle(&s, &caller, &c, true).unwrap();
+            assert_eq!(r.unwrap_err().code, ErrorCode::Unsupported);
         }
     }
 }
