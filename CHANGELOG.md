@@ -15,6 +15,29 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-08
+
+0.13.0 was tagged but never published: its release build stopped on a wrong check of the Linux
+`.deb` package, which was correct. Release tags cannot be moved, so everything listed under
+0.13.0 below reaches you with 0.13.1.
+
+### Changed
+- **A new default menu-bar / tray icon.** On macOS the default is now a monochrome ClipCraft
+  mark: the app icon's rounded tile with the clipboard cut out, tinted by macOS for a light or
+  dark bar (it was the monochrome clipboard until now). On Windows and Linux the default is the
+  colour ClipCraft icon again (the hand-tuned 48 px icon, with the green dot for a saved copy),
+  in place of the blue mask of the clipboard. Both ClipCraft icons (colour and monochrome) and
+  the other marks (lined, detailed and checked clipboard, paper clip, scissors, page stacks,
+  bookmark) are choices in Settings → Menu bar. Existing choices are kept: whoever never chose a
+  mark gets the new default for their system, a chosen page stack or bookmark stays, and the
+  lined clipboard is saved as a choice. Older releases still read the settings file, and see the
+  clipboard style.
+
+### Added
+- **Choose the menu-bar or tray mark visually (#344).** Settings → Menu bar shows the
+  marks with their names, and the tray uses the chosen mark on all three systems.
+  New choices keep the setting readable to older releases.
+
 ## [0.13.0] - 2026-12-08
 
 ### Changed

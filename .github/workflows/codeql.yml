@@ -7,7 +7,18 @@ name: CodeQL
 # Runs on every pull request and every push to main, docs-only ones included: OpenSSF
 # Scorecard's SAST check counts the merged pull requests whose head commit has a code
 # scanning check run, so a path filter here would leave some commits without one and cost
-# score. Not a required check, so it never blocks a merge.
+# score. A docs-only pull request (scripts/ci-code-changed.sh lists what counts) analyses only
+# the workflows, which still gives it a code scanning check run, and skips the Rust analysis.
+#
+# A push to main analyses the workflows every time, and Rust only when it has to (#347): not
+# when the push is docs-only, and not when its tree was already analysed, which is when
+# scripts/ci-tree-tested.sh finds that the commit is the squash of an up-to-date pull request
+# whose head has the same tree and passed the required checks and "Analyze (rust)". Anything
+# unclear analyses both. The weekly run and a manual run always analyse both, so the Rust
+# results shown for main (the Security tab) are at most a week behind its newest commit; what
+# a pull request adds is reported on the pull request itself. Scorecard's SAST check needs
+# neither run on main: it looks for a code scanning tool in the workflows and for a check run
+# on the head of each merged pull request. Not a required check, so it never blocks a merge.
 on:
   push:
     branches: [main]
@@ -28,10 +39,76 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  languages:
+    name: Languages to analyse
+    # A draft pull request runs nothing (see `on:` above): this job is skipped, and so is
+    # `analyze`, which needs it.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # which pull request a commit on main came from
+      checks: read # the check runs of that pull request's head
+    outputs:
+      list: ${{ steps.pick.outputs.list }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A pull request checks out its merge commit: parent 1 is the base branch.
+          fetch-depth: 2
+      - name: Code or docs only?
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          BEFORE: ${{ github.event.before }}
+          FORCED: ${{ github.event.forced }}
+          # Read-only (see `permissions` above); used only to ask about a push to main.
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rust=true
+          why="Rust and the workflows are analysed."
+          case "$EVENT" in
+            pull_request)
+              if files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)" &&
+                [ "$(printf '%s\n' "$files" | scripts/ci-code-changed.sh)" = false ]; then
+                rust=false
+                why="Docs-only pull request: only the workflows are analysed."
+              fi
+              ;;
+            push)
+              if [ "$REF" = refs/heads/main ]; then
+                # Docs-only, as ci.yml's `changes` job decides it.
+                if [ "$FORCED" != true ] && [ -n "$BEFORE" ] && [ "${BEFORE//0/}" != "" ] &&
+                  git fetch --no-tags --depth=1 origin "$BEFORE" &&
+                  files="$(git -c core.quotePath=false diff --name-only --no-renames "$BEFORE" HEAD)" &&
+                  [ "$(printf '%s\n' "$files" | scripts/ci-code-changed.sh)" = false ]; then
+                  rust=false
+                  why="Docs-only push: only the workflows are analysed."
+                else
+                  mapfile -t required < scripts/ci-required-checks.txt
+                  if [ "$(scripts/ci-tree-tested.sh "$SHA" "${required[@]}" "Analyze (rust)")" = true ]; then
+                    rust=false
+                    why="This tree was analysed in its pull request: only the workflows are analysed."
+                  fi
+                fi
+              fi
+              ;;
+          esac
+          # Only a clear answer above skips the Rust analysis; an error or empty answer runs both.
+          if [ "$rust" = false ]; then
+            echo 'list=["actions"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'list=["rust","actions"]' >> "$GITHUB_OUTPUT"
+          fi
+          echo "$why"
+
   analyze:
     name: Analyze (${{ matrix.language }})
-    # A draft pull request runs nothing (see `on:` above).
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: languages
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
@@ -40,7 +117,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [rust, actions]
+        language: ${{ fromJSON(needs.languages.outputs.list) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

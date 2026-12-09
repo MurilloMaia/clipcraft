@@ -18,6 +18,8 @@ Interface translations (crates/clipcraft-i18n/locales/es.yml, de.yml, fr.yml) �
   Clipy, https://github.com/Clipy/Clipy — Copyright (c) 2015-2018 Clipy Project. MIT License.
 The MIT permission notice is the same as in LICENSE-MIT and is reproduced in crates/clipcraft-i18n/i18n/README.md.
 
+Two menu-bar and tray marks (assets/icons/tray/tabs-outline.*, tabs-filled.*) are icons from Fluent UI System Icons, https://github.com/microsoft/fluentui-system-icons — Copyright (c) 2020 Microsoft Corporation. MIT License; the MIT permission notice is the same as in LICENSE-MIT.
+
 The website film (site/media/clipcraft-film.mp4) is rendered with HyperFrames by HeyGen (Apache-2.0, https://github.com/heygen-com/hyperframes); no HyperFrames code is part of ClipCraft or the website.
 
 The Rust crates ClipCraft is built with keep their own licenses (see Cargo.lock; every one is checked by cargo-deny against deny.toml).

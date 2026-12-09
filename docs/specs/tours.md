@@ -521,8 +521,8 @@ none.
 
 - **Goal:** make the menu-bar (macOS) or tray menu show what they use.
 - **Steps today** (Settings → Menu bar, or Tray menu off the Mac; `Section::Menu`):
-  1. Show the icon (`show_tray`), and its style: Clipboard, Stack or Bookmark
-     (`tray_icon_style`).
+  1. Show the icon (`show_tray`), and its style: the ClipCraft icon (monochrome
+     on macOS, colour elsewhere, by default), another mark or the bookmark (`tray_icon_style`, `tray_icon_mark`).
   2. Items at the top level (`tray_inline`), items per folder ("11 – 20", `group_size`), and
      item text length (`title_length`).
   3. Number the items (`show_numbers`), start at 0 (`numbers_from_zero`), and number keys as

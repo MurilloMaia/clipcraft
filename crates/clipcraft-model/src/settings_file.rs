@@ -6,7 +6,7 @@
 
 use crate::{
     AppRef, ClearEvery, ConfidentialAction, Highlight, Lang, OpenMode, PopupPosition, SearchMode,
-    SensitiveAction, SortBy, ThemeChoice, TrayIconStyle,
+    SensitiveAction, SortBy, ThemeChoice, TrayIconMark, TrayIconStyle,
 };
 use serde::{Deserialize, Serialize};
 
@@ -70,7 +70,18 @@ pub struct Settings {
     pub clear_on_quit: bool,
     pub clear_every: ClearEvery,
     pub last_auto_clear: u64,
+    /// The legacy tray setting remains readable by older releases. Unknown values fall back to
+    /// Clipboard instead of making the whole settings file unreadable.
+    #[serde(deserialize_with = "lenient_tray_icon_style")]
     pub tray_icon_style: TrayIconStyle,
+    /// Additional original tray marks. Older builds ignore this optional key and still
+    /// read the compatible value in `tray_icon_style`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_tray_icon_mark"
+    )]
+    pub tray_icon_mark: Option<TrayIconMark>,
     // Menu
     pub save_duplicates: bool,
     pub replace_duplicate: bool,
@@ -219,7 +230,52 @@ pub struct Settings {
     pub ai_tools: crate::ai_tools::AiTools,
 }
 
+fn lenient_tray_icon_style<'de, D>(deserializer: D) -> Result<TrayIconStyle, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match value.as_str() {
+        Some("Stack") => TrayIconStyle::Stack,
+        Some("Bookmark") => TrayIconStyle::Bookmark,
+        Some("Clipboard") => TrayIconStyle::Clipboard,
+        _ => TrayIconStyle::Clipboard,
+    })
+}
+
+fn lenient_tray_icon_mark<'de, D>(deserializer: D) -> Result<Option<TrayIconMark>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    // A mark this build does not know (a later version's) reads as no mark, so the legacy
+    // `tray_icon_style` that later version wrote beside it (its nearest known style) decides.
+    Ok(value.as_str().and_then(TrayIconMark::from_stored))
+}
+
 impl Settings {
+    /// The effective mark. With no usable extension the legacy style decides, and `Clipboard`
+    /// (the default, and what every file from before the colour icon says) is the system's
+    /// `default` mark (passed in by the app: the monochrome ClipCraft mark on macOS, the colour
+    /// icon elsewhere). If an older build changed the legacy setting while preserving an extension field,
+    /// prefer that change over the newer mark.
+    pub fn effective_tray_icon_mark(&self, default: TrayIconMark) -> TrayIconMark {
+        match self.tray_icon_mark {
+            Some(mark) if mark.legacy_style() == self.tray_icon_style => mark,
+            Some(_) | None => match self.tray_icon_style {
+                TrayIconStyle::Clipboard => default,
+                TrayIconStyle::Stack => TrayIconMark::Stack,
+                TrayIconStyle::Bookmark => TrayIconMark::Bookmark,
+            },
+        }
+    }
+
+    /// Select a mark and keep the legacy setting useful to previous builds.
+    pub fn set_tray_icon_mark(&mut self, mark: TrayIconMark, default: TrayIconMark) {
+        self.tray_icon_style = mark.legacy_style();
+        self.tray_icon_mark = mark.needs_extension(default).then_some(mark);
+    }
+
     /// Which smart details are read (#226).
     pub fn smart_enabled(&self) -> clipcraft_text::smart::Enabled {
         clipcraft_text::smart::Enabled {
@@ -313,6 +369,7 @@ impl Default for Settings {
             clear_every: ClearEvery::Never,
             last_auto_clear: 0,
             tray_icon_style: TrayIconStyle::Clipboard,
+            tray_icon_mark: None,
             save_duplicates: true,
             replace_duplicate: true,
             tray_show_icons: true,

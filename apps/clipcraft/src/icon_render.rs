@@ -11,6 +11,11 @@
 //!   macOS grid: 824 px body, 100 px margin, drop shadow). Windows uses a tight crop of it
 //!   (no shadow, the body almost to the edge), as Windows icons fill their square; its 64 px
 //!   image is the 32 px artwork at exactly 2x.
+//! - The macOS menu-bar icon (`assets/icons/tray/clipcraft-mac-44.png`) is the 48 px artwork
+//!   scaled to a 36 px tile on a 44 px canvas ([`tray_mac`]).
+//! - The monochrome menu-bar mark (`assets/icons/tray/clipcraft-mark.svg`, rendered to
+//!   `clipcraft-mark.png`, [`tray_mark`]) is the same tile with the clipboard cut out; it is
+//!   black with transparency, so macOS tints it as a template.
 
 #![allow(
     clippy::expect_used,
@@ -118,6 +123,65 @@ pub fn render(svg: &str, n: u32) -> Vec<u8> {
             [c.red(), c.green(), c.blue(), c.alpha()]
         })
         .collect()
+}
+
+/// The macOS menu-bar icon's canvas: 44 px, shown at 22 pt on a Retina bar.
+pub const TRAY_MAC: u32 = 44;
+
+/// How many pixels of the 44 the coloured tile fills across (18 pt, like the other menu-bar
+/// icons); the rest is clear margin. There is no Dock margin or shadow.
+pub const TRAY_MAC_TILE: f32 = 36.0;
+
+/// The colour menu-bar icon for macOS: the hand-tuned 48 px artwork (its tile spans 1 to 47)
+/// scaled down so the tile fills [`TRAY_MAC_TILE`] px, centred in a [`TRAY_MAC`] px canvas.
+/// Straight RGBA.
+pub fn tray_mac() -> Vec<u8> {
+    let svg = small(48).expect("48 px artwork");
+    let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default())
+        .expect("icon SVG parses");
+    let n = TRAY_MAC;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(n, n).expect("icon size");
+    let scale = TRAY_MAC_TILE / 46.0;
+    let centre = n as f32 / 2.0 - 24.0 * scale;
+    let transform =
+        resvg::tiny_skia::Transform::from_scale(scale, scale).post_translate(centre, centre);
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    pixmap
+        .pixels()
+        .iter()
+        .flat_map(|p| {
+            let c = p.demultiply();
+            [c.red(), c.green(), c.blue(), c.alpha()]
+        })
+        .collect()
+}
+
+/// The monochrome ClipCraft mark (`assets/icons/tray/clipcraft-mark.svg`), 44 px, black with
+/// transparency. The SVG uses masks, and resvg crops a masked layer to whole pixels, which
+/// would snap the tile's edge; so it is drawn at 4x and averaged down, which keeps the
+/// anti-aliased edge a browser or `rsvg-convert` gives. The tile fills 42 of the 44 px.
+pub fn tray_mark() -> Vec<u8> {
+    const K: u32 = 4;
+    let big = render(
+        include_str!("../../../assets/icons/tray/clipcraft-mark.svg"),
+        TRAY_MAC * K,
+    );
+    let wide = (TRAY_MAC * K) as usize;
+    let mut out = Vec::with_capacity((TRAY_MAC * TRAY_MAC * 4) as usize);
+    for y in 0..TRAY_MAC as usize {
+        for x in 0..TRAY_MAC as usize {
+            let mut sum = 0u32;
+            for dy in 0..K as usize {
+                for dx in 0..K as usize {
+                    sum += u32::from(
+                        big[((y * K as usize + dy) * wide + x * K as usize + dx) * 4 + 3],
+                    );
+                }
+            }
+            out.extend_from_slice(&[0, 0, 0, (sum + K * K / 2).div_euclid(K * K) as u8]);
+        }
+    }
+    out
 }
 
 /// The icon for `n` px on `platform`, as straight RGBA.
@@ -570,6 +634,26 @@ mod tests {
                 "clipcraft.ico ({n} px) is out of date: run scripts/make-icons.sh"
             );
         }
+        let path = format!(
+            "{}/../../assets/icons/tray/clipcraft-mac-44.png",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let (size, px) = decode(&std::fs::read(&path).expect(&path));
+        assert_eq!(size, TRAY_MAC, "{path}");
+        assert!(
+            max_diff(&px, &tray_mac()) <= 3,
+            "{path} is out of date: run scripts/make-icons.sh"
+        );
+        let path = format!(
+            "{}/../../assets/icons/tray/clipcraft-mark.png",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let (size, px) = decode(&std::fs::read(&path).expect(&path));
+        assert_eq!(size, TRAY_MAC, "{path}");
+        assert!(
+            max_diff(&px, &tray_mark()) <= 3,
+            "{path} is out of date: run scripts/make-icons.sh"
+        );
         let icns = std::fs::read(format!(
             "{}/../../assets/icons/clipcraft.icns",
             env!("CARGO_MANIFEST_DIR")

@@ -5,6 +5,10 @@
 # real secrets. See apps/clipcraft/keyring-compat/ for what is checked.
 name: Keyring compatibility
 
+# When it runs (#347): on a pull request that changes the vault, the helper, this workflow or
+# the keyring crates locked in Cargo.lock (the `changes` job reads the two lockfiles, so a pull
+# request that moves other crates there starts no runner); every week from main; and by hand.
+# Not on a push to main: the pull request already ran it on that tree.
 on:
   # Not on a draft: the jobs below skip one, and `ready_for_review` starts the run when the
   # draft is marked ready (docs/dev/testing.md, "Draft pull requests").
@@ -12,20 +16,13 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - Cargo.lock
-      - Cargo.toml
-      - apps/clipcraft/Cargo.toml
       - apps/clipcraft/src/secrets.rs
       - apps/clipcraft/keyring-compat/**
       - .github/workflows/keyring-compat.yml
-  push:
-    branches: [main]
-    paths:
-      - Cargo.lock
-      - Cargo.toml
-      - apps/clipcraft/Cargo.toml
-      - apps/clipcraft/src/secrets.rs
-      - apps/clipcraft/keyring-compat/**
-      - .github/workflows/keyring-compat.yml
+      - scripts/ci-keyring-changed.sh
+  schedule:
+    # Weekly, so a break that comes from a runner image or a system keychain is noticed.
+    - cron: "29 5 * * 2" # Tuesdays, 05:29 UTC
   workflow_dispatch:
 
 permissions:
@@ -40,10 +37,44 @@ env:
   HELPER: apps/clipcraft/keyring-compat
 
 jobs:
+  # A pull request reaches this workflow through the `paths` above; Cargo.lock is one of them,
+  # and most changes to it do not touch keyring. This job looks closer. Anything unclear runs
+  # the check; the weekly and manual runs always do.
+  changes:
+    name: Keyring changed?
+    # A draft pull request runs nothing (see `on:` above); `compat` needs this job and skips
+    # with it.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A pull request checks out its merge commit: parent 1 is the base branch.
+          fetch-depth: 2
+      - name: Vault, helper or locked keyring crates changed?
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          run=true
+          if [ "$EVENT" = pull_request ] &&
+            files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)" &&
+            git show HEAD^1:Cargo.lock > "$RUNNER_TEMP/base-Cargo.lock"; then
+            run="$(printf '%s\n' "$files" | scripts/ci-keyring-changed.sh "$RUNNER_TEMP/base-Cargo.lock" Cargo.lock)" || run=true
+          fi
+          # Only a clear `false` skips the check.
+          [ "$run" = false ] || run=true
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [ "$run" = true ]; then echo "The compatibility check runs."; else echo "Nothing the check tests has changed: skipped."; fi
+
   compat:
     name: keyring 3.6 -> 4 (${{ matrix.os }})
-    # A draft pull request runs nothing (see `on:` above).
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -63,6 +94,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/clipcraft/keyring-compat
+          # Written by the weekly run on main only, as in ci.yml: a pull request reads it.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: The helper uses ClipCraft's names
         run: |
           grep -qxF 'const SERVICE: &str = "ClipCraft";' apps/clipcraft/src/secrets.rs

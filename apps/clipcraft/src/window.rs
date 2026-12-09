@@ -136,7 +136,11 @@ impl ShelfApp {
 
     pub(crate) fn ensure_tray(&mut self) {
         if self.window.tray.is_none() {
-            let style = self.real_store().lock_or_recover().settings.tray_icon_style;
+            let style = self
+                .real_store()
+                .lock_or_recover()
+                .settings
+                .effective_tray_icon_mark(crate::tray::default_mark());
             match crate::tray::Tray::new(style) {
                 Ok(t) => {
                     self.window.tray = Some(t);

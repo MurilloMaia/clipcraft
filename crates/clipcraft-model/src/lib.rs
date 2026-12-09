@@ -40,7 +40,7 @@ pub use lang::Lang;
 pub use rich::Rich;
 pub use settings::{
     ClearEvery, ConfidentialAction, Highlight, OpenMode, PopupPosition, SearchMode,
-    SensitiveAction, SortBy, ThemeChoice, TrayIconStyle,
+    SensitiveAction, SortBy, ThemeChoice, TrayIconMark, TrayIconStyle,
 };
 pub use settings_file::Settings;
 pub use snippet::{Folder, ORIGIN_AI, Origin, Snippet};

@@ -3262,14 +3262,10 @@ static ORDER_FIELDS: [SettingField; 3] = [
 ];
 
 static MENU_FIELDS: [SettingField; 14] = [
-    field!(|| t("Style"), [tray_icon_style], |s| {
-        use crate::store::TrayIconStyle;
-        t(match s.tray_icon_style {
-            TrayIconStyle::Clipboard => "Clipboard",
-            TrayIconStyle::Stack => "Stack",
-            TrayIconStyle::Bookmark => "Bookmark",
-        })
-        .to_string()
+    field!(|| t("Style"), [tray_icon_style, tray_icon_mark], |s| {
+        let mark = s.effective_tray_icon_mark(crate::tray::default_mark());
+        let name = crate::settings_ui::tray_icon_mark_name(mark);
+        t(name).to_string()
     }),
     field!(|| t("Items shown at the top level"), [tray_inline], |s| {
         s.tray_inline.to_string()

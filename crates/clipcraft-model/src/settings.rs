@@ -86,11 +86,120 @@ impl ClearEvery {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TrayIconStyle {
+    #[default]
     Clipboard,
     Stack,
     Bookmark,
+}
+
+/// The mark drawn in the menu bar or system tray. The old three-way setting remains in
+/// `tray_icon_style`; marks that older builds do not know are stored separately so their
+/// settings reader can still open the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+pub enum TrayIconMark {
+    /// The colour ClipCraft app icon: the default on Windows and Linux.
+    AppIcon,
+    /// The monochrome ClipCraft mark (the app icon's tile with the clipboard cut out): the
+    /// default on macOS, where the system tints it.
+    AppMark,
+    /// Clipboard outline with rows (`assets/icons/tray/clipboard_lines.svg`).
+    ClipboardLines,
+    /// Keep the previous release's denser clipboard mark readable.
+    ClipboardPlain,
+    /// Clipboard with a large checkmark.
+    ClipboardCheck,
+    /// Outline stack/tabs.
+    Stack,
+    /// Keep the previous release's bookmark mark readable.
+    Bookmark,
+    PaperClip,
+    Scissors,
+    TabsFilled,
+}
+
+impl TrayIconMark {
+    /// The choices shown in Settings, in their visual order.
+    pub const ALL: [Self; 10] = [
+        Self::AppIcon,
+        Self::AppMark,
+        Self::ClipboardLines,
+        Self::ClipboardPlain,
+        Self::ClipboardCheck,
+        Self::PaperClip,
+        Self::Scissors,
+        Self::Stack,
+        Self::TabsFilled,
+        Self::Bookmark,
+    ];
+
+    /// The old value a previous release reads from `tray_icon_style`.
+    pub const fn legacy_style(self) -> TrayIconStyle {
+        match self {
+            Self::Stack | Self::TabsFilled => TrayIconStyle::Stack,
+            Self::Bookmark => TrayIconStyle::Bookmark,
+            Self::AppIcon
+            | Self::AppMark
+            | Self::ClipboardLines
+            | Self::ClipboardPlain
+            | Self::ClipboardCheck
+            | Self::PaperClip
+            | Self::Scissors => TrayIconStyle::Clipboard,
+        }
+    }
+
+    /// Whether this choice needs the optional field understood only by newer builds, given
+    /// the `default` mark of the system (the app decides it: the model knows no platform).
+    /// With no field, `Clipboard` means that default, so every other mark that older builds
+    /// cannot express in `tray_icon_style` needs the field, and the default does not.
+    pub fn needs_extension(self, default: Self) -> bool {
+        self != default && !matches!(self, Self::Stack | Self::Bookmark)
+    }
+
+    pub(crate) fn from_stored(value: &str) -> Option<Self> {
+        Some(match value {
+            "AppIcon" => Self::AppIcon,
+            "AppMark" => Self::AppMark,
+            "ClipboardLines" => Self::ClipboardLines,
+            "ClipboardPlain" => Self::ClipboardPlain,
+            "ClipboardCheck" => Self::ClipboardCheck,
+            "PaperClip" => Self::PaperClip,
+            "Scissors" => Self::Scissors,
+            "Stack" => Self::Stack,
+            "Bookmark" => Self::Bookmark,
+            "TabsFilled" => Self::TabsFilled,
+            _ => return None,
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for TrayIconMark {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        // The settings-file reader handles unknown marks leniently. Standalone enum parsing
+        // stays strict, like the other persisted enums.
+        Self::from_stored(&value).ok_or_else(|| {
+            serde::de::Error::unknown_variant(
+                &value,
+                &[
+                    "AppIcon",
+                    "AppMark",
+                    "ClipboardLines",
+                    "ClipboardPlain",
+                    "ClipboardCheck",
+                    "PaperClip",
+                    "Scissors",
+                    "Stack",
+                    "Bookmark",
+                    "TabsFilled",
+                ],
+            )
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

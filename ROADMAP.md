@@ -1,6 +1,6 @@
 # ClipCraft roadmap
 
-**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.13.0 (2026-12-08). **Last updated:** 2026-12-08.
+**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.13.1 (2026-12-08). **Last updated:** 2026-12-08.
 
 The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the [project board](https://github.com/users/MurilloMaia/projects/3), where each item has a Priority (P0 to P3, or Maintenance). This file is the readable summary of it. What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). The design and usability review that started the work is [docs/archive/ux-review-2026-11.md](docs/archive/ux-review-2026-11.md); the "Slate" interface is in [docs/wireframes/](docs/wireframes/README.md) and [docs/specs/slate.md](docs/specs/slate.md).
 
@@ -18,6 +18,7 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 | Issue | What | Effort |
 |---|---|---|
+| [#355](https://github.com/MurilloMaia/clipcraft/issues/355) | Tray icon styles: confirm the source and licence of the five SVG Repo marks, or redraw them | S |
 | [#345](https://github.com/MurilloMaia/clipcraft/issues/345) | Settings: regroup the sections under four headings, remove Advanced (built on `wip/settings-ux`) | M |
 
 ### P3: backlog
@@ -30,7 +31,6 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 | [#305](https://github.com/MurilloMaia/clipcraft/issues/305) | Linux packages: AUR (`clipcraft-bin`), and evaluate Flathub | M |
 | [#306](https://github.com/MurilloMaia/clipcraft/issues/306) | Launch plan: checklist and ready-to-post texts | S |
 | [#339](https://github.com/MurilloMaia/clipcraft/issues/339) | Validate UI density, typography and window sizes | L |
-| [#344](https://github.com/MurilloMaia/clipcraft/issues/344) | Menu bar style: show each icon in the picker, and more icon styles | |
 | [#264](https://github.com/MurilloMaia/clipcraft/issues/264) | More languages, round 2: Italian, then Dutch, Polish, Turkish, Swedish | M |
 | [#265](https://github.com/MurilloMaia/clipcraft/issues/265) | Cyrillic and Greek: check font coverage, then Ukrainian and Russian | M |
 | [#266](https://github.com/MurilloMaia/clipcraft/issues/266) | Japanese and Chinese (CJK): system font fallback, then the languages | L |
@@ -44,7 +44,7 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 | [#336](https://github.com/MurilloMaia/clipcraft/issues/336) | Split the Settings UI into section modules | M |
 | [#337](https://github.com/MurilloMaia/clipcraft/issues/337) | Split the Snippets UI into focused modules | M |
 | [#338](https://github.com/MurilloMaia/clipcraft/issues/338) | Split `Store`'s internals while keeping the `Store` facade | L |
-| [#347](https://github.com/MurilloMaia/clipcraft/issues/347) | CI: build and test take about three times longer since 0.13.0; find out why | |
+| [#347](https://github.com/MurilloMaia/clipcraft/issues/347) | CI: no re-testing of a tree already tested (done in 0.13.1); next, faster builds and tests after measuring | |
 | [#343](https://github.com/MurilloMaia/clipcraft/issues/343) | Flaky test: the Maccy database test races the fuzz-corpora test over the temporary folder | |
 | [#78](https://github.com/MurilloMaia/clipcraft/issues/78) | Dependency Dashboard (Renovate's own tracking issue) | |
 
@@ -66,7 +66,8 @@ Releases ([CHANGELOG.md](CHANGELOG.md) has the full notes):
 
 | Version | Date | What |
 |---|---|---|
-| 0.13.0 | 2026-12-08 | `clipcraft-cli` in every download: a command line for scripts and an MCP server for AI tools (pairing, a grant for each thing a tool may do, your yes in the app and Undo for changes, secrets never), the website in five languages, one import button that detects the format |
+| 0.13.1 | 2026-12-08 | Everything in 0.13.0 (tagged, never published), plus a new default menu-bar and tray icon (a monochrome ClipCraft mark on macOS, the colour ClipCraft icon on Windows and Linux), and a picker of marks (#344) |
+| 0.13.0 | 2026-12-08 | (Tagged, not published; shipped as 0.13.1.) `clipcraft-cli` in every download: a command line for scripts and an MCP server for AI tools (pairing, a grant for each thing a tool may do, your yes in the app and Undo for changes, secrets never), the website in five languages, one import button that detects the format |
 | 0.12.1 | 2026-12-08 | A smaller history file, text from pictures retried after an engine error, formatting kept only with its own text |
 | 0.12.0 | 2026-12-08 | Text from pictures (copy it, and find pictures by their text), copied files as an item kind, keep formatting, large histories (a full-text index, size on disk, clean-up by kind), a splash screen |
 | 0.11.0 | 2026-12-07 | Smart details for common text, a searchable language drop-down, no panics in shipped code |

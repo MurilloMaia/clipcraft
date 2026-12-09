@@ -51,6 +51,9 @@ installers. `package.yml` checks it is there and runs `clipcraft-cli --help` on 
   installers from `main` as workflow artifacts. `.github/workflows/macos.yml` ("macOS (best
   effort)") does the same for macOS on `main`, weekly and by hand: hosted macOS runners are
   often unavailable, and a job that never starts would fail `CI` even as `continue-on-error`.
+  A push to `main` that changes code always builds the installers, also when its tests are
+  not run again because the tree passed in its pull request
+  ([what CI runs, and when](../dev/testing.md#what-ci-runs-and-when)).
 - The version lives only in the root `Cargo.toml` (`[workspace.package]`, which the app and
   the crates inherit; `scripts/version.sh` prints it). The release steps are at the top of
   [CHANGELOG.md](../../CHANGELOG.md). Pushing the tag `v<version>` starts
@@ -96,8 +99,16 @@ writes:
 `apps/clipcraft/src/icon_render.rs` says which artwork makes which size. Its tests fail when a committed file
 no longer matches the SVGs, so a forgotten `make-icons.sh` shows up in `cargo test`.
 
-The macOS menu-bar icon is not one of these files: `apps/clipcraft/src/tray.rs` draws it (a
-template image that macOS tints).
+The default menu-bar / tray icon depends on the system. On Windows and Linux it is the colour app
+icon, the hand-tuned `png/48.png`. On macOS it is the monochrome ClipCraft mark
+(`tray/clipcraft-mark.svg` rendered to `tray/clipcraft-mark.png`, 44 px with a 42 px tile, black with transparency:
+the app icon's tile with the clipboard cut out; a template image macOS tints). The colour icon
+on macOS, a choice in Settings → Menu bar, is `tray/clipcraft-mac-44.png` (44 px, a 36 px tile of
+the 48 px artwork centred with a clear margin, no Dock margin or shadow; shown at 22 pt, not a
+template image). `make-icons.sh` writes both PNGs, and the same test checks them (the mark's SVG
+uses masks, which resvg crops to whole pixels, so `icon_render::tray_mark` draws it at 4x and
+averages down). The other marks, chosen in Settings → Menu bar, are monochrome: `apps/clipcraft/src/tray.rs` draws them (template images that macOS
+tints, a blue mask elsewhere).
 
 To check a build: `iconutil --convert iconset --output x.iconset ClipCraft.app/Contents/Resources/clipcraft.icns`
 and `sips -g pixelWidth -g hasAlpha x.iconset/*`.

@@ -352,7 +352,9 @@ jobs:
           contents=$(dpkg-deb --contents "$deb")
           echo "$contents"
           # Not piped into grep -q: with pipefail, grep ending first could fail the step.
-          grep -q ' ./usr/bin/clipcraft-cli$' <<< "$contents" \
+          # cargo-packager lists paths without a leading `./` (`usr/bin/clipcraft-cli`); dpkg-deb
+          # does for packages other tools build, so accept both.
+          grep -Eq ' (\./)?usr/bin/clipcraft-cli$' <<< "$contents" \
             || { echo "::error::the .deb has no /usr/bin/clipcraft-cli"; exit 1; }
       - name: Start the AppImage and the installed .deb once
         env:

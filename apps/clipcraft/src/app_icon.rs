@@ -1,6 +1,6 @@
 //! The ClipCraft icon inside the app: the window icon (also the Dock icon when the binary runs
-//! outside ClipCraft.app), the colour tray icon on Windows and Linux, and the icon beside the
-//! name on Settings → About.
+//! outside ClipCraft.app), the colour menu-bar / tray icon and the icon beside the name on
+//! Settings → About.
 //!
 //! All are PNGs from `assets/icons/png/`, rendered from the SVG artwork in `assets/icons/` by
 //! `scripts/make-icons.sh` (see `apps/clipcraft/src/icon_render.rs`), so they always match the installers.
@@ -14,9 +14,12 @@ const WINDOW_PNG: &[u8] = include_bytes!("../../../assets/icons/png/256.png");
 #[cfg(not(target_os = "macos"))]
 const WINDOW_PNG: &[u8] = include_bytes!("../../../assets/icons/png/48.png");
 
-/// The tray shows the hand-tuned 32 px icon (the system scales it to 16 to 24 px).
+/// The colour menu-bar / tray icon. macOS: the 44 px icon with a 36 px tile (22 pt at 2x, no
+/// Dock margin or shadow, `icon_render::tray_mac`). Elsewhere the hand-tuned 48 px icon.
+#[cfg(target_os = "macos")]
+const TRAY_PNG: &[u8] = include_bytes!("../../../assets/icons/tray/clipcraft-mac-44.png");
 #[cfg(not(target_os = "macos"))]
-const TRAY_PNG: &[u8] = include_bytes!("../../../assets/icons/png/32.png");
+const TRAY_PNG: &[u8] = WINDOW_PNG;
 
 /// Windows, Linux: the master at 256 px, for the About icon above 1x (it covers up to about
 /// 4.58x). macOS draws About from its window icon, which is this same PNG, so adds nothing.
@@ -144,8 +147,7 @@ pub fn window() -> Rgba {
     decode(WINDOW_PNG)
 }
 
-/// The colour tray icon (Windows, Linux).
-#[cfg(not(target_os = "macos"))]
+/// The colour menu-bar / tray icon: 44 × 44 on macOS, 48 × 48 elsewhere.
 pub fn tray() -> Rgba {
     decode(TRAY_PNG)
 }
@@ -177,6 +179,34 @@ mod tests {
     fn window_icon_is_the_packaged_icon() {
         let size = if cfg!(target_os = "macos") { 256 } else { 48 };
         check(&window(), size);
+    }
+
+    /// macOS: a 44 px canvas with the tile about 36 px across, a clear margin round it and solid
+    /// colour inside. Elsewhere the 48 px window icon, whose body fills its square.
+    #[test]
+    fn tray_icon_is_the_colour_icon() {
+        let icon = tray();
+        let n = icon.size;
+        let alpha = |x: u32, y: u32| icon.rgba[((y * n + x) * 4 + 3) as usize];
+        if cfg!(target_os = "macos") {
+            assert_eq!(n, 44);
+            for i in 0..n {
+                for edge in [0, 1, 2, n - 3, n - 2, n - 1] {
+                    assert_eq!(alpha(i, edge), 0, "clear margin at {i},{edge}");
+                    assert_eq!(alpha(edge, i), 0, "clear margin at {edge},{i}");
+                }
+            }
+            assert_eq!(alpha(n / 2, n / 2), 255, "the middle is solid");
+            assert_eq!(alpha(7, n / 2), 255, "the tile reaches its side");
+            let solid = (0..n).filter(|&x| alpha(x, n / 2) > 127).count();
+            assert!((34..=38).contains(&solid), "the tile is {solid} px across");
+            // Colour, not a template mask: the tile is the coral of the app icon.
+            let i = ((n / 2 * n + 7) * 4) as usize;
+            assert!(icon.rgba[i] > 180 && icon.rgba[i + 2] < 140, "coral tile");
+        } else {
+            assert_eq!(n, 48);
+            assert_eq!(icon.rgba, window().rgba, "the hand-tuned 48 px icon");
+        }
     }
 
     /// The body's width along the middle row (alpha over half), as a share of the square.
@@ -238,11 +268,5 @@ mod tests {
             assert_eq!(px(2.0), 256);
             assert_eq!(px(3.0), 256);
         }
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    #[test]
-    fn tray_icon_is_the_small_icon() {
-        check(&tray(), 32);
     }
 }

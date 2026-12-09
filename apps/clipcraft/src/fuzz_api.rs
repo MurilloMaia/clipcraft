@@ -365,7 +365,7 @@ mod tests {
     }
 
     /// Every fuzz target, in `fuzz/` or next to a crate (`crates/<name>/fuzz`, `apps/<name>/fuzz`), is a line of the
-    /// workflow's matrix with the folder it is in, so none goes unrun; and each crate's own fuzz
+    /// workflow's list of targets (its matrix is made from it) with the folder it is in, so none goes unrun; and each crate's own fuzz
     /// crate is kept out of the workspace.
     #[test]
     fn every_fuzz_target_runs_in_the_workflow() {

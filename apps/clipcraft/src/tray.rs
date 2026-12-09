@@ -2,7 +2,7 @@
 //! recent history, the snippet folders and the app's commands.
 
 use crate::feedback::Look;
-use crate::store::{self, ClipData, Store, TrayIconStyle};
+use crate::store::{self, ClipData, Store, TrayIconMark};
 use crate::sync::LockExt;
 use eframe::egui;
 use std::sync::{Arc, Mutex};
@@ -66,11 +66,22 @@ pub fn parse(id: &str) -> Option<Action> {
     })
 }
 
+/// The mark a setting with no stored choice means on this system: the monochrome ClipCraft
+/// mark on macOS (the system tints it for light and dark bars), the colour ClipCraft icon on
+/// Windows and Linux. The model crate takes it as an argument, so it stays platform-free.
+pub(crate) const fn default_mark() -> TrayIconMark {
+    if cfg!(target_os = "macos") {
+        TrayIconMark::AppMark
+    } else {
+        TrayIconMark::AppIcon
+    }
+}
+
 pub struct Tray {
     icon: TrayIcon,
     /// (history version, paused, ignore next, newer version) the menu was last built for.
     built_for: Option<(u64, bool, bool, Option<String>)>,
-    style: TrayIconStyle,
+    style: TrayIconMark,
     /// The mark on the icon right now (#232), for a moment after a copy.
     look: crate::feedback::Look,
 }
@@ -102,12 +113,17 @@ pub enum TrayError {
 }
 
 impl Tray {
-    pub fn new(style: TrayIconStyle) -> Result<Self, TrayError> {
+    pub fn new(style: TrayIconMark) -> Result<Self, TrayError> {
         let builder = TrayIconBuilder::new()
             .with_tooltip("ClipCraft — clipboard history")
             .with_menu(Box::new(Menu::new()));
         #[cfg(target_os = "macos")]
-        let builder = builder.with_icon_templated(template_icon(style, Look::Normal)?);
+        let builder = if style == TrayIconMark::AppIcon {
+            // The colour app icon is drawn as it is, not tinted like the monochrome marks.
+            builder.with_icon(app_color_icon(Look::Normal)?)
+        } else {
+            builder.with_icon_templated(template_icon(style, Look::Normal)?)
+        };
         #[cfg(not(target_os = "macos"))]
         let builder = builder.with_icon(color_icon(style, Look::Normal)?);
         let icon = builder.build()?;
@@ -131,8 +147,14 @@ impl Tray {
 
     /// Send the icon for the current style and look to the system.
     fn draw_icon(&self) {
+        // On macOS each setter also sets the template flag, so switching between the colour
+        // icon (not a template) and a monochrome mark (a template) at run time stays right.
         #[cfg(target_os = "macos")]
-        if let Ok(i) = template_icon(self.style, self.look) {
+        if self.style == TrayIconMark::AppIcon {
+            if let Ok(i) = app_color_icon(self.look) {
+                let _ = self.icon.set_icon(Some(i));
+            }
+        } else if let Ok(i) = template_icon(self.style, self.look) {
             let _ = self.icon.set_icon_templated(Some(i));
         }
         #[cfg(not(target_os = "macos"))]
@@ -154,7 +176,7 @@ impl Tray {
     /// Rebuild the menu when the history, snippets or settings changed, or a newer version
     /// (`newer`) was found.
     pub fn refresh(&mut self, store: &mut Store, newer: Option<&str>) {
-        let style = store.settings.tray_icon_style;
+        let style = store.settings.effective_tray_icon_mark(default_mark());
         if style != self.style {
             self.style = style;
             self.draw_icon();
@@ -569,88 +591,269 @@ fn build_menu(store: &mut Store, newer: Option<&str>) -> Menu {
     menu
 }
 
-/// The menu-bar glyph for each icon style, as a black-on-transparent mask.
-fn glyph(style: TrayIconStyle, n: usize) -> Vec<bool> {
+/// Draw the exact tray glyph in the Settings picker, tinted for the current appearance.
+/// The shared mark texture for the picker and the native tray icon.
+pub(crate) fn mark_texture(ctx: &egui::Context, style: TrayIconMark) -> egui::TextureHandle {
+    let id = ctx
+        .viewport_id()
+        .0
+        .with(egui::IdSalt::new(("clipcraft-tray-mark", style)));
+    ctx.data(|data| data.get_temp::<egui::TextureHandle>(id))
+        .unwrap_or_else(|| {
+            let n = 44usize;
+            // The colour icon keeps its colours (the picker draws it untinted); the other marks
+            // are white masks the picker tints.
+            let rgba: Vec<u8> = if style == TrayIconMark::AppIcon {
+                app_icon_rgba(n)
+            } else {
+                mark_alpha(style, n)
+                    .iter()
+                    .flat_map(|alpha| [255, 255, 255, *alpha])
+                    .collect()
+            };
+            let texture = ctx.load_texture(
+                format!("tray-mark-{style:?}"),
+                egui::ColorImage::from_rgba_unmultiplied([n, n], &rgba),
+                egui::TextureOptions::LINEAR,
+            );
+            ctx.data_mut(|data| data.insert_temp(id, texture.clone()));
+            texture
+        })
+}
+
+/// Fallback vector marks if a bundled PNG cannot be decoded, plus the legacy bookmark.
+fn glyph(style: TrayIconMark, n: usize) -> Vec<bool> {
     let mut m = vec![false; n * n];
     let s = n as f32 / 44.0;
     match style {
-        TrayIconStyle::Clipboard => {
-            // The filled board and prominent clip separate the clipboard silhouette from its
-            // short text rows; the old thin outline could read as a stack of papers.
-            rounded_rect(&mut m, n, s, (7.0, 8.0, 37.0, 42.0), 3.0, true);
-            rounded_rect(&mut m, n, s, (10.0, 11.0, 34.0, 39.0), 1.5, false);
-            rounded_rect(&mut m, n, s, (15.0, 2.0, 29.0, 13.0), 3.0, true);
-            rounded_rect(&mut m, n, s, (18.0, 5.0, 26.0, 9.0), 1.5, false);
-            rounded_rect(&mut m, n, s, (15.0, 18.0, 30.0, 20.0), 1.0, true);
-            rounded_rect(&mut m, n, s, (15.0, 24.0, 29.0, 26.0), 1.0, true);
-            rounded_rect(&mut m, n, s, (15.0, 30.0, 26.0, 32.0), 1.0, true);
+        TrayIconMark::ClipboardLines | TrayIconMark::AppIcon | TrayIconMark::AppMark => {
+            // Keep the same open, monoline construction as the other tray marks. A filled
+            // silhouette loses the familiar clipboard shape when macOS scales it down.
+            rounded_rect_outline(&mut m, n, s, (8.0, 8.0, 36.0, 41.0), 3.0, 2.8);
+            rounded_rect_outline(&mut m, n, s, (16.0, 3.0, 28.0, 12.0), 2.5, 2.8);
+            line(&mut m, n, s, (15.0, 20.0), (29.0, 20.0), 2.5);
+            line(&mut m, n, s, (15.0, 26.0), (29.0, 26.0), 2.5);
+            line(&mut m, n, s, (15.0, 32.0), (25.0, 32.0), 2.5);
         }
-        TrayIconStyle::Stack => {
-            for y in [6.0f32, 17.0, 28.0] {
-                rect(&mut m, n, s, (6.0, y, 38.0, y + 8.0), true);
-            }
+        TrayIconMark::ClipboardPlain => {
+            rounded_rect_outline(&mut m, n, s, (8.0, 8.0, 36.0, 41.0), 3.0, 2.8);
+            rounded_rect_outline(&mut m, n, s, (16.0, 3.0, 28.0, 12.0), 2.5, 2.8);
         }
-        TrayIconStyle::Bookmark => {
-            rect(&mut m, n, s, (11.0, 4.0, 33.0, 30.0), true);
-            for k in 0..12 {
-                let k = k as f32;
-                rect(&mut m, n, s, (11.0, 30.0 + k, 22.0 - k, 31.0 + k), true);
-                rect(&mut m, n, s, (22.0 + k, 30.0 + k, 33.0, 31.0 + k), true);
-            }
+        TrayIconMark::ClipboardCheck => {
+            rounded_rect_outline(&mut m, n, s, (8.0, 8.0, 36.0, 41.0), 3.0, 2.8);
+            rounded_rect_outline(&mut m, n, s, (16.0, 3.0, 28.0, 12.0), 2.5, 2.8);
+            line(&mut m, n, s, (15.0, 25.0), (20.0, 30.0), 2.8);
+            line(&mut m, n, s, (20.0, 30.0), (30.0, 19.0), 2.8);
+        }
+        TrayIconMark::Stack => {
+            rounded_rect_outline(&mut m, n, s, (14.0, 5.0, 37.0, 34.0), 2.0, 2.7);
+            rounded_rect_outline(&mut m, n, s, (7.0, 10.0, 30.0, 39.0), 2.0, 2.7);
+        }
+        TrayIconMark::PaperClip => polyline(
+            &mut m,
+            n,
+            s,
+            &[
+                (30.0, 7.0),
+                (35.0, 12.0),
+                (35.0, 28.0),
+                (33.0, 33.0),
+                (28.0, 37.0),
+                (22.0, 37.0),
+                (17.0, 32.0),
+                (17.0, 17.0),
+                (19.0, 13.0),
+                (23.0, 12.0),
+                (27.0, 15.0),
+                (27.0, 29.0),
+            ],
+            2.7,
+        ),
+        TrayIconMark::Scissors => {
+            circle(&mut m, n, s, (12.0, 30.0), 3.5, 2.5);
+            circle(&mut m, n, s, (12.0, 38.0), 3.5, 2.5);
+            line(&mut m, n, s, (15.0, 28.0), (35.0, 8.0), 2.7);
+            line(&mut m, n, s, (15.0, 32.0), (35.0, 39.0), 2.7);
+            line(&mut m, n, s, (19.0, 30.0), (36.0, 23.0), 2.7);
+        }
+        TrayIconMark::TabsFilled => {
+            rounded_rect_outline(&mut m, n, s, (14.0, 5.0, 37.0, 34.0), 2.0, 2.7);
+            rounded_rect_outline(&mut m, n, s, (7.0, 10.0, 30.0, 39.0), 2.0, 2.7);
+        }
+        TrayIconMark::Bookmark => {
+            polyline(
+                &mut m,
+                n,
+                s,
+                &[
+                    (13.0, 6.0),
+                    (31.0, 6.0),
+                    (31.0, 38.0),
+                    (22.0, 32.0),
+                    (13.0, 38.0),
+                    (13.0, 6.0),
+                ],
+                2.7,
+            );
         }
     }
     m
 }
 
-fn rect(mask: &mut [bool], n: usize, scale: f32, bounds: (f32, f32, f32, f32), on: bool) {
-    let (x0, y0, x1, y1) = bounds;
-    let start_x = (x0 * scale) as usize;
-    let start_y = (y0 * scale) as usize;
-    let end_x = ((x1 * scale) as usize).min(n);
-    let end_y = ((y1 * scale) as usize).min(n);
-    for y in start_y..end_y {
-        for x in start_x..end_x {
-            mask[y * n + x] = on;
-        }
-    }
-}
-
-fn rounded_rect(
-    mask: &mut [bool],
-    n: usize,
-    scale: f32,
-    bounds: (f32, f32, f32, f32),
-    radius: f32,
-    on: bool,
-) {
-    let (x0, y0, x1, y1) = bounds;
-    let start_x = (x0 * scale).floor().max(0.0) as usize;
-    let start_y = (y0 * scale).floor().max(0.0) as usize;
-    let end_x = (x1 * scale).ceil().min(n as f32) as usize;
-    let end_y = (y1 * scale).ceil().min(n as f32) as usize;
-    for y in start_y..end_y {
-        for x in start_x..end_x {
+fn circle(mask: &mut [bool], n: usize, scale: f32, center: (f32, f32), radius: f32, width: f32) {
+    for y in 0..n {
+        for x in 0..n {
             let px = (x as f32 + 0.5) / scale;
             let py = (y as f32 + 0.5) / scale;
-            let cx = px.clamp(x0 + radius, x1 - radius);
-            let cy = py.clamp(y0 + radius, y1 - radius);
-            if (px - cx).hypot(py - cy) <= radius {
-                mask[y * n + x] = on;
+            if ((px - center.0).hypot(py - center.1) - radius).abs() <= width / 2.0 {
+                mask[y * n + x] = true;
             }
         }
     }
 }
 
+fn line(mask: &mut [bool], n: usize, scale: f32, from: (f32, f32), to: (f32, f32), width: f32) {
+    let (x0, y0) = from;
+    let (x1, y1) = to;
+    let vx = x1 - x0;
+    let vy = y1 - y0;
+    let len2 = vx * vx + vy * vy;
+    let radius = width / 2.0;
+    for y in 0..n {
+        for x in 0..n {
+            let px = (x as f32 + 0.5) / scale;
+            let py = (y as f32 + 0.5) / scale;
+            let t = (((px - x0) * vx + (py - y0) * vy) / len2).clamp(0.0, 1.0);
+            let dx = px - (x0 + t * vx);
+            let dy = py - (y0 + t * vy);
+            if dx.hypot(dy) <= radius {
+                mask[y * n + x] = true;
+            }
+        }
+    }
+}
+
+fn mark_png(style: TrayIconMark) -> Option<&'static [u8]> {
+    Some(match style {
+        TrayIconMark::ClipboardLines => {
+            include_bytes!("../../../assets/icons/tray/clipboard-lines.png")
+        }
+        TrayIconMark::ClipboardPlain => {
+            include_bytes!("../../../assets/icons/tray/clipboard-dense.png")
+        }
+        TrayIconMark::ClipboardCheck => {
+            include_bytes!("../../../assets/icons/tray/clipboard-check.png")
+        }
+        TrayIconMark::PaperClip => include_bytes!("../../../assets/icons/tray/paperclip.png"),
+        TrayIconMark::Scissors => include_bytes!("../../../assets/icons/tray/scissors.png"),
+        TrayIconMark::Stack => include_bytes!("../../../assets/icons/tray/tabs-outline.png"),
+        TrayIconMark::TabsFilled => include_bytes!("../../../assets/icons/tray/tabs-filled.png"),
+        TrayIconMark::AppMark => include_bytes!("../../../assets/icons/tray/clipcraft-mark.png"),
+        TrayIconMark::Bookmark | TrayIconMark::AppIcon => return None,
+    })
+}
+
+/// Alpha mask at the requested native size. The source SVG is rasterized with antialiasing at
+/// 44 × 44, then resized for system trays that ask for a smaller image.
+fn mark_alpha(style: TrayIconMark, n: usize) -> Vec<u8> {
+    if style == TrayIconMark::AppIcon {
+        return app_icon_rgba(n)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|px| px[3])
+            .collect();
+    }
+    if let Some(bytes) = mark_png(style)
+        && let Ok(image) = image::load_from_memory(bytes)
+    {
+        let resized = image::imageops::resize(
+            &image.to_rgba8(),
+            n as u32,
+            n as u32,
+            image::imageops::FilterType::Lanczos3,
+        );
+        return resized.pixels().map(|pixel| pixel[3]).collect();
+    }
+    glyph(style, n)
+        .into_iter()
+        .map(|on| if on { 255 } else { 0 })
+        .collect()
+}
+
+fn polyline(mask: &mut [bool], n: usize, scale: f32, points: &[(f32, f32)], width: f32) {
+    for pair in points.windows(2) {
+        line(mask, n, scale, pair[0], pair[1], width);
+    }
+}
+
+fn rounded_rect_outline(
+    mask: &mut [bool],
+    n: usize,
+    scale: f32,
+    bounds: (f32, f32, f32, f32),
+    radius: f32,
+    width: f32,
+) {
+    let (x0, y0, x1, y1) = bounds;
+    let start_x = (x0 * scale).floor().max(0.0) as usize;
+    let start_y = (y0 * scale).floor().max(0.0) as usize;
+    let end_x = ((x1 * scale).ceil() as usize).min(n);
+    let end_y = ((y1 * scale).ceil() as usize).min(n);
+    let half_w = (x1 - x0) / 2.0;
+    let half_h = (y1 - y0) / 2.0;
+    for y in start_y..end_y {
+        for x in start_x..end_x {
+            let px = (x as f32 + 0.5) / scale;
+            let py = (y as f32 + 0.5) / scale;
+            let qx = (px - (x0 + half_w)).abs() - (half_w - radius);
+            let qy = (py - (y0 + half_h)).abs() - (half_h - radius);
+            let outside = qx.max(0.0).hypot(qy.max(0.0));
+            let inside = qx.max(qy).min(0.0);
+            let distance = outside + inside - radius;
+            if distance.abs() <= width / 2.0 {
+                mask[y * n + x] = true;
+            }
+        }
+    }
+}
+
+/// The colour ClipCraft icon at `n` × `n` px as straight RGBA: the tray's own image (44 px on
+/// macOS, 48 px elsewhere) as it is, or resized for another size.
+fn app_icon_rgba(n: usize) -> Vec<u8> {
+    let icon = crate::app_icon::tray();
+    if icon.size as usize == n {
+        return icon.rgba;
+    }
+    match image::RgbaImage::from_raw(icon.size, icon.size, icon.rgba) {
+        Some(img) => image::imageops::resize(
+            &img,
+            n as u32,
+            n as u32,
+            image::imageops::FilterType::Lanczos3,
+        )
+        .into_raw(),
+        None => vec![0; n * n * 4],
+    }
+}
+
+/// The colour app icon for the tray, with the mark of a copy on it. The dot is a green that
+/// shows on a light and on a dark bar.
+fn app_color_icon(look: Look) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
+    const DOT: [u8; 3] = [46, 184, 92];
+    let mut icon = crate::app_icon::tray();
+    crate::feedback::paint(&mut icon.rgba, icon.size as usize, look, DOT);
+    tray_icon::Icon::from_rgba(icon.rgba, icon.size, icon.size)
+}
+
 /// Menu-bar icon drawn in black with transparency; macOS tints it for light/dark menu bars.
 #[cfg(target_os = "macos")]
-fn template_icon(style: TrayIconStyle, look: Look) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
+fn template_icon(style: TrayIconMark, look: Look) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
     let n = 44usize;
-    let mask = glyph(style, n);
+    let alpha = mark_alpha(style, n);
     let mut rgba = vec![0u8; n * n * 4];
-    for (i, on) in mask.iter().enumerate() {
-        if *on {
-            rgba[i * 4..i * 4 + 4].copy_from_slice(&[0, 0, 0, 255]);
-        }
+    for (i, a) in alpha.into_iter().enumerate() {
+        rgba[i * 4..i * 4 + 4].copy_from_slice(&[0, 0, 0, a]);
     }
     // A template icon is tinted by the system from its shape alone: the dot is black too.
     crate::feedback::paint(&mut rgba, n, look, [0, 0, 0]);
@@ -658,21 +861,17 @@ fn template_icon(style: TrayIconStyle, look: Look) -> Result<tray_icon::Icon, tr
 }
 
 #[cfg(not(target_os = "macos"))]
-fn color_icon(style: TrayIconStyle, look: Look) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
+fn color_icon(style: TrayIconMark, look: Look) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
     // The dot of a saved copy: a green that shows on a light and on a dark taskbar.
     const DOT: [u8; 3] = [46, 184, 92];
-    if style == TrayIconStyle::Clipboard {
-        let mut icon = crate::app_icon::tray();
-        crate::feedback::paint(&mut icon.rgba, icon.size as usize, look, DOT);
-        return tray_icon::Icon::from_rgba(icon.rgba, icon.size, icon.size);
+    if style == TrayIconMark::AppIcon {
+        return app_color_icon(look);
     }
     let n = 32usize;
-    let mask = glyph(style, n);
+    let alpha = mark_alpha(style, n);
     let mut rgba = vec![0u8; n * n * 4];
-    for (i, on) in mask.iter().enumerate() {
-        if *on {
-            rgba[i * 4..i * 4 + 4].copy_from_slice(&[64, 120, 255, 255]);
-        }
+    for (i, a) in alpha.into_iter().enumerate() {
+        rgba[i * 4..i * 4 + 4].copy_from_slice(&[64, 120, 255, a]);
     }
     crate::feedback::paint(&mut rgba, n, look, DOT);
     tray_icon::Icon::from_rgba(rgba, n as u32, n as u32)
@@ -696,6 +895,86 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn every_tray_mark_draws_a_distinct_visible_glyph() {
+        let glyphs: Vec<_> = TrayIconMark::ALL
+            .into_iter()
+            .map(|mark| (mark, mark_alpha(mark, 44)))
+            .collect();
+        for (index, (mark, pixels)) in glyphs.iter().enumerate() {
+            assert_eq!(pixels.len(), 44 * 44, "{mark:?} has the expected canvas");
+            assert!(
+                pixels.iter().any(|alpha| *alpha > 0),
+                "{mark:?} has visible artwork"
+            );
+            assert!(
+                pixels.contains(&0),
+                "{mark:?} does not fill the whole canvas"
+            );
+            for (other, other_pixels) in &glyphs[index + 1..] {
+                assert_ne!(pixels, other_pixels, "{mark:?} differs from {other:?}");
+            }
+        }
+    }
+
+    /// The monochrome ClipCraft mark is a 44 px canvas whose tile fills 42 px of it, with
+    /// the clipboard and the check in its screen cut out (so it reads as one mark once macOS
+    /// tints it). The picker, the template icon and the blue Windows/Linux mask all use it.
+    #[test]
+    fn the_monochrome_clipcraft_mark_is_a_tile_with_the_clipboard_cut_out() {
+        let n = 44usize;
+        let image = image::load_from_memory(include_bytes!(
+            "../../../assets/icons/tray/clipcraft-mark.png"
+        ))
+        .expect("the committed mark decodes")
+        .to_rgba8();
+        assert_eq!((image.width(), image.height()), (44, 44));
+        let alpha = mark_alpha(TrayIconMark::AppMark, n);
+        assert_eq!(alpha.len(), n * n);
+        let at = |x: usize, y: usize| alpha[y * n + x];
+        // The opaque area spans nearly the whole canvas and sits in the middle of it.
+        let solid: Vec<usize> = (0..n).filter(|&x| at(x, n / 2 - 9) >= 128).collect();
+        let (first, last) = (solid[0], solid[solid.len() - 1]);
+        assert!(
+            last - first + 1 >= 40,
+            "the tile fills the canvas: {first}..{last}"
+        );
+        assert!(first <= 2 && last >= n - 3, "{first}..{last}");
+        assert!(
+            first.abs_diff(n - 1 - last) <= 1,
+            "centred: {first}..{last}"
+        );
+        // The clipboard is cut out, the tile around it is solid.
+        assert!(at(22, 35) < 64, "the clipboard body is clear");
+        assert!(at(6, 22) >= 200, "the tile beside it is solid");
+        // The screen box inside the clipboard is solid, with the check cut out of it.
+        assert!(at(24, 19) >= 200, "the screen box is solid");
+        assert!(at(16, 20) < 64, "the check is transparent inside it");
+        // It is black with transparency, so a template icon tints it from the shape alone.
+        assert!(
+            image.pixels().all(|p| p[3] == 0 || p.0[..3] == [0, 0, 0]),
+            "no colour in a monochrome mark"
+        );
+    }
+
+    /// Both ClipCraft icons draw: the colour one keeps its colours (not a mask), the monochrome
+    /// one is a mask, and the two differ.
+    #[test]
+    fn the_two_clipcraft_icons_differ_and_only_the_colour_one_has_colour() {
+        let colour = app_icon_rgba(44);
+        assert!(
+            colour
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|p| p[3] > 0 && p[..3] != [0, 0, 0])
+        );
+        assert_ne!(
+            mark_alpha(TrayIconMark::AppIcon, 44),
+            mark_alpha(TrayIconMark::AppMark, 44)
+        );
     }
 
     fn find<'a>(lines: &'a [Line], want: &str) -> Option<&'a Line> {

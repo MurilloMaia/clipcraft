@@ -13,7 +13,7 @@ use crate::i18n::{t, tf};
 use crate::platform;
 use crate::store::{
     self, AppRef, ClearEvery, ConfidentialAction, SensitiveAction, SortBy, ThemeChoice,
-    TrayIconStyle,
+    TrayIconMark,
 };
 use crate::sync::LockExt;
 use crate::theme::{self as th, AccentColors as _, ColorTheme, Step, Weight, tok};
@@ -1402,15 +1402,10 @@ fn menu(ui: &mut egui::Ui, st: &mut store::Settings, tray_error: Option<&str>) {
         );
         ui.add_enabled_ui(st.show_tray, |ui| {
             row(ui, "Style", |ui| {
-                segmented(
-                    ui,
-                    &mut st.tray_icon_style,
-                    &[
-                        (TrayIconStyle::Clipboard, "Clipboard"),
-                        (TrayIconStyle::Stack, "Stack"),
-                        (TrayIconStyle::Bookmark, "Bookmark"),
-                    ],
-                );
+                let mut mark = st.effective_tray_icon_mark(crate::tray::default_mark());
+                if tray_icon_picker(ui, &mut mark) {
+                    st.set_tray_icon_mark(mark, crate::tray::default_mark());
+                }
             });
         });
     });
@@ -1539,6 +1534,72 @@ fn menu(ui: &mut egui::Ui, st: &mut store::Settings, tray_error: Option<&str>) {
         "Show a color swatch for color codes like #4078FF",
         None,
     );
+}
+
+/// The menu-bar mark drop-down (#344): every choice shows its mark beside its name, with a tick
+/// on the chosen one (as the other drop-downs), so the choice isn't shown by colour alone.
+fn tray_icon_picker(ui: &mut egui::Ui, mark: &mut TrayIconMark) -> bool {
+    let mut changed = false;
+    let options = TrayIconMark::ALL;
+    let pal = th::pal(ui.ctx());
+    // The monochrome marks are masks the picker tints with the text colour; the colour app
+    // icon is drawn as it is.
+    let tint = |mark: TrayIconMark| {
+        if mark == TrayIconMark::AppIcon {
+            egui::Color32::WHITE
+        } else {
+            pal.text_primary
+        }
+    };
+    let selected_texture = crate::tray::mark_texture(ui.ctx(), *mark);
+    let selected = (
+        egui::Image::new((selected_texture.id(), vec2(20.0, 20.0))).tint(tint(*mark)),
+        t(tray_icon_mark_name(*mark)).to_string(),
+    );
+    th::field_scope(ui, |ui| {
+        if crate::hooks::is_set("CLIPCRAFT_OPEN_TRAY_ICON_STYLE") {
+            let picker_id = ui.make_persistent_id(egui::IdSalt::new("tray-icon-style"));
+            egui::Popup::open_id(ui.ctx(), picker_id.with("popup"));
+        }
+        let picker = egui::ComboBox::from_id_salt("tray-icon-style")
+            .selected_text(selected)
+            .width(ui.available_width())
+            .height(320.0)
+            .icon(w::select_chevron)
+            .show_ui(ui, |ui| {
+                for option in options {
+                    let texture = crate::tray::mark_texture(ui.ctx(), option);
+                    let flags = w::MenuFlags {
+                        checked: Some(*mark == option),
+                        ..Default::default()
+                    };
+                    let name = tray_icon_mark_name(option);
+                    let item = w::menu_item_image(ui, texture.id(), tint(option), name, flags);
+                    if item.clicked() {
+                        changed = *mark != option;
+                        *mark = option;
+                        ui.close();
+                    }
+                }
+            });
+        w::name_control(picker.response, Some(t("Style")))
+    });
+    changed
+}
+
+pub(crate) fn tray_icon_mark_name(mark: TrayIconMark) -> &'static str {
+    match mark {
+        TrayIconMark::AppIcon => "ClipCraft icon",
+        TrayIconMark::AppMark => "ClipCraft icon (monochrome)",
+        TrayIconMark::ClipboardLines => "Lined clipboard",
+        TrayIconMark::ClipboardPlain => "Detailed clipboard",
+        TrayIconMark::ClipboardCheck => "Checked clipboard",
+        TrayIconMark::Stack => "Page stack",
+        TrayIconMark::Bookmark => "Bookmark",
+        TrayIconMark::PaperClip => "Paper clip",
+        TrayIconMark::Scissors => "Scissors",
+        TrayIconMark::TabsFilled => "Filled page stack",
+    }
 }
 
 /// Settings → Types.
@@ -4243,13 +4304,63 @@ mod tests {
         );
 
         let draw = |ui: &mut egui::Ui, st: &mut store::Settings| menu(ui, st, None);
-        click(&ctx, &mut st, &draw, "Bookmark");
-        assert_eq!(st.tray_icon_style, TrayIconStyle::Bookmark);
         // Number the items off: its "Start numbering at 0" is disabled.
         click(&ctx, &mut st, &draw, "Number the items");
         assert!(!st.show_numbers);
         let nodes = probe(&ctx, vec![], &mut st, &draw);
         assert!(find(&nodes, "Start numbering at 0").disabled);
+    }
+
+    #[test]
+    fn tray_icon_picker_shows_accessible_icon_name_options_and_selection() {
+        let ctx = crate::theme::a11y_check::context();
+        let mut st = store::Settings::default();
+        let draw = |ui: &mut egui::Ui, st: &mut store::Settings| {
+            let mut mark = st.effective_tray_icon_mark(crate::tray::default_mark());
+            if tray_icon_picker(ui, &mut mark) {
+                st.set_tray_icon_mark(mark, crate::tray::default_mark());
+            }
+        };
+        let nodes = probe(&ctx, vec![], &mut st, &draw);
+        let combo = find(&nodes, "Style");
+        assert_eq!(combo.role, egui::accesskit::Role::ComboBox);
+        assert!(combo.bounds.is_some(), "the dropdown is visible");
+        for mark in TrayIconMark::ALL {
+            let name = tray_icon_mark_name(mark);
+            assert!(
+                crate::i18n::translated_in_every_language(name),
+                "{name} is translated in every shipped language"
+            );
+        }
+        click(&ctx, &mut st, &draw, "Style");
+        let nodes = probe(&ctx, vec![], &mut st, &draw);
+        for mark in TrayIconMark::ALL {
+            let name = tray_icon_mark_name(mark);
+            let node = find(&nodes, name);
+            assert_eq!(
+                node.role,
+                egui::accesskit::Role::MenuItemCheckBox,
+                "{name}: a menu item with a tick, not a colour-only selection"
+            );
+            assert_eq!(
+                node.chosen(),
+                Some(mark == crate::tray::default_mark()),
+                "{name} selection state"
+            );
+            assert!(node.bounds.is_some(), "{name} is visible in the open menu");
+        }
+
+        click(&ctx, &mut st, &draw, "Checked clipboard");
+        assert_eq!(
+            st.effective_tray_icon_mark(crate::tray::default_mark()),
+            TrayIconMark::ClipboardCheck
+        );
+        assert_eq!(
+            st.tray_icon_style,
+            store::TrayIconStyle::Clipboard,
+            "the legacy field remains readable by older releases"
+        );
+        assert_eq!(st.tray_icon_mark, Some(TrayIconMark::ClipboardCheck));
     }
 
     impl ThemeCard {

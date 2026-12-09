@@ -964,6 +964,34 @@ pub fn menu_item(
     shortcut: Option<&str>,
     flags: MenuFlags,
 ) -> Response {
+    menu_item_lead(ui, icon.map(MenuLead::Icon), text, shortcut, flags)
+}
+
+/// `menu_item` led by a 16-point picture (a texture, tinted with `tint`) in place of an icon:
+/// the menu-bar mark choices (#344).
+pub fn menu_item_image(
+    ui: &mut Ui,
+    texture: egui::TextureId,
+    tint: Color32,
+    text: &str,
+    flags: MenuFlags,
+) -> Response {
+    menu_item_lead(ui, Some(MenuLead::Image(texture, tint)), text, None, flags)
+}
+
+/// What leads a menu item's label, after its check slot.
+enum MenuLead {
+    Icon(Icon),
+    Image(egui::TextureId, Color32),
+}
+
+fn menu_item_lead(
+    ui: &mut Ui,
+    icon: Option<MenuLead>,
+    text: &str,
+    shortcut: Option<&str>,
+    flags: MenuFlags,
+) -> Response {
     let text = crate::i18n::t(text);
     let pal = th::pal(ui.ctx());
     let enabled = ui.is_enabled();
@@ -1007,9 +1035,23 @@ pub fn menu_item(
         }
         x += 24.0;
     }
-    if let Some(ic) = icon {
-        icons::paint_at(&p, ic, pos2(x + 8.0, rect.center().y), 16.0, icon_fg);
-        x += 24.0;
+    match icon {
+        Some(MenuLead::Icon(ic)) => {
+            icons::paint_at(&p, ic, pos2(x + 8.0, rect.center().y), 16.0, icon_fg);
+            x += 24.0;
+        }
+        Some(MenuLead::Image(texture, tint)) => {
+            let at = Rect::from_center_size(pos2(x + 8.0, rect.center().y), vec2(16.0, 16.0));
+            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            p.image(
+                texture,
+                at,
+                uv,
+                if enabled { tint } else { pal.text_tertiary },
+            );
+            x += 24.0;
+        }
+        None => {}
     }
     text_at(&p, pos2(x, rect.center().y - g.size().y / 2.0), g, fg);
     let mut right = rect.right() - 8.0;

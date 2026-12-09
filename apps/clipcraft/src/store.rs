@@ -10,10 +10,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 // The plain data types are in `clipcraft-model`; they are re-exported here, so the rest of the app
 // keeps reaching them as `store::Clip`, `store::Folder` and so on.
+#[cfg(test)]
+pub use clipcraft_model::TrayIconStyle;
 pub use clipcraft_model::{
     AppRef, ClearEvery, Clip, ClipData, ConfidentialAction, Folder, Highlight, OpenMode,
     PopupPosition, Rich, SearchMode, Sensitive, SensitiveAction, Settings, Snippet, SortBy,
-    ThemeChoice, TrayIconStyle, default_picture_name,
+    ThemeChoice, TrayIconMark, default_picture_name,
 };
 // The date forms and the local time zone are in `clipcraft-model` too (`dates`), for the same
 // reason.
@@ -5412,6 +5414,246 @@ pub(crate) mod tests {
                 None => assert_eq!(old.theme, st.theme, "{card:?}"),
             }
             assert_eq!((old.accent, old.max_history), (st.accent, st.max_history));
+        }
+    }
+
+    /// The two system defaults the app passes: the monochrome ClipCraft mark on macOS, the
+    /// colour icon on Windows and Linux. The model takes either, so both are tested here
+    /// whichever system runs the tests.
+    const DEFAULTS: [TrayIconMark; 2] = [TrayIconMark::AppMark, TrayIconMark::AppIcon];
+
+    /// New icon marks are stored in an optional extension field. A previous release ignores that
+    /// key and still sees one of the three historical values in `tray_icon_style`, whichever
+    /// system default wrote the file.
+    #[test]
+    fn older_builds_can_read_every_new_tray_mark() {
+        for default in DEFAULTS {
+            for mark in TrayIconMark::ALL {
+                let mut settings = Settings::default();
+                settings.set_tray_icon_mark(mark, default);
+                let file = serde_json::to_vec_pretty(&settings).unwrap();
+                let old: Settings044 = serde_json::from_slice(&file).unwrap_or_else(|error| {
+                    panic!("{mark:?}: previous release can't read it: {error}")
+                });
+                assert_eq!(
+                    old.tray_icon_style,
+                    mark.legacy_style(),
+                    "previous release sees a known style for {mark:?}"
+                );
+                assert_eq!(old.max_history, settings.max_history);
+                let loaded = Settings::from_file(&file).unwrap_or_else(|| {
+                    panic!("{mark:?}: this build could not reopen its settings")
+                });
+                // The same system reads back what it wrote.
+                assert_eq!(
+                    loaded.effective_tray_icon_mark(default),
+                    mark,
+                    "{default:?}"
+                );
+            }
+        }
+    }
+
+    /// The default follows the system: a fresh `Settings`, and a file from before the colour
+    /// icon that only says `"tray_icon_style": "Clipboard"` (or nothing), show the mark the
+    /// app passes. Nothing is stored for it.
+    #[test]
+    fn the_default_tray_mark_follows_the_system() {
+        for default in DEFAULTS {
+            assert_eq!(
+                Settings::default().effective_tray_icon_mark(default),
+                default
+            );
+            for file in [
+                r#"{"max_history":321,"tray_icon_style":"Clipboard"}"#,
+                r#"{"max_history":321}"#,
+            ] {
+                let settings = Settings::from_file(file.as_bytes()).unwrap();
+                assert_eq!(settings.effective_tray_icon_mark(default), default);
+            }
+            // A file that chose another style keeps it on every system.
+            let file = r#"{"max_history":321,"tray_icon_style":"Stack"}"#;
+            let settings = Settings::from_file(file.as_bytes()).unwrap();
+            assert_eq!(
+                settings.effective_tray_icon_mark(default),
+                TrayIconMark::Stack
+            );
+        }
+        assert_eq!(Settings::default().tray_icon_mark, None, "nothing stored");
+        // Both ClipCraft icons come first in the picker: colour, then monochrome.
+        assert_eq!(
+            &TrayIconMark::ALL[..2],
+            &[TrayIconMark::AppIcon, TrayIconMark::AppMark]
+        );
+        assert_eq!(
+            TrayIconMark::AppMark.legacy_style(),
+            TrayIconStyle::Clipboard
+        );
+        // The app passes the right one for this system.
+        assert_eq!(
+            crate::tray::default_mark(),
+            if cfg!(target_os = "macos") {
+                TrayIconMark::AppMark
+            } else {
+                TrayIconMark::AppIcon
+            }
+        );
+    }
+
+    /// A choice that differs from the system default is stored explicitly, so it survives a
+    /// save and a load on that system; the default itself and the two styles older releases
+    /// know (Stack, Bookmark) need no extension. Storing the colour icon on macOS and the
+    /// monochrome mark elsewhere round-trips, and an older release reads `Clipboard`.
+    #[test]
+    fn a_choice_other_than_the_system_default_is_stored_and_kept() {
+        for (default, other) in [
+            (TrayIconMark::AppMark, TrayIconMark::AppIcon),
+            (TrayIconMark::AppIcon, TrayIconMark::AppMark),
+        ] {
+            for mark in [other, TrayIconMark::ClipboardLines] {
+                let mut settings = Settings::default();
+                settings.set_tray_icon_mark(mark, default);
+                assert_eq!(
+                    settings.tray_icon_mark,
+                    Some(mark),
+                    "{mark:?} on {default:?}"
+                );
+                let file = serde_json::to_vec_pretty(&settings).unwrap();
+                let loaded = Settings::from_file(&file).unwrap();
+                assert_eq!(loaded.effective_tray_icon_mark(default), mark);
+                let old: Settings044 = serde_json::from_slice(&file).unwrap();
+                assert_eq!(old.tray_icon_style, TrayIconStyle::Clipboard);
+
+                // A previous release that saves the file again drops the key it does not
+                // know; the file then reads as the system default, never as unreadable.
+                let mut value: serde_json::Value = serde_json::from_slice(&file).unwrap();
+                assert!(
+                    value
+                        .as_object_mut()
+                        .unwrap()
+                        .remove("tray_icon_mark")
+                        .is_some()
+                );
+                let again = Settings::from_file(&serde_json::to_vec(&value).unwrap()).unwrap();
+                assert_eq!(again.effective_tray_icon_mark(default), default);
+
+                // Choosing the default again drops the extension.
+                let mut back = loaded;
+                back.set_tray_icon_mark(default, default);
+                assert_eq!(back.tray_icon_mark, None);
+                let file = serde_json::to_vec(&back).unwrap();
+                assert_eq!(
+                    Settings::from_file(&file)
+                        .unwrap()
+                        .effective_tray_icon_mark(default),
+                    default
+                );
+            }
+            for mark in [TrayIconMark::Stack, TrayIconMark::Bookmark] {
+                let mut settings = Settings::default();
+                settings.set_tray_icon_mark(mark, default);
+                assert_eq!(settings.tray_icon_mark, None, "{mark:?} needs no extension");
+            }
+        }
+    }
+
+    /// A file written on one system opens on the other: the choice that was the default where
+    /// it was saved (nothing stored) becomes the other system's default, and an explicit
+    /// choice is kept. Nothing makes the file unreadable either way.
+    #[test]
+    fn a_settings_file_moves_between_systems() {
+        let (mac, other) = (TrayIconMark::AppMark, TrayIconMark::AppIcon);
+        // Saved on macOS with its default, opened elsewhere: the default there.
+        let mut on_mac = Settings::default();
+        on_mac.set_tray_icon_mark(mac, mac);
+        let file = serde_json::to_vec(&on_mac).unwrap();
+        let opened = Settings::from_file(&file).unwrap();
+        assert_eq!(opened.effective_tray_icon_mark(other), other);
+        // Saved on macOS with the colour icon chosen: kept elsewhere (the default there).
+        on_mac.set_tray_icon_mark(TrayIconMark::AppIcon, mac);
+        let file = serde_json::to_vec(&on_mac).unwrap();
+        assert_eq!(
+            Settings::from_file(&file)
+                .unwrap()
+                .effective_tray_icon_mark(other),
+            TrayIconMark::AppIcon
+        );
+        // Saved elsewhere with the monochrome mark chosen: kept on macOS.
+        let mut elsewhere = Settings::default();
+        elsewhere.set_tray_icon_mark(TrayIconMark::AppMark, other);
+        let file = serde_json::to_vec(&elsewhere).unwrap();
+        assert_eq!(
+            Settings::from_file(&file)
+                .unwrap()
+                .effective_tray_icon_mark(mac),
+            TrayIconMark::AppMark
+        );
+        let old: Settings044 = serde_json::from_slice(&file).unwrap();
+        assert_eq!(old.tray_icon_style, TrayIconStyle::Clipboard);
+    }
+
+    /// A file written by a previous release keeps the user's choice: its three styles open as
+    /// themselves, and `Clipboard` (the old default) as the system's default now.
+    #[test]
+    fn a_previous_releases_tray_choice_is_kept() {
+        for default in DEFAULTS {
+            for (style, want) in [
+                ("Stack", TrayIconMark::Stack),
+                ("Bookmark", TrayIconMark::Bookmark),
+                ("Clipboard", default),
+            ] {
+                let file = format!(r#"{{"max_history":321,"tray_icon_style":"{style}"}}"#);
+                let settings = Settings::from_file(file.as_bytes()).unwrap();
+                assert_eq!(settings.effective_tray_icon_mark(default), want, "{style}");
+                // Saved again by this build, a previous release still reads the same style.
+                let saved = serde_json::to_vec(&settings).unwrap();
+                let old: Settings044 = serde_json::from_slice(&saved).unwrap();
+                assert_eq!(old.tray_icon_style, want.legacy_style(), "{style}");
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_tray_marks_fall_back_without_dropping_other_settings() {
+        for default in DEFAULTS {
+            for bad in [r#""Ocean""#, "3", "null", r#"{"name":"Ocean"}"#] {
+                let file = format!(r#"{{"max_history":321,"tray_icon_style":{bad}}}"#);
+                let settings = Settings::from_file(file.as_bytes()).unwrap_or_else(|| {
+                    panic!("unknown legacy mark {bad} dropped the settings file")
+                });
+                assert_eq!(settings.tray_icon_style, TrayIconStyle::Clipboard);
+                assert_eq!(settings.effective_tray_icon_mark(default), default);
+                assert_eq!(settings.max_history, 321);
+            }
+
+            // A later version's mark that this build does not know: the legacy style it wrote
+            // beside it (its nearest known style) is kept and shown, and the rest of the file too.
+            for (style, mark) in [
+                ("Clipboard", default),
+                ("Stack", TrayIconMark::Stack),
+                ("Bookmark", TrayIconMark::Bookmark),
+            ] {
+                for unknown in [r#""Ocean""#, "7", r#"{"name":"Ocean"}"#, "null"] {
+                    let file = format!(
+                        r#"{{"max_history":321,"tray_icon_style":"{style}","tray_icon_mark":{unknown}}}"#
+                    );
+                    let settings = Settings::from_file(file.as_bytes()).unwrap_or_else(|| {
+                        panic!("unknown mark {unknown} dropped the settings file")
+                    });
+                    assert_eq!(settings.tray_icon_mark, None, "{style} + {unknown}");
+                    assert_eq!(settings.tray_icon_style, mark.legacy_style());
+                    assert_eq!(
+                        settings.effective_tray_icon_mark(default),
+                        mark,
+                        "{style} + {unknown}"
+                    );
+                    assert_eq!(settings.max_history, 321);
+                    // Saved again, it stays readable by a previous release.
+                    let saved = serde_json::to_vec(&settings).unwrap();
+                    let old: Settings044 = serde_json::from_slice(&saved).unwrap();
+                    assert_eq!(old.tray_icon_style, mark.legacy_style());
+                }
+            }
         }
     }
 
