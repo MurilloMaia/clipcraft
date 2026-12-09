@@ -99,8 +99,11 @@ pub enum TrayIconStyle {
 /// settings reader can still open the file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 pub enum TrayIconMark {
-    /// The colour ClipCraft app icon: the default on every system.
+    /// The colour ClipCraft app icon: the default on Windows and Linux.
     AppIcon,
+    /// The monochrome ClipCraft mark (the app icon's tile with the clipboard cut out): the
+    /// default on macOS, where the system tints it.
+    AppMark,
     /// Clipboard outline with rows (`assets/icons/tray/clipboard_lines.svg`).
     ClipboardLines,
     /// Keep the previous release's denser clipboard mark readable.
@@ -118,8 +121,9 @@ pub enum TrayIconMark {
 
 impl TrayIconMark {
     /// The choices shown in Settings, in their visual order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::AppIcon,
+        Self::AppMark,
         Self::ClipboardLines,
         Self::ClipboardPlain,
         Self::ClipboardCheck,
@@ -136,6 +140,7 @@ impl TrayIconMark {
             Self::Stack | Self::TabsFilled => TrayIconStyle::Stack,
             Self::Bookmark => TrayIconStyle::Bookmark,
             Self::AppIcon
+            | Self::AppMark
             | Self::ClipboardLines
             | Self::ClipboardPlain
             | Self::ClipboardCheck
@@ -144,16 +149,18 @@ impl TrayIconMark {
         }
     }
 
-    /// Whether this choice needs the optional field understood only by newer builds. With no
-    /// field, `Clipboard` means the colour app icon (the default), so the monochrome clipboard
-    /// needs it, the app icon does not.
-    pub const fn needs_extension(self) -> bool {
-        !matches!(self, Self::AppIcon | Self::Stack | Self::Bookmark)
+    /// Whether this choice needs the optional field understood only by newer builds, given
+    /// the `default` mark of the system (the app decides it: the model knows no platform).
+    /// With no field, `Clipboard` means that default, so every other mark that older builds
+    /// cannot express in `tray_icon_style` needs the field, and the default does not.
+    pub fn needs_extension(self, default: Self) -> bool {
+        self != default && !matches!(self, Self::Stack | Self::Bookmark)
     }
 
     pub(crate) fn from_stored(value: &str) -> Option<Self> {
         Some(match value {
             "AppIcon" => Self::AppIcon,
+            "AppMark" => Self::AppMark,
             "ClipboardLines" => Self::ClipboardLines,
             "ClipboardPlain" => Self::ClipboardPlain,
             "ClipboardCheck" => Self::ClipboardCheck,
@@ -180,6 +187,7 @@ impl<'de> Deserialize<'de> for TrayIconMark {
                 &value,
                 &[
                     "AppIcon",
+                    "AppMark",
                     "ClipboardLines",
                     "ClipboardPlain",
                     "ClipboardCheck",

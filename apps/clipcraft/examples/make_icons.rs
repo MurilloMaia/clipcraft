@@ -3,7 +3,7 @@
 //! Usage: cargo run --example make_icons -- <out dir>
 //! Writes <out>/png/<size>.png (freedesktop hicolor sizes), <out>/clipcraft.ico,
 //! <out>/clipcraft.icns, <out>/ClipCraft.iconset/ and <out>/tray/clipcraft-mac-44.png
-//! (the colour macOS menu-bar icon). Which artwork makes which size is
+//! (the colour macOS menu-bar icon) and <out>/tray/clipcraft-mark.png (the monochrome mark). Which artwork makes which size is
 //! described in `apps/clipcraft/src/icon_render.rs`.
 
 #![allow(
@@ -17,7 +17,7 @@ mod icon_render;
 
 use icon_render::{
     ICNS, ICO, ICONSET, LINUX_PNG, Platform, TRAY_MAC, icns_bytes, ico_bytes, icon, png_bytes,
-    tray_mac,
+    tray_mac, tray_mark,
 };
 use std::path::Path;
 
@@ -65,6 +65,10 @@ fn main() {
     write(
         &out.join("tray/clipcraft-mac-44.png"),
         &png_bytes(tray_mac(), TRAY_MAC),
+    );
+    write(
+        &out.join("tray/clipcraft-mark.png"),
+        &png_bytes(tray_mark(), TRAY_MAC),
     );
     println!("icons written to {}", out.display());
 }

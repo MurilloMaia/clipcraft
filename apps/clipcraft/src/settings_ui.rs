@@ -1402,9 +1402,9 @@ fn menu(ui: &mut egui::Ui, st: &mut store::Settings, tray_error: Option<&str>) {
         );
         ui.add_enabled_ui(st.show_tray, |ui| {
             row(ui, "Style", |ui| {
-                let mut mark = st.effective_tray_icon_mark();
+                let mut mark = st.effective_tray_icon_mark(crate::tray::default_mark());
                 if tray_icon_picker(ui, &mut mark) {
-                    st.set_tray_icon_mark(mark);
+                    st.set_tray_icon_mark(mark, crate::tray::default_mark());
                 }
             });
         });
@@ -1587,9 +1587,10 @@ fn tray_icon_picker(ui: &mut egui::Ui, mark: &mut TrayIconMark) -> bool {
     changed
 }
 
-fn tray_icon_mark_name(mark: TrayIconMark) -> &'static str {
+pub(crate) fn tray_icon_mark_name(mark: TrayIconMark) -> &'static str {
     match mark {
         TrayIconMark::AppIcon => "ClipCraft icon",
+        TrayIconMark::AppMark => "ClipCraft icon (monochrome)",
         TrayIconMark::ClipboardLines => "Lined clipboard",
         TrayIconMark::ClipboardPlain => "Detailed clipboard",
         TrayIconMark::ClipboardCheck => "Checked clipboard",
@@ -4315,9 +4316,9 @@ mod tests {
         let ctx = crate::theme::a11y_check::context();
         let mut st = store::Settings::default();
         let draw = |ui: &mut egui::Ui, st: &mut store::Settings| {
-            let mut mark = st.effective_tray_icon_mark();
+            let mut mark = st.effective_tray_icon_mark(crate::tray::default_mark());
             if tray_icon_picker(ui, &mut mark) {
-                st.set_tray_icon_mark(mark);
+                st.set_tray_icon_mark(mark, crate::tray::default_mark());
             }
         };
         let nodes = probe(&ctx, vec![], &mut st, &draw);
@@ -4343,14 +4344,17 @@ mod tests {
             );
             assert_eq!(
                 node.chosen(),
-                Some(mark == TrayIconMark::AppIcon),
+                Some(mark == crate::tray::default_mark()),
                 "{name} selection state"
             );
             assert!(node.bounds.is_some(), "{name} is visible in the open menu");
         }
 
         click(&ctx, &mut st, &draw, "Checked clipboard");
-        assert_eq!(st.effective_tray_icon_mark(), TrayIconMark::ClipboardCheck);
+        assert_eq!(
+            st.effective_tray_icon_mark(crate::tray::default_mark()),
+            TrayIconMark::ClipboardCheck
+        );
         assert_eq!(
             st.tray_icon_style,
             store::TrayIconStyle::Clipboard,

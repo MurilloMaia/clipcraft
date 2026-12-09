@@ -255,14 +255,15 @@ where
 
 impl Settings {
     /// The effective mark. With no usable extension the legacy style decides, and `Clipboard`
-    /// (the default, and what every file from before the colour icon says) is the colour app
-    /// icon. If an older build changed the legacy setting while preserving an extension field,
+    /// (the default, and what every file from before the colour icon says) is the system's
+    /// `default` mark (passed in by the app: the monochrome ClipCraft mark on macOS, the colour
+    /// icon elsewhere). If an older build changed the legacy setting while preserving an extension field,
     /// prefer that change over the newer mark.
-    pub fn effective_tray_icon_mark(&self) -> TrayIconMark {
+    pub fn effective_tray_icon_mark(&self, default: TrayIconMark) -> TrayIconMark {
         match self.tray_icon_mark {
             Some(mark) if mark.legacy_style() == self.tray_icon_style => mark,
             Some(_) | None => match self.tray_icon_style {
-                TrayIconStyle::Clipboard => TrayIconMark::AppIcon,
+                TrayIconStyle::Clipboard => default,
                 TrayIconStyle::Stack => TrayIconMark::Stack,
                 TrayIconStyle::Bookmark => TrayIconMark::Bookmark,
             },
@@ -270,9 +271,9 @@ impl Settings {
     }
 
     /// Select a mark and keep the legacy setting useful to previous builds.
-    pub fn set_tray_icon_mark(&mut self, mark: TrayIconMark) {
+    pub fn set_tray_icon_mark(&mut self, mark: TrayIconMark, default: TrayIconMark) {
         self.tray_icon_style = mark.legacy_style();
-        self.tray_icon_mark = mark.needs_extension().then_some(mark);
+        self.tray_icon_mark = mark.needs_extension(default).then_some(mark);
     }
 
     /// Which smart details are read (#226).
