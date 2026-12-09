@@ -66,6 +66,8 @@ pub enum Trigger {
     FirstTemporary,
     /// History shows a picture.
     FirstPicture,
+    /// History shows files copied in a file manager.
+    FirstFiles,
     /// The pop-up was opened in this run, and the full window is back (the card is drawn
     /// there). Offered only while the welcome tour isn't done.
     FirstPopup,
@@ -581,6 +583,27 @@ pub enum SettingKey {
     TrayItems,
     /// Menu bar / Tray menu → the snippet folders in the menu.
     TraySnippets,
+    // The rows the `backups`, `import-export` and `ai-tools` tours point at (catalogue rev 3).
+    /// Backup & data → Back up now.
+    BackUpNow,
+    /// Backup & data → Automatic backups.
+    AutoBackups,
+    /// Backup & data → Restore from a backup….
+    RestoreBackup,
+    /// Backup & data → Import from another app….
+    ImportFromApp,
+    /// Backup & data → Storage.
+    Storage,
+    /// AI tools → "Allow AI tools".
+    AllowAiTools,
+    /// AI tools → Connect an AI tool.
+    AiConnect,
+    /// AI tools → What stays private.
+    AiPrivate,
+    /// AI tools → Paired tools.
+    AiPaired,
+    /// AI tools → Activity.
+    AiActivity,
 }
 
 /// What the app's own action functions report (§3.5). The app pushes them with
@@ -1449,11 +1472,14 @@ mod tests {
                 "delete",
                 "detail",
                 "pictures",
+                "files",
                 "privacy",
+                "ai-tools",
                 "appearance",
                 "shortcuts",
                 "tray",
                 "import-export",
+                "backups",
                 "popup-options",
                 "updates",
                 "health",

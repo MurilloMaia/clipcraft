@@ -180,6 +180,19 @@ fn renumber(s: &mut Store, base: u64) -> HashMap<u64, u64> {
     map
 }
 
+/// The paths of the practice store's sample of copied files, in this system's form.
+fn sample_files() -> Vec<String> {
+    let names = ["Trip plan.pdf", "Budget.xlsx"];
+    let (folder, sep) = if cfg!(windows) {
+        (r"C:\Users\Sample\Documents", '\\')
+    } else if cfg!(target_os = "macos") {
+        ("/Users/sample/Documents", '/')
+    } else {
+        ("/home/sample/Documents", '/')
+    };
+    names.iter().map(|n| format!("{folder}{sep}{n}")).collect()
+}
+
 /// The practice store (§4.2): the sample items of `views::demo_store`, its snippet folders and
 /// sample secrets in a memory-only vault, and no data folder, so nothing in it is ever written.
 /// Its settings are a clone of `real`'s, with the four that act on the outside world or delete
@@ -187,6 +200,15 @@ fn renumber(s: &mut Store, base: u64) -> HashMap<u64, u64> {
 /// with the sample items' and sample snippets' ids, which carry the Sample badge.
 pub(crate) fn tour_store(real: &Store) -> (Store, HashSet<u64>) {
     let mut s = crate::views::demo_store();
+    // A sample of files copied in a file manager (#221), for the `files` tour. It is added
+    // before the person's settings are (they may have "Files" off), and as the oldest item, so
+    // the other samples keep their places. Only the paths exist: no such file is looked for.
+    if s.add_files(sample_files()) {
+        let mut c = s.clips.remove(0);
+        c.created = now_secs().saturating_sub(250_000);
+        c.first_copied = c.created;
+        s.clips.push(c);
+    }
     s.settings = real.settings.clone();
     s.settings.clear_system_clipboard = false;
     s.settings.clear_clipboard_on_expire = false;

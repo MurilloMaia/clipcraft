@@ -71,6 +71,8 @@ pub enum Anchor {
     DetailLangMenu,
     DetailFormat,
     PictureName,
+    /// A Files item's own actions: Reveal, Copy path and Check files.
+    DetailFiles,
     Banner,
     // pop-up
     PopupSearch,

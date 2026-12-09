@@ -142,7 +142,11 @@ impl ShelfApp {
         if self.tours.offers.popup_seen {
             seen.push(Trigger::FirstPopup);
         }
-        let items = [Trigger::FirstTemporary, Trigger::FirstPicture];
+        let items = [
+            Trigger::FirstTemporary,
+            Trigger::FirstPicture,
+            Trigger::FirstFiles,
+        ];
         if screen.tab == Tab::History && items.iter().any(|t| wanted.contains(t)) {
             let s = self.store.lock_or_recover();
             if s.clips.iter().any(|c| c.expires_at.is_some()) {
@@ -150,6 +154,9 @@ impl ShelfApp {
             }
             if s.clips.iter().any(crate::store::Clip::is_image) {
                 seen.push(Trigger::FirstPicture);
+            }
+            if s.clips.iter().any(|c| c.files().is_some()) {
+                seen.push(Trigger::FirstFiles);
             }
         }
         seen.retain(|t| wanted.contains(t));
@@ -411,7 +418,9 @@ impl ShelfApp {
                 self.tab = Tab::Settings;
                 self.settings.section = section;
             }
-            Some(Trigger::FirstTemporary | Trigger::FirstPicture) => self.tab = Tab::History,
+            Some(Trigger::FirstTemporary | Trigger::FirstPicture | Trigger::FirstFiles) => {
+                self.tab = Tab::History;
+            }
             Some(Trigger::FirstPopup) => self.tours.offers.popup_seen = true,
             Some(Trigger::FirstClose) => self.dialogs.close_hint = true,
             Some(Trigger::Unreadable) | None => {}

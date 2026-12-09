@@ -722,7 +722,9 @@ static TEMPORARY_STEPS: [Step; 4] = [
                 t("You decide"),
                 &last_body(
                     c,
-                    t("Choose the time, or turn spotting off, in Settings → Privacy & secrets."),
+                    t(
+                        "Choose the time, what counts as sensitive, and whether ClipCraft tells you, in Settings → Privacy & secrets.",
+                    ),
                 ),
             )
         },

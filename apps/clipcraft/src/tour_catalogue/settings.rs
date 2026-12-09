@@ -99,8 +99,10 @@ static PRIVACY_STEPS: [Step; 5] = [
             offer_resume(
                 c,
                 StepCopy::new(
-                    t("Text you never want saved"),
-                    t("Skip one-time codes, long numbers or your own patterns."),
+                    t("Rules for text"),
+                    t(
+                        "A text rule says what happens to a text that matches it: never saved, hidden like a password, or kept from AI tools. Pick rules from the list or write your own.",
+                    ),
                 ),
             )
         },
@@ -126,6 +128,119 @@ static PRIVACY_STEPS: [Step; 5] = [
             )
         },
         setup: |app, ctx| app.settings_at(ctx, Section::Privacy),
+        ..Step::BLANK
+    },
+];
+
+// ------------------------------------------------------------------ ai-tools
+
+/// `ai-tools`: AI tools (real, Look only, 5 steps; revision 3). Offered the first time
+/// Settings → AI tools opens (§3.6). It points at the switch, the apps, the paired tools and the
+/// activity log, and changes nothing: no step has a Show me, so the tour never turns AI tools
+/// on, pairs a tool or changes a grant.
+pub static AI_TOOLS: Tour = Tour {
+    id: TourId::AiTools,
+    title: || t("AI tools, on your terms"),
+    rev: 3,
+    sandbox: SandboxKind::Real,
+    offer_on: Some(Trigger::SectionOpened(Section::AiTools)),
+    steps: &AI_TOOLS_STEPS,
+};
+
+static AI_TOOLS_STEPS: [Step; 5] = [
+    Step {
+        key: "off-until-you-say",
+        anchor: &[
+            Anchor::SettingsRow(SettingKey::AllowAiTools),
+            Anchor::SidebarSection(Section::AiTools),
+            Anchor::SidebarTab(Tab::Settings),
+        ],
+        place: Side::Below,
+        copy: |_| {
+            StepCopy::new(
+                t("Off until you turn it on"),
+                t(
+                    "An AI tool, such as a chat assistant or a code editor, gets nothing from ClipCraft until you turn this on, pair the tool and choose what it may do.",
+                ),
+            )
+        },
+        setup: |app, ctx| app.settings_at(ctx, Section::AiTools),
+        ..Step::BLANK
+    },
+    Step {
+        key: "connect-a-tool",
+        anchor: &[
+            Anchor::SettingsRow(SettingKey::AiConnect),
+            Anchor::SidebarSection(Section::AiTools),
+            Anchor::SidebarTab(Tab::Settings),
+        ],
+        place: Side::Below,
+        copy: |_| {
+            StepCopy::new(
+                t("Connect a tool"),
+                t(
+                    "Pick your AI app to see how to add ClipCraft to it. The first time it connects, it waits here for your answer.",
+                ),
+            )
+        },
+        setup: |app, ctx| app.settings_at(ctx, Section::AiTools),
+        ..Step::BLANK
+    },
+    Step {
+        key: "stays-private",
+        anchor: &[
+            Anchor::SettingsRow(SettingKey::AiPrivate),
+            Anchor::SidebarSection(Section::AiTools),
+            Anchor::SidebarTab(Tab::Settings),
+        ],
+        place: Side::Below,
+        copy: |_| {
+            StepCopy::new(
+                t("What no tool gets"),
+                t(
+                    "Secrets, hidden and temporary items, and text that looks like a password are never handed out. Text rules and a snippet folder's options can keep more away.",
+                ),
+            )
+        },
+        setup: |app, ctx| app.settings_at(ctx, Section::AiTools),
+        ..Step::BLANK
+    },
+    Step {
+        key: "what-it-may-do",
+        anchor: &[
+            Anchor::SettingsRow(SettingKey::AiPaired),
+            Anchor::SidebarSection(Section::AiTools),
+            Anchor::SidebarTab(Tab::Settings),
+        ],
+        place: Side::Below,
+        copy: |_| {
+            StepCopy::new(
+                t("You choose what each one may do"),
+                t(
+                    "Each paired tool has its own list: read snippets, save them, read your history, and more. Each one is Always, Never or for a while, and Remove ends its access at once.",
+                ),
+            )
+        },
+        setup: |app, ctx| app.settings_at(ctx, Section::AiTools),
+        ..Step::BLANK
+    },
+    Step {
+        key: "activity",
+        anchor: &[
+            Anchor::SettingsRow(SettingKey::AiActivity),
+            Anchor::SidebarSection(Section::AiTools),
+            Anchor::SidebarTab(Tab::Settings),
+        ],
+        place: Side::Above,
+        copy: |_| {
+            StepCopy::new(
+                t("See what they asked for"),
+                t(
+                    "Every request is listed here: which tool, when, and how many items. Never the text of an item.",
+                ),
+            )
+        },
+        setup: |app, ctx| app.settings_at(ctx, Section::AiTools),
         ..Step::BLANK
     },
 ];
@@ -482,7 +597,7 @@ static TYPES_STEPS: [Step; 3] = [
         copy: |_| {
             StepCopy::new(
                 t("What's saved"),
-                t("Choose whether text and pictures are saved."),
+                t("Choose whether text, pictures and copied files are saved."),
             )
         },
         setup: |app, ctx| app.settings_at(ctx, Section::Types),

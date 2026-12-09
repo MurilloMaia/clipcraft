@@ -16,6 +16,17 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **Three new tours, and the others brought up to date.** Settings → Help has a tour of **AI
+  tools** (what a tool gets only after you turn it on, pair it and choose, what no tool ever
+  gets, and the activity log; it changes nothing, and is offered the first time you open that
+  section), of **Copied files** (the Files item, Reveal, Copy path, Check files and the Files
+  filter, on a sample; offered the first time you copy files) and of **Back up and restore**
+  (Back up now, automatic backups, Restore and Storage; it presses none of them). "Bring things
+  in, take them out" now starts at *Import from another app…*, and "Everything about an item"
+  shows Paste as and pasting with or without formatting. The tours also say what changed since
+  they were written: text rules, the notice for a temporary copy, Copy text for pictures,
+  copied files in Content types, and snippet folders kept away from AI tools. The new and
+  changed tours show as New or Updated in the hub.
 - **A `{selection}` placeholder for snippets (#375).** A snippet can now hold the text selected in
   the app you were in when you chose it: wrap it in a template, quote it, turn it into a link. It
   is read through the system's accessibility reading (Accessibility on macOS, UI Automation on
