@@ -390,6 +390,7 @@ fn import_draft(who: &Who, p: &ImportParams, r: &ImportReport) -> Draft {
     Draft {
         kind: AskKind::Import,
         client: clean(&who.name, TITLE_CHARS),
+        client_id: who.id.clone(),
         title: clean(&p.name, TITLE_CHARS),
         facts,
         ..Draft::default()
@@ -575,6 +576,7 @@ pub(crate) fn prepare_delete(
     let draft = Draft {
         kind: AskKind::Delete,
         client: clean(&who.name, TITLE_CHARS),
+        client_id: who.id.clone(),
         facts,
         ..Draft::default()
     };

@@ -309,6 +309,8 @@ fn code_block(ui: &mut egui::Ui, text: &str) {
 /// What one paired tool's card asked for.
 enum Act {
     Remove(String),
+    /// End the trust given from the question's dialog (#359).
+    Revoke(String),
     Set(String, Scope, Grant),
 }
 
@@ -335,6 +337,7 @@ impl ShelfApp {
         });
         if was_on && !st.ai_tools.enabled {
             self.store.lock_or_recover().ai_pairing.clear();
+            self.real_store().lock_or_recover().ai_confirm.revoke_all();
         }
 
         self.ai_guide(ui);
@@ -576,6 +579,12 @@ impl ShelfApp {
         let ts = jiff::Timestamp::from_second(i64::try_from(now).unwrap_or(0)).unwrap_or_default();
         let mut acts = Vec::new();
         for client in &st.ai_tools.clients {
+            // "Allow this tool's changes for a while" (#359): kept in memory, so it ends with the app.
+            let trust = self
+                .real_store()
+                .lock_or_recover()
+                .ai_confirm
+                .trust_until(&client.id, now);
             card(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
@@ -601,6 +610,29 @@ impl ShelfApp {
                         }
                     });
                 });
+                if let Some(until) = trust {
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_secs(15));
+                    row(ui, "Changes without asking", |ui| {
+                        plain(
+                            ui,
+                            &tf(
+                                "Until {} ({} left)",
+                                &[&shown_date(until), &left_text(until.saturating_sub(now))],
+                            ),
+                        );
+                        let revoke = w::name_control(
+                            w::button(ui, Kind::Secondary, "Revoke"),
+                            Some(&tf(
+                                "Revoke the changes allowed without asking for {}",
+                                &[&client.name],
+                            )),
+                        );
+                        if revoke.clicked() {
+                            acts.push(Act::Revoke(client.id.clone()));
+                        }
+                    });
+                }
                 for scope in Scope::ALL {
                     let grant = client.grant(scope);
                     let (current, checked) = match grant {
@@ -626,6 +658,10 @@ impl ShelfApp {
             match act {
                 Act::Remove(id) => {
                     st.ai_tools.remove_client(&id);
+                    self.real_store().lock_or_recover().ai_confirm.revoke(&id);
+                }
+                Act::Revoke(id) => {
+                    self.real_store().lock_or_recover().ai_confirm.revoke(&id);
                 }
                 Act::Set(id, scope, grant) => {
                     if let Some(c) = st.ai_tools.clients.iter_mut().find(|c| c.id == id) {

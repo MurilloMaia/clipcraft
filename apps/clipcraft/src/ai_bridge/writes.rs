@@ -33,6 +33,7 @@ use clipcraft_bridge::protocol::{Command, ErrorBody, ErrorCode, Reply};
 use clipcraft_bridge::write::{
     LANG_PLAIN, MAX_CONTENT_CHARS, Saved, SnippetCreate, SnippetFromHistory, SnippetUpdate,
 };
+use clipcraft_model::ai_tools::Grant;
 use clipcraft_model::{Folder, Lang, Origin, Snippet};
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -41,8 +42,16 @@ use std::time::{Duration, Instant};
 /// How long the person has to answer "may this tool change your snippet?"; after it the answer
 /// is no. Shorter than what the CLI waits for a reply (`connect::ASKING_WAIT_SECS`, 45 s).
 pub(crate) const CONFIRM_WAIT: Duration = Duration::from_secs(30);
-/// How many questions wait at once; the next change is refused as busy.
-const MAX_WAITING: usize = 5;
+/// How many questions wait at once; the next change is refused as busy. A tool that sends its
+/// calls in parallel (each is a connection of its own, `control::MAX_CONNECTIONS`) can fill one
+/// list for the person to answer together (#359); it was 5 when every question had a dialog.
+pub(crate) const MAX_WAITING: usize = 30;
+/// How many of those one tool may fill, so another tool (and the person's own commands, which
+/// share `control::MAX_CONNECTIONS`) still gets through while one tool sends a long list.
+pub(crate) const MAX_WAITING_PER_TOOL: usize = 24;
+/// How long "allow this tool's changes for a while" lasts (#359), in seconds. The dialog's
+/// checkbox says "10 minutes"; a test keeps the two together.
+pub(crate) const TRUST_SECS: u64 = 600;
 /// A tool may make at most this many snippets in [`NEW_WINDOW_SECS`].
 pub(crate) const MAX_NEW: usize = 30;
 pub(crate) const NEW_WINDOW_SECS: u64 = 600;
@@ -148,6 +157,21 @@ pub(crate) enum AskKind {
     Delete,
 }
 
+impl AskKind {
+    /// May a question of this kind be answered together with others of the same tool, as one
+    /// list (#359)? A deletion is always asked about by itself. (#362's `snippet_delete` joins
+    /// the list by returning true here and giving its rows a summary in `ai_confirm_ui`.)
+    pub(crate) fn joins_batch(self) -> bool {
+        matches!(self, AskKind::Change | AskKind::Import)
+    }
+
+    /// May the person's "allow this tool's changes for a while" cover it (#359)? Snippet
+    /// changes and imports only: `history_delete` is never covered (docs/dev/mcp.md decision 8).
+    pub(crate) fn trustable(self) -> bool {
+        matches!(self, AskKind::Change | AskKind::Import)
+    }
+}
+
 /// One thing a question states, as plain text (a count, or an item to delete).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Fact {
@@ -163,6 +187,9 @@ pub(crate) struct Fact {
 pub(crate) struct Draft {
     pub(crate) kind: AskKind,
     pub(crate) client: String,
+    /// The id ClipCraft gave the tool (`c1`): what a list and the trust are kept by, never the
+    /// name (two tools may share one).
+    pub(crate) client_id: String,
     pub(crate) title: String,
     pub(crate) folder: String,
     pub(crate) lines: Vec<ChangeLine>,
@@ -177,18 +204,39 @@ pub(crate) struct Confirm {
     pub(crate) until: Instant,
     /// The window has been brought forward for it.
     announced: bool,
-    answer: Sender<bool>,
+    answer: Sender<Verdict>,
+}
+
+/// What the person said to one question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Verdict {
+    No,
+    /// Yes. `batch`: the list it was answered in, so the changes of one "Allow all" are one
+    /// Undo step on the window's side (#359).
+    Yes {
+        batch: Option<u64>,
+    },
 }
 
 /// The questions waiting, oldest first. The tool's connection waits on the other end of each.
 pub(crate) struct ConfirmQueue {
-    next: u64,
+    pub(super) next: u64,
     waiting: Vec<Confirm>,
     /// How long a question waits for the person ([`CONFIRM_WAIT`]; the tests shorten it).
     pub(crate) wait: Duration,
     /// A practice tour runs (`practice.rs` sets it on the real store): writes are refused as busy
     /// and nothing is asked.
     pub(crate) held: bool,
+    next_batch: u64,
+    /// The list being answered (the tool's id and the batch its allowed rows share), while the
+    /// tool still has questions waiting.
+    open_batch: Option<(String, u64)>,
+    /// The tools whose changes are allowed for a while (#359), by the tool's id: a time-limited
+    /// [`Grant`] like the ones in Settings → AI tools, but only in memory, so it ends when the
+    /// app quits, and never in a `--headless` run (nothing there offers it or reads it). With it,
+    /// the batch the trusted changes share, so they are one Undo step while the toast is open.
+    /// It covers only questions put after it was given: what already waits stays on screen.
+    trusted: Vec<(String, Grant, u64)>,
 }
 
 impl Default for ConfirmQueue {
@@ -198,14 +246,22 @@ impl Default for ConfirmQueue {
             waiting: Vec::new(),
             wait: CONFIRM_WAIT,
             held: false,
+            next_batch: 0,
+            open_batch: None,
+            trusted: Vec::new(),
         }
     }
 }
 
 impl ConfirmQueue {
     /// Put a question in the queue: its id and where the answer comes. None when too many wait.
-    fn add(&mut self, draft: Draft) -> Option<(u64, Receiver<bool>)> {
-        if self.waiting.len() >= MAX_WAITING {
+    fn add(&mut self, draft: Draft) -> Option<(u64, Receiver<Verdict>)> {
+        let of_tool = self
+            .waiting
+            .iter()
+            .filter(|c| c.draft.client_id == draft.client_id)
+            .count();
+        if self.waiting.len() >= MAX_WAITING || of_tool >= MAX_WAITING_PER_TOOL {
             return None;
         }
         self.next += 1;
@@ -236,6 +292,22 @@ impl ConfirmQueue {
         self.waiting.first().map(|c| (c, self.waiting.len()))
     }
 
+    /// The questions the dialog shows together, oldest first: the first one, and, when its kind
+    /// joins a list, every other waiting question of the same tool (by id, never by name) that
+    /// does too. One tool per list, always.
+    pub(crate) fn group(&self) -> Vec<&Confirm> {
+        let Some(first) = self.waiting.first() else {
+            return Vec::new();
+        };
+        if !first.draft.kind.joins_batch() || first.draft.client_id.is_empty() {
+            return vec![first];
+        }
+        self.waiting
+            .iter()
+            .filter(|c| c.draft.kind.joins_batch() && c.draft.client_id == first.draft.client_id)
+            .collect()
+    }
+
     /// The person's answer to question `id`. False when it is gone already.
     pub(crate) fn answer(&mut self, id: u64, allow: bool) -> bool {
         let Some(at) = self.waiting.iter().position(|c| c.id == id) else {
@@ -243,17 +315,128 @@ impl ConfirmQueue {
         };
         let c = self.waiting.remove(at);
         // The tool may have given up: nobody is listening, and that is not an error.
-        let _ = c.answer.send(allow);
+        let _ = c.answer.send(if allow {
+            Verdict::Yes { batch: None }
+        } else {
+            Verdict::No
+        });
         true
+    }
+
+    /// The person's answer to several questions of one list (#359): Allow all, Deny all, or a
+    /// row. Only questions that wait, that join a list, and that belong to the same tool as the
+    /// first of `ids` are answered, so no answer reaches another tool's question. Everything
+    /// allowed from one list shares a batch, whichever row was answered first. How many were
+    /// answered.
+    pub(crate) fn answer_group(&mut self, ids: &[u64], allow: bool) -> usize {
+        let tool = ids
+            .iter()
+            .find_map(|id| self.waiting.iter().find(|c| c.id == *id))
+            .filter(|c| c.draft.kind.joins_batch())
+            .map(|c| c.draft.client_id.clone());
+        let Some(tool) = tool else {
+            return 0;
+        };
+        // A list left over from a tool that has nothing waiting any more is not this one.
+        if self.open_batch.as_ref().is_some_and(|(t, _)| {
+            *t == tool && !self.waiting.iter().any(|c| c.draft.client_id == tool)
+        }) {
+            self.open_batch = None;
+        }
+        let batch = match &self.open_batch {
+            Some((t, b)) if *t == tool => *b,
+            _ => {
+                self.next_batch += 1;
+                self.next_batch
+            }
+        };
+        let mut n = 0;
+        let mut at = 0;
+        while at < self.waiting.len() {
+            let c = &self.waiting[at];
+            if ids.contains(&c.id) && c.draft.kind.joins_batch() && c.draft.client_id == tool {
+                let c = self.waiting.remove(at);
+                let _ = c.answer.send(if allow {
+                    Verdict::Yes { batch: Some(batch) }
+                } else {
+                    Verdict::No
+                });
+                n += 1;
+            } else {
+                at += 1;
+            }
+        }
+        // The list stays open for the rest of its rows (a denied row does not close it).
+        let more = self.waiting.iter().any(|c| c.draft.client_id == tool);
+        let was_open = matches!(&self.open_batch, Some((t, _)) if *t == tool);
+        self.open_batch = (more && (allow || was_open)).then_some((tool, batch));
+        n
     }
 
     /// Answer every question the same (a test run, or the window closing). How many were waiting.
     pub(crate) fn answer_all(&mut self, allow: bool) -> usize {
         let all = std::mem::take(&mut self.waiting);
         for c in &all {
-            let _ = c.answer.send(allow);
+            let _ = c.answer.send(if allow {
+                Verdict::Yes { batch: None }
+            } else {
+                Verdict::No
+            });
         }
+        self.open_batch = None;
         all.len()
+    }
+
+    /// Allow the tool's changes without asking until [`TRUST_SECS`] from `now` (seconds since
+    /// 1970); the person giving it again starts the time over (a tool cannot: only the dialog
+    /// calls this). It covers the questions the tool puts from now on: the ones already waiting
+    /// are still the person's to answer, so ticking the box while a list is on screen never lets
+    /// the rows they did not allow through.
+    pub(crate) fn trust(&mut self, client_id: &str, now: u64) {
+        self.trusted.retain(|(id, _, _)| id != client_id);
+        self.next_batch += 1;
+        self.trusted.push((
+            client_id.to_string(),
+            Grant::Until(now.saturating_add(TRUST_SECS)),
+            self.next_batch,
+        ));
+    }
+
+    /// The batch the tool's trusted changes share (one Undo step), while the trust lasts.
+    fn trust_batch(&self, client_id: &str, now: u64) -> Option<u64> {
+        self.trust_left(client_id, now)?;
+        self.trusted
+            .iter()
+            .find(|(id, _, _)| id == client_id)
+            .map(|(_, _, b)| *b)
+    }
+
+    /// Seconds left of the trust given to a tool (None: none, or it ran out). A grant that is
+    /// further away than [`TRUST_SECS`] can only come from a clock set back, so it counts as over.
+    pub(crate) fn trust_left(&self, client_id: &str, now: u64) -> Option<u64> {
+        let at = jiff::Timestamp::from_second(i64::try_from(now).ok()?).ok()?;
+        self.trusted
+            .iter()
+            .find(|(id, _, _)| id == client_id)
+            .and_then(|(_, g, _)| g.remaining_secs(at))
+            .filter(|left| *left <= TRUST_SECS)
+    }
+
+    /// The tool's trust, and when it ends (seconds since 1970), for Settings.
+    pub(crate) fn trust_until(&self, client_id: &str, now: u64) -> Option<u64> {
+        self.trust_left(client_id, now).map(|left| now + left)
+    }
+
+    /// End the trust given to one tool (Revoke, unpairing). True if there was one.
+    pub(crate) fn revoke(&mut self, client_id: &str) -> bool {
+        let before = self.trusted.len();
+        self.trusted.retain(|(id, _, _)| id != client_id);
+        self.trusted.len() != before
+    }
+
+    /// End every trust (AI tools switched off).
+    pub(crate) fn revoke_all(&mut self) {
+        self.trusted.clear();
     }
 
     /// Drop the questions whose time is over: their tools have answered "no" for themselves.
@@ -276,11 +459,59 @@ impl ConfirmQueue {
 /// Ask the person, and wait for the answer on this (the connection's) thread. Yes only when
 /// they allow it; no, no answer in time, and a window that closed are all a refusal, with a
 /// sentence the tool can pass on. `wake` lets the window know there is something to show.
+/// Never trusts: a `--headless` run and the tests of the question itself ask through this.
 pub(crate) fn ask_person(
     store: &Mutex<Store>,
     draft: Draft,
     wake: impl Fn(),
 ) -> Result<(), ErrorBody> {
+    ask(store, draft, wake).map(|_| ())
+}
+
+/// How the person's yes came, for the window that makes the change (#359).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Allowed {
+    /// The list the yes was given in, or the trust the change went through by: the changes of
+    /// one are one Undo step.
+    pub(crate) batch: Option<u64>,
+    /// Nobody was asked: the tool is trusted for a while. The window makes such a change only
+    /// while the trust still holds and it can offer Undo for it.
+    pub(crate) trusted: bool,
+}
+
+/// [`ask_person`] for the app with a window (#359): a tool the person trusts for a while, and
+/// whose question is a change or an import, is not asked (the change still logs a row and
+/// offers Undo). Otherwise the same question. On yes: the list the answer came in, if any, so
+/// the window can make one Undo step of it.
+pub(crate) fn ask_window(
+    store: &Mutex<Store>,
+    draft: Draft,
+    wake: impl Fn(),
+) -> Result<Allowed, ErrorBody> {
+    if draft.kind.trustable() {
+        let batch = {
+            let s = store.lock_or_recover();
+            let now = now_secs();
+            if !s.ai_confirm.held && s.trusted_for(&draft.client_id, now).is_some() {
+                s.ai_confirm.trust_batch(&draft.client_id, now)
+            } else {
+                None
+            }
+        };
+        if batch.is_some() {
+            return Ok(Allowed {
+                batch,
+                trusted: true,
+            });
+        }
+    }
+    ask(store, draft, wake).map(|batch| Allowed {
+        batch,
+        trusted: false,
+    })
+}
+
+fn ask(store: &Mutex<Store>, draft: Draft, wake: impl Fn()) -> Result<Option<u64>, ErrorBody> {
     let result = match draft.kind {
         AskKind::Change => "the snippet was not changed",
         AskKind::Import => "nothing was added",
@@ -299,8 +530,8 @@ pub(crate) fn ask_person(
     };
     wake();
     match rx.recv_timeout(wait) {
-        Ok(true) => Ok(()),
-        Ok(false) => Err(refuse(&format!(
+        Ok(Verdict::Yes { batch }) => Ok(batch),
+        Ok(Verdict::No) => Err(refuse(&format!(
             "The person said no in ClipCraft, so {result}."
         ))),
         Err(_) => {
@@ -309,6 +540,18 @@ pub(crate) fn ask_person(
                 "The person did not answer in ClipCraft in time, so {result}. Nothing is waiting: ask again if it still matters."
             )))
         }
+    }
+}
+
+impl Store {
+    /// Seconds left of the trust the person gave this tool (#359), when it still counts: AI
+    /// tools are on, the tool is still paired (unpairing ends it), and the time is not over.
+    pub(crate) fn trusted_for(&self, client_id: &str, now: u64) -> Option<u64> {
+        let tools = &self.settings.ai_tools;
+        if !tools.enabled || client_id.is_empty() || tools.client(client_id).is_none() {
+            return None;
+        }
+        self.ai_confirm.trust_left(client_id, now)
     }
 }
 
@@ -323,6 +566,9 @@ pub(crate) enum AiChange {
         snippets: Vec<u64>,
         folders: Vec<u64>,
     },
+    /// Several changes made together (#359: "Allow all"): Undo takes them all back, the last one
+    /// first.
+    Many(Vec<AiChange>),
     /// A snippet was changed: how it was, and where.
     Updated {
         before: Box<Snippet>,
@@ -342,6 +588,27 @@ impl AiChange {
     pub(crate) fn is_import(&self) -> bool {
         matches!(self, AiChange::Imported { .. })
     }
+
+    /// How many changes it holds (one for anything but [`AiChange::Many`]).
+    pub(crate) fn count(&self) -> usize {
+        match self {
+            AiChange::Many(all) => all.iter().map(AiChange::count).sum(),
+            _ => 1,
+        }
+    }
+
+    /// This change and then `next`, as one that Undo takes back together.
+    pub(crate) fn then(self, next: AiChange) -> AiChange {
+        let mut all = match self {
+            AiChange::Many(all) => all,
+            one => vec![one],
+        };
+        match next {
+            AiChange::Many(more) => all.extend(more),
+            one => all.push(one),
+        }
+        AiChange::Many(all)
+    }
 }
 
 impl Store {
@@ -350,6 +617,14 @@ impl Store {
     /// snippet is gone, or the person deleted it already.
     pub(crate) fn undo_ai_change(&mut self, change: AiChange) -> bool {
         let (done, folders) = match change {
+            AiChange::Many(all) => {
+                // The last change first, so each one finds the data as it left it.
+                let mut any = false;
+                for one in all.into_iter().rev() {
+                    any |= self.undo_ai_change(one);
+                }
+                return any;
+            }
             AiChange::Created { id, folders } => {
                 let there = self.snippet(id).is_some();
                 self.remove_snippet(id);
@@ -843,6 +1118,7 @@ fn plan_update(s: &Store, who: &Who, p: &SnippetUpdate) -> Result<UpdatePlan, Er
         own: who.made(sn) && sn.origin.as_ref().is_some_and(|o| !o.edited),
         draft: Draft {
             client: clean(&who.name, TITLE_CHARS),
+            client_id: who.id.clone(),
             title: clean(&sn.title, TITLE_CHARS),
             folder: path_of(s, folder.id),
             ..Draft::default()
