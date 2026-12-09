@@ -896,7 +896,7 @@ mod file_tests {
     #[test]
     fn ignore_patterns_apply_to_paths() {
         let mut s = Store::empty(None);
-        s.settings.ignore_patterns = vec!["(?i)password".into()];
+        s.settings.add_dont_save_pattern("(?i)password");
         copy(&mut s, &["/a/ok.txt", "/a/My Passwords.csv"]);
         assert!(s.clips.is_empty());
         copy(&mut s, &["/a/ok.txt"]);

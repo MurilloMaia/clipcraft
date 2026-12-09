@@ -8,8 +8,8 @@
 //! searched, not compared (an import's `already_there`, a duplicate group), and a change to it
 //! always asks the person, even when nothing would change.
 //!
-//! * A **history item** is withheld whole when an "ignore text matching" pattern or any enabled
-//!   rule matches it now (also when it was copied before the rule was on, D8), and is answered
+//! * A **history item** is withheld whole when a "Don't save" rule (#367; the old "ignore text"
+//!   patterns) or any other enabled rule matches it now (also when it was copied before the rule was on, D8), and is answered
 //!   as if it did not exist.
 //! * A **snippet** is [`Verdict::Withheld`] when its text matches an enabled rule or a built-in
 //!   check (D6): it is listed by its title and folder, and its text is replaced by [`marker`].
@@ -22,7 +22,6 @@ use super::history::flagged;
 use crate::rules::RuleSet;
 use crate::store::Store;
 use clipcraft_model::Snippet;
-use clipcraft_text::rules::{Matcher, Scope, Source};
 
 /// The name a built-in check gives a withheld snippet: its text looks like a password, a key
 /// or a card number.
@@ -41,7 +40,6 @@ pub(crate) enum Verdict {
 /// The rules and patterns an AI tool's read is held to, compiled for one call.
 pub(crate) struct Gate {
     rules: RuleSet,
-    ignore: Matcher,
     /// The texts of the snippets in folders kept away from AI tools, as they are saved and as a
     /// paste leaves them (placeholders filled in with no answers): a clipboard or a history item
     /// that is one of them is the kept text itself, pasted by the person.
@@ -50,7 +48,6 @@ pub(crate) struct Gate {
 
 impl Gate {
     pub(crate) fn new(s: &Store) -> Self {
-        let sources: Vec<Source> = s.settings.ignore_patterns.iter().map(Source::new).collect();
         let mut kept = std::collections::HashSet::new();
         let env = crate::placeholders::Env {
             clipboard: None,
@@ -78,18 +75,15 @@ impl Gate {
         kept.retain(|t| !s.tool_texts.contains(t));
         Self {
             rules: RuleSet::new(&s.settings),
-            ignore: Matcher::new(&sources),
             kept,
         }
     }
 
-    /// Is a history item's text (or the clipboard's) kept from a tool by the patterns of
-    /// Exclusions, a rule, or because it is the text of a snippet in a folder kept away from AI
+    /// Is a history item's text (or the clipboard's) kept from a tool by a "Don't save"
+    /// rule, any other rule, or because it is the text of a snippet in a folder kept away from AI
     /// tools?
     pub(crate) fn history_blocked(&self, text: &str) -> bool {
-        self.ignore.is_match(text.trim(), Scope::Anywhere)
-            || self.rules.matches(text)
-            || self.kept.contains(text.trim())
+        self.rules.dont_save(text) || self.rules.matches(text) || self.kept.contains(text.trim())
     }
 
     /// The names of the rules that match `text`, in English.

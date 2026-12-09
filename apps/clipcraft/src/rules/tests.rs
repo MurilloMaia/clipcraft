@@ -200,10 +200,13 @@ fn the_built_in_checks_can_be_switched_off_one_by_one_for_a_copy() {
 #[test]
 fn dont_save_runs_before_the_rules() {
     let mut s = store_with(vec![cpf(RuleAction::Sensitive)]);
-    s.settings.ignore_patterns = vec![r"^\d{3}\.\d{3}".into()];
+    s.settings.add_dont_save_pattern(r"^\d{3}\.\d{3}");
     assert!(!s.add_text("529.982.247-25".into()), "never saved");
     assert!(s.clips.is_empty());
-    s.settings.ignore_patterns.clear();
+    s.settings
+        .sensitive_rules
+        .0
+        .retain(|e| !matches!(e, RuleEntry::Rule(r) if r.action == Some(RuleAction::DontSave)));
     assert!(s.add_text("529.982.247-25".into()));
     assert!(clip_of(&s, "529.982.247-25").is_some_and(|c| c.sensitive.is_some()));
 }
@@ -219,4 +222,150 @@ fn the_rules_are_compiled_again_when_the_list_changes() {
         .push(cpf(RuleAction::Sensitive));
     assert!(s.add_text("529.982.247-25".into()));
     assert!(s.clips[0].sensitive.is_some());
+}
+
+/// #367: every pattern and preset of the old "Don't save text like this" list blocks the same
+/// texts after the file is read (as rules), and an older build reading the file this build
+/// writes (the `ignore_patterns` key alone) blocks them too.
+#[test]
+fn every_old_pattern_blocks_the_same_copies_after_the_migration_and_for_an_older_build() {
+    let old = [
+        r"^\d{6}$",
+        r"^\d{10,}$",
+        "(?i)password",
+        r"\bACME-\d+",
+        r"^private ",
+        "^.*$x",
+        "(",
+        " (?i)pin ",
+    ];
+    // What 0.13 did: the patterns as stored, asked about the trimmed text, anywhere.
+    let blocked_by_old = |patterns: &[String], text: &str| {
+        let sources: Vec<Source> = patterns.iter().map(Source::new).collect();
+        Matcher::new(&sources).is_match(text.trim(), Scope::Anywhere)
+    };
+    let texts = [
+        "482913",
+        "4829131",
+        "  482913 ",
+        "12345678901",
+        "123456789",
+        "My Password is x",
+        "see ACME-12 now",
+        "ACME-",
+        "private key",
+        "x private ",
+        "my PIN is 1",
+        "nothing at all",
+        "",
+        "(",
+    ];
+    let stored = serde_json::json!({ "ignore_patterns": old }).to_string();
+    let migrated = Settings::from_file(stored.as_bytes()).unwrap();
+    let set = RuleSet::new(&migrated);
+    let written = {
+        let mut s = migrated.clone();
+        s.sync_ignore_patterns();
+        serde_json::to_vec(&s).unwrap()
+    };
+    // An older build knows only the key.
+    let older: serde_json::Value = serde_json::from_slice(&written).unwrap();
+    let key: Vec<String> = serde_json::from_value(older["ignore_patterns"].clone()).unwrap();
+    let old_stored: Vec<String> = old.iter().map(ToString::to_string).collect();
+    for text in texts {
+        let was = blocked_by_old(&old_stored, text);
+        assert_eq!(set.dont_save(text), was, "rules, {text:?}");
+        assert_eq!(blocked_by_old(&key, text), was, "an older build, {text:?}");
+    }
+    // And on a real copy: nothing it blocked is saved.
+    let mut s = Store::empty(None);
+    s.settings = migrated;
+    for text in ["482913", "my PIN is 1", "see ACME-12 now", "12345678901"] {
+        assert!(!s.add_text(text.into()), "{text:?}");
+    }
+    assert!(s.add_text("4829131".into()));
+}
+
+/// The order is Don't save, then Sensitive, then AI only: a text all three match is never saved
+/// (no other rule sees it); without the first it is sensitive; without that it is kept from AI
+/// tools only.
+#[test]
+fn the_order_is_dont_save_then_sensitive_then_ai_only() {
+    let all = |dont: bool, sens: bool| {
+        let mut v = vec![custom("u-3", "Any ACME", r"ACME-\d+", RuleAction::AiOnly)];
+        if sens {
+            v.push(custom("u-2", "Order", r"ACME-\d{6}", RuleAction::Sensitive));
+        }
+        if dont {
+            v.push(custom(
+                "u-1",
+                "No ACME",
+                r"^order ACME-",
+                RuleAction::DontSave,
+            ));
+        }
+        with(v)
+    };
+    let text = "order ACME-123456";
+    assert!(matches!(
+        test(&all(true, true), text),
+        Verdict::DontSave(Hit { ref name, own: true }) if name == "No ACME"
+    ));
+    assert!(matches!(
+        test(&all(false, true), text),
+        Verdict::Sensitive(_)
+    ));
+    assert!(matches!(test(&all(false, false), text), Verdict::AiOnly(_)));
+    // On a real copy the same: dropped, then sensitive, then saved as it is.
+    let mut s = Store::empty(None);
+    s.settings = all(true, true);
+    assert!(!s.add_text(text.into()));
+    assert!(s.clips.is_empty());
+    s.settings = all(false, true);
+    assert!(s.add_text(text.into()));
+    assert!(clip_of(&s, text).is_some_and(|c| c.sensitive.is_some()));
+    s.clips.clear();
+    s.settings = all(false, false);
+    assert!(s.add_text(text.into()));
+    assert!(clip_of(&s, text).is_some_and(|c| c.sensitive.is_none()));
+    // The master switch is for Sensitive only: Don't save still runs with it off.
+    s.clips.clear();
+    s.settings = all(true, true);
+    s.settings.detect_sensitive = false;
+    assert!(!s.add_text(text.into()));
+}
+
+/// An AI tool's read treats a Don't save rule as the old patterns were treated: a matching
+/// history item is withheld, whatever the switch says; the rule's name and pattern are not told
+/// in `status` (a preset is not a catalogue rule it reports, a pattern not an "own rule").
+#[test]
+fn a_dont_save_rule_withholds_at_read_time_and_is_not_told() {
+    let mut s = Store::empty(None);
+    s.settings.add_dont_save_pattern(r"^\d{6}$");
+    s.settings.add_dont_save_pattern("(?i)internal");
+    s.settings.detect_sensitive = false;
+    let gate = crate::ai_bridge::withheld::Gate::new(&s);
+    assert!(gate.history_blocked("482913"));
+    assert!(gate.history_blocked(" an INTERNAL memo "));
+    assert!(!gate.history_blocked("4829131"));
+    assert!(
+        gate.rule_names("an INTERNAL memo").is_empty(),
+        "a snippet is not withheld for it, and no name is given"
+    );
+    let set = s.rules();
+    assert_eq!(set.catalog_names(), Vec::<String>::new());
+    assert_eq!(set.custom_count(), 0);
+}
+
+/// A rule the person switched off does not stop a copy, and the older key leaves it out.
+#[test]
+fn a_switched_off_dont_save_rule_stops_nothing() {
+    let mut s = Store::empty(None);
+    s.settings.add_dont_save_pattern("^skip me$");
+    if let Some(RuleEntry::Rule(r)) = s.settings.sensitive_rules.0.first_mut() {
+        r.enabled = false;
+    }
+    s.settings.sync_ignore_patterns();
+    assert!(s.settings.ignore_patterns.is_empty());
+    assert!(s.add_text("skip me".into()));
 }
