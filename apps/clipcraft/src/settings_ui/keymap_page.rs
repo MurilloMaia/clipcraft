@@ -230,6 +230,38 @@ pub(crate) fn hear(
     }))
 }
 
+/// What a row heard, from the recorder's or the typed text.
+#[derive(Debug)]
+pub(crate) enum HeardChord {
+    /// No chord at all.
+    Nothing,
+    Chord(Chord),
+    /// A shortcut that works from any app, with keys the system cannot register, and why.
+    Refused(Chord, crate::hotkeys::Refused),
+}
+
+/// The chord a row heard.
+///
+/// An in-app action's chord gets the one spelling the window matches (`keymap::canonical`). A
+/// shortcut that works from any app is kept as it was heard and must be one the system can
+/// register (`hotkeys::check_shortcut`, the rule of the boxes in General): it is saved into
+/// its `hotkey_*` field as text, and a key the global-shortcut library has no name for (`?`)
+/// would be shown as assigned and never work.
+pub(crate) fn heard_chord(id: &str, text: &str, os: clipcraft_keymap::Os) -> HeardChord {
+    // The window names "?" `Questionmark` (egui's name); the keymap calls it `Question`.
+    let text = text.replace("Questionmark", "Question");
+    let Some(chord) = Chord::parse(&text, os) else {
+        return HeardChord::Nothing;
+    };
+    if !crate::shortcuts::is_global_row(id) {
+        return HeardChord::Chord(crate::keymap::canonical(chord));
+    }
+    match crate::hotkeys::check_shortcut(&chord.stored()) {
+        Ok(_) => HeardChord::Chord(chord),
+        Err(why) => HeardChord::Refused(chord, why),
+    }
+}
+
 /// Do what the person chose for a pending chord. None: it could not be done (the keymap
 /// changed under it).
 pub(crate) fn resolve(km: &mut Keymap, p: &Pending) -> Option<Change> {
@@ -1252,10 +1284,15 @@ impl ShelfApp {
         text: &str,
     ) {
         let os = km.os();
-        // The window names "?" `Questionmark` (egui's name); the keymap calls it `Question`.
-        let text = text.replace("Questionmark", "Question");
-        let Some(chord) = Chord::parse(&text, os).map(crate::keymap::canonical) else {
-            return;
+        let chord = match heard_chord(id, text, os) {
+            HeardChord::Chord(chord) => chord,
+            HeardChord::Refused(chord, why) => {
+                let why = crate::hotkeys::refused_text(&chord.stored(), &why);
+                w::announce(ui.ctx(), why.clone());
+                self.recorder.refused = Some(why);
+                return;
+            }
+            HeardChord::Nothing => return,
         };
         // Tab leaves without changing; it is never recorded.
         if chord.key.name() == "Tab" && !chord.mods.ctrl && !chord.mods.alt && !chord.mods.meta {
@@ -1518,6 +1555,53 @@ mod tests {
     /// A chord that is free in every scope on every system.
     fn free() -> Chord {
         chord("Ctrl+Alt+J")
+    }
+
+    /// A row of a shortcut that works from any app saves only what the system can register:
+    /// its text goes into `hotkey_*`, which the global-shortcut library reads. ⇧ with the `/`
+    /// key stays "Shift+Slash" (an in-app row calls it `Question`, a name that library does not
+    /// have: the row showed the key as assigned and it never worked), and a chord named `?` is
+    /// refused with the reason instead of saved.
+    #[test]
+    fn a_global_row_saves_only_keys_the_system_can_register() {
+        use crate::hotkeys::check_shortcut;
+        for id in [
+            "global.history",
+            "global.snippets",
+            "global.secrets",
+            "global.clear",
+            "global.settings",
+            "global.queue_next",
+        ] {
+            // As the recorder of a global shortcut names ⇧ and the `/` key.
+            let HeardChord::Chord(chord) = heard_chord(id, "Ctrl+Alt+Shift+Slash", os()) else {
+                panic!("{id}: a chord the system registers");
+            };
+            let mut st = Settings::default();
+            let mut km = crate::keymap::build(&st);
+            let change = km.set(id, vec![chord]);
+            write_back(&mut st, &km, &change);
+            let mut read = st.clone();
+            let field = global_field(&mut read, id).unwrap().clone();
+            assert!(check_shortcut(&field).is_ok(), "{id}: {field}");
+            // Named by what it types (typed by hand, or heard from the window): not saved.
+            for text in ["Ctrl+Alt+Shift+Questionmark", "Ctrl+Alt+Question"] {
+                assert!(
+                    matches!(heard_chord(id, text, os()), HeardChord::Refused(..)),
+                    "{id}: {text}"
+                );
+            }
+        }
+        // An in-app row keeps the window's one spelling.
+        let HeardChord::Chord(inside) = heard_chord("window.pause", "Ctrl+Shift+Slash", os())
+        else {
+            panic!("an in-app chord");
+        };
+        assert_eq!(inside.key.name(), "Question");
+        assert!(matches!(
+            heard_chord("window.pause", "no such key", os()),
+            HeardChord::Nothing
+        ));
     }
 
     fn saved(heard: Heard) -> Change {

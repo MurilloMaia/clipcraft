@@ -55,6 +55,26 @@ pub enum RecKey {
     Find,
 }
 
+/// Does this box hear every chord, named as the window matches a key (by what it types)? Only
+/// the in-app rows of Settings → Shortcuts and "Find by keys". A row of a shortcut that works
+/// from any app (`global.*`) is a global shortcut like the boxes of General and Snippets: the
+/// system registers it by the key's place and reads only the names the global-shortcut library
+/// knows, so it is recorded as those boxes record (on a Mac with a QWERTZ layout the key printed
+/// Z was otherwise saved as "Z" and registered on the key printed Y; ⌘⇧/ was saved as
+/// "Question", which never registers).
+pub(crate) fn hears_raw(key: Option<RecKey>) -> bool {
+    match key {
+        Some(RecKey::Keymap(id, _)) => !is_global_row(id),
+        Some(RecKey::Find) => true,
+        _ => false,
+    }
+}
+
+/// Is keymap action `id` one of the shortcuts that work from any app?
+pub(crate) fn is_global_row(id: &str) -> bool {
+    id.starts_with("global.")
+}
+
 /// What a capture produced.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Captured {
@@ -70,6 +90,8 @@ pub enum Captured {
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 /// The box that is recording hears every chord (see `RecorderState::raw`).
 static RAW: AtomicBool = AtomicBool::new(false);
+/// A global row of Settings → Shortcuts is recording: Tab leaves it (see `capture`).
+static TAB_LEAVES: AtomicBool = AtomicBool::new(false);
 /// A key press caught by the system monitor, waiting to be picked up.
 static SLOT: Mutex<Option<Captured>> = Mutex::new(None);
 
@@ -170,6 +192,11 @@ fn raw_text(m: Mods, key: &str) -> Option<String> {
 fn capture(m: Mods, key: &str) -> Option<Captured> {
     if RAW.load(Ordering::Relaxed) {
         return raw_text(m, key).map(Captured::Combo);
+    }
+    // On Settings → Shortcuts, Tab leaves a row without changing it; a global row there is not
+    // heard raw, so it is said here (the boxes of General refuse Tab, as they always did).
+    if TAB_LEAVES.load(Ordering::Relaxed) && key == "Tab" && !m.any_real() {
+        return Some(Captured::Cancel);
     }
     combo_check(m, key).map(|r| match r {
         Ok(text) => Captured::Combo(text),
@@ -616,8 +643,9 @@ impl ShelfApp {
         }
         // Only a row of Settings → Shortcuts hears every chord: the boxes for a global, folder or
         // snippet shortcut keep the rules of a global shortcut.
-        RAW.store(
-            matches!(self.recorder.key, Some(RecKey::Keymap(..) | RecKey::Find)),
+        RAW.store(hears_raw(self.recorder.key), Ordering::Relaxed);
+        TAB_LEAVES.store(
+            matches!(self.recorder.key, Some(RecKey::Keymap(id, _)) if is_global_row(id)),
             Ordering::Relaxed,
         );
         if self.recorder.key.is_none() {
@@ -1616,6 +1644,29 @@ mod tests {
         assert_eq!(recorded, a, "⌘ and the key printed A is ⌘A");
         // A global shortcut is registered by the key's place, so its box does not change.
         assert_eq!(mac_key_name(12), Some("Q"));
+    }
+
+    /// A row of Settings → Shortcuts for a shortcut that works from any app is recorded as the
+    /// boxes of General are, by the key's place: the system registers it by the place. Heard
+    /// "raw" (by what the key types), the key printed Z on a Mac's QWERTZ layout (code 16) was
+    /// saved as Z and registered on the key printed Y. The in-app rows and "Find by keys" hear raw.
+    #[test]
+    fn a_global_row_of_the_shortcuts_page_is_recorded_by_the_keys_place() {
+        for id in clipcraft_keymap::ACTIONS.iter().map(|a| a.id) {
+            let raw = hears_raw(Some(RecKey::Keymap(id, 0)));
+            assert_eq!(raw, !id.starts_with("global."), "{id}");
+        }
+        assert!(
+            clipcraft_keymap::ACTIONS
+                .iter()
+                .any(|a| is_global_row(a.id))
+        );
+        assert!(hears_raw(Some(RecKey::Find)));
+        assert!(!hears_raw(Some(RecKey::Action(HotAction::History))));
+        assert!(!hears_raw(Some(RecKey::Snippet(1))));
+        assert!(!hears_raw(None));
+        // By place, code 16 is the key a US keyboard prints Y on, whatever it types.
+        assert_eq!(mac_key_name(16), Some("Y"));
     }
 
     /// Characters egui has no key for (AZERTY's digit row, QWERTZ's and ABNT2's shifted symbols,
