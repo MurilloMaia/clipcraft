@@ -1418,6 +1418,7 @@ impl Store {
         // Where it is now decides whether its history items stay kept from AI tools (#373),
         // also if that changed without a `touch` since.
         self.note_kept_links();
+        self.keep_links_of_a_withheld_snippet(id);
         let mut had_image = false;
         for f in &mut self.folders {
             if let Some(pos) = f.snippets.iter().position(|s| s.id == id) {
@@ -1714,6 +1715,32 @@ impl Store {
         true
     }
 
+    /// May the paste of a snippet with this `content` be kept in the history (#373), given the
+    /// text its `{clipboard}` took in? A snippet without `{clipboard}`: always. With it, only
+    /// when that text is nothing, or is itself an ordinary item of the history (not hidden, not
+    /// temporary). Anything else is a text ClipCraft did not keep in plain sight: a copy an
+    /// app marked confidential, one from an excluded app, one a "Don't save" rule stopped, a
+    /// sensitive one, a saved secret's value, or one made while saving was paused or "Text"
+    /// was off. Wrapped in the snippet's text it would be saved for good as an ordinary item,
+    /// where neither the detector (which judges a text that is nothing else) nor the
+    /// exclusions see it. A copy the watcher has not looked at yet is not kept either: not
+    /// keeping is the safe side.
+    pub(crate) fn paste_may_be_kept(&self, content: &str, clipboard: Option<&str>) -> bool {
+        if !clipcraft_snippets::placeholders::uses_clipboard(content) {
+            return true;
+        }
+        let Some(text) = clipboard.filter(|t| !t.trim().is_empty()) else {
+            return true;
+        };
+        let hash = hash_text(text);
+        self.clips.iter().any(|c| {
+            c.hash == hash
+                && c.sensitive.is_none()
+                && c.expires_at.is_none()
+                && c.text() == Some(text)
+        })
+    }
+
     /// Keep a pasted picture snippet in the history, as a copy of the picture would be kept
     /// (#373): only when pictures are saved, and a picture already there (the same pixels) is
     /// moved to the top and linked to the snippet. True when the history changed.
@@ -1764,6 +1791,27 @@ impl Store {
         match c.snippet {
             None => false,
             Some(r) => self.snippet_kept(r.id()).unwrap_or(r.kept()),
+        }
+    }
+
+    /// Snippet `id` is about to be deleted: if a rule keeps it back from AI tools now (hidden
+    /// by its title or description, or its text withheld), its history items keep the `kept`
+    /// mark, as those of a snippet in a kept folder do. While the snippet exists the rules are
+    /// asked at read time (`ai_bridge::withheld::Gate::new`); afterwards only the mark is left.
+    /// Undo puts the snippet back, and the next `touch` sets the mark by its folder again.
+    fn keep_links_of_a_withheld_snippet(&mut self, id: u64) {
+        let links = |c: &Clip| c.snippet.is_some_and(|r| r.id() == id && !r.kept());
+        if !self.clips.iter().any(links) {
+            return;
+        }
+        let kept_back = self.snippet(id).is_some_and(|(_, sn)| {
+            crate::ai_bridge::withheld::kept_back_by_a_rule(&self.settings, sn)
+        });
+        if !kept_back {
+            return;
+        }
+        for c in self.clips.iter_mut().filter(|c| links(c)) {
+            c.snippet = SnippetRef::new(id, true);
         }
     }
 
@@ -5249,6 +5297,60 @@ pub(crate) mod tests {
             assert_eq!(st.max_history, 5);
             assert!(st.keymap.is_empty(), "{odd}");
         }
+    }
+
+    /// A `settings.json` as ClipCraft 0.14.0 itself wrote it (its `Store::save`, run from the
+    /// 0.14.0 source: a history size of 124, four rules of the catalogue, and the tray mark
+    /// "ClipboardLines", which 0.15.0 no longer offers), opened by this build: nothing is set
+    /// aside, what the person chose is kept, every setting added since has its default (a pasted
+    /// snippet is kept in the history, the copy key is not pressed for `{selection}`, no key is
+    /// remapped), and the removed mark reads as the ClipCraft mark. What this build then writes
+    /// keeps the keys 0.14.0 reads, with the values it would read back.
+    #[test]
+    fn a_settings_file_written_by_0_14_0_loads_and_is_written_back_for_it() {
+        const SETTINGS_0_14_0: &str = include_str!("testdata/settings-0.14.0.json");
+        let dir = test_dir("settings-0.14.0");
+        std::fs::write(dir.join("settings.json"), SETTINGS_0_14_0).unwrap();
+        let mut s = Store::load_from(Some(dir.clone()));
+        let aside = |dir: &std::path::Path| {
+            std::fs::read_dir(dir)
+                .unwrap()
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().contains("unreadable"))
+                .count()
+        };
+        assert_eq!(aside(&dir), 0, "nothing was set aside");
+        assert_eq!(s.settings.max_history, 124);
+        assert_eq!(s.settings.sensitive_rules.0.len(), 4);
+        assert_eq!(s.settings.auto_backup.id, "0a1b2c3d");
+        assert!(s.settings.auto_backup.home.is_empty(), "a 0.14.0 mark");
+        assert!(s.settings.keep_pasted_snippets);
+        assert!(!s.settings.snippet_selection_copy);
+        assert!(s.settings.keymap.is_empty());
+        assert_eq!(s.settings.tray_icon_mark, Some(TrayIconMark::AppMark));
+        // This build saves; the keys 0.14.0 wrote are all still there, with its values for the
+        // ones this build did not have to change.
+        s.settings.max_history = 125;
+        s.touch();
+        s.save().unwrap();
+        assert_eq!(aside(&dir), 0);
+        let old: serde_json::Value = serde_json::from_str(SETTINGS_0_14_0).unwrap();
+        let new: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
+        for (key, was) in old.as_object().unwrap() {
+            let now = new.get(key).unwrap_or_else(|| panic!("{key} is gone"));
+            if !matches!(key.as_str(), "max_history" | "tray_icon_mark" | "tours") {
+                assert_eq!(now, was, "{key}");
+            }
+        }
+        assert_eq!(
+            new["tray_icon_style"], "Clipboard",
+            "what 0.14.0 falls back to"
+        );
+        assert!(
+            new.get("keymap").is_none(),
+            "left out until a key is changed"
+        );
     }
 
     /// #366: a file with a keymap on disk is read by the store, not set aside, and what it holds

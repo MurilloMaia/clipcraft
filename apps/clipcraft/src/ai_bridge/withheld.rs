@@ -71,20 +71,26 @@ impl Gate {
                 }
             }
         }
-        // A history item pasted from a snippet in such a folder (#373) is the kept text, whatever
-        // the answers to its fields made of it, and also after the snippet is deleted.
-        for c in &s.clips {
-            if let Some(t) = c.text()
-                && s.link_kept_from_ai(c)
-                && !t.trim().is_empty()
-            {
-                kept.insert(t.trim().to_string());
-            }
-        }
-        Self {
+        let mut gate = Self {
             rules: RuleSet::new(&s.settings),
             kept,
+        };
+        // A history item pasted from a snippet in such a folder (#373) is the kept text, whatever
+        // the answers to its fields made of it, and also after the snippet is deleted. So is
+        // one pasted from a snippet a rule keeps back (hidden by its title or description, or
+        // its text withheld): the filled-in text need not match the rule itself, and a tool
+        // must not read through the history what it is not given as a snippet.
+        for c in &s.clips {
+            if let Some(t) = c.text()
+                && !t.trim().is_empty()
+                && (s.link_kept_from_ai(c)
+                    || s.linked_snippet(c)
+                        .is_some_and(|sn| gate.snippet(sn) != Verdict::Open))
+            {
+                gate.kept.insert(t.trim().to_string());
+            }
         }
+        gate
     }
 
     /// Is `text` kept from a tool by a "Don't save" rule or any other rule?
@@ -148,6 +154,18 @@ impl Gate {
             Verdict::Withheld(names)
         }
     }
+}
+
+/// Is `sn` kept back from AI tools by a rule now (hidden by its title or description, or its
+/// text withheld)? For the store, which marks the snippet's history items as kept when the
+/// snippet is deleted (#373): the items are plain text afterwards and must stay out of a tool's
+/// view as they were while the snippet existed.
+pub(crate) fn kept_back_by_a_rule(settings: &clipcraft_model::Settings, sn: &Snippet) -> bool {
+    let gate = Gate {
+        rules: RuleSet::new(settings),
+        kept: std::collections::HashSet::new(),
+    };
+    gate.snippet(sn) != Verdict::Open
 }
 
 /// The texts AI tools gave ClipCraft themselves in this run (`clipboard_copy` with a text,

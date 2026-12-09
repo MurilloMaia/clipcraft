@@ -271,6 +271,12 @@ pub fn uses_selection(content: &str) -> bool {
     parse(content).iter().any(|p| matches!(p, Part::Selection))
 }
 
+/// Whether a snippet has a `{clipboard}` to fill in: what it pastes then holds whatever was on
+/// the clipboard, which decides whether the paste may be kept in the history (#373).
+pub fn uses_clipboard(content: &str) -> bool {
+    parse(content).iter().any(|p| matches!(p, Part::Clipboard))
+}
+
 /// Fill in a snippet.
 pub fn expand(content: &str, env: &Env) -> Expanded {
     let mut text = String::new();
@@ -455,6 +461,10 @@ mod tests {
         assert_eq!(got.back, Some(1));
         assert!(uses_selection("x {selection}"));
         assert!(!uses_selection("{{selection}} {clipboard} {selection:x}"));
+        assert!(uses_clipboard("a {clipboard} b"));
+        assert!(!uses_clipboard(
+            "{{clipboard}} {selection} {ask:clipboard} {clipboard:x}"
+        ));
     }
 
     #[test]

@@ -389,3 +389,60 @@ fn a_snippet_moved_into_a_kept_folder_then_deleted_leaves_a_kept_item() {
         assert!(crate::ai_bridge::history_shareable(&s, item).is_none());
     }
 }
+
+/// #373 with `{clipboard}`: a snippet that takes in the clipboard must not turn what ClipCraft
+/// does not keep in plain sight into an ordinary history item. A password copied from a
+/// password manager (a confidential copy: a hidden, temporary item), a copy from an excluded
+/// app or one a "Don't save" rule stopped (no item at all) went, wrapped in the snippet's
+/// text, into `history.db` for good, where the detector no longer saw it. The paste itself is
+/// as ever; only the history item is not made. The control: a clipboard text that is an
+/// ordinary item of the history is kept with the snippet's link, alone and pasted together.
+#[test]
+fn a_snippet_that_takes_in_a_clipboard_clipcraft_does_not_keep_is_not_kept_either() {
+    const SECRET: &str = "correct horse battery staple";
+    let (ctx, mut app, ids) = setup(&["Login: ana / {clipboard}", "plain"]);
+    let filled = format!("Login: ana / {SECRET}");
+    // Never saved: an excluded app's copy, or one a rule stopped.
+    app.clipboard.holds = Some(SECRET.into());
+    app.use_snippet_id(&ctx, ids[0], false);
+    assert_eq!(app.clipboard.last_text.as_deref(), Some(filled.as_str()));
+    assert!(items(&app).is_empty(), "{:?}", items(&app));
+    // A confidential copy: its own item is hidden and temporary.
+    assert!(
+        app.store
+            .lock_or_recover()
+            .add_text_marked(SECRET.into(), true)
+    );
+    {
+        let s = app.store.lock_or_recover();
+        let own = s.clips.iter().find(|c| c.text() == Some(SECRET)).unwrap();
+        assert!(own.sensitive.is_some() || own.expires_at.is_some());
+    }
+    app.clipboard.holds = Some(SECRET.into());
+    app.use_snippet_id(&ctx, ids[0], false);
+    app.use_snippets_joined(&ctx, &ids, How::CopyOnly);
+    let kept = items(&app);
+    assert!(
+        kept.iter()
+            .all(|(text, _)| text == SECRET || !text.contains(SECRET)),
+        "only the copy's own temporary item holds it: {kept:?}"
+    );
+    assert!(
+        kept.contains(&("plain".to_string(), Some(ids[1]))),
+        "the snippet beside it is kept as ever: {kept:?}"
+    );
+    // The control: what the clipboard holds is an ordinary item of the history.
+    app.store.lock_or_recover().clips.clear();
+    assert!(app.store.lock_or_recover().add_text("room 12".into()));
+    app.clipboard.holds = Some("room 12".into());
+    app.use_snippet_id(&ctx, ids[0], false);
+    assert!(
+        items(&app).contains(&("Login: ana / room 12".to_string(), Some(ids[0]))),
+        "{:?}",
+        items(&app)
+    );
+    // And a snippet with no `{clipboard}` never depends on what the clipboard holds.
+    app.clipboard.holds = Some(SECRET.into());
+    app.use_snippet_id(&ctx, ids[1], false);
+    assert!(items(&app).contains(&("plain".to_string(), Some(ids[1]))));
+}
