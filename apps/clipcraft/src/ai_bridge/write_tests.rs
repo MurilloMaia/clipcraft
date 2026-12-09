@@ -1259,6 +1259,41 @@ impl ConfirmQueue {
     }
 }
 
+/// #368: a question behind another tool's does not lose its 30 s while it waits to be shown.
+#[test]
+fn a_question_waiting_behind_another_tools_keeps_its_time_until_it_is_shown() {
+    let mut q = ConfirmQueue::default();
+    q.wait = Duration::from_millis(120);
+    let (first, _r1) = q.add(draft_of("c1", AskKind::Change, "one")).unwrap();
+    let (second, _r2) = q.add(draft_of("c2", AskKind::Change, "two")).unwrap();
+    // Longer than the wait has passed: the first (shown) lapses, the second was never shown.
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(q.expire(std::time::Instant::now()));
+    let (now_shown, n) = q.first().unwrap();
+    assert_eq!((now_shown.id, n), (second, 1));
+    assert_ne!(now_shown.id, first);
+    // It has its whole time from now: it is not over already.
+    assert!(now_shown.until > std::time::Instant::now());
+}
+
+/// #368: a question never shown lapses after the queue's wait, so the tool's wait has a bound;
+/// one shown keeps its whole wait from when it was shown.
+#[test]
+fn a_question_never_shown_lapses_after_the_queue_wait() {
+    let mut q = ConfirmQueue::default();
+    q.wait = Duration::from_secs(60);
+    q.queue_wait = Duration::from_millis(80);
+    let (first, _r1) = q.add(draft_of("c1", AskKind::Change, "one")).unwrap();
+    let (second, r2) = q.add(draft_of("c2", AskKind::Change, "two")).unwrap();
+    std::thread::sleep(Duration::from_millis(150));
+    assert!(q.expire(std::time::Instant::now()));
+    // The first was shown and still has its time; the second never was and is gone.
+    let (shown, n) = q.first().unwrap();
+    assert_eq!((shown.id, n), (first, 1));
+    assert_ne!(shown.id, second);
+    assert!(r2.recv_timeout(Duration::from_millis(10)).is_err());
+}
+
 #[test]
 fn deny_all_refuses_every_row_with_the_same_words_as_one_no() {
     let rig = Rig::new(&write_grants());

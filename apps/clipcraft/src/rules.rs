@@ -293,6 +293,18 @@ impl RuleSet {
         self.active.get(usize::from(i)).map(|a| a.english.as_str())
     }
 
+    /// The name of rule number `i` as the person reads it (#368, the notice that a copy became
+    /// temporary): a catalogue rule in the language in use, their own as typed. Never the
+    /// pattern, and never the text.
+    pub(crate) fn shown_name(&self, i: u16) -> Option<String> {
+        let a = self.active.get(usize::from(i))?;
+        Some(if a.own {
+            a.english.clone()
+        } else {
+            crate::i18n::t(&a.english).to_string()
+        })
+    }
+
     /// The catalogue rules in force, by name: what `status` tells an AI tool is kept from it.
     /// With them, the "Don't save" catalogue rules that also keep a snippet's text from AI tools
     /// (not one `migrated` from the old list).

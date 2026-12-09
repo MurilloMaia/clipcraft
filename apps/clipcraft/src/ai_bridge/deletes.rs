@@ -30,6 +30,7 @@
 //!   or a practice tour runs, nothing is deleted (`busy`): a tool never takes an Undo away.
 //! * **The activity log** gets a row with the counts, never a title, a text or an id.
 
+use super::withheld::{Gate, Verdict};
 use super::writes::{AiChange, AskKind, Draft, Fact, Who, bad, check_not_held, refuse};
 use super::{TITLE_CHARS, clean, folder_ids, not_found, offered};
 use crate::store::Store;
@@ -65,10 +66,11 @@ impl Targets {
 }
 
 /// May `who` delete snippet `id`? It may see it (`offered`), and either made it or may read.
-fn deletable(s: &Store, who: &Who, id: u64) -> bool {
-    // A snippet a rule hides (its title or description matches one, #360) does not exist for a tool.
-    let gate = super::withheld::Gate::new(s);
-    offered(s, &gate, id).is_some_and(|(_, sn)| who.made(sn) || who.reads_snippets(s))
+fn deletable(s: &Store, gate: &Gate, who: &Who, id: u64) -> bool {
+    // A snippet a rule hides (its title or description matches one, #360) does not exist for a
+    // tool. The gate is built once per call: building it per snippet took about 0.3 s under the
+    // Store's lock for 200 snippets.
+    offered(s, gate, id).is_some_and(|(_, sn)| who.made(sn) || who.reads_snippets(s))
 }
 
 /// Does everything in folder `id` go? The folder is switched on and one the tool may see
@@ -100,13 +102,24 @@ fn all_goes(
 
 /// The folders of `tree` (the folder, then its sub-folders) that go when `snippets` do, and
 /// those that would go but for a sub-folder kept away from AI tools (they stay, kept away).
-fn folders_that_go(s: &Store, tree: &[u64], snippets: &[u64]) -> (Vec<u64>, Vec<u64>) {
+fn folders_that_go(s: &Store, gate: &Gate, tree: &[u64], snippets: &[u64]) -> (Vec<u64>, Vec<u64>) {
     let gone: HashSet<u64> = snippets.iter().copied().collect();
+    // A snippet hidden by its title or description does not exist for the tool, like a kept
+    // sub-folder (D7): it stays, so the folder around it stays too (kept away from AI tools),
+    // and the tool is answered as if the snippet were not there.
+    let mut seen = gone.clone();
+    seen.extend(
+        tree.iter()
+            .filter_map(|id| s.folders.iter().find(|f| f.id == *id))
+            .flat_map(|f| &f.snippets)
+            .filter(|sn| gate.snippet(sn) == Verdict::Hidden)
+            .map(|sn| sn.id),
+    );
     let (mut go, mut hidden) = (Vec::new(), Vec::new());
     for id in tree.iter().copied() {
         if all_goes(s, id, tree, &gone, true, 0) {
             go.push(id);
-        } else if all_goes(s, id, tree, &gone, false, 0) {
+        } else if all_goes(s, id, tree, &seen, false, 0) {
             hidden.push(id);
         }
     }
@@ -175,11 +188,12 @@ fn checked_tree(s: &Store, tree: Vec<u64>) -> Result<Vec<u64>, ErrorBody> {
 
 /// What a request from the wire would delete now.
 fn targets(s: &Store, who: &Who, p: &SnippetDelete) -> Result<Targets, ErrorBody> {
+    let gate = Gate::new(s);
     let spec = p.folder.as_deref().map(str::trim).filter(|f| !f.is_empty());
     let Some(spec) = spec else {
         let mut snippets: Vec<u64> = Vec::new();
         for id in &p.ids {
-            if !snippets.contains(id) && deletable(s, who, *id) {
+            if !snippets.contains(id) && deletable(s, &gate, who, *id) {
                 snippets.push(*id);
             }
         }
@@ -196,9 +210,9 @@ fn targets(s: &Store, who: &Who, p: &SnippetDelete) -> Result<Targets, ErrorBody
         .iter()
         .filter_map(|id| s.folders.iter().find(|f| f.id == *id))
         .flat_map(|f| f.snippets.iter().map(|sn| sn.id))
-        .filter(|id| deletable(s, who, *id))
+        .filter(|id| deletable(s, &gate, who, *id))
         .collect();
-    let (folders, hidden) = folders_that_go(s, &tree, &snippets);
+    let (folders, hidden) = folders_that_go(s, &gate, &tree, &snippets);
     let t = Targets {
         snippets,
         folders,
@@ -224,17 +238,18 @@ fn approved_targets(
         Some(root) => Some(tree_by_id(s, who, root)?),
         None => None,
     };
+    let gate = Gate::new(s);
     let snippets: Vec<u64> = snippets
         .iter()
         .copied()
-        .filter(|id| deletable(s, who, *id))
+        .filter(|id| deletable(s, &gate, who, *id))
         .filter(|id| {
             tree.as_ref()
                 .is_none_or(|tree| s.snippet(*id).is_some_and(|(f, _)| tree.contains(&f.id)))
         })
         .collect();
     let (folders, hidden) = match &tree {
-        Some(tree) => folders_that_go(s, tree, &snippets),
+        Some(tree) => folders_that_go(s, &gate, tree, &snippets),
         None => (Vec::new(), Vec::new()),
     };
     let t = Targets {
@@ -297,10 +312,18 @@ fn draft_for(s: &Store, who: &Who, t: &Targets, folder_mode: bool) -> Draft {
             crate::i18n::tf("With it: {}", &[&counts(inside, below.len())])
         );
         if t.hidden.contains(id) {
+            // Why it stays: a kept sub-folder, or else snippets a rule hides from tools (#368).
+            let kept_inside = crate::folder_tree::with_children(&s.folders, *id)
+                .iter()
+                .any(|c| {
+                    *c != *id && clipcraft_snippets::folder_tree::kept_from_ai(&s.folders, *c)
+                });
             text.push('\n');
-            text.push_str(crate::i18n::t(
-                "It stays, because it holds a folder you keep away from AI tools; it is now kept away from AI tools too.",
-            ));
+            text.push_str(crate::i18n::t(if kept_inside {
+                "It stays, because it holds a folder you keep away from AI tools; it is now kept away from AI tools too."
+            } else {
+                "It stays, because it holds a snippet whose title or description matches one of your rules; it is now kept away from AI tools too."
+            }));
         }
         facts.push(Fact {
             what: "Folder",
@@ -443,6 +466,9 @@ fn commit(s: &mut Store, t: &Targets) -> (Reply, AiChange) {
     for f in &mut s.folders {
         if t.hidden.contains(&f.id) && f.share_with_ai {
             f.share_with_ai = false;
+            // For the tool it went: `status` does not count it as a folder the person keeps
+            // away (#368).
+            f.kept_by_deletion = true;
             hidden.push(f.id);
         }
     }

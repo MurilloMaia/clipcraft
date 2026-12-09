@@ -72,6 +72,13 @@ pub struct AutoBackup {
     /// each remove only their own old automatic backups, never the other's.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub id: String,
+    /// Where and on which computer the mark was made (a short fingerprint of the data folder's
+    /// path and the computer's name; empty for a mark made before 0.15.0, which is adopted).
+    /// A data folder copied by hand to another place or computer carries the mark with it, and
+    /// two installs would then remove each other's backups: when this no longer fits, the mark is
+    /// made again (#368).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub home: String,
 }
 
 /// Is `s` an install mark as [`AutoBackup::id`] stores it?
@@ -92,6 +99,7 @@ impl Default for AutoBackup {
             history: true,
             last: 0,
             id: String::new(),
+            home: String::new(),
         }
     }
 }
@@ -173,6 +181,13 @@ pub fn lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<AutoBackup, D::
             .filter(|s| valid_id(s))
             .map(str::to_string)
             .unwrap_or_default(),
+        // A place that can't be read is none: the mark is adopted where it is (as a 0.14.0 one).
+        home: o
+            .get("home")
+            .and_then(|v| v.as_str())
+            .filter(|s| s.len() <= 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .map(str::to_string)
+            .unwrap_or_default(),
     };
     if !a.has_content() {
         a.enabled = false;
@@ -211,6 +226,21 @@ mod tests {
         for bad in ["null", "7", r#""on""#, "[]"] {
             assert!(read(bad).is_default(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_place_of_the_mark_is_read_back_and_a_file_from_before_has_none() {
+        let a = read(r#"{"enabled":true,"id":"0a1b2c3d","home":"00ff00ff00ff00ff"}"#);
+        assert_eq!(a.home, "00ff00ff00ff00ff");
+        assert!(read(r#"{"enabled":true,"id":"0a1b2c3d"}"#).home.is_empty());
+        assert!(read(r#"{"home":"not hex"}"#).home.is_empty());
+        let json = serde_json::to_string(&a).unwrap();
+        assert!(json.contains("home"));
+        assert!(
+            !serde_json::to_string(&AutoBackup::default())
+                .unwrap()
+                .contains("home")
+        );
     }
 
     #[test]
