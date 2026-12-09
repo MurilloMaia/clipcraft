@@ -224,9 +224,56 @@ impl ShelfApp {
             w::status(ui, StatusKind::Danger, e);
         }
 
+        self.ai_kept_folders(ui);
         self.ai_pending(ui, st, now);
         self.ai_clients(ui, st, now);
         self.ai_activity(ui);
+    }
+
+    /// The snippet folders kept away from AI tools (#360), each with a way to share it again. They
+    /// are marked in Snippets; the names are shown here only because this is the person's own
+    /// screen: a tool never gets them.
+    fn ai_kept_folders(&mut self, ui: &mut egui::Ui) {
+        group(ui, "Folders kept away from AI tools");
+        let kept: Vec<(u64, String)> = {
+            let s = self.store.lock_or_recover();
+            s.folders
+                .iter()
+                .filter(|f| !f.loose && !f.share_with_ai)
+                .map(|f| (f.id, s.folder_path(f.id)))
+                .collect()
+        };
+        if kept.is_empty() {
+            note(
+                ui,
+                "No folder is kept away. In Snippets, open a folder's options and choose “Don't share with AI tools”.",
+            );
+            return;
+        }
+        note(
+            ui,
+            "A tool does not see these folders, their sub-folders or their snippets, not even their names. You use them as always.",
+        );
+        let mut share_again = None;
+        for (id, name) in &kept {
+            card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| card_title(ui, name));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+                        let r = w::name_control(
+                            w::button(ui, Kind::Secondary, "Share again"),
+                            Some(&tf("Share {} with AI tools again", &[name])),
+                        );
+                        if r.clicked() {
+                            share_again = Some(*id);
+                        }
+                    });
+                });
+            });
+        }
+        if let Some(id) = share_again {
+            self.edit_folder(id, |f| f.share_with_ai = true);
+        }
     }
 
     /// The requests waiting for an answer, each with a grant per scope it asked for.

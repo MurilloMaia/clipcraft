@@ -932,7 +932,13 @@ impl ShelfApp {
                         }
                         let (icon, name) = match cur_folder {
                             Some(f) => (
-                                if f.loose { Icon::Snippet } else { Icon::Folder },
+                                if crate::folder_tree::kept_from_ai(&folders, f.id) {
+                                    Icon::EyeOff
+                                } else if f.loose {
+                                    Icon::Snippet
+                                } else {
+                                    Icon::Folder
+                                },
                                 crate::folder_tree::pick_label(&folders, f.id),
                             ),
                             None => (Icon::Stack, t("All snippets").to_string()),
@@ -1854,6 +1860,33 @@ impl ShelfApp {
                         self.edit_folder(f.id, |x| x.enabled = on);
                     }
                 }
+                if let Some(f) = folder.filter(|f| !f.loose) {
+                    // Kept away from AI tools (#360). A sub-folder of a folder kept away is kept
+                    // too: its box shows that and cannot be changed here.
+                    let inside_kept = {
+                        let s = self.store.lock_or_recover();
+                        f.parent
+                            .is_some_and(|p| crate::folder_tree::kept_from_ai(&s.folders, p))
+                    };
+                    let mut keep = !f.share_with_ai || inside_kept;
+                    let changed = ui
+                        .add_enabled_ui(!inside_kept, |ui| {
+                            wrapped_checkbox(ui, &mut keep, t("Don't share with AI tools"))
+                                .changed()
+                        })
+                        .inner;
+                    if changed {
+                        self.edit_folder(f.id, |x| x.share_with_ai = !keep);
+                    }
+                    help_line(
+                        ui,
+                        if inside_kept {
+                            t("Not shared, because the folder it is inside is not.")
+                        } else {
+                            t("AI tools do not see this folder, its sub-folders or their snippets, not even their names. You use them as always.")
+                        },
+                    );
+                }
                 hairline(ui);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
@@ -2416,7 +2449,7 @@ impl ShelfApp {
         s.touch();
     }
 
-    fn edit_folder(&mut self, id: u64, f: impl FnOnce(&mut Folder)) {
+    pub(crate) fn edit_folder(&mut self, id: u64, f: impl FnOnce(&mut Folder)) {
         let mut s = self.store.lock_or_recover();
         if let Some(x) = s.folders.iter_mut().find(|x| x.id == id) {
             f(x);

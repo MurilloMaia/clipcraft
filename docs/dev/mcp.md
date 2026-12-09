@@ -41,6 +41,8 @@ A client sees a tool only while its grants allow it. "Grant" is the label in Set
 11. Testing: a new test-only `--headless` mode (no window, no clipboard monitor, no real Keychain, requires a temp CLIPCRAFT_DATA_DIR like the #288 guard) for a few real two-process tests; most tests run in-process. AGENTS.md gets the rule for it.
 12. Never share from apps: no new list; the existing Settings → Exclude apps list also applies to MCP (copies from excluded apps are never saved, so never shared).
 13. README positioning: explicit in the README Privacy section, making clear ClipCraft is responsible only for its own boundaries: it decides and enforces what it hands out (off by default, per-client grants, secrets never), and once the user lets a tool have something, what that tool and its provider do with it is outside ClipCraft.
+14. **Folders kept away (#360, docs/specs/sensitive-text-rules.md section 5).** The person can mark a snippet folder "Don't share with AI tools". For MCP it, its sub-folders and their snippets do not exist: not listed, not counted, not found by id or name, not exported, not in a plan, and a tool cannot probe their names.
+15. **No oracle (D7).** No MCP reply, count, error or skipped question may depend on text or a folder that is withheld. A withheld thing is answered exactly as if it did not exist.
 
 ## As built (#315)
 
@@ -88,6 +90,16 @@ A client sees a tool only while its grants allow it. "Grant" is the label in Set
 - **Log.** Every call is a row (`snippet_create`, `snippet_update`, `snippet_from_history`) with the snippet's id; a call the person denied, timed out or a rule refused (`denied`) is marked `refused`. No text, no folder name.
 - **Tests.** `ai_bridge/write_tests.rs` (every tool, grants, the three answers, limits, Undo, the log), `ai_confirm_ui.rs` (keyboard and focus), `control.rs` (the window's path), `mcp/tests.rs` (list, hints, schemas, outputs, bad arguments), `tests/mcp.rs` (two processes), the format tests above, `importer.rs`, the `tool_args` and `decode` seeds, and the `merge_snippets` seed with origins.
 - **Not done.** The rate limit of §3.2.6 beyond the 30 snippets, and a way to see all of a tool's snippets together (the badge and the search are what there is). `snippets_export` and `snippets_import` came with #319.
+
+## As built (#360 part A): a folder kept away from AI tools
+
+- **Data.** `Folder.share_with_ai` (`clipcraft-model`), true when missing, written only when false (`skip_serializing_if`), so a file that never uses it is written back byte for byte. It is read leniently: a boolean as it is, anything else (a newer build's richer value) as kept away, so the folder still loads and the choice errs on the side of not sharing. `clipcraft-snippets` reads the folder files with the same reader. The person's own export, import and backups carry the mark. An older ClipCraft (0.13.x) ignores the field and writes the files back without it: the folder is then shared again, without a word (spec D9; the CHANGELOG says so).
+- **Inheritance.** `folder_tree::kept_from_ai(folders, id)`: the folder's own mark or its parent's. "No folder" (the loose folder) is never kept. `folder_tree::shared_with_ai` lists the folders a tool may know.
+- **One gate.** `ai_bridge::shared(store, folder)` (and `offered`, `folder_ids`, `writes::resolve_folder`) is the gate every path goes through. Covered: `snippets_list` (search, folder filter, counts, cursor), `snippet_get`, `snippet_render`, `snippet_create`, `snippet_update` (the snippet, and a move), `snippet_from_history`, `snippets_export` (a kept folder is left out whole), `snippets_import` (plan and apply), `cleanup_plan` (duplicates, empty folders, unused), `status` (the snippet count; `kept_folders` is the number of folders kept away, nothing else), the tool's rate limit and the limit of folders (kept folders are not counted).
+- **Where the spec was made precise.** The spec says a create, move or import aimed at a kept folder is refused as "not found". A folder that is not there is not refused for a create by path: it is made. Refusing would tell a kept folder from a missing one, which the no-oracle rule forbids, so a name or id that leads to a kept folder is resolved as if the folder were absent: by id it is not found (or read as a name), by path a new folder of that name is made beside it (the person may then see two folders with one name), and an import is merged only into folders a tool may know. Nothing a tool does ever goes into a kept folder.
+- **Imports.** `importer::merge_folders_for_ai` and `transfer::{preview_for_ai, apply_for_ai}`: no merge by name into a kept folder, no "already there" against its snippets. A folder in a file a tool brings never carries a mark (a folder a tool made is one it may see).
+- **Tests.** `ai_bridge/kept_tests.rs` builds two worlds, A with kept folders and B without them, sends the same command to both and requires the same answer and the same visible data, for every path above.
+- **Not covered, by design.** The activity log keeps ids of snippets a tool itself made or changed (never text). Timing is not equalised.
 
 ## As built (#319): files and tidy-up
 

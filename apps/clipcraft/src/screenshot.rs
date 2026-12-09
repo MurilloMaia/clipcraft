@@ -397,6 +397,13 @@ pub(crate) fn check_store() -> Store {
     if crate::hooks::is_set("CLIPCRAFT_AI_SNIPPETS") {
         sample_ai_snippets(&mut s);
     }
+    // The first folder is kept away from AI tools (#360): the sidebar's crossed-out eye, the
+    // checkbox in its options (`CLIPCRAFT_OPEN_POPOVER=folder`), Settings → AI tools.
+    if crate::hooks::is_set("CLIPCRAFT_KEPT_FROM_AI")
+        && let Some(f) = s.folders.iter_mut().find(|f| !f.loose)
+    {
+        f.share_with_ai = false;
+    }
     if let Some(what) = crate::hooks::var("CLIPCRAFT_AI_CONFIRM") {
         sample_ai_confirm(&mut s, &what);
     }
