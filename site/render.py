@@ -21,6 +21,7 @@ What a source page may contain:
     {{@alternates}}   the <link rel="alternate" hreflang> lines, x-default included
     {{@og_locale}}    the language for Open Graph ("pt_BR")
     {{@track_en}}     on a translated page, the film's English text track as a fallback
+    {{@track_en_new}} the same for the 0.14 film
     {{@home:de}}      the way from the page to the home page of one language
     {{@current:de}}   ` aria-current="page"` when that language is the page's own
 
@@ -106,6 +107,15 @@ def render(source, name, lang, texts, errors):
         return value
 
     root = "" if lang == LANGS[0] else "../"
+
+    def english_track(film, key):
+        # On a translated page, a film's English text track as a fallback.
+        if lang == LANGS[0]:
+            return ""
+        return '\n              <track kind="descriptions" src="{}media/{}.{}.vtt" srclang="{}" label="{} (English)">'.format(
+            root, film, LANGS[0], LANGS[0], plain(texts[LANGS[0]].get(key, ""))
+        )
+
     variables = {
         "lang": lang,
         "code": lang.split("-")[0].upper(),
@@ -116,11 +126,8 @@ def render(source, name, lang, texts, errors):
             [f'<link rel="alternate" hreflang="{tag}" href="{page_url(tag)}">' for tag in LANGS]
             + [f'<link rel="alternate" hreflang="x-default" href="{page_url(LANGS[0])}">']
         ),
-        "track_en": ""
-        if lang == LANGS[0]
-        else '\n              <track kind="descriptions" src="{}media/clipcraft-film.{}.vtt" srclang="{}" label="{} (English)">'.format(
-            root, LANGS[0], LANGS[0], plain(texts[LANGS[0]].get("film.track", ""))
-        ),
+        "track_en": english_track("clipcraft-film", "film.track"),
+        "track_en_new": english_track("clipcraft-whats-new", "whatsnew.track"),
     }
 
     def variable(match):

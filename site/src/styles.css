@@ -595,9 +595,12 @@ html.motion .button:hover {
   font-size: 0.95rem;
 }
 
-/* The film */
+/* The films: the first screen's, and the 0.14 one in its own section */
 .film {
   margin: clamp(2.5rem, 6vw, 5rem) 0 0;
+}
+.film-new {
+  margin-top: clamp(1.5rem, 3vw, 2.5rem);
 }
 .film-frame {
   position: relative;
@@ -1304,7 +1307,7 @@ html.motion .checklist .reveal:nth-child(5) {
 
 /* The first screen arrives in order: label, headline, text, buttons, film. */
 html.motion .hero-inner > *,
-html.motion .film {
+html.motion #film {
   animation: arrive 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 html.motion .hero-inner > :nth-child(2) {
@@ -1319,7 +1322,7 @@ html.motion .hero-inner > :nth-child(4) {
 html.motion .hero-inner > :nth-child(5) {
   animation-delay: 0.32s;
 }
-html.motion .film {
+html.motion #film {
   animation-delay: 0.4s;
 }
 html.motion .hero-lights i {

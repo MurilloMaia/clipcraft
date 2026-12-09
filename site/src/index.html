@@ -290,6 +290,44 @@
       </div>
     </section>
 
+    <section id="whats-new" class="section section-alt" aria-labelledby="whats-new-title">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="kicker">{{whatsnew.kicker}}</p>
+          <h2 id="whats-new-title">{{whatsnew.title}}</h2>
+          <p class="section-lede">{{whatsnew.lede}}</p>
+          <p class="more">{{whatsnew.more}}</p>
+        </header>
+      </div>
+      <div class="wrap wide">
+        <figure class="film film-new">
+          <div class="film-frame">
+            <video id="whats-new-video" controls muted playsinline preload="none" width="1920" height="1080" poster="{{@root}}media/clipcraft-whats-new-poster.jpg" aria-label="{{whatsnew.label|text}}" aria-describedby="whats-new-text">
+              <source src="{{@root}}media/clipcraft-whats-new.mp4" type="video/mp4">
+              <track kind="descriptions" src="{{@root}}media/clipcraft-whats-new.{{@lang}}.vtt" srclang="{{@lang}}" label="{{whatsnew.track|text}}">{{@track_en_new}}
+              <a href="{{@root}}media/clipcraft-whats-new.mp4">{{whatsnew.fallback}}</a>
+            </video>
+          </div>
+          <figcaption>
+            <p>{{whatsnew.caption}}</p>
+            <details id="whats-new-text">
+              <summary>{{whatsnew.summary}}</summary>
+              <ol>
+                <li><strong>{{whatsnew.s1.title}}</strong> {{whatsnew.s1.text}}</li>
+                <li><strong>{{whatsnew.s2.title}}</strong> {{whatsnew.s2.text}}</li>
+                <li><strong>{{whatsnew.s3.title}}</strong> {{whatsnew.s3.text}}</li>
+                <li><strong>{{whatsnew.s4.title}}</strong> {{whatsnew.s4.text}}</li>
+                <li><strong>{{whatsnew.s5.title}}</strong> {{whatsnew.s5.text}}</li>
+                <li><strong>{{whatsnew.s6.title}}</strong> {{whatsnew.s6.text}}</li>
+                <li><strong>{{whatsnew.s7.title}}</strong> {{whatsnew.s7.text}}</li>
+                <li><strong>{{whatsnew.s8.title}}</strong> {{whatsnew.s8.text}}</li>
+              </ol>
+            </details>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
     <section id="home" class="section" aria-labelledby="home-title">
       <div class="wrap">
         <header class="section-head reveal">
