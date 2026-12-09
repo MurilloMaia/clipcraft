@@ -49,6 +49,108 @@ pub(super) fn catalog_texts(id: &str) -> (&'static str, &'static str) {
             t("Phone number"),
             t("A number written with + and a country code, or with an area code in brackets."),
         ),
+        "pis" => (
+            t("PIS/PASEP/NIT"),
+            t("Brazilian worker registration number, checked by its check digit."),
+        ),
+        "cnh" => (
+            t("CNH"),
+            t(
+                "Brazilian driver's licence number, checked by its two check digits. It finds any 11-digit number that passes the check.",
+            ),
+        ),
+        "titulo_eleitor" => (
+            t("Voter ID (título de eleitor)"),
+            t(
+                "Brazilian voter registration number: 12 digits with a state code and two check digits.",
+            ),
+        ),
+        "renavam" => (
+            t("Renavam"),
+            t("Brazilian vehicle registration number, 11 digits, checked by its check digit."),
+        ),
+        "cns" => (
+            t("SUS card (CNS)"),
+            t("Brazilian national health card number, 15 digits, checked by its weighted sum."),
+        ),
+        "pix_code" => (
+            t("PIX copy-and-paste code"),
+            t(
+                "A PIX payment code (it starts with 000201) whose CRC at the end is right. It names who is paid, and may hold an amount.",
+            ),
+        ),
+        "boleto_line" => (
+            t("Boleto or utility-bill line"),
+            t(
+                "The 47 or 48 digits of a boleto or utility bill, with the check digit of every field right.",
+            ),
+        ),
+        "br_plate" => (
+            t("Mercosul vehicle plate"),
+            t("Three letters, a digit, a letter and two digits, like ABC1D23."),
+        ),
+        "br_cep" => (
+            t("CEP (postal code)"),
+            t("Brazilian postal code written 12345-678."),
+        ),
+        "pt_nif" => (
+            t("NIF"),
+            t("Portuguese taxpayer number, nine digits, checked by its check digit."),
+        ),
+        "es_dni_nie" => (
+            t("DNI / NIE"),
+            t(
+                "Spanish identity number: eight digits (DNI) or X, Y or Z and seven digits (NIE), with its check letter.",
+            ),
+        ),
+        "mx_curp" => (
+            t("CURP"),
+            t("Mexican population registry key, 18 characters, checked by its check digit."),
+        ),
+        "mx_rfc" => (
+            t("RFC"),
+            t(
+                "Mexican taxpayer key for a person (13 characters) or a company (12), checked by its last character.",
+            ),
+        ),
+        "ar_cuit" => (
+            t("CUIT/CUIL"),
+            t("Argentine tax or labour ID, 11 digits with a check digit."),
+        ),
+        "cl_rut" => (
+            t("RUT"),
+            t("Chilean national ID, written 12.345.678-5, with its check digit or K."),
+        ),
+        "us_ssn" => (
+            t("Social Security number"),
+            t(
+                "US Social Security number written 123-45-6789, leaving out the area, group and serial numbers that are never issued.",
+            ),
+        ),
+        "ca_sin" => (
+            t("SIN"),
+            t("Canadian Social Insurance Number written 123-456-789, checked by the Luhn check."),
+        ),
+        "uk_ni" => (
+            t("National Insurance number"),
+            t(
+                "UK National Insurance number, like AB 12 34 56 C, leaving out the prefixes that are never issued.",
+            ),
+        ),
+        "de_steuer_id" => (
+            t("Steuer-ID"),
+            t(
+                "German tax ID, 11 digits, checked by its check digit and the rule on repeated digits.",
+            ),
+        ),
+        "fr_nir" => (
+            t("NIR (social security number)"),
+            t("French social security number, 15 digits, checked by its two-digit key."),
+        ),
+        "email" => (
+            t("Email address"),
+            t("Any email address. It finds one in most signatures and snippets."),
+        ),
         "six_digits" => (
             preset_name("six_digits"),
             t("A text that is only six digits."),
@@ -82,13 +184,38 @@ fn own_title(r: &SensitiveRule) -> String {
     }
 }
 
-fn group_title(g: engine::Group) -> &'static str {
-    match g {
-        engine::Group::DocumentsBrazil => t("Documents: Brazil"),
-        engine::Group::Banking => t("Banking"),
-        engine::Group::Contact => t("Contact"),
-        engine::Group::Numbers => t("Numbers"),
+/// A tag's name in the language shown.
+pub(super) fn tag_title(tag: engine::Tag) -> &'static str {
+    use engine::Tag::*;
+    match tag {
+        Global => t("Global"),
+        Brazil => t("Brazil"),
+        UnitedStates => t("United States"),
+        UnitedKingdom => t("United Kingdom"),
+        Portugal => t("Portugal"),
+        Spain => t("Spain"),
+        Germany => t("Germany"),
+        France => t("France"),
+        Mexico => t("Mexico"),
+        Argentina => t("Argentina"),
+        Chile => t("Chile"),
+        Canada => t("Canada"),
+        Documents => t("Documents"),
+        TaxId => t("Tax ID"),
+        Banking => t("Banking"),
+        Payments => t("Payments"),
+        Contact => t("Contact"),
+        Numbers => t("Numbers"),
+        Broad => t("Broad"),
     }
+}
+
+/// The place tag of an entry.
+fn place(tags: &[engine::Tag]) -> engine::Tag {
+    tags.iter()
+        .copied()
+        .find(|t| t.family() == engine::Family::Where)
+        .unwrap_or(engine::Tag::Global)
 }
 
 /// A rule's English name (from `rules`) in the language shown. The person's own are as typed.
@@ -104,14 +231,16 @@ pub(super) fn shown_name(hit: &Hit) -> String {
         "Card number" => t("Card number"),
         "Password" => t("Password"),
         "Secret key" => t("Secret key"),
-        "CPF" => t("CPF"),
-        "CNPJ" => t("CNPJ"),
-        "IBAN" => t("IBAN"),
-        "Card number inside a text" => t("Card number inside a text"),
-        "Phone number" => t("Phone number"),
         "6-digit codes, like 482913 (one-time codes)" => preset_name("six_digits"),
         "Long numbers (10 digits or more)" => preset_name("long_numbers"),
-        other => other,
+        // A catalogue rule: its English name (what AI tools are told) in the language shown.
+        other => match engine::CATALOG
+            .iter()
+            .find(|e| rules::catalog_name(e.id) == Some(other))
+        {
+            Some(e) => catalog_texts(e.id).0,
+            None => other,
+        },
     }
     .to_string()
 }
@@ -378,17 +507,19 @@ impl RuleList for SensitiveList<'_> {
     fn catalogue(&self) -> Vec<CatalogEntry> {
         let entries = engine::CATALOG
             .iter()
-            .map(|e| (e.id, e.group, e.example_match, e.example_miss));
+            .map(|e| (e.id, e.tags, e.example_match, e.example_miss));
         let presets = engine::PRESETS
             .iter()
-            .map(|p| (p.id, p.group, p.example_match, p.example_miss));
-        entries
-            .chain(presets)
-            .map(|(id, group, example_match, example_miss)| {
+            .map(|p| (p.id, p.tags, p.example_match, p.example_miss));
+        // By place, in the catalogue's order inside each (the sort is stable).
+        let mut all: Vec<_> = entries.chain(presets).collect();
+        all.sort_by_key(|(_, tags, ..)| place(tags));
+        all.into_iter()
+            .map(|(id, tags, example_match, example_miss)| {
                 let (name, description) = catalog_texts(id);
                 CatalogEntry {
                     key: id,
-                    group: group_title(group),
+                    group: tag_title(place(tags)).to_string(),
                     name: name.to_string(),
                     description: description.to_string(),
                     example_match,
@@ -881,5 +1012,66 @@ mod tests {
         assert!(rows[0].problem.is_none());
         assert!(rows[1].problem.is_some(), "this one does not compile");
         assert!(crate::rules::RuleSet::new(list.st).dont_save("anything at all"));
+    }
+
+    /// A `settings.json` written by 0.14.0, with every catalogue rule it could hold, loads as it
+    /// was: the same ids, in the same order, each still an entry of the catalogue, and nothing
+    /// about the region or the filter is written back.
+    #[test]
+    fn rule_ids_saved_by_0_14_still_load_unchanged() {
+        let file = r#"{"sensitive_rules":[{"id":"cpf","kind":"catalog","action":"ai_only"},{"id":"cnpj","kind":"catalog"},{"id":"iban","kind":"catalog","enabled":false},{"id":"card_in_text","kind":"catalog","action":"sensitive"},{"id":"phone","kind":"catalog"},{"id":"six_digits","kind":"catalog","action":"dont_save"},{"id":"long_numbers","kind":"catalog","action":"dont_save"}]}"#;
+        let mut st: store::Settings = serde_json::from_str(file).unwrap();
+        let before = rules_json(&st);
+        let list = SensitiveList { st: &mut st };
+        let rows = list.rows();
+        assert_eq!(rows.len(), 3 + 7);
+        assert!(rows.iter().all(|r| !r.name.is_empty()));
+        assert!(
+            rows.iter()
+                .all(|r| r.kind != "Not available in this version")
+        );
+        assert_eq!(list.catalogue().iter().filter(|e| e.added).count(), 7);
+        assert_eq!(rules_json(&st), before, "showing them rewrites nothing");
+        for key in ["region", "view", "filter"] {
+            assert!(!before.contains(key), "{key}");
+        }
+    }
+
+    /// Every catalogue entry has a name and a description in every language, and the English
+    /// name an AI tool is told maps back to the name shown.
+    #[test]
+    fn every_entry_has_its_words_in_every_language() {
+        use crate::i18n::{Language, set_language};
+        for lang in Language::CONCRETE {
+            set_language(*lang);
+            for e in engine::CATALOG {
+                let (name, description) = catalog_texts(e.id);
+                assert!(!name.is_empty() && !description.is_empty(), "{}", e.id);
+                let english = rules::catalog_name(e.id).expect("an English name");
+                let hit = Hit {
+                    name: english.to_string(),
+                    own: false,
+                };
+                assert_eq!(shown_name(&hit), name, "{} {lang:?}", e.id);
+            }
+        }
+        set_language(Language::English);
+    }
+
+    /// The catalogue is listed by place, and every section says which.
+    #[test]
+    fn the_catalogue_is_listed_by_place() {
+        let mut st = store::Settings::default();
+        let list = SensitiveList { st: &mut st };
+        let groups: Vec<String> = list.catalogue().into_iter().map(|e| e.group).collect();
+        let mut seen: Vec<&String> = Vec::new();
+        for g in &groups {
+            if seen.last() != Some(&g) {
+                assert!(!seen.contains(&g), "{g} comes back after another section");
+                seen.push(g);
+            }
+        }
+        assert_eq!(groups[0], "Global");
+        assert!(groups.iter().any(|g| g == "Brazil"));
     }
 }

@@ -53,7 +53,8 @@ pub(super) struct Choice {
 /// One entry of the catalogue dialog.
 pub(super) struct CatalogEntry {
     pub key: &'static str,
-    pub group: &'static str,
+    /// The section it is listed under, already translated ("Brazil · Documents").
+    pub group: String,
     pub name: String,
     pub description: String,
     pub example_match: &'static str,
@@ -551,7 +552,7 @@ fn catalogue_page(
             let mut group = "";
             for e in &entries {
                 if e.group != group {
-                    group = e.group;
+                    group = &e.group;
                     ui.add_space(6.0);
                     w::menu_header(ui, group);
                 }

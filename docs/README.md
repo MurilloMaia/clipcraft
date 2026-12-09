@@ -57,6 +57,7 @@ and [connecting an AI tool](../README.md#connect-an-ai-tool-mcp). Verifying a do
 | Document | What it is |
 | --- | --- |
 | [dev/testing.md](dev/testing.md) | `--screenshot` and every `CLIPCRAFT_*` hook: render any screen, dialog or state to a PNG without touching real data (a test checks this list is complete); `--headless` and the control channel of `clipcraft-cli` |
+| [dev/text-rules.md](dev/text-rules.md) | Adding a ready-made text rule: the entry's fields, the default action, the check digits, the boundary rule, the two examples, the translations, the fuzz corpus, and the bar a rule must pass |
 | [dev/lint.md](dev/lint.md) | ClipCraft's own ast-grep source rules (`args-os`, `string-error`, `no-script-host`, `no-shell-c`): run them locally, add a rule |
 | [dev/performance.md](dev/performance.md) | How to measure idle CPU and memory on macOS, the December 2026 measurements, and what has already been tried |
 | [dev/mcp.md](dev/mcp.md) | The MCP server (`clipcraft-cli mcp`, built in 0.13.0): the owner's decisions, the 18 tools and their scopes, what each phase built and left undone, and the survey behind it |
