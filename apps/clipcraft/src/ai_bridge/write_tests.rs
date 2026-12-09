@@ -399,6 +399,74 @@ fn the_value_of_a_saved_secret_is_never_kept_as_a_snippet() {
     assert_eq!(rig.snippet(101).unwrap().1.content, "made by the tool");
 }
 
+/// A tool that guesses at a saved secret through `snippet_update` and `snippet_create` (the
+/// refusal confirms a guess) is stopped after [`writes::SECRET_GUESSES`] such refusals: every
+/// snippet write of that tool is then refused with one generic sentence for the rest of the run,
+/// a harmless one too, and the window is told once, by the tool's name (adversarial review of
+/// 0.14.0). Another tool is not affected.
+#[test]
+fn a_tool_that_keeps_guessing_a_saved_secret_gets_no_more_snippet_writes() {
+    let rig = Rig::new(&write_grants());
+    rig.store
+        .lock_or_recover()
+        .add_secret("Door PIN", "4521")
+        .unwrap();
+    let mut confirmed = 0;
+    let mut stopped_at = None;
+    for (n, guess) in (4000..4600u32)
+        .chain(std::iter::repeat_n(4521, 10))
+        .enumerate()
+    {
+        // Updates for the search (creates have a rate of their own), then both for the hit.
+        let command = if guess != 4521 || n % 2 == 0 {
+            Command::SnippetUpdate(SnippetUpdate {
+                content: Some(guess.to_string()),
+                ..update(101)
+            })
+        } else {
+            create("pin", &guess.to_string(), None)
+        };
+        match rig.call(command).outcome {
+            Ok(_) => {}
+            Err(e) if e.message.contains("value of a secret") => confirmed += 1,
+            Err(e) => {
+                assert!(e.message.contains("not taking snippet changes"), "{e:?}");
+                assert!(
+                    !e.message.contains("4521") && !e.message.contains("secret"),
+                    "{e:?}"
+                );
+                stopped_at = Some(n);
+                break;
+            }
+        }
+    }
+    assert!(stopped_at.is_some(), "never stopped");
+    assert!(
+        confirmed <= writes::SECRET_GUESSES,
+        "{confirmed} guesses confirmed"
+    );
+    // From now on even a harmless write is refused, the same way.
+    let e = rig.error(create("hello", "hello there", None));
+    assert_eq!(e.code, ErrorCode::Denied);
+    assert!(
+        e.message.contains("not taking snippet changes"),
+        "{}",
+        e.message
+    );
+    // The person is told once, by name, never the value.
+    let told = rig.store.lock_or_recover().ai_confirm.take_stopped();
+    assert_eq!(told.len(), 1);
+    assert!(!told[0].contains("4521"));
+    assert!(
+        rig.store
+            .lock_or_recover()
+            .ai_confirm
+            .take_stopped()
+            .is_empty()
+    );
+    assert!(!rig.store.lock_or_recover().ai_confirm.writes_stopped("c2"));
+}
+
 #[test]
 fn a_tool_cannot_make_snippets_without_end() {
     let rig = Rig::new(&write_grants());

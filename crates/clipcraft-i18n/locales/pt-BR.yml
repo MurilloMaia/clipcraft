@@ -2121,3 +2121,4 @@
 "folder|Made by AI": "Feita por IA"
 "text|not shared with AI tools": "não compartilhado com ferramentas de IA"
 "Add the rule": "Adicionar a regra"
+"{} kept sending the value of one of your Secrets as a snippet's text. ClipCraft takes no more snippet changes from it until ClipCraft restarts.": "{} insistiu em enviar o valor de um dos seus Secrets como texto de um snippet. O ClipCraft não aceita mais mudanças de snippets dele até o ClipCraft reiniciar."

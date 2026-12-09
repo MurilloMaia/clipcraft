@@ -744,6 +744,23 @@ impl crate::app::ShelfApp {
         if self.real_store().lock_or_recover().ai_confirm.take_news() {
             self.show_full(ctx);
         }
+        // A tool kept sending the value of a saved secret as a snippet's text: its snippet writes
+        // stopped. Said once, by the tool's name, never with the text.
+        let stopped = self
+            .real_store()
+            .lock_or_recover()
+            .ai_confirm
+            .take_stopped();
+        for name in stopped {
+            self.toasts.error(
+                ctx,
+                crate::i18n::tf(
+                    "{} kept sending the value of one of your Secrets as a snippet's text. ClipCraft takes no more snippet changes from it until ClipCraft restarts.",
+                    &[&name],
+                ),
+                None,
+            );
+        }
     }
 
     /// The commands that need the window or the clipboard. A tour's practice mode is left first,

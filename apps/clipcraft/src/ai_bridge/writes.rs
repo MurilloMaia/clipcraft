@@ -36,6 +36,7 @@ use clipcraft_bridge::write::{
 };
 use clipcraft_model::ai_tools::Grant;
 use clipcraft_model::{Folder, Lang, Origin, Snippet};
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
@@ -253,7 +254,26 @@ pub(crate) struct ConfirmQueue {
     /// the batch the trusted changes share, so they are one Undo step while the toast is open.
     /// It covers only questions put after it was given: what already waits stays on screen.
     trusted: Vec<(String, Grant, u64)>,
+    /// How many times each tool (by id) was told in this run that the text it sent is a saved
+    /// secret's value; at [`SECRET_GUESSES`] its snippet writes stop for the run.
+    secret_refusals: HashMap<String, u32>,
+    /// The tools whose snippet writes just stopped, by name, for the window to say (once).
+    stopped: Vec<String>,
 }
+
+/// After this many "that text is a saved secret's value" answers to one tool, ClipCraft takes no
+/// more snippet writes from it until it quits (adversarial review of 0.14.0): such an answer
+/// confirms a guess at a secret, so a tool cannot keep guessing, and the person is told.
+pub(crate) const SECRET_GUESSES: u32 = 3;
+
+/// What a tool's snippet write gets once its writes stopped: the same for every request, so it
+/// says nothing about what the request held.
+const WRITES_STOPPED: &str =
+    "ClipCraft is not taking snippet changes from this tool until it is restarted. Ask the person.";
+
+/// What a tool is told when the text it sent is a saved secret's value.
+const SECRET_VALUE: &str =
+    "That text is the value of a secret saved in ClipCraft, which is never kept as a snippet.";
 
 impl Default for ConfirmQueue {
     fn default() -> Self {
@@ -265,7 +285,33 @@ impl Default for ConfirmQueue {
             next_batch: 0,
             open_batch: None,
             trusted: Vec::new(),
+            secret_refusals: HashMap::new(),
+            stopped: Vec::new(),
         }
+    }
+}
+
+impl ConfirmQueue {
+    /// Has this tool's snippet writing stopped for the run (see [`SECRET_GUESSES`])?
+    pub(crate) fn writes_stopped(&self, client_id: &str) -> bool {
+        self.secret_refusals
+            .get(client_id)
+            .is_some_and(|n| *n >= SECRET_GUESSES)
+    }
+
+    /// The tool `who` was told that its text is a saved secret's value: count it, and stop its
+    /// writes at [`SECRET_GUESSES`] (the window then tells the person, never the text).
+    fn note_secret_refusal(&mut self, who: &Who) {
+        let n = self.secret_refusals.entry(who.id.clone()).or_insert(0);
+        *n = n.saturating_add(1);
+        if *n == SECRET_GUESSES {
+            self.stopped.push(who.name.clone());
+        }
+    }
+
+    /// For the window: the tools whose snippet writes stopped since it last looked, by name.
+    pub(crate) fn take_stopped(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.stopped)
     }
 }
 
@@ -1014,9 +1060,7 @@ fn check_visible(what: &str, text: &str) -> Result<(), ErrorBody> {
 fn check_content(s: &Store, content: &str) -> Result<(), ErrorBody> {
     check_visible("content", content)?;
     if s.find_secret(content).is_some() {
-        return Err(refuse(
-            "That text is the value of a secret saved in ClipCraft, which is never kept as a snippet.",
-        ));
+        return Err(refuse(SECRET_VALUE));
     }
     Ok(())
 }
@@ -1411,14 +1455,27 @@ pub(crate) fn prepare(
 ) -> Result<Option<Draft>, ErrorBody> {
     let who = who_of(store, caller)
         .ok_or_else(|| ErrorBody::new(ErrorCode::NotPaired, super::Refusal::NotPaired.message()))?;
-    let s = store.lock_or_recover();
+    let mut s = store.lock_or_recover();
     check_not_held(&s)?;
+    let prepared = prepare_locked(&s, &who, command);
+    // A text that is a saved secret's value is refused, which tells the tool its guess was
+    // right: counted, and a tool that keeps guessing gets no more writes (`SECRET_GUESSES`).
+    if matches!(&prepared, Err(e) if e.message == SECRET_VALUE) {
+        s.ai_confirm.note_secret_refusal(&who);
+    }
+    prepared
+}
+
+fn prepare_locked(s: &Store, who: &Who, command: &Command) -> Result<Option<Draft>, ErrorBody> {
+    if s.ai_confirm.writes_stopped(&who.id) {
+        return Err(refuse(WRITES_STOPPED));
+    }
     let now = now_secs();
     match command {
-        Command::SnippetCreate(p) => plan_create(&s, &who, p, now).map(|_| None),
-        Command::SnippetFromHistory(p) => plan_history(&s, &who, p, now).map(|_| None),
+        Command::SnippetCreate(p) => plan_create(s, who, p, now).map(|_| None),
+        Command::SnippetFromHistory(p) => plan_history(s, who, p, now).map(|_| None),
         Command::SnippetUpdate(p) => {
-            let plan = plan_update(&s, &who, p)?;
+            let plan = plan_update(s, who, p)?;
             let asks = !plan.own && (!plan.is_empty() || plan.always_ask);
             let mut draft = plan.draft;
             if asks && draft.lines.is_empty() {
@@ -1451,6 +1508,9 @@ pub(crate) fn apply(
 ) -> Result<(Reply, Option<AiChange>), ErrorBody> {
     let mut s = store.lock_or_recover();
     check_not_held(&s)?;
+    if s.ai_confirm.writes_stopped(&who.id) {
+        return Err(refuse(WRITES_STOPPED));
+    }
     let now = now_secs();
     match command {
         Command::SnippetCreate(p) => {

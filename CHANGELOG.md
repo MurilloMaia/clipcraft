@@ -125,6 +125,11 @@ build-provenance attestation for every file.
   setting it depends on changes). Linux reads as before. (#346)
 
 ### Fixed
+- **AI tools cannot keep guessing a Secret through snippet writes.** `snippet_update` and
+  `snippet_create` refuse a text that is the value of one of your Secrets, which told a tool its
+  guess was right. After three such refusals ClipCraft takes no more snippet changes from that tool
+  until it restarts, says so in a message (with the tool's name, never the value), and the
+  refusals are in the activity log.
 - `tools/list` no longer waits up to 25 seconds for you to approve a new tool, which made
   `claude mcp list` report a timeout: until you approve it answers at once with `status` alone, and the
   tool is told to list again when you do. (#358)
