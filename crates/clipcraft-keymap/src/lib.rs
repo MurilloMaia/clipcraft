@@ -17,7 +17,9 @@ pub use keymap::{
     Bound, Change, Dynamic, Keymap, MAX_CHORDS, Other, OtherKind, Problem, Report, State, Step,
     Which,
 };
-pub use registry::{ACTIONS, Action, Def, Fixed, Flag, OsSet, RETIRED, Remap, When, find, is_global};
+pub use registry::{
+    ACTIONS, Action, Def, Fixed, Flag, OsSet, RETIRED, Remap, When, find, is_global,
+};
 pub use rules::{Desktop, Note, Why, advice, global_refusal, in_app_refusal};
 pub use scope::{Scope, sets_overlap};
 

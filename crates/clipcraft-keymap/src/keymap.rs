@@ -140,6 +140,7 @@ pub enum Which {
     All,
 }
 
+#[derive(Clone)]
 struct Slot {
     action: &'static Action,
     /// The chords in force.
@@ -149,6 +150,7 @@ struct Slot {
 }
 
 /// The keymap of one system.
+#[derive(Clone)]
 pub struct Keymap {
     os: Os,
     desktop: Desktop,
@@ -235,7 +237,8 @@ impl Keymap {
                 continue;
             }
             let Some(list) = value.as_array() else {
-                self.problems.push(Problem::Unreadable { id: id.to_string() });
+                self.problems
+                    .push(Problem::Unreadable { id: id.to_string() });
                 self.raw_kept.insert(id.to_string(), value.clone());
                 continue;
             };
@@ -252,16 +255,22 @@ impl Keymap {
                 }
             }
             if !readable {
-                self.problems.push(Problem::Unreadable { id: id.to_string() });
+                self.problems
+                    .push(Problem::Unreadable { id: id.to_string() });
                 self.raw_kept.insert(id.to_string(), value.clone());
                 continue;
             }
             chords.truncate(MAX_CHORDS);
             wanted.insert(action.id, chords);
         }
-        // Registry order: the earlier action keeps a chord two want.
+        // Every readable saved list is laid over the defaults first; then, in registry order,
+        // each is checked: a key that is refused, or that an earlier action or one the person
+        // did not change already has, does not work (the earlier action keeps it). A later
+        // action the person did change gave the key up in the same file (a swap, a "take it"):
+        // it does not count against this one.
         let order: Vec<&'static str> = ACTIONS.iter().map(|a| a.id).collect();
-        for id in order {
+        let mut checking: Vec<(&'static str, Vec<Chord>)> = Vec::new();
+        for id in &order {
             let Some(chords) = wanted.remove(id) else {
                 continue;
             };
@@ -272,11 +281,24 @@ impl Keymap {
                 // Cannot be changed here: the saved value is ignored but kept.
                 continue;
             }
+            self.set_custom(id, Some(chords.clone()));
+            // `set_custom` forgets the raw value; a chord that fails below puts it back as a
+            // problem, and the defaults come back.
+            checking.push((id, chords));
+        }
+        let position = |id: &str| order.iter().position(|x| *x == id).unwrap_or(usize::MAX);
+        for (id, chords) in checking {
             let mut kept = Vec::new();
+            let mut trouble = false;
             for c in chords {
-                let why = rules::in_app_refusal(os, &c);
-                let taken = self.report_for(id, &c).clashes.first().is_some();
-                if why.is_some() || taken {
+                let refused = rules::in_app_refusal(os, &c).is_some();
+                let taken = self
+                    .report_for(id, &c)
+                    .clashes
+                    .iter()
+                    .any(|o| position(&o.id) < position(id) || !self.is_changed(&o.id));
+                if refused || taken {
+                    trouble = true;
                     self.problems.push(Problem::Refused {
                         id: id.to_string(),
                         chord: c,
@@ -285,23 +307,26 @@ impl Keymap {
                     kept.push(c);
                 }
             }
-            let had_trouble = self
-                .problems
-                .iter()
-                .any(|p| matches!(p, Problem::Refused { id: pid, .. } if pid == id));
-            if had_trouble && kept.is_empty() {
-                // Nothing usable: the defaults, if they are free, else no key.
-                let defaults = default_bound(action, os);
-                let free = defaults
-                    .iter()
-                    .all(|b| self.report_for(id, &b.chord).clashes.is_empty());
-                if free {
-                    continue;
-                }
-                self.set_custom(id, Some(Vec::new()));
+            if !trouble {
                 continue;
             }
-            self.set_custom(id, Some(kept));
+            if kept.is_empty() {
+                // Nothing usable: the defaults, if they are free, else no key.
+                self.set_custom(id, None);
+                let free = self.slot(id).is_some_and(|s| {
+                    s.bound.iter().all(|b| {
+                        self.report_for(id, &b.chord)
+                            .clashes
+                            .iter()
+                            .all(|o| position(&o.id) > position(id) && self.is_changed(&o.id))
+                    })
+                });
+                if !free {
+                    self.set_custom(id, Some(Vec::new()));
+                }
+            } else {
+                self.set_custom(id, Some(kept));
+            }
         }
     }
 
@@ -368,7 +393,12 @@ impl Keymap {
     /// The defaults of an action on this system.
     pub fn default_chords(&self, id: &str) -> Vec<Chord> {
         self.slot(id)
-            .map(|s| default_bound(s.action, self.os).iter().map(|b| b.chord).collect())
+            .map(|s| {
+                default_bound(s.action, self.os)
+                    .iter()
+                    .map(|b| b.chord)
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -393,12 +423,12 @@ impl Keymap {
     }
 
     /// The first chord, as shown (`⇧⌘V`); None for an action with no key.
-    pub fn label(&self, id: &str) -> Option<String> {
+    pub fn shown(&self, id: &str) -> Option<String> {
         self.bound(id).first().map(|b| b.chord.compact(self.os))
     }
 
     /// Every chord, as shown.
-    pub fn labels(&self, id: &str) -> Vec<String> {
+    pub fn shown_all(&self, id: &str) -> Vec<String> {
         self.bound(id)
             .iter()
             .map(|b| b.chord.compact(self.os))
@@ -469,7 +499,13 @@ impl Keymap {
         report
     }
 
-    /// The clashes and shared uses of `chord` for `id`, without the refusal rules.
+    /// Who else has `chord`, for `id`: the clashes and the shared uses, with none of the
+    /// refusal rules (the question "is this free?" for keys that are known to be allowed, such
+    /// as an action's own defaults).
+    pub fn uses(&self, id: &str, chord: &Chord) -> Report {
+        self.report_for(id, chord)
+    }
+
     fn report_for(&self, id: &str, chord: &Chord) -> Report {
         let mut report = Report::default();
         let Some(me) = self.slot(id) else {
@@ -575,13 +611,17 @@ impl Keymap {
     pub fn take(&mut self, id: &str, index: Option<usize>, chord: Chord) -> Change {
         let clashes = self.report_for(id, &chord).clashes;
         let mut change = Change::default();
-        for other in clashes.iter().filter(|o| o.kind == OtherKind::Action && o.takeable) {
+        for other in clashes
+            .iter()
+            .filter(|o| o.kind == OtherKind::Action && o.takeable)
+        {
             let without: Vec<Chord> = self
                 .chords(&other.id)
                 .into_iter()
                 .filter(|c| *c != chord)
                 .collect();
-            if let Some(step) = registry::find(&other.id).and_then(|a| self.step(a.id, Some(without)))
+            if let Some(step) =
+                registry::find(&other.id).and_then(|a| self.step(a.id, Some(without)))
             {
                 change.steps.push(step);
             }
@@ -618,7 +658,7 @@ impl Keymap {
         }
         let mut mine = self.chords(id);
         mine[index] = chord;
-        let mut trial = self.fork();
+        let mut trial = self.clone();
         let change = Change {
             steps: [
                 trial.step(other_id, Some(dedup)),
@@ -645,25 +685,6 @@ impl Keymap {
         Some(change)
     }
 
-    fn fork(&self) -> Keymap {
-        Keymap {
-            os: self.os,
-            desktop: self.desktop,
-            slots: self
-                .slots
-                .iter()
-                .map(|s| Slot {
-                    action: s.action,
-                    bound: s.bound.clone(),
-                    custom: s.custom.clone(),
-                })
-                .collect(),
-            dynamic: self.dynamic.clone(),
-            problems: Vec::new(),
-            raw_kept: HashMap::new(),
-        }
-    }
-
     /// What `restore` would change: `(id, chords now, chords by default)`, for the question
     /// that asks before restoring.
     pub fn restore_plan(&self, which: Which) -> Vec<(&'static str, Vec<Chord>, Vec<Chord>)> {
@@ -679,7 +700,10 @@ impl Keymap {
                 (
                     s.action.id,
                     s.bound.iter().map(|b| b.chord).collect(),
-                    default_bound(s.action, self.os).iter().map(|b| b.chord).collect(),
+                    default_bound(s.action, self.os)
+                        .iter()
+                        .map(|b| b.chord)
+                        .collect(),
                 )
             })
             .collect()

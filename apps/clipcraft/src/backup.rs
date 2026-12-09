@@ -906,6 +906,48 @@ mod rich_backup_tests {
         assert!(s.clips.iter().filter(|c| c.rich.is_some()).count() == 0);
     }
 
+    /// #366: the keymap travels with a backup, per system: a backup made on another system
+    /// brings that system's map along without touching this system's keys, and a restore on the
+    /// same system brings the keys back.
+    #[test]
+    fn a_backup_carries_the_keymap_per_system() {
+        let os = crate::keymap::os();
+        let other = if os == clipcraft_keymap::Os::Mac {
+            clipcraft_keymap::Os::Windows
+        } else {
+            clipcraft_keymap::Os::Mac
+        };
+        let mut s = Store::empty(None);
+        let mut km = crate::keymap::build(&s.settings);
+        let key = clipcraft_keymap::Chord::parse("Ctrl+Alt+J", os).unwrap();
+        let change = km.set("window.pause", vec![key]);
+        crate::settings_ui::keymap_page::write_back(&mut s.settings, &km, &change);
+        let b = parse_backup(&crate::importer::backup_json(&s)).unwrap();
+        let raw = b.settings.as_ref().unwrap();
+        assert!(raw["keymap"][os.storage_name()]["window.pause"].is_array());
+        // Restored on a fresh install of the same system: the key comes with it.
+        let (new, _) = restored_settings(&Settings::default(), raw, 0, |_| 0).unwrap();
+        assert_eq!(crate::keymap::build(&new).chords("window.pause"), [key]);
+        // A backup from another system: this system's keys are what they were, the other
+        // system's map is kept for the day it is restored there.
+        let mut foreign = serde_json::to_value(&s.settings).unwrap();
+        foreign["keymap"] = serde_json::json!({
+            other.storage_name(): { "window.pause": ["Ctrl+Alt+K"] }
+        });
+        let (new, _) = restored_settings(&Settings::default(), &foreign, 0, |_| 0).unwrap();
+        assert_eq!(
+            crate::keymap::build(&new).chords("window.pause"),
+            crate::keymap::build(&Settings::default()).chords("window.pause"),
+            "the other system's keys do not apply here"
+        );
+        assert!(
+            serde_json::to_string(&new.keymap)
+                .unwrap()
+                .contains(other.storage_name()),
+            "and are kept"
+        );
+    }
+
     /// #367: a "Don't save" rule removed in Settings after the file was read is not written to a
     /// backup's old `ignore_patterns` key (an older build restoring it would block it again, and
     /// this build would bring the rule back), and a stale key in memory brings nothing back on a

@@ -441,7 +441,15 @@ mod tests {
 
     #[test]
     fn what_cannot_be_read_is_none() {
-        for bad in ["", "+", "Ctrl+", "Ctrl+Hyper+K", "Ctrl+KK", "K+Ctrl", "Ctrl+Alt"] {
+        for bad in [
+            "",
+            "+",
+            "Ctrl+",
+            "Ctrl+Hyper+K",
+            "Ctrl+KK",
+            "K+Ctrl",
+            "Ctrl+Alt",
+        ] {
             assert_eq!(Chord::parse(bad, Os::Linux), None, "{bad:?}");
         }
         assert_eq!(c("alt+option+k", Os::Linux).mods.alt, true);
@@ -461,7 +469,10 @@ mod tests {
         assert_eq!(enter.compact(Os::Mac), "⌘⏎");
         let enter = c("CmdOrCtrl+Enter", Os::Linux);
         assert_eq!(enter.compact(Os::Linux), "Ctrl+Enter");
-        assert_eq!(c("CmdOrCtrl+Alt+ArrowLeft", Os::Mac).compact(Os::Mac), "⌥⌘←");
+        assert_eq!(
+            c("CmdOrCtrl+Alt+ArrowLeft", Os::Mac).compact(Os::Mac),
+            "⌥⌘←"
+        );
         assert_eq!(
             c("CmdOrCtrl+Shift+Delete", Os::Windows).compact(Os::Windows),
             "Ctrl+Shift+Delete"

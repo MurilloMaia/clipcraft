@@ -61,13 +61,11 @@ impl When {
     /// Can both be true at the same time?
     pub fn can_both(self, other: When) -> bool {
         use When::*;
-        !matches!(
-            (self, other),
-            (Typing, NotTyping) | (NotTyping, Typing)
-        ) && match (self, other) {
-            (Setting(a), NotSetting(b)) | (NotSetting(a), Setting(b)) => a != b,
-            _ => true,
-        }
+        !matches!((self, other), (Typing, NotTyping) | (NotTyping, Typing))
+            && match (self, other) {
+                (Setting(a), NotSetting(b)) | (NotSetting(a), Setting(b)) => a != b,
+                _ => true,
+            }
     }
 }
 
@@ -196,11 +194,29 @@ pub const RETIRED: &[&str] = &[];
 /// Every action. The order is the order of the page and of "the earlier action keeps it".
 pub static ACTIONS: &[Action] = &[
     // ---- From any app. Stored in the old `hotkey_*` fields, not in `keymap`.
-    a("global.history", "Open history", &[Global], &[d("Mod+Shift+V")], Remap::Free),
-    a("global.snippets", "Snippets", &[Global], &[d("Mod+Shift+B")], Remap::Free),
+    a(
+        "global.history",
+        "Open history",
+        &[Global],
+        &[d("Mod+Shift+V")],
+        Remap::Free,
+    ),
+    a(
+        "global.snippets",
+        "Snippets",
+        &[Global],
+        &[d("Mod+Shift+B")],
+        Remap::Free,
+    ),
     a("global.secrets", "Secrets", &[Global], &[], Remap::Free),
     a("global.clear", "Clear history", &[Global], &[], Remap::Free),
-    a("global.settings", "Open settings", &[Global], &[], Remap::Free),
+    a(
+        "global.settings",
+        "Open settings",
+        &[Global],
+        &[],
+        Remap::Free,
+    ),
     a(
         "global.queue_next",
         "Paste next, one by one",
@@ -223,11 +239,41 @@ pub static ACTIONS: &[Action] = &[
         &[d("Alt+Mod+ArrowRight"), d("Ctrl+Tab")],
         Remap::Free,
     ),
-    a("window.tab_1", "Go to tab 1", &[Window], &[d("Alt+Mod+1")], Remap::Free),
-    a("window.tab_2", "Go to tab 2", &[Window], &[d("Alt+Mod+2")], Remap::Free),
-    a("window.tab_3", "Go to tab 3", &[Window], &[d("Alt+Mod+3")], Remap::Free),
-    a("window.tab_4", "Go to tab 4", &[Window], &[d("Alt+Mod+4")], Remap::Free),
-    a("window.settings", "Settings", &[Window, Popup], &[d("Mod+Comma")], Remap::Free),
+    a(
+        "window.tab_1",
+        "Go to tab 1",
+        &[Window],
+        &[d("Alt+Mod+1")],
+        Remap::Free,
+    ),
+    a(
+        "window.tab_2",
+        "Go to tab 2",
+        &[Window],
+        &[d("Alt+Mod+2")],
+        Remap::Free,
+    ),
+    a(
+        "window.tab_3",
+        "Go to tab 3",
+        &[Window],
+        &[d("Alt+Mod+3")],
+        Remap::Free,
+    ),
+    a(
+        "window.tab_4",
+        "Go to tab 4",
+        &[Window],
+        &[d("Alt+Mod+4")],
+        Remap::Free,
+    ),
+    a(
+        "window.settings",
+        "Settings",
+        &[Window, Popup],
+        &[d("Mod+Comma")],
+        Remap::Free,
+    ),
     a(
         "window.help",
         "Help and tours",
@@ -235,17 +281,32 @@ pub static ACTIONS: &[Action] = &[
         &[on(OsSet::Mac, "Mod+Question"), d("F1")],
         Remap::Free,
     ),
-    a("window.pause", "Pause or resume saving", &[Window], &[d("Alt+Mod+P")], Remap::Free),
+    a(
+        "window.pause",
+        "Pause or resume saving",
+        &[Window],
+        &[d("Alt+Mod+P")],
+        Remap::Free,
+    ),
     a(
         "window.clear",
         "Clear history…",
         &[Window, Popup],
-        &[on(OsSet::Mac, "Alt+Mod+Backspace"), on(OsSet::NotMac, "Ctrl+Shift+Delete")],
+        &[
+            on(OsSet::Mac, "Alt+Mod+Backspace"),
+            on(OsSet::NotMac, "Ctrl+Shift+Delete"),
+        ],
         Remap::Free,
     ),
     Action {
         mac_fixed: Some(Fixed::System),
-        ..a("window.quit", "Quit ClipCraft", &[Window], &[d("Mod+Q")], Remap::Free)
+        ..a(
+            "window.quit",
+            "Quit ClipCraft",
+            &[Window],
+            &[d("Mod+Q")],
+            Remap::Free,
+        )
     },
     a(
         "window.undo_delete",
@@ -294,7 +355,13 @@ pub static ACTIONS: &[Action] = &[
         NY,
     ),
     a("list.use", "Use the item", &[Lists], &[d("Enter")], NY),
-    a("list.copy_only", "Copy only", &[Lists], &[d("Mod+Enter")], NY),
+    a(
+        "list.copy_only",
+        "Copy only",
+        &[Lists],
+        &[d("Mod+Enter")],
+        NY,
+    ),
     a(
         "list.quick",
         "Use item 1–9",
@@ -422,8 +489,20 @@ pub static ACTIONS: &[Action] = &[
         &[d("Mod+P"), d("Alt+P").only(Popup)],
         NY,
     ),
-    a("history.title", "Title of a pin", &[History], &[d("F2")], NY),
-    a("history.edit", "Edit text…", &[History], &[d("Mod+Shift+E")], NY),
+    a(
+        "history.title",
+        "Title of a pin",
+        &[History],
+        &[d("F2")],
+        NY,
+    ),
+    a(
+        "history.edit",
+        "Edit text…",
+        &[History],
+        &[d("Mod+Shift+E")],
+        NY,
+    ),
     a(
         "history.show",
         "Show / hide hidden text",
@@ -438,9 +517,27 @@ pub static ACTIONS: &[Action] = &[
         &[d("Mod+S")],
         NY,
     ),
-    a("history.to_snippets", "Add to snippets", &[History], &[d("Mod+Shift+S")], NY),
-    a("history.temporary", "Make temporary / keep", &[History], &[d("Mod+T")], NY),
-    a("history.code", "Code / plain text", &[History, Snippets], &[d("Mod+E")], NY),
+    a(
+        "history.to_snippets",
+        "Add to snippets",
+        &[History],
+        &[d("Mod+Shift+S")],
+        NY,
+    ),
+    a(
+        "history.temporary",
+        "Make temporary / keep",
+        &[History],
+        &[d("Mod+T")],
+        NY,
+    ),
+    a(
+        "history.code",
+        "Code / plain text",
+        &[History, Snippets],
+        &[d("Mod+E")],
+        NY,
+    ),
     a(
         "history.format",
         "Format code",
@@ -448,7 +545,13 @@ pub static ACTIONS: &[Action] = &[
         &[d("Mod+Shift+F")],
         NY,
     ),
-    a("history.open_secrets", "Open in Secrets", &[History], &[d("Mod+O")], NY),
+    a(
+        "history.open_secrets",
+        "Open in Secrets",
+        &[History],
+        &[d("Mod+O")],
+        NY,
+    ),
     a(
         "link.open",
         "Open link in browser",
@@ -470,9 +573,27 @@ pub static ACTIONS: &[Action] = &[
         &[d("Mod+Shift+M")],
         NY,
     ),
-    a("color.hex", "Copy color as HEX", &[History, Popup], &[d("Mod+Shift+H")], NY),
-    a("color.rgb", "Copy color as RGB", &[History, Popup], &[d("Mod+Shift+R")], NY),
-    a("color.hsl", "Copy color as HSL", &[History, Popup], &[d("Mod+Shift+G")], NY),
+    a(
+        "color.hex",
+        "Copy color as HEX",
+        &[History, Popup],
+        &[d("Mod+Shift+H")],
+        NY,
+    ),
+    a(
+        "color.rgb",
+        "Copy color as RGB",
+        &[History, Popup],
+        &[d("Mod+Shift+R")],
+        NY,
+    ),
+    a(
+        "color.hsl",
+        "Copy color as HSL",
+        &[History, Popup],
+        &[d("Mod+Shift+G")],
+        NY,
+    ),
     a(
         "files.reveal",
         "Show copied files in the file manager",
@@ -502,14 +623,44 @@ pub static ACTIONS: &[Action] = &[
         NY,
     ),
     // ---- Snippets and Secrets.
-    a("snippets.new", "New snippet", &[Snippets], &[d("Mod+N")], NY),
-    a("snippets.new_folder", "New folder", &[Snippets], &[d("Mod+Shift+N")], NY),
+    a(
+        "snippets.new",
+        "New snippet",
+        &[Snippets],
+        &[d("Mod+N")],
+        NY,
+    ),
+    a(
+        "snippets.new_folder",
+        "New folder",
+        &[Snippets],
+        &[d("Mod+Shift+N")],
+        NY,
+    ),
     a("secrets.new", "New secret", &[Secrets], &[d("Mod+N")], NY),
     a("secrets.show", "Show / hide", &[Secrets], &[d("Mod+I")], NY),
-    a("secrets.pin", "Pin in history", &[Secrets], &[d("Mod+P")], NY),
+    a(
+        "secrets.pin",
+        "Pin in history",
+        &[Secrets],
+        &[d("Mod+P")],
+        NY,
+    ),
     // ---- The pop-up only.
-    a("popup.switch", "History / Snippets", &[Popup], &[d("Tab")], Remap::Free),
-    a("popup.preview", "Preview panel", &[Popup], &[d("Mod+Shift+Y")], NY),
+    a(
+        "popup.switch",
+        "History / Snippets",
+        &[Popup],
+        &[d("Tab")],
+        Remap::Free,
+    ),
+    a(
+        "popup.preview",
+        "Preview panel",
+        &[Popup],
+        &[d("Mod+Shift+Y")],
+        NY,
+    ),
     // ---- Dialogs, sheets, the chooser, the queue, tours.
     a(
         "dialog.cancel",
@@ -525,8 +676,20 @@ pub static ACTIONS: &[Action] = &[
         &[d("Enter"), d("Space")],
         Remap::Fixed(Fixed::Keys),
     ),
-    a("sheet.save", "Fill in or save", &[Sheet, Dialog], &[d("Mod+Enter")], NY),
-    a("sheet.next_field", "Next field", &[Sheet], &[d("Enter")], Remap::Fixed(Fixed::Keys)),
+    a(
+        "sheet.save",
+        "Fill in or save",
+        &[Sheet, Dialog],
+        &[d("Mod+Enter")],
+        NY,
+    ),
+    a(
+        "sheet.next_field",
+        "Next field",
+        &[Sheet],
+        &[d("Enter")],
+        Remap::Fixed(Fixed::Keys),
+    ),
     a(
         "chooser.pick",
         "Pick a way to paste",
@@ -558,7 +721,13 @@ pub static ACTIONS: &[Action] = &[
         &[d("Escape")],
         Remap::Fixed(Fixed::Esc),
     ),
-    a("tour.leave", "Leave the tour", &[Tour], &[d("Escape")], Remap::Fixed(Fixed::Esc)),
+    a(
+        "tour.leave",
+        "Leave the tour",
+        &[Tour],
+        &[d("Escape")],
+        Remap::Fixed(Fixed::Esc),
+    ),
     a(
         "tour.card",
         "Go to the tour card and back",
@@ -574,10 +743,34 @@ pub static ACTIONS: &[Action] = &[
         Remap::Fixed(Fixed::Tab),
     ),
     // ---- Text fields: the system's own.
-    a("text.select_all", "Select all", &[TextField], &[d("Mod+A")], Remap::Fixed(Fixed::TextKeys)),
-    a("text.copy", "Copy", &[TextField], &[d("Mod+C")], Remap::Fixed(Fixed::TextKeys)),
-    a("text.cut", "Cut", &[TextField], &[d("Mod+X")], Remap::Fixed(Fixed::TextKeys)),
-    a("text.paste", "Paste", &[TextField], &[d("Mod+V")], Remap::Fixed(Fixed::TextKeys)),
+    a(
+        "text.select_all",
+        "Select all",
+        &[TextField],
+        &[d("Mod+A")],
+        Remap::Fixed(Fixed::TextKeys),
+    ),
+    a(
+        "text.copy",
+        "Copy",
+        &[TextField],
+        &[d("Mod+C")],
+        Remap::Fixed(Fixed::TextKeys),
+    ),
+    a(
+        "text.cut",
+        "Cut",
+        &[TextField],
+        &[d("Mod+X")],
+        Remap::Fixed(Fixed::TextKeys),
+    ),
+    a(
+        "text.paste",
+        "Paste",
+        &[TextField],
+        &[d("Mod+V")],
+        Remap::Fixed(Fixed::TextKeys),
+    ),
     a(
         "text.undo",
         "Undo",

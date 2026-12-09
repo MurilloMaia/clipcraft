@@ -52,10 +52,8 @@ fn ids_are_unique_and_pinned() {
         assert!(seen.insert(a.id), "duplicate id {}", a.id);
         assert!(!RETIRED.contains(&a.id), "{} was retired", a.id);
         assert!(
-            a.id.chars().all(|ch| ch.is_ascii_lowercase()
-                || ch.is_ascii_digit()
-                || ch == '.'
-                || ch == '_'),
+            a.id.chars()
+                .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '.' || ch == '_'),
             "{}",
             a.id
         );
@@ -165,14 +163,17 @@ fn no_default_on_a_refused_key() {
 /// Defaults per system (the spec's inventory).
 #[test]
 fn defaults_per_system() {
-    let label = |os: Os, id: &str| plain(os).labels(id);
+    let label = |os: Os, id: &str| plain(os).shown_all(id);
     assert_eq!(label(Os::Mac, "global.history"), ["⇧⌘V"]);
     assert_eq!(label(Os::Windows, "global.history"), ["Ctrl+Shift+V"]);
     assert_eq!(label(Os::Linux, "global.history"), ["Ctrl+Shift+V"]);
     assert_eq!(label(Os::Mac, "window.clear"), ["⌥⌘⌫"]);
     assert_eq!(label(Os::Windows, "window.clear"), ["Ctrl+Shift+Delete"]);
     assert_eq!(label(Os::Mac, "window.tab_next"), ["⌥⌘→", "⌃⇥"]);
-    assert_eq!(label(Os::Linux, "window.tab_next"), ["Ctrl+Alt+→", "Ctrl+Tab"]);
+    assert_eq!(
+        label(Os::Linux, "window.tab_next"),
+        ["Ctrl+Alt+→", "Ctrl+Tab"]
+    );
     assert_eq!(label(Os::Mac, "window.help"), ["⌘?", "F1"]);
     assert_eq!(label(Os::Linux, "window.help"), ["F1"]);
     assert_eq!(label(Os::Mac, "settings.section_next"), ["⌥⌘↓"]);
@@ -269,7 +270,10 @@ fn a_clash_across_scopes_is_found_and_a_shared_key_is_not_one() {
     assert_eq!(r.clashes.len(), 2, "the window meets both screens");
     // Secrets' pin and History's pin share ⌘P without clashing.
     let r = km.check("window.settings", &c("Cmd+P", Os::Mac));
-    assert!(r.blocked.is_some(), "{r:?}: ⌘P is History's, which cannot be taken yet");
+    assert!(
+        r.blocked.is_some(),
+        "{r:?}: ⌘P is History's, which cannot be taken yet"
+    );
     assert_eq!(
         km.check("window.settings", &c("Cmd+Z", Os::Mac)).blocked,
         Some(Why::TextKey)
@@ -353,7 +357,8 @@ fn up_to_three_keys_per_action() {
     km.set("window.pause", list);
     assert_eq!(km.chords("window.pause").len(), MAX_CHORDS);
     // The file never has more either.
-    let f = file(r#"{"linux":{"window.pause":["Ctrl+Alt+J","Ctrl+Alt+K","Ctrl+Alt+L","Ctrl+Alt+M"]}}"#);
+    let f =
+        file(r#"{"linux":{"window.pause":["Ctrl+Alt+J","Ctrl+Alt+K","Ctrl+Alt+L","Ctrl+Alt+M"]}}"#);
     let km = Keymap::new(Os::Linux, Desktop::Other, &f, &[]);
     assert_eq!(km.chords("window.pause").len(), MAX_CHORDS);
 }
@@ -364,7 +369,10 @@ fn set_take_swap_and_restore_undo_exactly() {
         let mut km = plain(os);
         let start: Vec<Vec<Chord>> = ACTIONS.iter().map(|a| km.chords(a.id)).collect();
         let same = |km: &Keymap| -> bool {
-            ACTIONS.iter().zip(&start).all(|(a, s)| km.chords(a.id) == *s)
+            ACTIONS
+                .iter()
+                .zip(&start)
+                .all(|(a, s)| km.chords(a.id) == *s)
         };
         let free = c("Ctrl+Alt+J", os);
         let ch = km.set("window.pause", vec![free]);
@@ -386,7 +394,9 @@ fn set_take_swap_and_restore_undo_exactly() {
         // Swap: pause and settings trade keys, as one change.
         let pause = km.chords("window.pause")[0];
         let settings = km.chords("window.settings")[0];
-        let ch = km.swap("window.pause", 0, settings, "window.settings").unwrap();
+        let ch = km
+            .swap("window.pause", 0, settings, "window.settings")
+            .unwrap();
         assert_eq!(km.chords("window.pause"), [settings]);
         assert_eq!(km.chords("window.settings"), [pause]);
         km.revert(&ch);
@@ -430,7 +440,10 @@ fn a_swap_that_would_clash_is_refused() {
     assert_eq!(km.chords("window.tab_2"), [one]);
     // The key of something that cannot be changed is not swapped.
     let mut km = plain(Os::Linux);
-    assert!(km.swap("window.tab_1", 0, c("Ctrl+F", Os::Linux), "list.search").is_none());
+    assert!(
+        km.swap("window.tab_1", 0, c("Ctrl+F", Os::Linux), "list.search")
+            .is_none()
+    );
     // Nor one with several owners, nor a chord with no old key to give.
     let mut km = plain(Os::Linux);
     km.set("window.pause", vec![]);
@@ -465,7 +478,10 @@ fn another_systems_map_and_unknown_entries_are_written_back() {
     km.set("window.pause", vec![c("Alt+Cmd+K", Os::Mac)]);
     let out = km.to_file(&f);
     let text = serde_json::to_string(&out).unwrap();
-    assert!(text.contains(r#""windows":{"window.pause":["Ctrl+Alt+J"]}"#), "{text}");
+    assert!(
+        text.contains(r#""windows":{"window.pause":["Ctrl+Alt+J"]}"#),
+        "{text}"
+    );
     assert!(text.contains(r#""later.action":["F9"]"#), "{text}");
     assert!(text.contains(r#""plan9":{"x":[]}"#), "{text}");
     assert!(text.contains(r#""window.pause":["Alt+Cmd+K"]"#), "{text}");
@@ -492,7 +508,10 @@ fn what_cannot_be_read_falls_back_and_is_kept() {
     let out = km.to_file(&f);
     let text = serde_json::to_string(&out).unwrap();
     assert!(text.contains(r#""window.pause":"not a list""#), "{text}");
-    assert!(text.contains(r#""window.settings":["Ctrl+Alt+Nonsense"]"#), "{text}");
+    assert!(
+        text.contains(r#""window.settings":["Ctrl+Alt+Nonsense"]"#),
+        "{text}"
+    );
 }
 
 #[test]
@@ -539,12 +558,12 @@ fn the_global_shortcuts_come_from_their_old_fields() {
     );
     // The default text is the default: not "changed".
     assert!(!km.is_changed("global.history"));
-    assert_eq!(km.label("global.history").as_deref(), Some("Ctrl+Shift+V"));
+    assert_eq!(km.shown("global.history").as_deref(), Some("Ctrl+Shift+V"));
     // Cleared by the person: changed, no key.
     assert!(km.is_changed("global.snippets"));
-    assert_eq!(km.label("global.snippets"), None);
-    assert_eq!(km.label("global.clear").as_deref(), Some("Ctrl+Alt+K"));
-    assert_eq!(km.label("global.settings"), None);
+    assert_eq!(km.shown("global.snippets"), None);
+    assert_eq!(km.shown("global.clear").as_deref(), Some("Ctrl+Alt+K"));
+    assert_eq!(km.shown("global.settings"), None);
     // They are never written into `keymap`.
     assert!(km.to_file(&KeymapFile::default()).is_empty());
 }
@@ -570,7 +589,10 @@ fn display_per_system() {
         &KeymapFile::default(),
         &[("global.secrets", "Super+Alt+S")],
     );
-    assert_eq!(linux.label("global.secrets").as_deref(), Some("Alt+Super+S"));
+    assert_eq!(
+        linux.shown("global.secrets").as_deref(),
+        Some("Alt+Super+S")
+    );
 }
 
 /// Every key has a name that reads back.
@@ -579,4 +601,67 @@ fn key_names_read_back() {
     for key in Key::all() {
         assert_eq!(Key::parse(key.name()), Some(key));
     }
+}
+
+/// What a "take it" or a swap writes reads back as the same keymap, whatever order the two
+/// actions come in (the file holds both of them).
+#[test]
+fn a_take_and_a_swap_survive_the_file() {
+    for os in Os::ALL {
+        let ids = [
+            "window.tab_1",
+            "window.settings",
+            "window.pause",
+            "window.tab_prev",
+        ];
+        for a in ids {
+            for b in ids {
+                if a == b {
+                    continue;
+                }
+                let mut km = plain(os);
+                let key_of_b = km.chords(b)[0];
+                // Take b's first key for a.
+                let mut take = km.clone();
+                take.take(a, Some(0), key_of_b);
+                let file = take.to_file(&KeymapFile::default());
+                let back = Keymap::new(os, Desktop::Other, &file, &[]);
+                assert!(
+                    back.problems().is_empty(),
+                    "{os:?} take {a} {b}: {:?}",
+                    back.problems()
+                );
+                for id in ids {
+                    assert_eq!(back.chords(id), take.chords(id), "{os:?} take {a} {b} {id}");
+                }
+                // Swap.
+                let swap = km.swap(a, 0, key_of_b, b);
+                assert!(swap.is_some(), "{os:?} swap {a} {b}");
+                let file = km.to_file(&KeymapFile::default());
+                let back = Keymap::new(os, Desktop::Other, &file, &[]);
+                assert!(
+                    back.problems().is_empty(),
+                    "{os:?} swap {a} {b}: {:?}",
+                    back.problems()
+                );
+                for id in ids {
+                    assert_eq!(back.chords(id), km.chords(id), "{os:?} swap {a} {b} {id}");
+                }
+            }
+        }
+    }
+}
+
+/// A hand-edited file where an action takes the key of one that was not changed: the key does
+/// not work (the person sees it as a problem) and nothing else moves.
+#[test]
+fn a_saved_key_that_an_unchanged_action_has_does_not_work() {
+    let f = file(r#"{"linux":{"window.settings":["Ctrl+Alt+P"]}}"#);
+    let km = Keymap::new(Os::Linux, Desktop::Other, &f, &[]);
+    assert_eq!(
+        km.chords("window.settings"),
+        km.default_chords("window.settings")
+    );
+    assert_eq!(km.chords("window.pause"), km.default_chords("window.pause"));
+    assert_eq!(km.problems().len(), 1);
 }

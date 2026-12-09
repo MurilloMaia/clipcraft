@@ -61,6 +61,13 @@ pub fn lines(
     shift_deletes: bool,
 ) -> Vec<(String, &'static str)> {
     let t = crate::i18n::t;
+    use crate::keymap::{pair_label, shown};
+    /// The lines whose action has a key.
+    fn keyed(rows: &[(Option<String>, &'static str)]) -> Vec<(String, &'static str)> {
+        rows.iter()
+            .filter_map(|(keys, what)| Some((keys.clone()?, *what)))
+            .collect()
+    }
     let enter = t(crate::app::enter_label(auto_paste));
     let quick = if auto_paste {
         t("Paste item 1–9")
@@ -68,15 +75,26 @@ pub fn lines(
         t("Copy item 1–9")
     };
     let mut out = match screen {
-        KeyScreen::Window => vec![
-            (sc("⌥⌘", "← →"), t("Previous / next tab")),
-            (sc("⌥⌘", "1–4"), t("Go to tab 1–4")),
-            (sc("⌘", ","), t("Settings")),
-            (help_keys_label(), t("Help and tours")),
-            (sc("⌥⌘", "P"), t("Pause or resume saving")),
-            (clear_keys_label(), t("Clear history…")),
-            (sc("⌘", "Q"), t("Quit ClipCraft")),
-        ],
+        KeyScreen::Window => keyed(&[
+            (
+                pair_label("window.tab_prev", "window.tab_next"),
+                t("Previous / next tab"),
+            ),
+            (
+                crate::keymap::run_label(&[
+                    "window.tab_1",
+                    "window.tab_2",
+                    "window.tab_3",
+                    "window.tab_4",
+                ]),
+                t("Go to tab 1–4"),
+            ),
+            (shown("window.settings"), t("Settings")),
+            (shown("window.help"), t("Help and tours")),
+            (shown("window.pause"), t("Pause or resume saving")),
+            (shown("window.clear"), t("Clear history…")),
+            (shown("window.quit"), t("Quit ClipCraft")),
+        ]),
         KeyScreen::History => vec![
             (sc("⌘", "F"), t("Search")),
             ("↑ ↓".to_string(), t("Move")),
@@ -146,7 +164,10 @@ pub fn lines(
             (sc("⌘", "P"), t("Pin in history")),
             (sc("⌘", "⌫"), t("Delete")),
         ],
-        KeyScreen::Settings => vec![(sc("⌥⌘", "↑ ↓"), t("Previous / next section"))],
+        KeyScreen::Settings => keyed(&[(
+            pair_label("settings.section_prev", "settings.section_next"),
+            t("Previous / next section"),
+        )]),
         // The same keys as in the window (#31).
         KeyScreen::Popup => vec![
             (sc("⌘", "F"), t("Search")),
@@ -155,7 +176,10 @@ pub fn lines(
             ("⏎".to_string(), enter),
             (sc("⌘", "⏎"), t("Copy only")),
             (sc("⌘", "1–9"), quick),
-            ("⇥".to_string(), t("History / Snippets")),
+            (
+                shown("popup.switch").unwrap_or_default(),
+                t("History / Snippets"),
+            ),
             (sc("⌘", "P"), t("Pin / unpin")),
             (sc("⌘", "I"), t("Show / hide hidden text")),
             (sc("⌘", "S"), t("Save to Secrets…")),
@@ -166,13 +190,24 @@ pub fn lines(
             (sc("⇧⌘", "A"), t("Paste as…")),
             (sc("⇧⌘", "O"), t("Paste the picked items one by one")),
             (sc("⌘", "⌫"), t("Delete")),
-            (sc("⌃", "Space"), t("Preview panel")),
-            (clear_keys_label(), t("Clear history…")),
-            (sc("⌘", ","), t("Settings")),
-            (help_keys_label(), t("Help and tours")),
+            (
+                shown("popup.preview").unwrap_or_default(),
+                t("Preview panel"),
+            ),
+            (
+                shown("window.clear").unwrap_or_default(),
+                t("Clear history…"),
+            ),
+            (shown("window.settings").unwrap_or_default(), t("Settings")),
+            (
+                shown("window.help").unwrap_or_default(),
+                t("Help and tours"),
+            ),
             ("esc".to_string(), t("Close")),
         ],
     };
+    // An action whose key was removed shows no line (a key that is shown is a key that works).
+    out.retain(|(keys, _)| !keys.is_empty());
     // ⇧⏎ is "Paste and delete" (#326): the plain-text paste is in the "Paste as" chooser (P),
     // listed right after its opening key.
     if screen == KeyScreen::History
@@ -668,7 +703,7 @@ pub struct PickKeys {
     /// ⌘↑ ⌘↓ (Ctrl on Windows and Linux): move the focus row, the selection stays.
     pub step_up: bool,
     pub step_down: bool,
-    /// ⇧Space (Ctrl+Space on Windows and Linux): add the focus row or take it out.
+    /// ⇧Space: add the focus row or take it out.
     pub toggle: bool,
 }
 
@@ -702,30 +737,23 @@ pub fn take_pick_keys(ctx: &egui::Context, search: Option<(egui::Id, &str)>) -> 
     })
 }
 
-/// The key that adds the focus row to the selection, or takes it out (#248): ⇧Space on a Mac,
-/// where ⌘Space belongs to Spotlight, and Ctrl+Space elsewhere. Space alone types a space in
-/// a text field and presses a focused button, so it can't be the key.
+/// The key that adds the focus row to the selection, or takes it out (#248): ⇧Space on every
+/// system (Q3 of docs/specs/shortcuts.md; it was Ctrl+Space on Windows and Linux, which input
+/// methods use to switch). Space alone types a space in a text field and presses a focused
+/// button, so it can't be the key.
 pub fn toggle_keys() -> (Modifiers, Key) {
-    if cfg!(target_os = "macos") {
-        (Modifiers::SHIFT, Key::Space)
-    } else {
-        (Modifiers::COMMAND, Key::Space)
-    }
+    (Modifiers::SHIFT, Key::Space)
 }
 
-/// Does the toggle key also work while a text field (the search box) has the focus? Ctrl+Space
-/// types nothing there, but ⇧Space types a space.
+/// Does the toggle key also work while a text field (the search box) has the focus? ⇧Space
+/// types a space there, so only an empty search box lets it through.
 fn toggle_in_text() -> bool {
-    !cfg!(target_os = "macos")
+    false
 }
 
-/// "⇧Space" or "Ctrl+Space", as shown on this computer.
+/// "⇧Space" or "Shift+Space", as shown on this computer.
 pub fn toggle_keys_label() -> String {
-    if cfg!(target_os = "macos") {
-        crate::theme::sc("⇧", "Space")
-    } else {
-        crate::theme::sc("⌘", "Space")
-    }
+    crate::theme::sc("⇧", "Space")
 }
 
 /// Is the keyboard on the list (a row has the focus, or nothing does), not on a sidebar item,
@@ -799,8 +827,7 @@ pub struct ListKeys {
     /// ⌘↑ ⌘↓ (Ctrl on Windows and Linux): move the focus row, the selection stays (#248).
     pub step_up: bool,
     pub step_down: bool,
-    /// ⇧Space (Ctrl+Space on Windows and Linux): add the focus row to the selection or take it
-    /// out (#248).
+    /// ⇧Space: add the focus row to the selection or take it out (#248).
     pub toggle: bool,
     /// ⌥↑ ⌥↓: move the selected snippet one place (#249); never from a text field.
     pub reorder_up: bool,
@@ -826,45 +853,19 @@ pub fn step(ids: &[u64], current: Option<u64>, delta: i32) -> Option<u64> {
     Some(ids[next])
 }
 
-/// The keys for "Clear history…" inside the window and the pop-up: ⌥⌘⌫ on a Mac. Elsewhere
+/// Was the key for "Clear history…" pressed (consumed if so)? ⌥⌘⌫ on a Mac; elsewhere
 /// Ctrl+Shift+Delete, because Ctrl+Alt+Backspace ends the whole session on X11 setups where the
-/// server's "zap" option is on (and the X server takes it before any app sees it).
-pub fn clear_keys() -> (Modifiers, Key) {
-    if cfg!(target_os = "macos") {
-        (Modifiers::ALT | Modifiers::COMMAND, Key::Backspace)
-    } else {
-        (Modifiers::SHIFT | Modifiers::COMMAND, Key::Delete)
-    }
-}
-
-/// `clear_keys` as shown on this computer: "⌥⌘⌫" or "Ctrl+Shift+Delete".
-pub fn clear_keys_label() -> String {
-    if cfg!(target_os = "macos") {
-        crate::theme::sc("⌥⌘", "⌫")
-    } else {
-        crate::theme::sc("⇧⌘", "Delete")
-    }
-}
-
-/// The key that opens Settings → Help as shown on this computer (docs/specs/tours.md §6.1, Q5):
-/// "⌘?" on a Mac, "F1" elsewhere. F1 works on a Mac too.
-pub fn help_keys_label() -> String {
-    if cfg!(target_os = "macos") {
-        crate::theme::sc("⌘", "?")
-    } else {
-        "F1".to_string()
-    }
+/// server's "zap" option is on (and the X server takes it before any app sees it). The same
+/// key in the window and the pop-up; it can be changed in Settings → Shortcuts.
+pub fn take_clear_key(ctx: &egui::Context) -> bool {
+    crate::keymap::take(ctx, "window.clear")
 }
 
 /// Was the Help key pressed (consumed if so)? F1 everywhere; on a Mac also ⌘? (⌘⇧/: egui
-/// reports it as "?" or as "/" with Shift, by keyboard).
+/// reports it as "?" or as "/" with Shift, by keyboard). It can be changed in Settings →
+/// Shortcuts.
 pub fn take_help_key(ctx: &egui::Context) -> bool {
-    ctx.input_mut(|i| {
-        i.consume_key(Modifiers::NONE, Key::F1)
-            || (cfg!(target_os = "macos")
-                && (i.consume_key(Modifiers::COMMAND, Key::Questionmark)
-                    || i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Slash)))
-    })
+    crate::keymap::take(ctx, "window.help")
 }
 
 /// Which link key was pressed (consumed if so), #222: ⌘L opens the link in the browser, ⇧⌘L
@@ -1530,17 +1531,17 @@ mod tests {
 
     #[test]
     fn clear_history_keys_avoid_the_x11_session_killer() {
-        let (m, k) = clear_keys();
+        let km = crate::keymap::current();
+        let keys = km.default_chords("window.clear");
+        assert_eq!(keys.len(), 1);
+        let shown = crate::keymap::shown("window.clear").unwrap();
         if cfg!(target_os = "macos") {
-            assert_eq!(
-                (m, k),
-                (Modifiers::ALT | Modifiers::COMMAND, Key::Backspace)
-            );
-            assert_eq!(clear_keys_label(), "⌥⌘⌫");
+            assert_eq!(shown, "⌥⌘⌫");
         } else {
             // Ctrl+Alt+Backspace is the X server's "zap": it ends the session.
-            assert!(!(m.alt && m.command && k == Key::Backspace));
-            assert_eq!(clear_keys_label(), "Ctrl+Shift+Delete");
+            let k = keys[0];
+            assert!(!(k.mods.alt && k.mods.ctrl && k.key.name() == "Backspace"));
+            assert_eq!(shown, "Ctrl+Shift+Delete");
         }
     }
     #[test]

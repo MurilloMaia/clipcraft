@@ -781,6 +781,7 @@ dependencies = [
  "clipcraft-color",
  "clipcraft-i18n",
  "clipcraft-import",
+ "clipcraft-keymap",
  "clipcraft-model",
  "clipcraft-search",
  "clipcraft-selection",
@@ -846,6 +847,14 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "clipcraft-keymap"
+version = "0.14.0"
+dependencies = [
+ "clipcraft-model",
+ "serde_json",
 ]
 
 [[package]]

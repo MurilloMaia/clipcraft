@@ -782,6 +782,7 @@ dependencies = [
  "clipcraft-color",
  "clipcraft-i18n",
  "clipcraft-import",
+ "clipcraft-keymap",
  "clipcraft-model",
  "clipcraft-search",
  "clipcraft-selection",

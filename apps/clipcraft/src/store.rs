@@ -5046,6 +5046,79 @@ pub(crate) mod tests {
         assert_eq!(kept.popup_last_pos, Some((10.5, 2.0)));
     }
 
+    /// #366: the person's in-app shortcut changes are one optional field, `keymap`. A file with
+    /// changes still reads in 0.4.4's `Settings` (which ignores the field: the file is not set
+    /// aside and every other setting loads); this build reads it back as it was written; a file
+    /// from before it has none, and one written with no changes has none either; a value of
+    /// another shape reads as no changes and does not set the file aside.
+    #[test]
+    fn a_keymap_in_settings_json_reads_in_older_and_newer_builds() {
+        let mut st = Settings::default();
+        st.max_history = 123;
+        let mut km = crate::keymap::build(&st);
+        let os = crate::keymap::os();
+        let pause = clipcraft_keymap::Chord::parse("Ctrl+Alt+J", os).unwrap();
+        let change = km.set("window.pause", vec![pause]);
+        crate::settings_ui::keymap_page::write_back(&mut st, &km, &change);
+        let file = serde_json::to_vec_pretty(&st).unwrap();
+        assert!(String::from_utf8_lossy(&file).contains("\"keymap\""));
+        // Version 0.4.4 (and every build since, until this one) reads it, and its own fields
+        // come out as they were.
+        let old: Settings044 = serde_json::from_slice(&file).expect("an older build reads it");
+        assert_eq!(old.max_history, 123);
+        // This build reads it back and writes the same.
+        let loaded = Settings::from_file(&file).expect("this build reads it");
+        assert_eq!(loaded.keymap, st.keymap);
+        assert_eq!(
+            crate::keymap::build(&loaded).chords("window.pause"),
+            [pause]
+        );
+        // A file from before it, and one with no changes: no `keymap` key.
+        let before = Settings::from_file(br#"{"max_history": 5}"#).unwrap();
+        assert!(before.keymap.is_empty());
+        assert!(!String::from_utf8_lossy(&serde_json::to_vec(&before).unwrap()).contains("keymap"));
+        assert!(
+            !String::from_utf8_lossy(&serde_json::to_vec(&Settings::default()).unwrap())
+                .contains("keymap")
+        );
+        // Another shape is no changes, and the file still loads.
+        for odd in ["null", "3", "\"x\"", "[1, 2]", "{}"] {
+            let text = format!(r#"{{"max_history": 5, "keymap": {odd}}}"#);
+            let st = Settings::from_file(text.as_bytes()).expect("not set aside");
+            assert_eq!(st.max_history, 5);
+            assert!(st.keymap.is_empty(), "{odd}");
+        }
+    }
+
+    /// #366: a file with a keymap on disk is read by the store, not set aside, and what it holds
+    /// is what the keys answer to.
+    #[test]
+    fn a_settings_file_with_a_keymap_is_not_set_aside() {
+        let dir = test_dir("keymap-file");
+        let os = crate::keymap::os().storage_name();
+        let text = format!(
+            r#"{{"max_history": 77, "keymap": {{"{os}": {{"window.pause": ["Ctrl+Alt+J"], "later.action": ["F9"]}}}}}}"#
+        );
+        std::fs::write(dir.join("settings.json"), text).unwrap();
+        let s = Store::load_from(Some(dir.clone()));
+        assert_eq!(s.settings.max_history, 77);
+        assert!(!s.settings.keymap.is_empty());
+        let aside: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains("unreadable"))
+            .collect();
+        assert!(aside.is_empty(), "nothing was set aside");
+        // An entry of a later version stays in the file when this build saves.
+        let km = crate::keymap::build(&s.settings);
+        let written = km.to_file(&s.settings.keymap);
+        assert!(
+            serde_json::to_string(&written)
+                .unwrap()
+                .contains("later.action")
+        );
+    }
+
     /// #364: the notice defaults to the system's, an older file reads as the default, a choice
     /// this build doesn't know (a later version's) reads as the default too and doesn't set the
     /// file aside, and the default is left out of the file so an older build sees nothing new.

@@ -39,6 +39,9 @@ pub(crate) struct RecorderState {
     pub(crate) suspended: bool,
     /// The by-hand shortcut builder (▾ next to each shortcut box).
     pub(crate) manual: Manual,
+    /// The box that is recording hears every chord, whether or not it could be a global
+    /// shortcut (Settings → Shortcuts decides with the keymap).
+    pub(crate) raw: bool,
 }
 
 /// Which shortcut box is waiting for keys.
@@ -47,6 +50,10 @@ pub enum RecKey {
     Action(HotAction),
     Folder(u64),
     Snippet(u64),
+    /// A row of Settings → Shortcuts (#366): an action of the keymap and which of its keys
+    /// (`u8::MAX`: one more). Any chord can be heard here (`RecorderState::raw`); the keymap
+    /// says whether it may be used.
+    Keymap(&'static str, u8),
 }
 
 /// What a capture produced.
@@ -62,6 +69,8 @@ pub enum Captured {
 
 /// True while a box is recording (the system monitor swallows key presses then).
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// The box that is recording hears every chord (see `RecorderState::raw`).
+static RAW: AtomicBool = AtomicBool::new(false);
 /// A key press caught by the system monitor, waiting to be picked up.
 static SLOT: Mutex<Option<Captured>> = Mutex::new(None);
 
@@ -136,8 +145,33 @@ pub(crate) fn combo_check(m: Mods, key: &str) -> Option<Result<String, ComboRefu
     })
 }
 
+/// The text of a chord with no rule applied: `Cmd+Ctrl+Alt+Shift+K`.
+fn raw_text(m: Mods, key: &str) -> Option<String> {
+    if key.is_empty() {
+        return None;
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    if m.cmd {
+        parts.push("Cmd");
+    }
+    if m.ctrl {
+        parts.push("Ctrl");
+    }
+    if m.alt {
+        parts.push("Alt");
+    }
+    if m.shift {
+        parts.push("Shift");
+    }
+    parts.push(key);
+    Some(parts.join("+"))
+}
+
 /// A capture result for keys pressed in the recording box.
 fn capture(m: Mods, key: &str) -> Option<Captured> {
+    if RAW.load(Ordering::Relaxed) {
+        return raw_text(m, key).map(Captured::Combo);
+    }
     combo_check(m, key).map(|r| match r {
         Ok(text) => Captured::Combo(text),
         Err(why) => Captured::Refused(why.to_string()),
@@ -438,6 +472,10 @@ impl ShelfApp {
         if self.recorder.key.is_some() && !std::mem::take(&mut self.recorder.alive) {
             self.recorder.key = None;
         }
+        RAW.store(
+            self.recorder.raw && self.recorder.key.is_some(),
+            Ordering::Relaxed,
+        );
         if self.recorder.key.is_none() {
             ACTIVE.store(false, Ordering::Relaxed);
             *SLOT.lock_or_recover() = None;
@@ -743,7 +781,11 @@ pub(crate) fn type_shortcut(ui: &mut egui::Ui, b: &mut Manual) -> Option<String>
             None,
         );
     });
-    let checked = combo_check(b.mods, &b.key);
+    let checked = if b.raw {
+        raw_text(b.mods, &b.key).map(Ok)
+    } else {
+        combo_check(b.mods, &b.key)
+    };
     let built = checked.clone().and_then(Result::ok);
     ui.horizontal(|ui| {
         ui.label(
@@ -834,6 +876,9 @@ pub(crate) fn type_shortcut(ui: &mut egui::Ui, b: &mut Manual) -> Option<String>
 pub struct Manual {
     pub mods: Mods,
     pub key: String,
+    /// Build any chord, whether or not it could be a global shortcut (Settings → Shortcuts
+    /// checks it with the keymap).
+    pub raw: bool,
 }
 
 #[cfg(test)]

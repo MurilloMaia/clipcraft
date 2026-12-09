@@ -65,6 +65,7 @@ mod i18n;
 mod icon_render;
 mod icons;
 mod importer;
+mod keymap;
 mod keys;
 #[cfg(target_os = "linux")]
 mod linux_clip;

@@ -7,10 +7,13 @@ use crate::i18n::t;
 use crate::store;
 use crate::theme::{self as th, Step, tok};
 use crate::tour_ui::TourAnchor;
-use crate::widgets::{self as w, StatusKind, checkbox};
+use crate::widgets::checkbox;
 use eframe::egui::{self, RichText};
 
 impl ShelfApp {
+    /// The box that records one of the six shortcuts that work from any app (Settings → General
+    /// has "Open ClipCraft"). Keys that another shortcut already has are not taken here: the
+    /// question for a clash is on the Shortcuts page.
     pub(super) fn shortcut_field(
         &mut self,
         ui: &mut egui::Ui,
@@ -30,6 +33,26 @@ impl ShelfApp {
             .response
             .tour_anchor(crate::tour_ui::Anchor::ShortcutField(action));
         if recorded.inner {
+            let km = crate::keymap::build(st);
+            let id = match action {
+                HotAction::History => "global.history",
+                HotAction::Snippets => "global.snippets",
+                HotAction::Secrets => "global.secrets",
+                HotAction::Clear => "global.clear",
+                HotAction::Settings => "global.settings",
+                HotAction::QueueNext => "global.queue_next",
+            };
+            let taken = clipcraft_keymap::Chord::parse(&value, km.os())
+                .map(|c| (km.uses(id, &c), c))
+                .filter(|(report, c)| {
+                    !report.clashes.is_empty() && km.chords(id).first() != Some(c)
+                });
+            if let Some((report, chord)) = taken {
+                self.keys.editor.general_clash =
+                    Some(super::keymap_page::clash_sentence(&report, &chord, km.os()));
+                return;
+            }
+            self.keys.editor.general_clash = None;
             *action.setting(st) = value;
             self.tours
                 .observe(crate::tours::TourEvent::ShortcutRecorded(
@@ -39,31 +62,14 @@ impl ShelfApp {
     }
 
     pub(super) fn shortcuts(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
-        group(ui, "From any app");
-        note(
-            ui,
-            "These work from any app. Click a box and press the keys you want.",
-        );
-        for action in HotAction::ALL {
-            row(ui, action.label(), |ui| self.shortcut_field(ui, st, action));
-        }
+        // Every shortcut that can be changed, with its clashes and its Undo (#366).
+        self.keymap_editor(ui, st);
         note(
             ui,
             th::per_os(
                 "“Paste next, one by one” works only while you paste items one by one (⇧⌘O in History or the pop-up). The rest of the time its keys stay free for other apps.",
                 "“Paste next, one by one” works only while you paste items one by one (Ctrl+Shift+O in History or the pop-up). The rest of the time its keys stay free for other apps.",
             ),
-        );
-        if let Some(e) = &self.hotkeys.error {
-            w::status(ui, StatusKind::Danger, e);
-        }
-        note(
-            ui,
-            "If the keys do nothing, another app already uses that combination: use the keyboard button to type the shortcut.",
-        );
-        note(
-            ui,
-            "Snippet folders and single snippets get their own shortcuts on the Snippets screen.",
         );
 
         group(ui, "Moving through the list");
@@ -200,7 +206,7 @@ impl ShelfApp {
                 ui,
                 t(th::per_os(
                     "⇧-click · ⌘-click · ⇧↑ ⇧↓ · ⇧Space",
-                    "Shift-click · Ctrl-click · Shift+↑ ↓ · Ctrl+Space (Shift+Space in the pop-up)",
+                    "Shift-click · Ctrl-click · Shift+↑ ↓ · Shift+Space",
                 )),
                 "Picks history items or snippets to paste together, in the order you pick them. Esc clears the picks.",
             );

@@ -89,7 +89,11 @@ impl Scope {
         if self == other {
             return true;
         }
-        let (a, b) = if self < other { (self, other) } else { (other, self) };
+        let (a, b) = if self < other {
+            (self, other)
+        } else {
+            (other, self)
+        };
         match (a, b) {
             // The system takes the key first: a global shortcut meets every scope.
             (Global, _) => true,

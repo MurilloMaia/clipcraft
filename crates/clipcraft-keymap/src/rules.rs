@@ -136,7 +136,8 @@ fn text_key(os: Os, chord: &Chord) -> bool {
         m.ctrl && !m.alt && !m.meta
     };
     if word_mod
-        && (matches!(name, "ArrowLeft" | "ArrowRight") || (!m.shift && matches!(name, "Backspace" | "Delete")))
+        && (matches!(name, "ArrowLeft" | "ArrowRight")
+            || (!m.shift && matches!(name, "Backspace" | "Delete")))
     {
         return true;
     }
@@ -234,7 +235,9 @@ pub fn advice(os: Os, desktop: Desktop, chord: &Chord, scopes: &[Scope]) -> Vec<
         });
     }
     if global {
-        if os == Os::Mac && only(false, false, false, true) && matches!(name, "H" | "M" | "Backquote")
+        if os == Os::Mac
+            && only(false, false, false, true)
+            && matches!(name, "H" | "M" | "Backquote")
         {
             out.push(Note {
                 id: "mac_system_key",
@@ -315,7 +318,11 @@ mod tests {
         assert_eq!(r("Escape", Os::Mac), Some(Why::EscOrTab));
         assert_eq!(r("Tab", Os::Linux), Some(Why::EscOrTab));
         assert_eq!(r("Shift+Tab", Os::Linux), Some(Why::EscOrTab));
-        assert_eq!(r("Ctrl+Tab", Os::Linux), None, "Ctrl+Tab is the second tab key");
+        assert_eq!(
+            r("Ctrl+Tab", Os::Linux),
+            None,
+            "Ctrl+Tab is the second tab key"
+        );
         assert_eq!(r("K", Os::Mac), Some(Why::PlainKey));
         assert_eq!(r("Shift+K", Os::Mac), Some(Why::PlainKey));
         assert_eq!(r("F2", Os::Mac), None);
@@ -343,21 +350,60 @@ mod tests {
                 .map(|n| n.id)
                 .collect()
         };
-        assert_eq!(ids(Os::Linux, Desktop::Other, "Ctrl+Shift+V", &g), ["global_paste_linux"]);
-        assert_eq!(ids(Os::Windows, Desktop::Other, "Ctrl+Shift+V", &g), ["global_paste_windows"]);
-        assert_eq!(ids(Os::Mac, Desktop::Other, "Cmd+Shift+V", &g), ["global_paste_mac"]);
+        assert_eq!(
+            ids(Os::Linux, Desktop::Other, "Ctrl+Shift+V", &g),
+            ["global_paste_linux"]
+        );
+        assert_eq!(
+            ids(Os::Windows, Desktop::Other, "Ctrl+Shift+V", &g),
+            ["global_paste_windows"]
+        );
+        assert_eq!(
+            ids(Os::Mac, Desktop::Other, "Cmd+Shift+V", &g),
+            ["global_paste_mac"]
+        );
         // The same keys inside the window take nothing from other apps.
         assert!(ids(Os::Linux, Desktop::Other, "Ctrl+Shift+V", &[Scope::History]).is_empty());
         assert_eq!(
-            ids(Os::Linux, Desktop::Gnome, "Ctrl+Alt+ArrowLeft", &[Scope::Window]),
+            ids(
+                Os::Linux,
+                Desktop::Gnome,
+                "Ctrl+Alt+ArrowLeft",
+                &[Scope::Window]
+            ),
             ["gnome_workspaces"]
         );
-        assert!(ids(Os::Linux, Desktop::Kde, "Ctrl+Alt+ArrowLeft", &[Scope::Window]).is_empty());
-        assert!(ids(Os::Windows, Desktop::Other, "Ctrl+Alt+ArrowLeft", &[Scope::Window]).is_empty());
-        assert_eq!(ids(Os::Mac, Desktop::Other, "Ctrl+Space", &[Scope::Popup]), ["mac_input_source"]);
-        assert_eq!(ids(Os::Windows, Desktop::Other, "Ctrl+Space", &[Scope::Popup]), ["input_method"]);
+        assert!(
+            ids(
+                Os::Linux,
+                Desktop::Kde,
+                "Ctrl+Alt+ArrowLeft",
+                &[Scope::Window]
+            )
+            .is_empty()
+        );
+        assert!(
+            ids(
+                Os::Windows,
+                Desktop::Other,
+                "Ctrl+Alt+ArrowLeft",
+                &[Scope::Window]
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            ids(Os::Mac, Desktop::Other, "Ctrl+Space", &[Scope::Popup]),
+            ["mac_input_source"]
+        );
+        assert_eq!(
+            ids(Os::Windows, Desktop::Other, "Ctrl+Space", &[Scope::Popup]),
+            ["input_method"]
+        );
         assert!(ids(Os::Linux, Desktop::Other, "Ctrl+Alt+P", &[Scope::Window]).is_empty());
-        assert_eq!(ids(Os::Mac, Desktop::Other, "Alt+P", &[Scope::Popup]), ["mac_option_types"]);
+        assert_eq!(
+            ids(Os::Mac, Desktop::Other, "Alt+P", &[Scope::Popup]),
+            ["mac_option_types"]
+        );
     }
 
     #[test]

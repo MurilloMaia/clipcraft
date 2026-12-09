@@ -164,14 +164,15 @@ static WELCOME_STEPS: [Step; 6] = [
         anchor: &[Anchor::StatusHelpButton],
         place: Side::Above,
         copy: |c| {
-            let find = if c.mac {
-                t(
-                    "Every part of ClipCraft has a short tour like this one. Find them here, or press ⌘?.",
-                )
-            } else {
-                t(
-                    "Every part of ClipCraft has a short tour like this one. Find them here, or press F1.",
-                )
+            let find = match crate::keymap::shown("window.help") {
+                Some(keys) => crate::i18n::tf(
+                    "Every part of ClipCraft has a short tour like this one. Find them here, or press {}.",
+                    &[&keys],
+                ),
+                None => {
+                    t("Every part of ClipCraft has a short tour like this one. Find them here.")
+                        .to_string()
+                }
             };
             // The last card of a practice tour says this once (§4.4).
             let body = if c.copied_during_tour {
