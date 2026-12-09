@@ -1376,11 +1376,7 @@ mod tests {
 
     fn press(c: &Chord) -> Event {
         let (key, modifiers) = {
-            let key = Key::ALL
-                .iter()
-                .copied()
-                .find(|k| crate::shortcuts::key_name(*k) == c.key.name())
-                .unwrap();
+            let key = crate::keymap::tests::egui_key(c.key.name()).unwrap();
             (key, crate::keymap::tests::egui_mods(c))
         };
         Event::Key {

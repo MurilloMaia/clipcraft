@@ -61,6 +61,7 @@ const KEEP: &[&str] = &[
     "Alt",
     "Shift",
     "Win",
+    "Super",
     // A language's short name, as a badge shows it ("py")
     "py",
 ];

@@ -197,6 +197,107 @@ pub fn key_name(key: Key) -> String {
     }
 }
 
+/// The keymap key a typed character is, with the Shift that typing it needs: `!` is Shift+1,
+/// `{` is Shift+[ (the pairs of a US keyboard, which every layout's shifted symbols are folded
+/// onto, so recording and matching name them alike). None for a character that is no key of the
+/// keymap (a space, a control character, a letter outside A to Z).
+pub(crate) fn typed_key(c: char) -> Option<(String, bool)> {
+    let named = |name: &str, shift: bool| Some((name.to_string(), shift));
+    match c {
+        'a'..='z' | 'A'..='Z' => Some((c.to_ascii_uppercase().to_string(), false)),
+        '0'..='9' => Some((c.to_string(), false)),
+        '!' => named("1", true),
+        '@' => named("2", true),
+        '#' => named("3", true),
+        '$' => named("4", true),
+        '%' => named("5", true),
+        '^' => named("6", true),
+        '&' => named("7", true),
+        '*' => named("8", true),
+        '(' => named("9", true),
+        ')' => named("0", true),
+        '-' | '\u{2212}' => named("Minus", false),
+        '_' => named("Minus", true),
+        '=' => named("Equal", false),
+        '+' => named("Equal", true),
+        '[' => named("BracketLeft", false),
+        '{' => named("BracketLeft", true),
+        ']' => named("BracketRight", false),
+        '}' => named("BracketRight", true),
+        '\\' => named("Backslash", false),
+        '|' => named("Backslash", true),
+        ';' => named("Semicolon", false),
+        ':' => named("Semicolon", true),
+        '\'' => named("Quote", false),
+        '"' => named("Quote", true),
+        ',' => named("Comma", false),
+        '<' => named("Comma", true),
+        '.' => named("Period", false),
+        '>' => named("Period", true),
+        '/' => named("Slash", false),
+        '?' => named("Slash", true),
+        '`' => named("Backquote", false),
+        '~' => named("Backquote", true),
+        _ => None,
+    }
+}
+
+/// The keymap key an egui key event is, and the Shift typing it implies (`!` is Shift+1), for a
+/// chord: the one rule recording (on Windows and Linux, from the window's events) and matching
+/// share, so a key that is recorded is a key that fires. `physical` is the key's place on a
+/// US keyboard.
+///
+/// On a Mac ⌥ changes what a key types (⌥P is π), so with ⌥ alone the key is its place, and the
+/// recorder of the Mac (`mac_recorded_key`) names it by its place too. Otherwise the key is what
+/// it types, as egui's own `Key` says.
+pub(crate) fn event_key(
+    key: Key,
+    physical: Option<Key>,
+    m: Modifiers,
+    mac: bool,
+) -> Option<(String, bool)> {
+    let alt_only = m.alt && !m.ctrl && !m.mac_cmd && !m.command;
+    let key = if mac && alt_only {
+        physical.unwrap_or(key)
+    } else {
+        key
+    };
+    if key == Key::Questionmark {
+        return Some(("Question".to_string(), false));
+    }
+    let typed = key.symbol_or_name();
+    let mut chars = typed.chars();
+    if let (Some(c), None) = (chars.next(), chars.next())
+        && let Some(found) = typed_key(c)
+    {
+        return Some(found);
+    }
+    Some((key_name(key), false))
+}
+
+/// The key a Mac's key-down event is, for a chord of the keymap: the one named by what the key
+/// types on the person's layout (`typed`, from `charactersIgnoringModifiers`), the way the
+/// window reports it when the press is matched. So ⌘A on AZERTY, where the key printed A sits
+/// where a US keyboard has Q, is recorded as ⌘A and the press of that key matches it. A named key
+/// (Enter, Tab, an arrow, F5…), a press with ⌥ alone (⌥ changes what a key types) and a layout
+/// whose characters are not Latin go by the key's place (`mac_key_name`), as the window does.
+/// Returns the name and the Shift the character itself implies.
+pub(crate) fn mac_recorded_key(code: u16, typed: Option<&str>, m: Mods) -> Option<(String, bool)> {
+    let by_place = mac_key_name(code)?;
+    let alt_only = m.alt && !m.ctrl && !m.cmd;
+    let one = typed
+        .filter(|_| !alt_only)
+        .and_then(|t| {
+            let mut chars = t.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) => Some(c),
+                _ => None,
+            }
+        })
+        .and_then(typed_key);
+    Some(one.unwrap_or((by_place.to_string(), false)))
+}
+
 /// Shortcut text from an egui key press.
 #[cfg(test)]
 pub fn shortcut_text(key: Key, m: Modifiers) -> Option<String> {
@@ -205,7 +306,12 @@ pub fn shortcut_text(key: Key, m: Modifiers) -> Option<String> {
 
 /// The modifier keys held right now, as symbols, for the live preview while recording.
 pub fn held_modifiers(m: Mods) -> String {
-    let mac = cfg!(target_os = "macos");
+    held_modifiers_on(crate::keymap::os(), m)
+}
+
+/// [`held_modifiers`] for a system: ⌘ on a Mac, `Win+` on Windows, `Super+` on Linux (Q8).
+pub fn held_modifiers_on(os: clipcraft_keymap::Os, m: Mods) -> String {
+    let mac = os == clipcraft_keymap::Os::Mac;
     let mut out = String::new();
     if m.ctrl {
         out.push_str(if mac { "⌃" } else { "Ctrl+" });
@@ -217,7 +323,10 @@ pub fn held_modifiers(m: Mods) -> String {
         out.push_str(if mac { "⇧" } else { "Shift+" });
     }
     if m.cmd {
-        out.push_str(if mac { "⌘" } else { "Win+" });
+        out.push_str(platform::super_key_word(os));
+        if !mac {
+            out.push('+');
+        }
     }
     out
 }
@@ -345,14 +454,30 @@ pub fn manual_keys() -> Vec<String> {
 }
 
 /// Turn a raw macOS key press into a capture result.
+#[cfg(test)]
+fn mac_capture(code: u16, m: Mods) -> Option<Captured> {
+    mac_capture_typed(code, m, None)
+}
+
+/// [`mac_capture`] with what the key types on this layout. Only a row of Settings → Shortcuts
+/// (the keymap's, `RAW`) goes by it: a global shortcut is registered by the key's place, so its
+/// box keeps naming the place.
 #[cfg_attr(
     not(target_os = "macos"),
     allow(dead_code, reason = "used on macOS only; the tests run it everywhere")
 )]
-fn mac_capture(code: u16, m: Mods) -> Option<Captured> {
+fn mac_capture_typed(code: u16, m: Mods, typed: Option<&str>) -> Option<Captured> {
     let name = mac_key_name(code)?;
     if name == "Escape" && !m.any_real() {
         return Some(Captured::Cancel);
+    }
+    if RAW.load(Ordering::Relaxed) {
+        let (name, shift) = mac_recorded_key(code, typed, m)?;
+        let m = Mods {
+            shift: m.shift || shift,
+            ..m
+        };
+        return capture(m, &name);
     }
     capture(m, name)
 }
@@ -382,7 +507,8 @@ pub fn install(ctx: &egui::Context) {
                 shift: flags.contains(NSEventModifierFlags::Shift),
                 cmd: flags.contains(NSEventModifierFlags::Command),
             };
-            let captured = mac_capture(ev.keyCode(), m);
+            let typed = ev.charactersIgnoringModifiers().map(|t| t.to_string());
+            let captured = mac_capture_typed(ev.keyCode(), m, typed.as_deref());
             // Test hook: CLIPCRAFT_TEST_RECORD prints what the system monitor caught and quits.
             if crate::hooks::is_set("CLIPCRAFT_TEST_RECORD") {
                 println!(
@@ -427,13 +553,14 @@ fn poll(ctx: &egui::Context) -> Option<Captured> {
         let found = i.events.iter().find_map(|e| match e {
             egui::Event::Key {
                 key,
+                physical_key,
                 pressed: true,
                 modifiers,
                 ..
-            } => Some((*key, *modifiers)),
-            egui::Event::Copy => Some((Key::C, m)),
-            egui::Event::Cut => Some((Key::X, m)),
-            egui::Event::Paste(_) | egui::Event::PasteImage(_) => Some((Key::V, m)),
+            } => Some((*key, *physical_key, *modifiers)),
+            egui::Event::Copy => Some((Key::C, None, m)),
+            egui::Event::Cut => Some((Key::X, None, m)),
+            egui::Event::Paste(_) | egui::Event::PasteImage(_) => Some((Key::V, None, m)),
             _ => None,
         });
         i.events.retain(|e| {
@@ -450,9 +577,20 @@ fn poll(ctx: &egui::Context) -> Option<Captured> {
         found
     });
     from_monitor.or_else(|| {
-        let (key, m) = from_window?;
+        let (key, physical, m) = from_window?;
         if key == Key::Escape && !Mods::from_egui(m).any_real() {
             Some(Captured::Cancel)
+        } else if RAW.load(Ordering::Relaxed) {
+            // The keymap's own rows name a key as the window matches it (`event_key`).
+            let (name, shift) = event_key(key, physical, m, cfg!(target_os = "macos"))?;
+            let mods = Mods::from_egui(m);
+            capture(
+                Mods {
+                    shift: mods.shift || shift,
+                    ..mods
+                },
+                &name,
+            )
         } else {
             capture(Mods::from_egui(m), &key_name(key))
         }
@@ -779,7 +917,11 @@ pub(crate) fn type_shortcut(ui: &mut egui::Ui, b: &mut Manual) -> Option<String>
         w::checkbox(
             ui,
             &mut b.mods.cmd,
-            if mac { "⌘ Command" } else { "Win" },
+            if mac {
+                "⌘ Command"
+            } else {
+                platform::super_key_word(crate::keymap::os())
+            },
             None,
         );
     });
@@ -1120,7 +1262,12 @@ mod tests {
         for name in if mac {
             ["⌃ Control", "⌥ Option", "⇧ Shift", "⌘ Command"]
         } else {
-            ["Ctrl", "Alt", "Shift", "Win"]
+            [
+                "Ctrl",
+                "Alt",
+                "Shift",
+                platform::super_key_word(crate::keymap::os()),
+            ]
         } {
             assert!(
                 nodes
@@ -1341,5 +1488,212 @@ mod tests {
             find(&nodes, Role::Button, &use_names).is_none(),
             "Esc closes it"
         );
+    }
+
+    /// A keyboard layout as a fake: the character each Mac key code types with no modifier held
+    /// (`charactersIgnoringModifiers`). Codes it does not list type what a US keyboard types.
+    struct Layout(&'static [(u16, char)]);
+
+    impl Layout {
+        const US: Layout = Layout(&[]);
+        /// French AZERTY: the keys printed A, Z, Q, W and M are where a US keyboard has Q, W, A,
+        /// Z and ; (key codes 12, 13, 0, 6 and 41).
+        const AZERTY: Layout = Layout(&[(12, 'a'), (13, 'z'), (0, 'q'), (6, 'w'), (41, 'm')]);
+
+        fn typed(&self, code: u16) -> Option<char> {
+            self.0
+                .iter()
+                .find(|(c, _)| *c == code)
+                .map(|(_, ch)| *ch)
+                .or_else(|| {
+                    let name = mac_key_name(code)?;
+                    (name.len() == 1).then(|| name.to_ascii_lowercase().chars().next())?
+                })
+        }
+
+        /// What the window reports for pressing the key at `code`: the key it types, and the key
+        /// at that place on a US keyboard (egui-winit sends both).
+        fn event(&self, code: u16) -> Option<(Key, Option<Key>)> {
+            let typed = Key::from_name(&self.typed(code)?.to_string())?;
+            Some((typed, Key::from_name(mac_key_name(code)?)))
+        }
+    }
+
+    /// The chord a press of `code` makes, recorded (by the Mac's key monitor) and as the window
+    /// matches it.
+    fn recorded_and_pressed(
+        layout: &Layout,
+        code: u16,
+        m: Mods,
+        typed_text: Option<String>,
+    ) -> (
+        Option<clipcraft_keymap::Chord>,
+        Option<clipcraft_keymap::Chord>,
+    ) {
+        let typed = typed_text.or_else(|| layout.typed(code).map(String::from));
+        let recorded = mac_recorded_key(code, typed.as_deref(), m).and_then(|(name, shift)| {
+            raw_text(
+                Mods {
+                    shift: m.shift || shift,
+                    ..m
+                },
+                &name,
+            )
+            .and_then(|t| clipcraft_keymap::Chord::parse(&t, clipcraft_keymap::Os::Mac))
+        });
+        let (key, physical) = layout.event(code).expect("a key of the layout");
+        let mods = Modifiers {
+            alt: m.alt,
+            ctrl: m.ctrl,
+            shift: m.shift,
+            mac_cmd: m.cmd,
+            command: m.cmd,
+        };
+        let pressed =
+            crate::keymap::chord_from_event_on(clipcraft_keymap::Os::Mac, key, physical, mods)
+                .map(crate::keymap::canonical);
+        (recorded.map(crate::keymap::canonical), pressed)
+    }
+
+    /// On a Mac the recorder named a key by its place on a US keyboard while matching used the
+    /// character it types, so on AZERTY ⌘A was recorded as ⌘Q and never fired (#376). Both now
+    /// name the key the same way, on every layout, with every modifier that changes what it types.
+    #[test]
+    fn what_is_recorded_on_a_mac_is_what_fires_on_any_layout() {
+        for (layout, name) in [(&Layout::US, "US"), (&Layout::AZERTY, "AZERTY")] {
+            for code in 0u16..50 {
+                let Some(key_name) = mac_key_name(code) else {
+                    continue;
+                };
+                if key_name.len() != 1 || layout.event(code).is_none() {
+                    continue; // named keys go by their place on every layout
+                }
+                for (ctrl, alt, shift, cmd) in [
+                    (false, false, false, true),
+                    (false, true, false, true),
+                    (false, false, true, true),
+                    (true, false, false, true),
+                    (false, true, false, false),
+                    (true, true, true, true),
+                ] {
+                    let m = Mods {
+                        ctrl,
+                        alt,
+                        shift,
+                        cmd,
+                    };
+                    let (recorded, pressed) = recorded_and_pressed(layout, code, m, None);
+                    assert!(recorded.is_some(), "{name} code {code} {m:?} recorded");
+                    assert_eq!(recorded, pressed, "{name} code {code} {m:?}");
+                }
+            }
+        }
+        // The case of the bug: the key printed A on AZERTY (code 12), with ⌘.
+        let cmd = Mods {
+            cmd: true,
+            ..Mods::default()
+        };
+        let (recorded, _) = recorded_and_pressed(&Layout::AZERTY, 12, cmd, None);
+        let a = clipcraft_keymap::Chord::parse("Cmd+A", clipcraft_keymap::Os::Mac);
+        assert_eq!(recorded, a, "⌘ and the key printed A is ⌘A");
+        // A global shortcut is registered by the key's place, so its box does not change.
+        assert_eq!(mac_key_name(12), Some("Q"));
+    }
+
+    /// A layout that types no Latin letter (Russian, Greek) is named by the key's place, as the
+    /// window does when it finds no key for the character.
+    #[test]
+    fn a_layout_without_latin_letters_goes_by_the_place_of_the_key() {
+        let cmd = Mods {
+            cmd: true,
+            ..Mods::default()
+        };
+        assert_eq!(
+            mac_recorded_key(12, Some("й"), cmd),
+            Some(("Q".to_string(), false))
+        );
+        assert_eq!(
+            mac_recorded_key(36, Some("\r"), cmd),
+            Some(("Enter".to_string(), false))
+        );
+        assert_eq!(
+            mac_recorded_key(126, Some("\u{f700}"), cmd),
+            Some(("ArrowUp".to_string(), false))
+        );
+    }
+
+    /// ⇧⌘1 types "!": the window reports the key `!`, the recorder hears Shift and the key 1.
+    /// The window's key was no key of the keymap, so the chord could be recorded and never fired
+    /// (#376). Each shifted symbol is folded onto its key and the Shift it needs.
+    #[test]
+    fn a_shifted_digit_or_symbol_is_its_key_with_shift() {
+        let shift_cmd = Modifiers {
+            shift: true,
+            mac_cmd: true,
+            command: true,
+            ..Modifiers::NONE
+        };
+        let heard = |key: Key| {
+            crate::keymap::chord_from_event_on(clipcraft_keymap::Os::Mac, key, None, shift_cmd)
+        };
+        assert_eq!(
+            heard(Key::Exclamationmark),
+            clipcraft_keymap::Chord::parse("Cmd+Shift+1", clipcraft_keymap::Os::Mac)
+        );
+        assert_eq!(
+            heard(Key::Colon),
+            clipcraft_keymap::Chord::parse("Cmd+Shift+Semicolon", clipcraft_keymap::Os::Mac)
+        );
+        assert_eq!(
+            heard(Key::OpenCurlyBracket),
+            clipcraft_keymap::Chord::parse("Cmd+Shift+BracketLeft", clipcraft_keymap::Os::Mac)
+        );
+        assert_eq!(
+            heard(Key::Plus),
+            clipcraft_keymap::Chord::parse("Cmd+Shift+Equal", clipcraft_keymap::Os::Mac)
+        );
+        // The same key as the Mac's monitor hears it.
+        let m = Mods {
+            shift: true,
+            cmd: true,
+            ..Mods::default()
+        };
+        assert_eq!(
+            mac_recorded_key(18, Some("!"), m),
+            Some(("1".to_string(), true))
+        );
+        // Every shifted symbol of a US keyboard is a key the keymap knows.
+        for c in "!@#$%^&*()_+{}|:\"<>?~".chars() {
+            let (name, shift) = typed_key(c).expect("a key");
+            assert!(shift, "{c}");
+            assert!(
+                clipcraft_keymap::Key::parse(&name).is_some(),
+                "{c} is {name}"
+            );
+        }
+        // And each plain one too, with no Shift of its own.
+        for c in "abz09-=[]\\;',./`".chars() {
+            let (name, shift) = typed_key(c).expect("a key");
+            assert!(!shift, "{c}");
+            assert!(
+                clipcraft_keymap::Key::parse(&name).is_some(),
+                "{c} is {name}"
+            );
+        }
+    }
+
+    /// The Super key is "Super" on Linux and "Win" on Windows, in the recorder's live preview
+    /// and in a stored shortcut (P11, Q8 of docs/specs/shortcuts.md).
+    #[test]
+    fn the_super_key_is_named_for_the_system() {
+        use clipcraft_keymap::Os;
+        let held = Mods {
+            cmd: true,
+            shift: true,
+            ..Mods::default()
+        };
+        assert_eq!(held_modifiers_on(Os::Linux, held), "Shift+Super+");
+        assert_eq!(held_modifiers_on(Os::Windows, held), "Shift+Win+");
+        assert_eq!(held_modifiers_on(Os::Mac, held), "⇧⌘");
     }
 }

@@ -66,19 +66,36 @@ pub(crate) fn install(km: Keymap) {
 /// The chord an egui key press is. None for a key the keymap has no name for. The Windows and
 /// Super key is not seen by egui, so a press never has `meta` off a Mac.
 pub(crate) fn chord_from_egui(key: egui::Key, mods: egui::Modifiers) -> Option<Chord> {
-    let name = if key == egui::Key::Questionmark {
-        "Question".to_string()
-    } else {
-        crate::shortcuts::key_name(key)
-    };
+    chord_from_event(key, None, mods)
+}
+
+/// The chord of an egui key event, with the key's place on a US keyboard (`physical`) that a Mac
+/// needs for ⌥ chords. Recording names a key by the same rule (`shortcuts::event_key`,
+/// `shortcuts::mac_recorded_key`), so what is recorded is what fires.
+pub(crate) fn chord_from_event(
+    key: egui::Key,
+    physical: Option<egui::Key>,
+    mods: egui::Modifiers,
+) -> Option<Chord> {
+    chord_from_event_on(os(), key, physical, mods)
+}
+
+/// [`chord_from_event`] for a given system, so a test on one machine checks all three.
+pub(crate) fn chord_from_event_on(
+    os: Os,
+    key: egui::Key,
+    physical: Option<egui::Key>,
+    mods: egui::Modifiers,
+) -> Option<Chord> {
     // egui's `command` is ⌘ on a Mac and Ctrl elsewhere (a window system fills both it and
     // `mac_cmd` / `ctrl`; a test may set only `command`).
-    let mac = os() == Os::Mac;
+    let mac = os == Os::Mac;
+    let (name, implied_shift) = crate::shortcuts::event_key(key, physical, mods, mac)?;
     Some(canonical(Chord::new(
         Mods {
             ctrl: mods.ctrl || (!mac && mods.command),
             alt: mods.alt,
-            shift: mods.shift,
+            shift: mods.shift || implied_shift,
             meta: mac && (mods.mac_cmd || mods.command),
         },
         Key::parse(&name)?,
@@ -123,8 +140,8 @@ pub(crate) fn take_in(i: &mut egui::InputState, id: &str, typing: bool) -> bool 
     let at = i.events.iter().position(|e| {
         matches!(
             e,
-            egui::Event::Key { key, pressed: true, modifiers, .. }
-                if chord_from_egui(*key, *modifiers)
+            egui::Event::Key { key, physical_key, pressed: true, modifiers, .. }
+                if chord_from_event(*key, *physical_key, *modifiers)
                     .is_some_and(|c| km.matches(id, &c, &st))
         )
     });
@@ -177,6 +194,7 @@ pub(crate) fn drop_freed_in(
     i.events.retain(|e| {
         let egui::Event::Key {
             key,
+            physical_key,
             pressed: true,
             modifiers,
             ..
@@ -184,7 +202,7 @@ pub(crate) fn drop_freed_in(
         else {
             return true;
         };
-        let Some(c) = chord_from_egui(*key, *modifiers) else {
+        let Some(c) = chord_from_event(*key, *physical_key, *modifiers) else {
             return true;
         };
         !(near.iter().any(|b| loosely(b, &c)) && km.actions_at(&c, active, &st).is_empty())
@@ -354,12 +372,18 @@ pub(crate) mod tests {
     /// The first key of `id` as an egui press: what a test sends to use the action.
     pub(crate) fn first_press(id: &str) -> (K, Modifiers) {
         let chord = current().chords(id)[0];
-        let key = K::ALL
-            .iter()
-            .copied()
-            .find(|k| crate::shortcuts::key_name(*k) == chord.key.name())
-            .unwrap_or(K::Escape);
-        (key, egui_mods(&chord))
+        (
+            egui_key(chord.key.name()).unwrap_or(K::Escape),
+            egui_mods(&chord),
+        )
+    }
+
+    /// The egui key that types the keymap key `name` with no Shift (`1`, `Comma`, `Enter`).
+    pub(crate) fn egui_key(name: &str) -> Option<K> {
+        K::ALL.iter().copied().find(|k| {
+            crate::shortcuts::event_key(*k, None, Modifiers::NONE, false)
+                .is_some_and(|(n, shift)| n == name && !shift)
+        })
     }
 
     /// The egui modifiers of `chord` on this system.
@@ -542,5 +566,26 @@ pub(crate) mod tests {
         let l = shown("window.pause").unwrap();
         assert_eq!(l, current().chords("window.pause")[0].compact(os()));
         assert_eq!(shown("no.such.action"), None);
+    }
+
+    /// ⇧⌘1 is recorded as Shift, ⌘ and 1, and the window reports the press as the key `!`: a
+    /// symbol that is no key of the keymap, so the chord never fired (#376).
+    #[test]
+    fn a_shifted_digit_fires_the_action_it_was_given_to() {
+        let mut st = Settings::default();
+        let mut km = build(&st);
+        let new = Chord::parse("Mod+Shift+1", os()).unwrap();
+        km.set("window.pause", vec![new]);
+        st.keymap = km.to_file(&st.keymap);
+        install(build(&st));
+        let shifted = Modifiers {
+            shift: true,
+            ..egui_mods(&Chord::parse("Mod+1", os()).unwrap())
+        };
+        assert!(frame(vec![press(K::Exclamationmark, shifted)], |ctx| take(
+            ctx,
+            "window.pause"
+        )));
+        install(build(&Settings::default()));
     }
 }
