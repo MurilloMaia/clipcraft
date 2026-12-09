@@ -435,14 +435,19 @@ mod tests {
         let call = "settings_ui::language_select(";
         assert!(include_str!("../onboarding.rs").contains(call));
         assert!(include_str!("appearance.rs").contains("scope(|ui| language_select("));
-        for (file, src) in [
-            ("onboarding.rs", include_str!("../onboarding.rs")),
-            ("appearance.rs", include_str!("appearance.rs")),
-            ("language.rs", include_str!("language.rs")),
-        ] {
+        // The welcome and every file of the Settings screen.
+        let files: Vec<_> = crate::i18n::coverage::app_files()
+            .into_iter()
+            .filter(|(name, _)| name == "onboarding.rs" || name.starts_with("settings_ui/"))
+            .collect();
+        assert!(
+            files.len() > 2,
+            "the Settings files moved: update this test"
+        );
+        for (file, path) in files {
             let old = ["Language::", "CHOICES"].concat();
-            // Only the code before the tests counts: the tests name what they forbid.
-            let code = src.split("#[cfg(test)]").next().unwrap_or(src);
+            // Only the code outside the tests counts: the tests name what they forbid.
+            let code = crate::i18n::coverage::code_only(&std::fs::read_to_string(&path).unwrap());
             assert!(!code.contains(&old), "{file} lists the languages itself");
         }
     }

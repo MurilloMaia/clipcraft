@@ -87,6 +87,14 @@
       "dependencyDashboardApproval": true
     },
     {
+      "description": "package.yml builds the Linux packages on ubuntu-22.04 on purpose, for their glibc (#82): never offer a newer Ubuntu runner there.",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["github-runner"],
+      "matchFileNames": [".github/workflows/package.yml"],
+      "matchDepNames": ["ubuntu"],
+      "enabled": false
+    },
+    {
       "description": "site/video: HyperFrames, which renders the website's film (several releases a day upstream). One monthly PR, only for versions at least a week old. The film in site/media/ is not re-rendered by an update; run site/video/render.sh if the new version should be used for it.",
       "matchFileNames": ["site/video/**"],
       "groupName": "Website film tooling",

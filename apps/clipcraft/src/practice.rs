@@ -2085,31 +2085,16 @@ pub(crate) mod tests {
 
     /// The app's non-test code, one function at a time: (file, name, body without comments).
     pub(crate) fn functions() -> Vec<(String, String, String)> {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut out = Vec::new();
-        // `settings_ui/` (one module per Settings section) counts too, named by its path under
-        // `src`; its `tests.rs` is all test code.
-        for d in [dir.clone(), dir.join("settings_ui")] {
-            for e in std::fs::read_dir(&d).unwrap() {
-                let p = e.unwrap().path();
-                if p.extension().and_then(|x| x.to_str()) != Some("rs")
-                    || p.file_name().is_some_and(|n| n == "tests.rs")
-                {
-                    continue;
-                }
-                let file = p
-                    .strip_prefix(&dir)
-                    .unwrap()
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                // Without comments and `#[cfg(test)]` items.
-                let code = crate::i18n::coverage::code_only(&std::fs::read_to_string(&p).unwrap());
-                out.extend(
-                    split_fns(&code)
-                        .into_iter()
-                        .map(|(name, body)| (file.clone(), name, body)),
-                );
-            }
+        // Module folders (`settings_ui/`) count too, each file named by its path below `src/`.
+        for (file, p) in crate::i18n::coverage::app_files() {
+            // Without comments and `#[cfg(test)]` items.
+            let code = crate::i18n::coverage::code_only(&std::fs::read_to_string(&p).unwrap());
+            out.extend(
+                split_fns(&code)
+                    .into_iter()
+                    .map(|(name, body)| (file.clone(), name, body)),
+            );
         }
         out
     }
