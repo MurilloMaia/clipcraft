@@ -856,30 +856,72 @@ impl Store {
     }
 
     /// Take back what AI tools put in folder `id` (#360, the notice about a tool folder named
-    /// like a kept one): as the AI Undo does, the snippets a tool made there and the person never
-    /// edited go, and then the folders a tool made there, if they hold nothing. Nothing of the
-    /// person's is touched: a snippet they added or edited, or a folder they made, stays (and so
-    /// does the folder around it). True when the folder is gone.
-    pub(crate) fn take_back_tool_folder(&mut self, id: u64) -> bool {
+    /// like a kept one): the snippets a tool made there and the person never edited go, and then
+    /// the folders a tool made there, if they hold nothing. Nothing of the person's is touched:
+    /// a snippet they added or edited, or a folder they made, stays (and so does the folder
+    /// around it). Returns whether the folder is gone, and the change for Undo (#368: as for a
+    /// deletion by a tool, so it can be taken back), if anything went.
+    pub(crate) fn take_back_tool_folder(&mut self, id: u64) -> (bool, Option<AiChange>) {
         if !self.folders.iter().any(|f| f.id == id && f.made_by_ai()) {
-            return false;
+            return (false, None);
         }
         let tree = crate::folder_tree::with_children(&self.folders, id);
-        let in_tree = self.folders.iter().filter(|f| tree.contains(&f.id));
-        let snippets: Vec<u64> = in_tree
-            .clone()
+        let snippets: Vec<u64> = self
+            .folders
+            .iter()
+            .filter(|f| tree.contains(&f.id))
             .flat_map(|f| f.snippets.iter())
             .filter(|sn| sn.origin.as_ref().is_some_and(|o| o.is_ai() && !o.edited))
             .map(|sn| sn.id)
             .collect();
-        let folders: Vec<u64> = tree
+        let candidates: Vec<u64> = tree
             .iter()
             .copied()
             .filter(|t| self.folders.iter().any(|f| f.id == *t && f.made_by_ai()))
             .collect();
-        drop(in_tree);
-        self.undo_ai_change(AiChange::Imported { snippets, folders });
-        !self.folders.iter().any(|f| f.id == id)
+        let taken = self.take_snippets(&snippets);
+        // The folders a tool made that now hold nothing, the innermost first.
+        let mut gone: Vec<u64> = Vec::new();
+        for fid in candidates.iter().rev() {
+            let empty = self
+                .folders
+                .iter()
+                .find(|f| f.id == *fid)
+                .is_some_and(|f| f.snippets.is_empty())
+                && self
+                    .folders
+                    .iter()
+                    .all(|c| c.parent != Some(*fid) || gone.contains(&c.id));
+            if empty {
+                gone.push(*fid);
+            }
+        }
+        // Where each folder was, for Undo (saved without snippets, as `snippet_delete` does).
+        let places: Vec<(usize, Folder)> = self
+            .folders
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| gone.contains(&f.id))
+            .map(|(at, f)| {
+                (
+                    at,
+                    Folder {
+                        snippets: Vec::new(),
+                        ..f.clone()
+                    },
+                )
+            })
+            .collect();
+        self.folders.retain(|f| !gone.contains(&f.id));
+        let change = (!taken.is_empty() || !places.is_empty()).then(|| {
+            self.touch();
+            AiChange::Deleted {
+                snippets: taken,
+                folders: places,
+                hidden: Vec::new(),
+            }
+        });
+        (!self.folders.iter().any(|f| f.id == id), change)
     }
 
     /// Delete these folders (the tree is kept) when they hold nothing: the ones a tool made for a

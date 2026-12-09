@@ -1779,15 +1779,19 @@ impl ShelfApp {
     }
 
     /// Delete in the notice about a tool folder (#360): what tools put there is taken back as the
-    /// AI Undo takes it back, never anything of the person's. True when the folder is gone.
+    /// AI Undo takes it back, never anything of the person's, and Undo is offered (#368). True
+    /// when the folder is gone.
     pub(crate) fn take_back_tool_folder(&mut self, ctx: &egui::Context, id: u64) -> bool {
-        let gone = self.store.lock_or_recover().take_back_tool_folder(id);
-        if gone {
-            if self.snippets.sel_folder == Some(id) {
-                let s = self.store.lock_or_recover();
-                self.snippets.sel_folder = s.default_folder_id();
-                self.snippets.sel_snippet = None;
-            }
+        let (gone, change) = self.store.lock_or_recover().take_back_tool_folder(id);
+        if gone && self.snippets.sel_folder == Some(id) {
+            let s = self.store.lock_or_recover();
+            self.snippets.sel_folder = s.default_folder_id();
+            self.snippets.sel_snippet = None;
+        }
+        // What was taken can be brought back, as after an AI tool's own deletion (#368).
+        if let Some(change) = change {
+            self.offer_undo(ctx, crate::undo::Deleted::Ai(change));
+        } else if gone {
             self.toasts
                 .success(ctx, t("Removed what the AI tool added"));
         }
