@@ -85,6 +85,8 @@ pub struct Tray {
     style: TrayIconMark,
     /// The mark on the icon right now (#232), for a moment after a copy.
     look: crate::feedback::Look,
+    /// The clock of a waiting temporary item (#364): its pie slices, `None` when none waits.
+    clock: Option<u8>,
 }
 
 /// Route tray clicks to the app: menu choices are queued and the app is woken up.
@@ -121,18 +123,19 @@ impl Tray {
         #[cfg(target_os = "macos")]
         let builder = if style == TrayIconMark::AppIcon {
             // The colour app icon is drawn as it is, not tinted like the monochrome marks.
-            builder.with_icon(app_color_icon(Look::Normal)?)
+            builder.with_icon(app_color_icon(Look::Normal, None)?)
         } else {
-            builder.with_icon_templated(template_icon(style, Look::Normal)?)
+            builder.with_icon_templated(template_icon(style, Look::Normal, None)?)
         };
         #[cfg(not(target_os = "macos"))]
-        let builder = builder.with_icon(color_icon(style, Look::Normal)?);
+        let builder = builder.with_icon(color_icon(style, Look::Normal, None)?);
         let icon = builder.build()?;
         Ok(Self {
             icon,
             built_for: None,
             style,
             look: Look::Normal,
+            clock: None,
         })
     }
 
@@ -146,20 +149,30 @@ impl Tray {
         self.draw_icon();
     }
 
-    /// Send the icon for the current style and look to the system.
+    /// Show the clock of a waiting temporary item with this many slices (`tray_clock::steps_left`),
+    /// or take it away (`None`). Nothing is sent to the system when the icon already looks that way.
+    pub fn set_clock(&mut self, clock: Option<u8>) {
+        if clock == self.clock {
+            return;
+        }
+        self.clock = clock;
+        self.draw_icon();
+    }
+
+    /// Send the icon for the current style, look and clock to the system.
     fn draw_icon(&self) {
         // On macOS each setter also sets the template flag, so switching between the colour
         // icon (not a template) and a monochrome mark (a template) at run time stays right.
         #[cfg(target_os = "macos")]
         if self.style == TrayIconMark::AppIcon {
-            if let Ok(i) = app_color_icon(self.look) {
+            if let Ok(i) = app_color_icon(self.look, self.clock) {
                 let _ = self.icon.set_icon(Some(i));
             }
-        } else if let Ok(i) = template_icon(self.style, self.look) {
+        } else if let Ok(i) = template_icon(self.style, self.look, self.clock) {
             let _ = self.icon.set_icon_templated(Some(i));
         }
         #[cfg(not(target_os = "macos"))]
-        if let Ok(i) = color_icon(self.style, self.look) {
+        if let Ok(i) = color_icon(self.style, self.look, self.clock) {
             let _ = self.icon.set_icon(Some(i));
         }
     }
@@ -852,39 +865,62 @@ fn app_icon_rgba(n: usize) -> Vec<u8> {
 
 /// The colour app icon for the tray, with the mark of a copy on it. The dot is a green that
 /// shows on a light and on a dark bar.
-fn app_color_icon(look: Look) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
+fn app_color_icon(look: Look, clock: Option<u8>) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
     const DOT: [u8; 3] = [46, 184, 92];
     let mut icon = crate::app_icon::tray();
+    if let Some(steps) = clock {
+        crate::tray_clock::paint(
+            &mut icon.rgba,
+            icon.size as usize,
+            steps,
+            crate::tray_clock::COLOR,
+        );
+    }
     crate::feedback::paint(&mut icon.rgba, icon.size as usize, look, DOT);
     tray_icon::Icon::from_rgba(icon.rgba, icon.size, icon.size)
 }
 
 /// Menu-bar icon drawn in black with transparency; macOS tints it for light/dark menu bars.
 #[cfg(target_os = "macos")]
-fn template_icon(style: TrayIconMark, look: Look) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
+fn template_icon(
+    style: TrayIconMark,
+    look: Look,
+    clock: Option<u8>,
+) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
     let n = 44usize;
     let alpha = mark_alpha(style, n);
     let mut rgba = vec![0u8; n * n * 4];
     for (i, a) in alpha.into_iter().enumerate() {
         rgba[i * 4..i * 4 + 4].copy_from_slice(&[0, 0, 0, a]);
     }
-    // A template icon is tinted by the system from its shape alone: the dot is black too.
+    // A template icon is tinted by the system from its shape alone: the clock and the dot are
+    // black too.
+    if let Some(steps) = clock {
+        crate::tray_clock::paint(&mut rgba, n, steps, [0, 0, 0]);
+    }
     crate::feedback::paint(&mut rgba, n, look, [0, 0, 0]);
     tray_icon::Icon::from_rgba(rgba, n as u32, n as u32)
 }
 
 #[cfg(not(target_os = "macos"))]
-fn color_icon(style: TrayIconMark, look: Look) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
+fn color_icon(
+    style: TrayIconMark,
+    look: Look,
+    clock: Option<u8>,
+) -> Result<tray_icon::Icon, tray_icon::BadIcon> {
     // The dot of a saved copy: a green that shows on a light and on a dark taskbar.
     const DOT: [u8; 3] = [46, 184, 92];
     if style == TrayIconMark::AppIcon {
-        return app_color_icon(look);
+        return app_color_icon(look, clock);
     }
     let n = 32usize;
     let alpha = mark_alpha(style, n);
     let mut rgba = vec![0u8; n * n * 4];
     for (i, a) in alpha.into_iter().enumerate() {
         rgba[i * 4..i * 4 + 4].copy_from_slice(&[64, 120, 255, a]);
+    }
+    if let Some(steps) = clock {
+        crate::tray_clock::paint(&mut rgba, n, steps, crate::tray_clock::COLOR);
     }
     crate::feedback::paint(&mut rgba, n, look, DOT);
     tray_icon::Icon::from_rgba(rgba, n as u32, n as u32)
