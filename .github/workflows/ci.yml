@@ -240,6 +240,11 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       # A failing test prints where it came from.
       RUST_BACKTRACE: "1"
+      # Windows only (the variable names that triple; the Linux job ignores it): link the
+      # test binaries with the lld that ships with Rust instead of MSVC's link.exe, which is
+      # slow on large binaries (#347). This is the CI test build only: release.yml and
+      # package.yml build the installers with the default linker, and so does a local build.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.outputs.code == 'true'
