@@ -134,7 +134,7 @@ pub fn lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<AutoBackup, D::
         return Ok(AutoBackup::default());
     };
     let def = AutoBackup::default();
-    let flag = |k: &str, d: bool| o.get(k).and_then(|v| v.as_bool()).unwrap_or(d);
+    let flag = |k: &str, d: bool| o.get(k).and_then(serde_json::Value::as_bool).unwrap_or(d);
     let mut a = AutoBackup {
         enabled: flag("enabled", def.enabled),
         every: o
@@ -144,12 +144,15 @@ pub fn lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<AutoBackup, D::
             .unwrap_or(def.every),
         keep: o
             .get("keep")
-            .and_then(|v| v.as_u64())
+            .and_then(serde_json::Value::as_u64)
             .map_or(def.keep, |n| n.clamp(1, u64::from(MAX_KEEP)) as u32),
         snippets: flag("snippets", def.snippets),
         settings: flag("settings", def.settings),
         history: flag("history", def.history),
-        last: o.get("last").and_then(|v| v.as_u64()).unwrap_or(0),
+        last: o
+            .get("last")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0),
     };
     if !a.has_content() {
         a.enabled = false;
