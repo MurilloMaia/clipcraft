@@ -33,6 +33,17 @@ build-provenance attestation for every file.
   has a new "Connect an AI tool" guide with the command for Claude Code and the `mcpServers` block, each
   with a Copy button and this computer's path to `clipcraft-cli`, and shows how each paired tool finds
   its files. (#358)
+- **AI tools: answer several changes at once, and trust a tool for a while (#359).** When an AI
+  tool asks to change several snippets (or import files) together, the question is one list:
+  a row per change with what it does in a line, *Details* for the full before and after, *Allow*
+  and *Deny* on each row, and *Allow all* or *Deny all* (Deny all has the focus; Esc denies;
+  nothing can be allowed in the first second). Allowing them all is one Undo. Up to 30 questions
+  can wait together. Ticking *Also allow this tool's changes for 10 minutes*
+  lets that tool's next snippet changes and imports through without a question until then (the
+  ones already on screen still wait for your answer); it shows
+  in Settings → AI tools with its end time and *Revoke*, ends when ClipCraft quits or you
+  remove the tool, never covers deleting history items, and every change is still logged and
+  can be undone.
 
 ### Changed
 - **MCP: folders and sources in clearer replies (#363).** `folder_path` in `snippets_list`,

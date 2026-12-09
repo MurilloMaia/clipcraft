@@ -129,11 +129,14 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
   (#316): Deny has the focus, the text changes and the snippet moves to another folder.
   `CLIPCRAFT_AI_CONFIRM=import` shows the question for adding the snippets of a file, and
   `CLIPCRAFT_AI_CONFIRM=delete` the one for deleting history items (#319).
-- `CLIPCRAFT_AI_TOOLS=on|empty` sets up Settings → AI tools (#314), for
+  `CLIPCRAFT_AI_CONFIRM=batch` shows four changes from one tool as one list (#359), with the
+  "Also allow this tool's changes for 10 minutes" checkbox.
+- `CLIPCRAFT_AI_TOOLS=on|empty|trust` sets up Settings → AI tools (#314), for
   `CLIPCRAFT_START_TAB=settings:aitools`: `on` turns it on with two paired tools (one with a grant
   that has 1 day 2 hours left, one with 40 minutes left, others Always and Never), a pairing request
   waiting (it asks for three scopes) and four activity entries; `empty` is on with nobody paired,
-  no request and no activity. The two tools also show how their file tools find files (#358: one by its app's folders, one with the file window after a refused folder). Without the hook the page shows its default: off. Nothing is
+  no request and no activity; `trust` is `on` with "Claude Desktop" allowed to save snippets and trusted
+  for ten minutes (#359). The two tools also show how their file tools find files (#358: one by its app's folders, one with the file window after a refused folder). Without the hook the page shows its default: off. Nothing is
   written: the sample data has no data folder.
 - `CLIPCRAFT_AUTO_BACKUP=on|failed` turns on Settings → Backup & import → Automatic backups
   (#328), for `CLIPCRAFT_START_TAB=settings:data`: `on` is weekly, keep 5, everything ticked, with
