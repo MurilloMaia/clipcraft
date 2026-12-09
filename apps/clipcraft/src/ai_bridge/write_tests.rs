@@ -295,7 +295,9 @@ fn a_folder_that_is_not_there_is_made_up_to_two_levels_and_then_found() {
     let rig = Rig::new(&write_grants());
     let first = rig.saved(create("A", "a", Some("DevOps/K8s")));
     assert_eq!(first.created_folders, 2);
-    assert_eq!(first.folder_path, "DevOps › K8s");
+    // The path comes back in the form the tools take (#363), and as a list.
+    assert_eq!(first.folder_path, "DevOps/K8s");
+    assert_eq!(first.folder, ["DevOps", "K8s"]);
     {
         let s = rig.store.lock_or_recover();
         let devops = s.folders.iter().find(|f| f.name == "DevOps").unwrap();
@@ -315,7 +317,7 @@ fn a_folder_that_is_not_there_is_made_up_to_two_levels_and_then_found() {
     let sub = rig.saved(create("C", "c", Some("Support/Docs")));
     assert_eq!(
         (sub.created_folders, sub.folder_path.as_str()),
-        (1, "Support › Docs")
+        (1, "Support/Docs")
     );
     let by_arrow = rig.saved(create("D", "d", Some("Support › Mail")));
     assert_eq!((by_arrow.folder_id, by_arrow.created_folders), (20, 0));
@@ -751,7 +753,7 @@ fn a_snippet_can_be_moved_to_a_folder_that_is_made_for_it() {
     }));
     assert_eq!(
         (saved.created_folders, saved.folder_path.as_str()),
-        (2, "Archive › 2026")
+        (2, "Archive/2026")
     );
     assert_eq!(rig.snippet(101).unwrap().0, "2026");
     // It left its old folder.
@@ -892,7 +894,7 @@ fn a_snippet_from_the_history_takes_a_title_and_a_folder() {
     }));
     assert_eq!(
         (saved.created_folders, saved.folder_path.as_str()),
-        (2, "Rust › Examples")
+        (2, "Rust/Examples")
     );
     assert_eq!(rig.snippet(saved.id).unwrap().1.title, "Hello");
     // The shared rule is the history tools' own (#317): what `history_get` hands over, by the

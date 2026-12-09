@@ -34,6 +34,7 @@ use crate::store::{Store, detect_sensitive};
 use crate::sync::LockExt;
 use clipcraft_bridge::history::{
     HistoryBody, HistoryItem, HistoryMode, HistoryPage, HistorySearch, PREVIEW_CHARS, RECENT_ITEMS,
+    SOURCE_UNKNOWN, SOURCE_UNNAMED,
 };
 use clipcraft_bridge::protocol::{ErrorBody, ErrorCode, Reply};
 use clipcraft_model::{Clip, SearchMode, Sensitive};
@@ -196,18 +197,30 @@ fn copied_at(secs: u64) -> String {
         .to_string()
 }
 
-fn source_name(c: &Clip) -> Option<String> {
-    c.source
-        .as_ref()
-        .map(|a| clean(&a.name, LABEL_CHARS))
-        .filter(|n| !n.is_empty())
+/// The app an item was copied from, or why there is no name (#363): ClipCraft did not see the
+/// app (a copy it made itself, one made with no app in front, or an item from before it noted
+/// apps), or it saw the app and the system gave no name.
+fn source_name(c: &Clip) -> (Option<String>, Option<String>) {
+    match c.source.as_ref() {
+        None => (None, Some(SOURCE_UNKNOWN.to_string())),
+        Some(a) => {
+            let name = clean(&a.name, LABEL_CHARS);
+            if name.is_empty() {
+                (None, Some(SOURCE_UNNAMED.to_string()))
+            } else {
+                (Some(name), None)
+            }
+        }
+    }
 }
 
 fn item(c: &Clip, text: &str) -> HistoryItem {
+    let (source_app, source_app_reason) = source_name(c);
     HistoryItem {
         id: c.id,
         copied_at: copied_at(c.created),
-        source_app: source_name(c),
+        source_app,
+        source_app_reason,
         lang: c.lang.map(|l| l.tag().to_string()),
         pinned: c.pinned,
         pin_title: c.pin_title().map(|t| clean(t, LABEL_CHARS)),
@@ -367,6 +380,7 @@ fn search_within(
         next_cursor: more.then(|| format!("h{shown_to}")),
         total: total as u64,
         incomplete,
+        time_zone: clipcraft_model::dates::local_zone_name(),
     }))
 }
 
@@ -410,6 +424,7 @@ fn get_locked(s: &Store, id: u64, max_chars: u32) -> Result<Reply, ErrorBody> {
         id: it.id,
         copied_at: it.copied_at,
         source_app: it.source_app,
+        source_app_reason: it.source_app_reason,
         lang: it.lang,
         pinned: it.pinned,
         pin_title: it.pin_title,
@@ -417,6 +432,7 @@ fn get_locked(s: &Store, id: u64, max_chars: u32) -> Result<Reply, ErrorBody> {
         text: shown.to_string(),
         truncated: shown.len() < text.len(),
         has_hidden_characters: has_hidden(shown),
+        time_zone: clipcraft_model::dates::local_zone_name(),
     }))
 }
 

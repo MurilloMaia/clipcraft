@@ -178,6 +178,167 @@ fn page(r: Reply) -> SnippetPage {
     }
 }
 
+// ---- folders in the form the tools take (#363)
+
+#[test]
+fn a_folder_comes_back_as_a_path_the_tools_take_and_as_an_unambiguous_list() {
+    let rig = Rig::new(&all_read());
+    {
+        let mut s = rig.store.lock_or_recover();
+        // Names with spaces, accents and other scripts, a run of spaces and a hidden character
+        // (both of which a reply cleans), and a sub-folder that is only a number.
+        s.folders.push(folder(
+            20,
+            "Café  Notes\u{200b}",
+            None,
+            vec![snippet(21, "Menu", "x")],
+        ));
+        s.folders.push(folder(
+            22,
+            "日本語 メモ",
+            Some(20),
+            vec![snippet(23, "Memo", "x")],
+        ));
+        s.folders
+            .push(folder(24, "2026", Some(1), vec![snippet(25, "Year", "x")]));
+    }
+    let all = page(rig.reply(list(None, None, 50, None)));
+    let by_id = |id: u64| all.items.iter().find(|i| i.id == id).unwrap();
+    // A sub-folder: "Support/Mail", not the screen's "Support › Mail", and the same as a list.
+    assert_eq!(by_id(12).folder_path, "Support/Mail");
+    assert_eq!(by_id(12).folder, ["Support", "Mail"]);
+    assert_eq!(by_id(23).folder, ["Café Notes", "日本語 メモ"]);
+    assert!(all.items.iter().all(|i| !i.folder_path.contains('›')));
+    assert!(
+        all.items
+            .iter()
+            .all(|i| i.folder_path == i.folder.join("/"))
+    );
+    // What came back is what the tools take: the path, in any case, finds the same folder again
+    // for a write and for a read, and makes nothing.
+    let s = rig.store.lock_or_recover();
+    for i in &all.items {
+        for path in [
+            i.folder_path.clone(),
+            i.folder_path.to_uppercase(),
+            i.folder.join(" › "),
+        ] {
+            assert_eq!(
+                writes::resolve_folder(&s, Some(&path)),
+                Ok(writes::Target::Existing(i.folder_id)),
+                "{path}"
+            );
+            let ids = folder_ids(&s, &path).unwrap().unwrap();
+            assert_eq!(ids[0], i.folder_id, "{path}");
+        }
+    }
+    // A "/" in a path is always the next level when a tool writes: it cannot make such a folder.
+    assert_eq!(
+        writes::resolve_folder(&s, Some("New/Deep")),
+        Ok(writes::Target::Make {
+            parent: None,
+            names: vec!["New".into(), "Deep".into()]
+        })
+    );
+    drop(s);
+    // `snippet_get` says the same.
+    let Reply::Snippet(b) = rig.reply(Command::SnippetGet { id: 12 }) else {
+        panic!("not a snippet");
+    };
+    assert_eq!(
+        (b.folder_path.as_str(), b.folder),
+        (
+            "Support/Mail",
+            vec!["Support".to_string(), "Mail".to_string()]
+        )
+    );
+}
+
+#[test]
+fn a_path_that_fits_two_folders_is_refused_never_written_to_the_wrong_one() {
+    let rig = Rig::new(&all_read());
+    {
+        let mut s = rig.store.lock_or_recover();
+        // The person can put a "/" or "›" in a folder name; a tool cannot.
+        s.folders.push(folder(
+            30,
+            "Ops/Prod",
+            None,
+            vec![snippet(31, "Deploy", "go")],
+        ));
+        s.folders.push(folder(32, "Ops", None, vec![]));
+        s.folders.push(folder(
+            33,
+            "Prod",
+            Some(32),
+            vec![snippet(34, "Other", "x")],
+        ));
+        s.folders
+            .push(folder(35, "A›B", Some(1), vec![snippet(36, "Arrow", "x")]));
+        s.folders.push(folder(
+            37,
+            "Lone/Name",
+            None,
+            vec![snippet(38, "Lone", "x")],
+        ));
+        // Two names that differ only in case, and one that is exactly the same as another.
+        s.folders
+            .push(folder(40, "Work", None, vec![snippet(41, "W", "x")]));
+        s.folders
+            .push(folder(42, "work", None, vec![snippet(43, "w", "x")]));
+        s.folders.push(folder(44, "Twin", None, vec![]));
+        s.folders.push(folder(45, "Twin", None, vec![]));
+        // A folder named like another folder's id.
+        s.folders.push(folder(46, "30", None, vec![]));
+    }
+    let all = page(rig.reply(list(None, None, 50, None)));
+    let by_id = |id: u64| all.items.iter().find(|i| i.id == id).unwrap();
+    // The list is the unambiguous form: one level, whatever the name holds.
+    assert_eq!(by_id(31).folder, ["Ops/Prod"]);
+    assert_eq!(by_id(34).folder, ["Ops", "Prod"]);
+    assert_eq!(by_id(36).folder, ["Support", "A›B"]);
+    let s = rig.store.lock_or_recover();
+    let refused = |path: &str| {
+        let w = writes::resolve_folder(&s, Some(path));
+        assert!(
+            w.as_ref()
+                .is_err_and(|e| e.code == ErrorCode::BadRequest && e.message.contains("folder_id")),
+            "{path}: {w:?}"
+        );
+        let r = folder_ids(&s, path);
+        assert!(r.is_err(), "{path}: {r:?}");
+    };
+    // "Ops/Prod" is both the folder of that name and "Prod" in "Ops": refused, not guessed.
+    refused(&by_id(31).folder_path);
+    refused(&by_id(34).folder_path);
+    refused("ops › prod");
+    // A sub-folder with a "›" in its name, and a lone "/" name with nothing it could be confused
+    // with but a new folder: refused all the same, rather than making "Lone" and "Name".
+    refused(&by_id(36).folder_path);
+    refused(&by_id(38).folder_path);
+    // Case decides between two names that differ only in it; nothing decides between twins.
+    assert_eq!(
+        writes::resolve_folder(&s, Some(&by_id(41).folder_path)),
+        Ok(writes::Target::Existing(40))
+    );
+    assert_eq!(
+        writes::resolve_folder(&s, Some(&by_id(43).folder_path)),
+        Ok(writes::Target::Existing(42))
+    );
+    refused("WORK");
+    refused("Twin");
+    // "30" is folder 30's id and folder 46's name.
+    refused("30");
+    // Each of them is still reached by its id, which is what the refusal says to use.
+    for id in [30, 33, 35, 37, 44, 45, 46] {
+        assert_eq!(
+            writes::resolve_folder(&s, Some(&id.to_string())).ok(),
+            (id != 30).then_some(writes::Target::Existing(id)),
+            "{id}"
+        );
+    }
+}
+
 // ---- the grant decisions
 
 #[test]
@@ -420,6 +581,7 @@ fn the_list_is_ordered_paged_and_limited() {
     let first = all.items[0].clone();
     assert_eq!(first.title, "Refund approved");
     assert_eq!(first.folder_path, "Support");
+    assert_eq!(first.folder, ["Support"]);
     assert_eq!(first.lang.as_deref(), Some(Lang::Shell.tag()));
     assert_eq!(first.placeholders, ["Name", "Order"]);
     assert_eq!(

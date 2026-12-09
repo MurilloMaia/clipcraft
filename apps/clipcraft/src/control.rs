@@ -271,6 +271,7 @@ pub(crate) mod ops {
             items: shown().count() as u64,
             pinned: shown().filter(|c| c.pinned).count() as u64,
             snippets: s.folders.iter().map(|f| f.snippets.len() as u64).sum(),
+            time_zone: clipcraft_model::dates::local_zone_name(),
         })
     }
 
@@ -1105,13 +1106,13 @@ mod tests {
         let s = store();
         {
             let mut st = s.lock_or_recover();
-            st.add_text("one".into());
-            st.add_text("two".into());
-            st.add_temporary_text("a hidden token".into());
+            st.add_text("qx-first-copy".into());
+            st.add_text("qx-second-copy".into());
+            st.add_temporary_text("qx-hidden-token".into());
             let id = st
                 .clips
                 .iter()
-                .find(|c| c.text() == Some("one"))
+                .find(|c| c.text() == Some("qx-first-copy"))
                 .map(|c| c.id)
                 .unwrap();
             st.clips.iter_mut().find(|c| c.id == id).unwrap().pinned = true;
@@ -1128,7 +1129,12 @@ mod tests {
             Reply::Status(status),
         )))
         .unwrap();
-        assert!(!wire.contains("one") && !wire.contains("token"), "{wire}");
+        // Texts no field name or value could hold by chance, so any part of one would show.
+        assert!(!wire.contains("qx-") && !wire.contains("copy"), "{wire}");
+        assert!(
+            !wire.contains("hidden") && !wire.contains("token"),
+            "{wire}"
+        );
     }
 
     #[test]

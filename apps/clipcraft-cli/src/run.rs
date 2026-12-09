@@ -145,6 +145,7 @@ mod tests {
             items: 12,
             pinned: 2,
             snippets: 40,
+            time_zone: "America/Sao_Paulo".into(),
         }
     }
 

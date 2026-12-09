@@ -701,6 +701,11 @@ pub struct Status {
     pub pinned: u64,
     /// Snippets, in all folders.
     pub snippets: u64,
+    /// The person's time zone (IANA name, or an offset like "+02:00" when the system names none):
+    /// the one to show the UTC times of the history in, and the one `since` and `until` dates
+    /// are read in. Empty from an app that does not tell it.
+    #[serde(default)]
+    pub time_zone: String,
 }
 
 /// What a command gave back.
@@ -1212,6 +1217,7 @@ mod tests {
                 items: 5,
                 pinned: 1,
                 snippets: 40,
+                time_zone: "America/Sao_Paulo".into(),
             }),
             Reply::Cleared { removed: 9 },
             Reply::Copied {
@@ -1237,6 +1243,7 @@ mod tests {
                     title: "Refund".into(),
                     folder_id: 2,
                     folder_path: "Support".into(),
+                    folder: vec!["Support".into()],
                     description: String::new(),
                     lang: Some("sh".into()),
                     uses: 3,
@@ -1252,6 +1259,7 @@ mod tests {
                 content: "Hi {ask:Name}".into(),
                 description: String::new(),
                 folder_path: "Support".into(),
+                folder: vec!["Support".into()],
                 lang: None,
                 asks: vec!["Name".into()],
                 has_hidden_characters: false,
@@ -1267,6 +1275,7 @@ mod tests {
                     id: 4,
                     copied_at: "2026-12-08T10:00:00Z".into(),
                     source_app: Some("Terminal".into()),
+                    source_app_reason: None,
                     lang: None,
                     pinned: true,
                     pin_title: Some("Deploy".into()),
@@ -1276,11 +1285,13 @@ mod tests {
                 next_cursor: Some("h1".into()),
                 total: 3,
                 incomplete: true,
+                time_zone: "America/Sao_Paulo".into(),
             }),
             Reply::HistoryItem(HistoryBody {
                 id: 4,
                 copied_at: "2026-12-08T10:00:00Z".into(),
                 source_app: None,
+                source_app_reason: Some("unknown".into()),
                 lang: None,
                 pinned: false,
                 pin_title: None,
@@ -1288,6 +1299,7 @@ mod tests {
                 text: "kubectl a".into(),
                 truncated: true,
                 has_hidden_characters: false,
+                time_zone: "America/Sao_Paulo".into(),
             }),
             Reply::Exported(Exported {
                 json: "[]\n".into(),
@@ -1331,7 +1343,8 @@ mod tests {
             Reply::Saved(Saved {
                 id: 7,
                 folder_id: 2,
-                folder_path: "DevOps › K8s".into(),
+                folder_path: "DevOps/K8s".into(),
+                folder: vec!["DevOps".into(), "K8s".into()],
                 created_folders: 1,
             }),
             Reply::Approved { count: 1 },

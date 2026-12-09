@@ -73,7 +73,7 @@ pub(crate) fn export(store: &Mutex<Store>, p: &ExportParams) -> Result<Reply, Er
     let s = store.lock_or_recover();
     let wanted = match p.folder.as_deref().map(str::trim).filter(|f| !f.is_empty()) {
         None => None,
-        Some(spec) => Some(folder_ids(&s, spec).ok_or_else(|| not_found("folder"))?),
+        Some(spec) => Some(folder_ids(&s, spec)?.ok_or_else(|| not_found("folder"))?),
     };
     let mut withheld = 0u32;
     let mut folders: Vec<Folder> = Vec::new();
