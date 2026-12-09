@@ -52,6 +52,9 @@ build-provenance attestation for every file.
 - `tools/list` no longer waits up to 25 seconds for you to approve a new tool, which made
   `claude mcp list` report a timeout: until you approve it answers at once with `status` alone, and the
   tool is told to list again when you do. (#358)
+- **The tray menu shows snippet folders as a tree.** A sub-folder was listed beside its parent as
+  "Folder › Sub-folder". Now each folder is a menu named by its own name, holding its snippets
+  and then its sub-folders as menus, in the order of the Snippets sidebar. (#365)
 
 ## [0.13.1] - 2026-12-08
 
