@@ -1987,3 +1987,8 @@
 "A tool does not see these folders, their sub-folders or their snippets, not even their names. You use them as always.": "Uma ferramenta não vê estas pastas, suas subpastas nem os snippets delas, nem mesmo os nomes. Você os usa como sempre."
 "Share again": "Compartilhar de novo"
 "Share {} with AI tools again": "Compartilhar {} com ferramentas de IA de novo"
+"A tool created the folder “{}”, which has the same name as a folder you keep away from AI tools.": "Uma ferramenta criou a pasta “{}”, que tem o mesmo nome de uma pasta que você mantém longe das ferramentas de IA."
+"Rename": "Renomear"
+"Rename {}": "Renomear {}"
+"Delete {}": "Excluir {}"
+"made by AI": "criada por IA"

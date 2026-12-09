@@ -548,3 +548,88 @@ fn kept_folders_do_not_count_toward_the_limit_on_folders() {
     assert_eq!(format!("{:?}", ra.outcome), format!("{:?}", rb.outcome));
     assert!(ra.outcome.is_err());
 }
+
+#[test]
+fn a_folder_a_tool_makes_carries_its_origin_and_a_duplicate_of_a_kept_name_is_noticed_once() {
+    let (a, b, _) = worlds();
+    // The tool's answer is the same as in the world without the kept folder (checked by
+    // `same_in`); only the person's data differs: the new folder says who made it.
+    same_in(&a, &b, create(Some("Personal")));
+    let named = |rig: &Rig| {
+        crate::folder_tree::tool_folders_named_like_kept(&rig.store.lock_or_recover().folders)
+    };
+    let found = named(&a);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(named(&b).is_empty());
+    {
+        let s = a.store.lock_or_recover();
+        let f = s.folders.iter().find(|f| f.id == found[0]).unwrap();
+        assert!(f.made_by_ai() && f.share_with_ai && f.name == "Personal");
+        assert_eq!(f.origin.as_ref().unwrap().client_id, "c1");
+    }
+    // Another write into the same folder is still one notice, not two.
+    same_in(&a, &b, create(Some("Personal")));
+    assert_eq!(named(&a), found);
+    // A path that makes folders of its own marks each, and a folder the person made does not.
+    same_in(&a, &b, create(Some("Brand new/Inner")));
+    let s = a.store.lock_or_recover();
+    for name in ["Brand new", "Inner"] {
+        assert!(
+            s.folders
+                .iter()
+                .find(|f| f.name == name)
+                .unwrap()
+                .made_by_ai()
+        );
+    }
+    assert!(!s.folders.iter().find(|f| f.id == 10).unwrap().made_by_ai());
+}
+
+#[test]
+fn a_move_and_an_import_that_make_folders_mark_them() {
+    let (a, b, _) = worlds();
+    same_in(&a, &b, update(101, Some("Personal"), None));
+    let text = file(serde_json::json!([
+        {"id": 1, "name": "Imported fresh", "enabled": true, "origin": {"kind": "ai", "client": "x", "client_id": "c9", "at": 1},
+         "snippets": [{"id": 2, "title": "T", "content": "imported text", "created": 5, "uses": 0, "lang": null, "description": ""}]},
+    ]));
+    let (ha, hb) = (a.person_answers(true), b.person_answers(true));
+    a.call(import(text.clone(), false));
+    b.call(import(text, false));
+    let _ = (ha.join(), hb.join());
+    assert_eq!(visible_state(&a), visible_state(&b));
+    let s = a.store.lock_or_recover();
+    for name in ["Personal", "Imported fresh"] {
+        let made: Vec<_> = s
+            .folders
+            .iter()
+            .filter(|f| f.name == name && f.made_by_ai())
+            .collect();
+        assert_eq!(made.len(), 1, "{name}");
+        // The mark is the tool's that did it (c1), not the one the file carried.
+        assert_eq!(made[0].origin.as_ref().unwrap().client_id, "c1", "{name}");
+    }
+}
+
+#[test]
+fn clipcraft_cli_status_counts_every_snippet_and_only_a_tools_status_leaves_the_kept_out() {
+    let (a, b, _) = worlds();
+    let count = |r: Response| match r.outcome {
+        Ok(Reply::Status(s)) => (s.snippets, s.kept_folders),
+        other => panic!("{other:?}"),
+    };
+    // The person's own command: no token.
+    let own = count(a.call_as(None, Command::Status));
+    let tool = count(a.call(Command::Status));
+    let plain = count(b.call(Command::Status));
+    let all: u64 = a
+        .store
+        .lock_or_recover()
+        .folders
+        .iter()
+        .map(|f| f.snippets.len() as u64)
+        .sum();
+    assert_eq!(own.0, all);
+    assert!(tool.0 < own.0);
+    assert_eq!(tool.0, plain.0);
+}

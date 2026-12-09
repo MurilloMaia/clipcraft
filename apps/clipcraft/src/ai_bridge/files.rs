@@ -291,6 +291,7 @@ fn plan_import(s: &mut Store, p: &ImportParams) -> Result<ImportPlan, ErrorBody>
     for f in &mut file.folders {
         // A folder a tool brings is one the tool may see: a mark a file carries is not taken.
         f.share_with_ai = true;
+        f.origin = None;
         let before = f.snippets.len();
         f.snippets.retain(|sn| sn.image.is_none());
         unusable += before - f.snippets.len();
@@ -479,6 +480,10 @@ pub(crate) fn apply_import(
                 snippets.push(sn.id);
             }
         }
+    }
+    // The folders the import made say so, for the person (#360).
+    for f in s.folders.iter_mut().filter(|f| f.id >= first_new) {
+        f.origin = Some(Origin::ai(&who.name, &who.id, now));
     }
     let folders: Vec<u64> = s
         .folders

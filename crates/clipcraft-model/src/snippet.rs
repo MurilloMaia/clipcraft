@@ -53,7 +53,7 @@ impl Origin {
 
 /// An `origin` read leniently: anything that is not an object with the fields above is no origin,
 /// so a snippet is never lost for a field it carries.
-fn lenient_origin<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Origin>, D::Error> {
+pub fn lenient_origin<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Origin>, D::Error> {
     let v = serde_json::Value::deserialize(d)?;
     Ok(serde_json::from_value(v).ok())
 }
@@ -135,6 +135,23 @@ pub struct Folder {
         deserialize_with = "lenient_shared"
     )]
     pub share_with_ai: bool,
+    /// Who made the folder, when an AI tool did (#360): a folder a tool created by naming a path
+    /// that was not there. Written only when set and read leniently, as `Snippet::origin` is; an
+    /// older ClipCraft ignores it. The person's own folders have none, and renaming a folder
+    /// clears it (the name is then the person's).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_origin"
+    )]
+    pub origin: Option<Origin>,
+}
+
+impl Folder {
+    /// Was it created by an AI tool?
+    pub fn made_by_ai(&self) -> bool {
+        self.origin.as_ref().is_some_and(Origin::is_ai)
+    }
 }
 
 impl Default for Folder {
@@ -151,6 +168,7 @@ impl Default for Folder {
             loose: false,
             collapsed: false,
             share_with_ai: true,
+            origin: None,
         }
     }
 }
@@ -253,6 +271,26 @@ mod tests {
             let f: Folder = serde_json::from_str(&text).unwrap();
             assert_eq!(f.share_with_ai, shared, "{value}");
         }
+    }
+
+    /// #360: a folder's `origin` is written only for a folder an AI tool made, survives a round
+    /// trip, and a value this build cannot read never costs the folder.
+    #[test]
+    fn a_folders_origin_is_written_only_when_set() {
+        let old = r#"{"id":1,"name":"F","enabled":true,"snippets":[],"hotkey":""}"#;
+        let f: Folder = serde_json::from_str(old).unwrap();
+        assert!(f.origin.is_none() && !f.made_by_ai());
+        assert!(!serde_json::to_string(&f).unwrap().contains("origin"));
+        let made = Folder {
+            origin: Some(Origin::ai("Claude Desktop", "c2", 1_700_000_000)),
+            ..f
+        };
+        let back: Folder = serde_json::from_str(&serde_json::to_string(&made).unwrap()).unwrap();
+        assert!(back.made_by_ai());
+        assert_eq!(back.origin.unwrap().client_id, "c2");
+        let odd = r#"{"id":1,"name":"F","enabled":true,"snippets":[],"origin":"later"}"#;
+        let f: Folder = serde_json::from_str(odd).unwrap();
+        assert!(f.origin.is_none());
     }
 
     /// Only a snippet's title and content are required; everything added later reads as empty.

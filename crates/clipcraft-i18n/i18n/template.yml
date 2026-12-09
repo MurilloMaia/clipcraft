@@ -1979,3 +1979,8 @@
 "A tool does not see these folders, their sub-folders or their snippets, not even their names. You use them as always.": ""
 "Share again": ""
 "Share {} with AI tools again": ""
+"A tool created the folder “{}”, which has the same name as a folder you keep away from AI tools.": ""
+"Rename": ""
+"Rename {}": ""
+"Delete {}": ""
+"made by AI": ""

@@ -131,6 +131,8 @@ pub struct FolderInfo {
     pub path: String,
     /// Kept away from AI tools (by its own mark or its parent's, #360).
     pub kept: bool,
+    /// Created by an AI tool (#360): says so under its name.
+    pub made_by_ai: bool,
 }
 
 /// Everything the sidebar needs to know, copied from the app.
@@ -356,7 +358,19 @@ pub fn nav_entries(m: &NavModel) -> Vec<NavEntry> {
                     if !f.hotkey.is_empty() {
                         c.second = Some(crate::platform::pretty_hotkey(&f.hotkey));
                     }
+                    // A folder an AI tool made says so, in words, beside its shortcut (#360).
+                    if f.made_by_ai {
+                        c.second = Some(match c.second.take() {
+                            Some(keys) => format!("{} · {keys}", t("AI")),
+                            None => t("Made by AI").to_string(),
+                        });
+                    }
                     let c = c.say(&snippets(f.count)).say(&shortcut(&f.hotkey));
+                    let c = if f.made_by_ai {
+                        c.say(t("made by AI"))
+                    } else {
+                        c
+                    };
                     let c = if f.kept {
                         c.say(t("not shared with AI tools"))
                     } else {
@@ -1391,6 +1405,7 @@ impl ShelfApp {
                     loose: f.loose,
                     path: crate::folder_tree::pick_label(&s.folders, f.id),
                     kept: crate::folder_tree::kept_from_ai(&s.folders, f.id),
+                    made_by_ai: f.made_by_ai(),
                 }
             })
             .collect();

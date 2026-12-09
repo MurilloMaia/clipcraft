@@ -536,7 +536,7 @@ fn makes(target: &Target) -> usize {
 }
 
 /// Make the folders of `target`; the folder to save into and the ids of the ones that are new.
-fn make_folders(s: &mut Store, target: &Target) -> (u64, Vec<u64>) {
+fn make_folders(s: &mut Store, target: &Target, origin: &Origin) -> (u64, Vec<u64>) {
     let Target::Make { parent, names } = target else {
         return match target {
             Target::Existing(id) => (*id, Vec::new()),
@@ -553,6 +553,8 @@ fn make_folders(s: &mut Store, target: &Target) -> (u64, Vec<u64>) {
                 id,
                 name: name.clone(),
                 enabled: true,
+                // A folder a tool made says so (#360), for the person.
+                origin: Some(origin.clone()),
                 ..Folder::default()
             },
             under,
@@ -732,7 +734,7 @@ fn plan_history(
 }
 
 fn commit_create(s: &mut Store, who: &Who, plan: CreatePlan, now: u64) -> (Reply, AiChange) {
-    let (folder_id, made) = make_folders(s, &plan.target);
+    let (folder_id, made) = make_folders(s, &plan.target, &Origin::ai(&who.name, &who.id, now));
     let id = s.new_id();
     let snippet = Snippet {
         id,
@@ -917,7 +919,12 @@ fn plan_update(s: &Store, who: &Who, p: &SnippetUpdate) -> Result<UpdatePlan, Er
     Ok(plan)
 }
 
-fn commit_update(s: &mut Store, plan: UpdatePlan) -> Result<(Reply, AiChange), ErrorBody> {
+fn commit_update(
+    s: &mut Store,
+    who: &Who,
+    plan: UpdatePlan,
+    now: u64,
+) -> Result<(Reply, AiChange), ErrorBody> {
     let id = plan.id;
     let Some((fi, pos)) = s
         .folders
@@ -947,7 +954,7 @@ fn commit_update(s: &mut Store, plan: UpdatePlan) -> Result<(Reply, AiChange), E
     let mut made = Vec::new();
     let mut now_in = folder_id;
     if let Some(target) = plan.target {
-        let (to, new) = make_folders(s, &target);
+        let (to, new) = make_folders(s, &target, &Origin::ai(&who.name, &who.id, now));
         made = new;
         if to != folder_id
             && let Some(from) = s.folders.iter().position(|f| f.id == folder_id)
@@ -1046,7 +1053,7 @@ pub(crate) fn apply(
                     "The snippet changed while ClipCraft was checking the request, so it was not changed. Ask again.",
                 ));
             }
-            let (reply, change) = commit_update(&mut s, plan)?;
+            let (reply, change) = commit_update(&mut s, who, plan, now)?;
             Ok((reply, Some(change)))
         }
         _ => Err(ErrorBody::new(ErrorCode::Unsupported, "not a write")),

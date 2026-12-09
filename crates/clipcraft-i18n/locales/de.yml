@@ -1982,3 +1982,8 @@
 "A tool does not see these folders, their sub-folders or their snippets, not even their names. You use them as always.": "Ein Werkzeug sieht diese Ordner, ihre Unterordner und ihre Snippets nicht, nicht einmal ihre Namen. Du nutzt sie wie immer."
 "Share again": "Wieder teilen"
 "Share {} with AI tools again": "{} wieder mit KI-Werkzeugen teilen"
+"A tool created the folder “{}”, which has the same name as a folder you keep away from AI tools.": "Ein Werkzeug hat den Ordner „{}“ erstellt, der denselben Namen hat wie ein Ordner, den du KI-Werkzeugen vorenthältst."
+"Rename": "Umbenennen"
+"Rename {}": "{} umbenennen"
+"Delete {}": "{} löschen"
+"made by AI": "von KI erstellt"

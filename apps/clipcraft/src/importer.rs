@@ -255,6 +255,10 @@ fn merge_folders_as(
                 let id = f.id;
                 // Collapsed state is the person's own choice here, not the file's.
                 f.collapsed = false;
+                // As for a snippet: the id of a tool means nothing here (#316, #360).
+                if let Some(o) = f.origin.as_mut() {
+                    o.client_id.clear();
+                }
                 crate::folder_tree::add_folder(&mut store.folders, f, parent);
                 out.new_folders += 1;
                 id

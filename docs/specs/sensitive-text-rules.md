@@ -116,6 +116,15 @@ only, so their names, patterns and checks can improve. A custom rule is stored w
   unchanged snippet file is written back byte for byte. That is the same approach as
   `Snippet.origin` (#316). It survives the person's own export, import and backups. The MCP
   export (`snippets_export`) leaves such folders out entirely, so the flag never matters there.
+- **A name or id that leads to it is answered as if the folder were absent (owner's decision,
+  2026-12-09; supersedes "refused as not found" for a create).** By id it is not found; by path a
+  new folder of that name is made beside it, shared with AI tools, and nothing a tool does lands in
+  a kept folder. Refusing would tell a kept folder from a missing one.
+- **Seen only by the person.** A folder a tool creates carries `Folder.origin` (as `Snippet.origin`;
+  written only when set, read leniently), shown as "AI" in the sidebar and the folder header until the
+  person renames it. If it has the same name as a kept folder at the same level, Snippets warns the
+  person once per folder, with Rename and Delete. None of this reaches the tool. The person's own
+  `clipcraft-cli status` counts all snippets; only a tool's `status` leaves the kept folders out.
 - **The person's own use does not change.** The folder expands, pastes and syncs as before.
 
 ## 6. Part B: the catalogue (first release)

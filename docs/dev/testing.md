@@ -125,7 +125,9 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 - `CLIPCRAFT_AI_SNIPPETS=1` marks the first two sample snippets as made by AI tools (#316), one of
   them edited since, to check the "AI" badge in the Snippets list and "Made by AI" in the editor
   (`CLIPCRAFT_START_TAB=snippets`).
-- `CLIPCRAFT_KEPT_FROM_AI=1` keeps the first sample folder away from AI tools (#360): its crossed-out
+- `CLIPCRAFT_KEPT_FROM_AI=1` keeps the first sample folder away from AI tools (#360); `=duplicate`
+  also adds a folder an AI tool made with the same name beside it, with the notice about it under the
+  folder's header (and the "AI" mark in the sidebar and the header): its crossed-out
   eye in the sidebar, "Don't share with AI tools" ticked in its options
   (`CLIPCRAFT_OPEN_POPOVER=folder`), and the list under Settings → AI tools
   (`CLIPCRAFT_START_TAB=settings:aitools`).

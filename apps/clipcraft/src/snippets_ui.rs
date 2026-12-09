@@ -15,7 +15,7 @@ use crate::sync::LockExt;
 use crate::theme::{self as th, Hint, Step, Weight, tok};
 use crate::toast::ToastKind;
 use crate::tour_ui::{Anchor, TourAnchor};
-use crate::widgets::{self as w, Kind, RowSpec, TileKind};
+use crate::widgets::{self as w, Kind, RowSpec, StatusKind, TileKind};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Layout, Margin, Panel, Rect, RichText, Sense,
     Stroke, pos2, vec2,
@@ -939,7 +939,15 @@ impl ShelfApp {
                                 } else {
                                     Icon::Folder
                                 },
-                                crate::folder_tree::pick_label(&folders, f.id),
+                                {
+                                    let label = crate::folder_tree::pick_label(&folders, f.id);
+                                    // A folder an AI tool made says so, in words (#360).
+                                    if f.made_by_ai() {
+                                        format!("{label} · {}", t("AI"))
+                                    } else {
+                                        label
+                                    }
+                                },
                             ),
                             None => (Icon::Stack, t("All snippets").to_string()),
                         };
@@ -987,6 +995,7 @@ impl ShelfApp {
                     self.snippets.sel_folder = None;
                     self.snippets.sel_snippet = None;
                 }
+                self.kept_name_notice(ui);
                 ui.add_space(8.0);
                 // Search + New snippet.
                 ui.horizontal(|ui| {
@@ -1693,8 +1702,77 @@ impl ShelfApp {
         };
         let name = name.trim().to_string();
         if !cancel && !name.is_empty() {
-            self.edit_folder(id, |f| f.name = name);
+            self.rename_folder(id, &name);
         }
+    }
+
+    /// Give folder `id` the name `name`. A new name is the person's: a folder an AI tool made
+    /// stops saying so (#360). The same name changes nothing.
+    pub(crate) fn rename_folder(&mut self, id: u64, name: &str) {
+        self.edit_folder(id, |f| {
+            if f.name != name {
+                f.origin = None;
+                f.name = name.to_string();
+            }
+        });
+    }
+
+    /// A folder an AI tool made with the name of one you keep away from AI tools (#360): a tool
+    /// that named that path got a new folder beside the kept one, as for any path that is not
+    /// there. Shown to the person only; the tool's answer is the same either way. One notice per
+    /// folder is read out; it stays until the folder is renamed (which clears its mark) or
+    /// deleted.
+    fn kept_name_notice(&mut self, ui: &mut egui::Ui) {
+        let found = {
+            let s = self.store.lock_or_recover();
+            crate::folder_tree::tool_folders_named_like_kept(&s.folders)
+                .first()
+                .and_then(|id| s.folders.iter().find(|f| f.id == *id))
+                .map(|f| (f.id, f.name.clone()))
+        };
+        let Some((id, name)) = found else {
+            return;
+        };
+        let text = tf(
+            "A tool created the folder “{}”, which has the same name as a folder you keep away from AI tools.",
+            &[&name],
+        );
+        let key = egui::Id::unique("kept-name-announced");
+        let first = ui.data_mut(|d| {
+            d.get_temp_mut_or_default::<std::collections::HashSet<u64>>(key)
+                .insert(id)
+        });
+        if first {
+            crate::widgets::announce(ui.ctx(), text.clone());
+        }
+        w::status(ui, StatusKind::Warning, &text);
+        let mut act = None;
+        ui.horizontal(|ui| {
+            let r = w::name_control(
+                w::button(ui, Kind::Secondary, "Rename"),
+                Some(&tf("Rename {}", &[&name])),
+            );
+            if r.clicked() {
+                act = Some(false);
+            }
+            let d = w::name_control(
+                w::button(ui, Kind::Danger, "Delete"),
+                Some(&tf("Delete {}", &[&name])),
+            );
+            if d.clicked() {
+                act = Some(true);
+            }
+        });
+        if let Some(delete) = act {
+            // The folder's own options open: its name field to rename, or the question that
+            // deleting asks in place.
+            self.snippets.all = false;
+            self.snippets.sel_folder = Some(id);
+            self.snippets.reveal_folder = true;
+            self.snippets.confirm_delete_folder = delete.then_some(id);
+            set_popover_open(ui.ctx(), true);
+        }
+        ui.add_space(8.0);
     }
 
     /// The Folder pop-over (`02-05`, `02-07`; spec §4.10, §6.2): anchored under `anchor`, 320
@@ -3929,6 +4007,24 @@ mod tests {
     /// The Folder pop-over: its switch shows or hides the folder; a typed name is committed on
     /// Enter and on a click outside, and dropped on Esc; All snippets keeps Import… / Export…
     /// (and no Delete folder).
+    /// #360: renaming a folder an AI tool made clears its mark (and so the notice about its name);
+    /// saving the same name does not.
+    #[test]
+    fn renaming_a_tool_folder_clears_its_mark() {
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = app(&ctx, Tab::Snippets);
+        let id = folder(&app).id;
+        app.edit_folder(id, |f| {
+            f.origin = Some(clipcraft_model::Origin::ai("Tool", "c1", 5));
+        });
+        let same = folder(&app).name.clone();
+        app.rename_folder(id, &same);
+        assert!(folder(&app).made_by_ai());
+        app.rename_folder(id, "A new name");
+        assert!(!folder(&app).made_by_ai());
+        assert_eq!(folder(&app).name, "A new name");
+    }
+
     #[test]
     fn folder_popover_actions() {
         let ctx = crate::theme::a11y_check::context();

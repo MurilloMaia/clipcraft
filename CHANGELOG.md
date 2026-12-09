@@ -21,7 +21,10 @@ build-provenance attestation for every file.
   an AI tool: not listed, read, searched, counted, exported, changed or saved into, and not even
   named; the sidebar shows the folder with a crossed-out eye, and Settings → AI tools lists them
   with *Share again*. You use them as always. Going back to ClipCraft 0.13.x loses the mark (it
-  writes the files without it), so the folders would be shared again.
+  writes the files without it), so the folders would be shared again. A folder an AI tool creates is
+  marked "AI" in the sidebar and the folder header until you rename it; if a tool creates a folder
+  with the name of one you keep away from AI tools, Snippets tells you and offers Rename or Delete.
+  `clipcraft-cli status` still counts all your snippets.
 - **Automatic backups (#328).** Settings → Backup & import → *Automatic backups*, off until you
   turn it on: choose how often (every day, week or month), how many to keep, and what goes in
   (snippets, settings, history; secrets never). Backups are the same files as *Back up now*, in

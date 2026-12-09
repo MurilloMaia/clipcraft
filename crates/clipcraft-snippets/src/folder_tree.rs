@@ -248,6 +248,28 @@ pub fn shared_with_ai(folders: &[Folder]) -> impl Iterator<Item = &Folder> {
     folders.iter().filter(|f| !kept_from_ai(folders, f.id))
 }
 
+/// The folders an AI tool created whose name is the one of a folder kept away from AI tools, at
+/// the same level (same parent, capitals and blanks at the ends aside): a tool that named a path
+/// that "was not there" made a second folder beside the kept one (#360). For the person to see
+/// and decide on; never for a tool. Ids, in list order.
+pub fn tool_folders_named_like_kept(folders: &[Folder]) -> Vec<u64> {
+    let key = |f: &Folder| f.name.trim().to_lowercase();
+    folders
+        .iter()
+        .filter(|f| f.made_by_ai() && !f.loose && !kept_from_ai(folders, f.id))
+        .filter(|f| {
+            folders.iter().any(|k| {
+                k.id != f.id
+                    && k.parent == f.parent
+                    && !k.loose
+                    && kept_from_ai(folders, k.id)
+                    && key(k) == key(f)
+            })
+        })
+        .map(|f| f.id)
+        .collect()
+}
+
 /// The sub-folders of `id`, in order.
 pub fn children(folders: &[Folder], id: u64) -> Vec<&Folder> {
     folders.iter().filter(|f| f.parent == Some(id)).collect()
@@ -746,5 +768,33 @@ mod tests {
         let b = folder(2, "B", Some(1), &[]);
         a.share_with_ai = true;
         assert!(!kept_from_ai(&[a, b], 1));
+    }
+
+    /// #360: only a folder an AI tool made, beside a kept folder of the same name, is named.
+    #[test]
+    fn a_tool_folder_beside_a_kept_one_of_the_same_name_is_found() {
+        let mut v: Vec<Folder> = vec![
+            folder(1, "Personal", None, &[]),
+            folder(2, "personal ", None, &[]),
+            folder(3, "Other", None, &[]),
+            folder(4, "Personal", Some(3), &[]),
+        ];
+        v[0].share_with_ai = false;
+        let ai = |v: &mut Vec<Folder>, id: u64| {
+            v.iter_mut().find(|f| f.id == id).unwrap().origin =
+                Some(clipcraft_model::Origin::ai("Tool", "c1", 5));
+        };
+        assert!(
+            tool_folders_named_like_kept(&v).is_empty(),
+            "made by the person"
+        );
+        ai(&mut v, 2);
+        assert_eq!(tool_folders_named_like_kept(&v), [2]);
+        // Another level, another name, or the person's own rename (no origin) do not count.
+        ai(&mut v, 4);
+        ai(&mut v, 3);
+        assert_eq!(tool_folders_named_like_kept(&v), [2]);
+        v[1].origin = None;
+        assert!(tool_folders_named_like_kept(&v).is_empty());
     }
 }
