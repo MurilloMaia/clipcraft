@@ -81,6 +81,8 @@ pub(crate) enum What {
     Program(&'static str),
     /// `<name>.app` in `/Applications` or `~/Applications`.
     Bundle(&'static str),
+    /// A file inside such a bundle: (bundle name, path inside it).
+    BundleFile(&'static str, &'static str),
     /// A fixed path: `~/…`, or `%NAME%\…` on Windows.
     Path(&'static str),
     /// A folder the app leaves behind: a weak sign, used only when nothing better is found.
@@ -744,20 +746,10 @@ pub(crate) static CATALOGUE: &[App] = &[
             program: "code",
             args: &[Arg::Lit("--add-mcp"), Arg::VscodeJson],
             automatic: true,
-            extra: &[
-                probe(
-                    MAC,
-                    What::Path(
-                        "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code",
-                    ),
-                ),
-                probe(
-                    MAC,
-                    What::Path(
-                        "~/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code",
-                    ),
-                ),
-            ],
+            extra: &[probe(
+                MAC,
+                What::BundleFile("Visual Studio Code", "Contents/Resources/app/bin/code"),
+            )],
             no_line_on: WIN,
         }),
         link: Some(LinkKind::Vscode),
