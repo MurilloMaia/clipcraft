@@ -18,6 +18,7 @@
 //! closes it and the dialog, and the focus returns to the button that opened them.
 
 use super::controls::*;
+use super::rules_dialog::{self, Catalogue};
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::theme::{self as th, Step, Weight, tok};
@@ -50,15 +51,64 @@ pub(super) struct Choice {
     pub current: bool,
 }
 
+/// One tag of an entry or a chip: its stable id and its name in the language shown.
+#[derive(Clone, Debug)]
+pub(super) struct TagInfo {
+    pub id: &'static str,
+    pub name: String,
+}
+
 /// One entry of the catalogue dialog.
 pub(super) struct CatalogEntry {
     pub key: &'static str,
-    pub group: &'static str,
     pub name: String,
     pub description: String,
     pub example_match: &'static str,
     pub example_miss: &'static str,
     pub added: bool,
+    pub tags: Vec<TagInfo>,
+    /// What the rule would do, in words ("not shared with AI tools").
+    pub does: String,
+    /// It has no check digits and catches a lot of ordinary text.
+    pub broad: bool,
+}
+
+/// The part of a tried text a rule found, with its context.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Excerpt {
+    pub before: String,
+    pub found: String,
+    pub after: String,
+    /// How many more parts the rule finds.
+    pub more: usize,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum TrySection {
+    /// Built in, or already in the list.
+    Yours,
+    /// In the catalogue and not added.
+    Catalogue,
+}
+
+/// A rule that finds the tried text ("Try a text").
+pub(super) struct TryRow {
+    /// Unique among the rows.
+    pub key: String,
+    /// The catalogue entry to add, when it is not in use.
+    pub add_key: Option<&'static str>,
+    pub section: TrySection,
+    pub name: String,
+    pub does: String,
+    pub description: String,
+    pub tags: Vec<TagInfo>,
+    pub broad: bool,
+    pub examples: Option<(&'static str, &'static str)>,
+    /// None for a check that takes the whole text.
+    pub excerpt: Option<Excerpt>,
+    pub added: bool,
+    /// In the list and switched off.
+    pub off: bool,
 }
 
 /// What the person typed into the form for a rule of their own. A new rule starts as
@@ -115,6 +165,14 @@ pub(super) trait RuleList {
     fn remove(&mut self, row: usize);
     fn choose(&mut self, row: usize, choice: usize);
     fn catalogue(&self) -> Vec<CatalogEntry>;
+    /// The tags a person can filter the catalogue by, in the order of the chips. None: no filter.
+    fn tags(&self) -> Vec<TagInfo> {
+        Vec::new()
+    }
+    /// The rules that find `text`, with where ("Try a text"). Saves and logs nothing.
+    fn try_rows(&self, _text: &str) -> Vec<TryRow> {
+        Vec::new()
+    }
     fn add(&mut self, key: &str);
     /// The form for row `row`'s rule, when it can be edited.
     fn draft(&self, row: usize) -> Option<Draft>;
@@ -134,7 +192,7 @@ enum Page {
 
 struct Dialog {
     page: Page,
-    search: String,
+    cat: Catalogue,
     editing: Option<usize>,
     draft: Draft,
     /// The button that opened it: it gets the focus back when the dialog closes.
@@ -154,6 +212,33 @@ impl State {
     /// Check pictures (`CLIPCRAFT_OPEN_DIALOG`): open the catalogue.
     pub(crate) fn open_catalogue(&mut self) {
         self.dialog = Some(Dialog::catalogue(None));
+    }
+
+    /// Check pictures: the catalogue with words typed in the search box.
+    pub(crate) fn open_search(&mut self, words: &str) {
+        let mut d = Dialog::catalogue(None);
+        d.cat = Catalogue::with_search(words);
+        self.dialog = Some(d);
+    }
+
+    /// Check pictures: the catalogue with tags chosen (by id).
+    pub(crate) fn open_tags(&mut self, tags: &[&'static str]) {
+        let mut d = Dialog::catalogue(None);
+        d.cat = Catalogue::with_tags(tags);
+        self.dialog = Some(d);
+    }
+
+    /// Check pictures: "Try a text" in the catalogue, with this text in it.
+    pub(crate) fn open_try(&mut self, text: &str) {
+        let mut d = Dialog::catalogue(None);
+        d.cat = Catalogue::with_try(text);
+        self.dialog = Some(d);
+    }
+
+    /// Close the dialog, and with it everything typed in it (tests).
+    #[cfg(test)]
+    pub(crate) fn close_dialog(&mut self) {
+        self.dialog = None;
     }
 
     /// Check pictures: open the form for a new rule, filled with `pattern` (the sensitive list:
@@ -182,7 +267,7 @@ impl Dialog {
     fn catalogue(opener: Option<egui::Id>) -> Self {
         Self {
             page: Page::Catalogue,
-            search: String::new(),
+            cat: Catalogue::default(),
             editing: None,
             draft: Draft::default(),
             opener,
@@ -192,7 +277,7 @@ impl Dialog {
     fn form(editing: Option<usize>, draft: Draft, opener: Option<egui::Id>) -> Self {
         Self {
             page: Page::Form,
-            search: String::new(),
+            cat: Catalogue::default(),
             editing,
             draft,
             opener,
@@ -496,10 +581,25 @@ fn dialog(ctx: &egui::Context, state: &mut State, list: &mut dyn RuleList, shape
     let mut close = false;
     let mut next: Option<Dialog> = None;
     let resp = th::dialog(ctx, id).show(ctx, |ui| {
-        ui.set_width(tok::DIALOG_W_FORM + 40.0);
+        ui.set_width(
+            tok::DIALOG_W_FORM
+                + if dlg.page == Page::Catalogue {
+                    120.0
+                } else {
+                    40.0
+                },
+        );
         ui.spacing_mut().item_spacing.y = 10.0;
         match dlg.page {
-            Page::Catalogue => catalogue_page(ui, &mut dlg, list, id, &mut close, &mut next),
+            Page::Catalogue => match rules_dialog::page(ui, &mut dlg.cat, list, id) {
+                rules_dialog::Action::Create => {
+                    let mut n = Dialog::form(None, Draft::default(), dlg.opener);
+                    n.cat = std::mem::take(&mut dlg.cat);
+                    next = Some(n);
+                }
+                rules_dialog::Action::Done => close = true,
+                rules_dialog::Action::None => {}
+            },
             Page::Form => form_page(ui, &mut dlg, list, shape, id, &mut close, &mut next),
         }
     });
@@ -514,144 +614,6 @@ fn dialog(ctx: &egui::Context, state: &mut State, list: &mut dyn RuleList, shape
         return;
     }
     state.dialog = Some(next.unwrap_or(dlg));
-}
-
-fn catalogue_page(
-    ui: &mut egui::Ui,
-    dlg: &mut Dialog,
-    list: &mut dyn RuleList,
-    id: egui::Id,
-    close: &mut bool,
-    next: &mut Option<Dialog>,
-) {
-    let pal = th::pal(ui.ctx());
-    th::dialog_title(ui, t("Add a rule"));
-    let search = w::search_field(ui, &mut dlg.search, "Search the catalogue", None, 360.0);
-    crate::views::focus_once(ui, id, &search);
-    let query = dlg.search.trim().to_lowercase();
-    let entries: Vec<CatalogEntry> = list
-        .catalogue()
-        .into_iter()
-        .filter(|e| {
-            query.is_empty()
-                || e.name.to_lowercase().contains(&query)
-                || e.description.to_lowercase().contains(&query)
-        })
-        .collect();
-    egui::ScrollArea::vertical()
-        .max_height(340.0)
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
-            // Room for the scroll bar, so it never sits on a button.
-            ui.set_max_width(ui.available_width() - 16.0);
-            ui.spacing_mut().item_spacing.y = 6.0;
-            if entries.is_empty() {
-                note(ui, "Nothing in the catalogue matches.");
-            }
-            let mut group = "";
-            for e in &entries {
-                if e.group != group {
-                    group = e.group;
-                    ui.add_space(6.0);
-                    w::menu_header(ui, group);
-                }
-                ui.horizontal_top(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_max_width(360.0);
-                        ui.label(
-                            RichText::new(&e.name)
-                                .font(th::font_at(ui.ctx(), Step::Body, Weight::Medium))
-                                .color(pal.text_primary),
-                        );
-                        note_plain_secondary(ui, &e.description);
-                        ui.scope(|ui| {
-                            ui.spacing_mut().item_spacing.y = 0.0;
-                            examples(ui, e);
-                        });
-                    });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                        if e.added {
-                            let r = ui.add_enabled_ui(false, |ui| {
-                                w::button(ui, Kind::Secondary, "Added")
-                            });
-                            r.inner.widget_info(|| {
-                                egui::WidgetInfo::labeled(
-                                    egui::Role::Button,
-                                    false,
-                                    tf("{} is added", &[&e.name]),
-                                )
-                            });
-                        } else {
-                            let r = w::button(ui, Kind::Secondary, "Add");
-                            let r = r.on_hover_text(tf("Add {}", &[&e.name]));
-                            r.widget_info(|| {
-                                egui::WidgetInfo::labeled(
-                                    egui::Role::Button,
-                                    true,
-                                    tf("Add {}", &[&e.name]),
-                                )
-                            });
-                            if r.clicked() {
-                                list.add(e.key);
-                            }
-                        }
-                    });
-                });
-            }
-        });
-    ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        let create = w::button_icon(
-            ui,
-            Kind::Secondary,
-            Some(Icon::Plus),
-            "Create your own rule…",
-        );
-        if create.clicked() {
-            let mut n = Dialog::form(None, Draft::default(), dlg.opener);
-            n.search = std::mem::take(&mut dlg.search);
-            *next = Some(n);
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let done = w::button(ui, Kind::Primary, "Done");
-            if done.clicked() || th::Hint::hint(done, "", "esc").clicked() {
-                *close = true;
-            }
-        });
-    });
-}
-
-fn note_plain_secondary(ui: &mut egui::Ui, text: &str) {
-    let pal = th::pal(ui.ctx());
-    ui.add(
-        egui::Label::new(
-            RichText::new(text)
-                .font(th::font_at(ui.ctx(), Step::Label, Weight::Regular))
-                .color(pal.text_secondary),
-        )
-        .wrap(),
-    );
-}
-
-/// The two made-up examples of an entry, in words and in mono: what it finds, and what it
-/// does not.
-fn examples(ui: &mut egui::Ui, e: &CatalogEntry) {
-    let pal = th::pal(ui.ctx());
-    let mono = th::font_at(ui.ctx(), Step::Mono, Weight::Regular);
-    for (label, text) in [
-        (t("Finds"), e.example_match),
-        (t("Does not find"), e.example_miss),
-    ] {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(6.0, 0.0);
-            note_plain_secondary(ui, label);
-            ui.label(
-                RichText::new(text)
-                    .font(mono.clone())
-                    .color(pal.text_primary),
-            );
-        });
-    }
 }
 
 fn form_page(
@@ -778,7 +740,7 @@ fn form_page(
         if editing.is_none() {
             *next = Some(Dialog {
                 page: Page::Catalogue,
-                search: std::mem::take(&mut dlg.search),
+                cat: std::mem::take(&mut dlg.cat),
                 editing: None,
                 draft: Draft::default(),
                 opener: dlg.opener,

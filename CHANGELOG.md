@@ -15,6 +15,21 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Added
+- **A bigger catalogue of text rules (#369).** *Add a rule…* now offers 21 more ready-made rules,
+  each checked by its check digits or its written rules, in these regions: Brazil (PIS/PASEP/NIT,
+  CNH, voter ID, Renavam, SUS card, PIX copy-and-paste code, boleto and utility-bill line, Mercosul
+  plate, CEP), Portugal (NIF), Spain (DNI/NIE), Mexico (CURP, RFC), Argentina (CUIT/CUIL), Chile
+  (RUT), the United States (Social Security number), Canada (SIN), the United Kingdom (National
+  Insurance number), Germany (Steuer-ID), France (NIR) and an email address. The PIX code and the
+  boleto line start as *Sensitive*; the rest start as *AI only*. The email address, the Mercosul
+  plate and the CEP have no check digits and catch a lot of ordinary text: they are marked as broad
+  and never start as *Sensitive*. Rules you already added keep their ids and their settings. Every
+  rule has tags (a country or *Global*, and kinds such as *Tax ID* or *Payments*): the dialog filters
+  by them, searches their names too, lists your country first, and has *Try a text*, which shows
+  which rules, yours and the catalogue's, find a text you paste, and where. Nothing typed there is
+  saved. It all works from the keyboard.
+
 ### Changed
 - **The monochrome menu-bar mark is now a solid clipboard**, drawn larger: the clip sits in a notch
   at the top, and the selected row (a check and a dash) and two text lines are cut out. Before, it

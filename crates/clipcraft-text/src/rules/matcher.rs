@@ -26,6 +26,18 @@ pub enum Scope {
     Anywhere,
 }
 
+/// Where a rule found something in a text, for "Try a text".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Found {
+    /// The rule's place in the list the matcher was made from.
+    pub source: usize,
+    /// The first match that passes the rule's check, as byte offsets into the text.
+    pub start: usize,
+    pub end: usize,
+    /// How many matches there are in all.
+    pub count: usize,
+}
+
 /// One pattern to compile, and the catalogue check to run on its matches, if any.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
@@ -192,6 +204,46 @@ impl Matcher {
     #[must_use]
     pub fn matching(&self, text: &str, scope: Scope) -> Vec<usize> {
         self.find(text, scope, false)
+    }
+
+    /// Every rule that finds something anywhere in `text`, with the first place and how many
+    /// there are, by place in the list (the same answer as [`Matcher::matching`] with
+    /// [`Scope::Anywhere`], plus where).
+    #[must_use]
+    pub fn found(&self, text: &str) -> Vec<Found> {
+        let candidates: Vec<usize> = match &self.set {
+            Some(set) => set.matches(text).iter().collect(),
+            None => (0..self.slots.len())
+                .filter(|&i| self.slots[i].regex.is_match(text))
+                .collect(),
+        };
+        let mut out = Vec::new();
+        for i in candidates {
+            let slot = &self.slots[i];
+            let mut first: Option<(usize, usize)> = None;
+            let mut count = 0;
+            for m in slot.regex.find_iter(text) {
+                let end = match slot.check {
+                    Some(c) => match c.verify(text, m.start(), m.end()) {
+                        Some(end) => end,
+                        None => continue,
+                    },
+                    None => m.end(),
+                };
+                first.get_or_insert((m.start(), end));
+                count += 1;
+            }
+            if let Some((start, end)) = first {
+                out.push(Found {
+                    source: slot.source,
+                    start,
+                    end,
+                    count,
+                });
+            }
+        }
+        out.sort_by_key(|f| f.source);
+        out
     }
 
     fn find(&self, text: &str, scope: Scope, stop_at_first: bool) -> Vec<usize> {
