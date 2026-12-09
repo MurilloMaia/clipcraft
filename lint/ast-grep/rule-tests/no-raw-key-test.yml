@@ -1,0 +1,29 @@
+id: no-raw-key
+valid:
+  - |
+    fn keys(ctx: &egui::Context) -> bool {
+        crate::keymap::take(ctx, "history.pin")
+    }
+  - |
+    fn looks(ctx: &egui::Context) -> bool {
+        ctx.input(|i| crate::keymap::pressed_in(i, "dialog.cancel"))
+    }
+  - |
+    fn other(i: &egui::InputState) -> bool {
+        i.key_down(egui::Key::A) && i.pointer.any_pressed()
+    }
+  - |
+    mod tests {
+        fn press(i: &mut egui::InputState) -> bool {
+            i.consume_key(egui::Modifiers::COMMAND, egui::Key::P)
+        }
+    }
+invalid:
+  - |
+    fn pin(ctx: &egui::Context) -> bool {
+        ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::P))
+    }
+  - |
+    fn esc(ui: &egui::Ui) -> bool {
+        ui.input(|i| i.key_pressed(egui::Key::Escape))
+    }

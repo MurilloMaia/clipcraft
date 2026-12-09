@@ -164,18 +164,12 @@ pub(crate) fn take_popup_keys_with(
     let clear = crate::keys::take_clear_key(ctx);
     // F1 edits no text, so it works from any field, as in the window.
     let help = crate::keys::take_help_key(ctx);
-    // A key moved off these does nothing now (the delete keys below would take a freed ⌥⌘⌫).
-    crate::keymap::drop_freed(
-        ctx,
-        &["window.clear", "window.help"],
-        &[clipcraft_keymap::Scope::Popup],
-    );
     // ⌘F goes to the search field from anywhere, a row, a chip or another field (#247).
     let find = crate::keys::take_find(ctx, popup_search_id(), search);
     // Any other text field keeps the list's keys (#182). Esc there only ends the editing: it is
     // taken so nothing else acts on it, and the pop-up stays open (#184).
     if crate::keys::other_text_focused(ctx, Some(popup_search_id())) {
-        ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+        crate::keymap::take(ctx, "list.escape");
         return PopupKeys {
             clear,
             help,
@@ -183,9 +177,8 @@ pub(crate) fn take_popup_keys_with(
             ..PopupKeys::default()
         };
     }
-    // The keymap's keys first, exactly, before the keys below that still match loosely (⌘P
-    // would also take a ⇧⌘P given to the preview). The key that switches History and Snippets
-    // can be changed (Q7), and with Tab given up, Tab moves between the pop-up's controls.
+    // The key that switches History and Snippets can be changed (Q7), and with Tab given up,
+    // Tab moves between the pop-up's controls.
     let typing = ctx.text_edit_focused();
     let (tab, preview, settings) = ctx.input_mut(|i| {
         (
@@ -194,20 +187,12 @@ pub(crate) fn take_popup_keys_with(
             crate::keymap::take_in(i, "window.settings", typing),
         )
     });
-    crate::keymap::drop_freed(
-        ctx,
-        &["popup.preview", "window.settings"],
-        &[clipcraft_keymap::Scope::Popup],
-    );
     let delete = crate::history_ui::take_list_keys(
         ctx,
         popup_search_id(),
         search,
-        &[
-            (Modifiers::COMMAND, Key::Backspace),
-            (Modifiers::ALT, Key::Backspace),
-            (Modifiers::NONE, Key::Delete),
-        ],
+        &["list.delete"],
+        Some(clipcraft_keymap::Scope::Popup),
     );
     // ⇧Space picks the snippet under the cursor, on every system (Q3); in the search field it
     // only works while the field is empty, since it types a space otherwise.
@@ -218,14 +203,28 @@ pub(crate) fn take_popup_keys_with(
         .is_some_and(|(key, mods)| crate::keys::take_combo(ctx, key, mods));
     // ⇧⏎ pastes as plain text, as in History (Q2). Taken before the plain Enter below, which
     // egui would also match; from the search box too, where Enter uses the item.
-    let plain_enter = crate::keys::take_combo(ctx, Key::Enter, Modifiers::SHIFT);
+    // The pop-up has no "Paste and delete", so the setting that gives that key to History does
+    // not reach it.
+    let popup_state = clipcraft_keymap::State {
+        shift_paste_deletes: false,
+        ..crate::keymap::state(false)
+    };
+    let plain_enter = ctx.input_mut(|i| {
+        crate::keymap::take_with(
+            i,
+            "history.paste_plain",
+            &popup_state,
+            Some(clipcraft_keymap::Scope::Popup),
+        )
+    });
     let moved = crate::keys::take_nav_keys(ctx, extra.nav, search);
     let keys = ctx.input_mut(|i| {
-        let range_up = i.consume_key(Modifiers::SHIFT, Key::ArrowUp);
-        let range_down = i.consume_key(Modifiers::SHIFT, Key::ArrowDown);
-        let step_up = i.consume_key(Modifiers::COMMAND, Key::ArrowUp);
-        let step_down = i.consume_key(Modifiers::COMMAND, Key::ArrowDown);
-        let toggle = toggle_ok && i.consume_key(Modifiers::SHIFT, Key::Space);
+        use crate::keymap::{take_in, take_scoped};
+        let range_up = take_in(i, "list.range_up", false);
+        let range_down = take_in(i, "list.range_down", false);
+        let step_up = take_in(i, "list.step_up", false);
+        let step_down = take_in(i, "list.step_down", false);
+        let toggle = toggle_ok && take_in(i, "list.toggle", false);
         let mut k = PopupKeys {
             link: None,
             color: None,
@@ -248,15 +247,15 @@ pub(crate) fn take_popup_keys_with(
             } else {
                 None
             },
-            up: i.consume_key(Modifiers::NONE, Key::ArrowUp) | moved.up,
-            down: i.consume_key(Modifiers::NONE, Key::ArrowDown) | moved.down,
-            copy_only: i.consume_key(Modifiers::COMMAND, Key::Enter),
-            enter: i.consume_key(Modifiers::NONE, Key::Enter),
-            esc: i.consume_key(Modifiers::NONE, Key::Escape),
+            up: moved.up,
+            down: moved.down,
+            copy_only: take_in(i, "list.copy_only", false),
+            enter: take_in(i, "list.use", false),
+            esc: take_in(i, "list.escape", false),
             tab,
-            pin: i.consume_key(Modifiers::COMMAND, Key::P) | i.consume_key(Modifiers::ALT, Key::P),
-            show: i.consume_key(Modifiers::COMMAND, Key::I),
-            secret: i.consume_key(Modifiers::COMMAND, Key::S),
+            pin: take_scoped(i, "history.pin", false, clipcraft_keymap::Scope::Popup),
+            show: take_in(i, "history.show", false),
+            secret: take_in(i, "history.to_secrets", false),
             preview,
             settings,
             help,
@@ -266,19 +265,8 @@ pub(crate) fn take_popup_keys_with(
         k.color = crate::keys::color_key_in(i);
         k.transform = crate::transform_ui::transform_key_in(i);
         k.queue = crate::queue::queue_key_in(i);
-        let digits = [
-            Key::Num1,
-            Key::Num2,
-            Key::Num3,
-            Key::Num4,
-            Key::Num5,
-            Key::Num6,
-            Key::Num7,
-            Key::Num8,
-            Key::Num9,
-        ];
-        for (n, key) in digits.iter().enumerate() {
-            if i.consume_key(Modifiers::COMMAND, *key) {
+        for (n, id) in crate::keys::QUICK.iter().enumerate() {
+            if take_in(i, id, false) {
                 k.quick = Some(n);
             }
         }
@@ -332,14 +320,15 @@ pub fn strip_lines(auto_paste: bool) -> Vec<(String, &'static str)> {
     } else {
         t("Copy item 1–9")
     };
-    let mut out = vec![
-        ("⏎".to_string(), t(crate::app::enter_label(auto_paste))),
-        (th::sc("⌘", "⏎"), t("Copy only")),
-        (th::sc("⌘", "1–9"), quick),
-    ];
+    let mut out = Vec::new();
+    out.extend(
+        crate::keymap::shown("list.use").map(|k| (k, t(crate::app::enter_label(auto_paste)))),
+    );
+    out.extend(crate::keymap::shown("list.copy_only").map(|k| (k, t("Copy only"))));
+    out.extend(crate::keymap::run_label(&crate::keys::QUICK).map(|k| (k, quick)));
     out.extend(crate::keymap::shown("popup.switch").map(|k| (k, t("History / Snippets"))));
     out.extend(crate::keymap::shown("popup.preview").map(|k| (k, t("Preview panel"))));
-    out.push(("esc".to_string(), t("Close")));
+    out.extend(crate::keymap::shown("list.escape").map(|k| (k, t("Close"))));
     out
 }
 
@@ -1124,6 +1113,7 @@ impl ShelfApp {
                     })
                     .collect()
             });
+            // ast-grep-ignore: no-raw-key (Backspace edits the filter chip while the field is hidden: typing, not a shortcut)
             let back = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Backspace));
             if let Some(pp) = &mut self.popup.open {
                 if !typed.is_empty() {
@@ -1982,12 +1972,8 @@ impl ShelfApp {
                 },
             );
         }
-        if num <= 9 {
-            th::paint_hint_in(
-                ui,
-                rect.shrink2(vec2(4.0, 6.0)),
-                &th::sc("⌘", &num.to_string()),
-            );
+        if let Some(keys) = crate::keymap::quick(num) {
+            th::paint_hint_in(ui, rect.shrink2(vec2(4.0, 6.0)), &keys);
         }
         crate::keys::note_row_focus(ctx, &resp);
         resp.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -2480,31 +2466,42 @@ mod tests {
         (k, text)
     }
 
-    /// #366: the keymap's keys are read before the keys that still match loosely, so a key given
-    /// to the preview that ⌘P would also catch (⇧⌘P) opens the preview and pins nothing; and
-    /// "Clear history…" moved off ⌥⌘⌫ leaves ⌥⌘⌫ to nothing, not to the delete key ⌘⌫.
+    /// #366: the pop-up reads its keys from the keymap, exactly. Pin moved to another key pins
+    /// there; ⌘P, the pop-up's own ⌥P and ⇧⌘P no longer do; "Clear history…" moved off ⌥⌘⌫ leaves
+    /// ⌥⌘⌫ to nothing (it is not the delete key ⌘⌫); a key given to the preview is not also pin.
     #[test]
-    fn keymap_keys_come_before_the_loose_ones() {
-        use crate::keymap::{build, install, tests::egui_mods};
-        let mut st = crate::store::Settings::default();
-        let mut km = build(&st);
-        let os = crate::keymap::os();
-        let clear = km.chords("window.clear")[0];
-        let new = clipcraft_keymap::Chord::parse("Mod+Shift+P", os).unwrap();
-        km.set("popup.preview", vec![new]);
-        km.set("window.clear", vec![]);
-        st.keymap = km.to_file(&st.keymap);
-        install(build(&st));
-        let (k, _) = keys_for("", Key::P, egui_mods(&new));
-        assert!(k.preview && !k.pin, "{k:?}");
-        let clear_key = if os == clipcraft_keymap::Os::Mac {
-            Key::Backspace
-        } else {
-            Key::Delete
+    fn a_remapped_popup_key_works_and_the_old_one_and_its_ghosts_do_not() {
+        use crate::keymap::tests::{chord_press, remap};
+        let keys = |text: &str| {
+            let (key, mods) = chord_press(text);
+            keys_for("", key, mods).0
         };
-        let (k, _) = keys_for("", clear_key, egui_mods(&clear));
-        assert!(!k.delete && !k.clear, "{k:?}");
-        install(build(&crate::store::Settings::default()));
+        // The defaults first: ⌘P and ⌥P pin, ⇧⌘P and ⌥⌘P are not keys.
+        assert!(keys("Mod+P").pin && keys("Alt+P").pin);
+        assert!(!keys("Mod+Shift+P").pin && !keys("Mod+Alt+P").pin);
+        assert!(!keys("Mod+Shift+S").secret && !keys("Mod+Shift+I").show);
+        assert!(!keys("Shift+Enter").enter, "⇧⏎ is plain text, not Enter");
+        assert!(keys("Shift+Enter").plain_enter);
+        let _moved = remap(&[
+            ("history.pin", "Mod+Alt+J"),
+            ("popup.preview", "Mod+Shift+P"),
+            ("window.clear", ""),
+            ("list.delete", "Mod+Alt+K"),
+        ]);
+        assert!(keys("Mod+Alt+J").pin);
+        assert!(!keys("Mod+P").pin, "the old key");
+        assert!(!keys("Alt+P").pin, "the pop-up's second key went with it");
+        let k = keys("Mod+Shift+P");
+        assert!(k.preview && !k.pin, "{k:?}");
+        let clear = if crate::keymap::os() == clipcraft_keymap::Os::Mac {
+            "Alt+Mod+Backspace"
+        } else {
+            "Ctrl+Shift+Delete"
+        };
+        let k = keys(clear);
+        assert!(!k.delete && !k.clear, "a freed key does nothing: {k:?}");
+        assert!(keys("Mod+Alt+K").delete);
+        assert!(!keys("Mod+Backspace").delete && !keys("Delete").delete);
     }
 
     #[test]
@@ -2821,7 +2818,8 @@ mod tests {
                 lines[0].1,
                 crate::i18n::t(crate::app::enter_label(auto_paste))
             );
-            assert!(lines.iter().any(|(k, _)| k == "esc"));
+            let esc = crate::keymap::shown("list.escape").unwrap();
+            assert!(lines.iter().any(|(k, _)| *k == esc));
         }
     }
 

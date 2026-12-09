@@ -79,9 +79,15 @@ build-provenance attestation for every file.
   system or a common app uses (such as Ctrl+Shift+V, which pastes in most Linux terminals, or
   Ctrl+Alt+arrows on GNOME) is allowed after a warning. *Restore default* works per shortcut and
   for all, and *Undo* takes back the last change. Everything on the page works from the keyboard
-  and is named for a screen reader. The changes are kept per system and travel with backups. The
-  shortcuts of other screens (History, Snippets, Secrets, the rest of the pop-up) are listed below
-  the page and can't be changed yet.
+  and is named for a screen reader. The changes are kept per system and travel with backups.
+- **Every shortcut can be changed (#376).** The keys of History, Snippets, Secrets, the rest of the
+  pop-up, the *Fill in* and *Edit text* sheets, the tour card and *Paste the picked items one by
+  one* are on the Shortcuts page too, with up to three keys each: *Use item 1* to *9* are one row
+  each. Esc, Tab, Enter and the arrows on a focused control, the text fields' own keys and the
+  letters of the *Paste as* list stay as they are, and the page says why. The keys shown in the
+  strip, the badges, the menus, the tour steps and the help sentences are the ones you set, and
+  *Restore this group*, *Find by keys* and a filter help to find your way. On Linux the key that is
+  called Win elsewhere is called Super.
 
 ### Changed
 - **Shift+Enter in the pop-up pastes as plain text (#366)**, as it does in History. Before, it was an
@@ -89,6 +95,10 @@ build-provenance attestation for every file.
 - **Shift+Space picks and unpicks items on every system (#366).** On Windows and Linux it was
   Ctrl+Space in the window, which input methods use to switch. The pop-up's preview panel moved off
   Ctrl+Space (⌃Space on a Mac) to ⇧⌘Y (Ctrl+Shift+Y).
+- **Every shortcut matches its keys exactly (#376).** ⌘P pins, but ⇧⌘P no longer does either;
+  the same for ⌘T, ⌘S, ⌘I, ⌘⏎, ⇧⏎ with the setting off and the rest of the lists' keys. A key
+  nobody listed that happened to work (⌥⏎ using an item, ⇧⌘Z undoing a delete) stops working.
+  Delete (fn+⌫ on a Mac) now deletes in Snippets and Secrets too, as in History, after asking.
 - **The window's own shortcuts match their keys exactly (#366).** ⌥⌘P pauses, but ⇧⌥⌘P no longer
   does; the same for the tab keys, Settings, Help, clear history, quit and the Settings sections.
   The Settings sections have a second key on Windows and Linux, Ctrl+Page Up and Ctrl+Page Down. The
@@ -103,6 +113,11 @@ build-provenance attestation for every file.
   setting that chose one now shows the ClipCraft mark.
 
 ### Fixed
+- **A shortcut recorded on a non-US keyboard fires (#376).** On a Mac, ⌘A on an AZERTY keyboard was
+  recorded as ⌘Q and never worked, and a key such as ⇧⌘1 (typed as "!") could be recorded but never
+  fired. Recording and matching name a key the same way now, also for a key whose character has no
+  key of its own (⌘ and the key printed 1 on AZERTY, which types &), and the /? key of a Brazilian
+  keyboard can be recorded. The recorder on Linux says Super, not Win.
 - **A pasted snippet could turn up in the history as plain text (#374).** When ClipCraft pasted a
   snippet (or an item or a secret) at the moment the clipboard watcher was reading, the watcher
   took ClipCraft's own copy for a new one and saved the filled-in text. It now checks again

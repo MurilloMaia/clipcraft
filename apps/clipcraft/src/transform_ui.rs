@@ -5,7 +5,9 @@
 //! More actions, the small chooser ⇧⌘A (Ctrl+Shift+A) opens where one letter picks, and the paste.
 //! The item in History or the snippet is never changed.
 
-use eframe::egui::{self, Key, Modifiers};
+#[cfg(test)]
+use eframe::egui::Modifiers;
+use eframe::egui::{self, Key};
 
 use crate::app::{Format, How, Pick, ShelfApp};
 use crate::icons::Icon;
@@ -29,7 +31,7 @@ pub fn take_transform_key(ctx: &egui::Context) -> bool {
 
 /// `take_transform_key` for code that already holds the input.
 pub fn transform_key_in(i: &mut egui::InputState) -> bool {
-    i.consume_key(Modifiers::SHIFT | Modifiers::COMMAND, Key::A)
+    crate::keymap::take_in(i, "paste.as", false)
 }
 
 /// The "Paste as" submenu item of a More actions menu, with the transforms in it: the colour
@@ -44,7 +46,7 @@ pub(crate) fn paste_as_menu(
         ui,
         Some(Icon::Paste),
         "Paste as",
-        Some(&crate::theme::sc("⇧⌘", "A")),
+        crate::keymap::shown("paste.as").as_deref(),
         MenuFlags {
             submenu: true,
             ..Default::default()
@@ -162,25 +164,25 @@ impl ShelfApp {
             let mut chosen = None;
             for tr in Transform::ALL {
                 if let Some(key) = Key::from_name(&tr.letter().to_string())
-                    && i.consume_key(Modifiers::NONE, key)
+                    && crate::keymap::take_letter_in(i, key)
                 {
                     chosen = Some(tr);
                 }
             }
-            if i.consume_key(Modifiers::NONE, Key::Enter) {
+            if crate::keymap::take_in(i, "chooser.last", false) {
                 chosen = transform::ordered(last).first().copied();
             }
             // P and F: the text only, or the text with its formatting (#220).
             let mut form = None;
             if formatted.is_some() {
-                if i.consume_key(Modifiers::NONE, Key::P) {
+                if crate::keymap::take_letter_in(i, Key::P) {
                     form = Some(Format::Plain);
                 }
-                if i.consume_key(Modifiers::NONE, Key::F) {
+                if crate::keymap::take_letter_in(i, Key::F) {
                     form = Some(Format::Formatted);
                 }
             }
-            let esc = i.consume_key(Modifiers::NONE, Key::Escape);
+            let esc = crate::keymap::take_in(i, "dialog.cancel", false);
             // The chooser is modal: no other plain key (j k h l with "Vim keys", ⌃N, arrows)
             // moves the list behind it (#231).
             i.events.retain(|e| {
@@ -269,7 +271,7 @@ impl ShelfApp {
             }
             ui.spacing_mut().item_spacing.y = 6.0;
             if w::button(ui, Kind::Secondary, "Cancel")
-                .hint("", "esc")
+                .hint_action("dialog.cancel")
                 .clicked()
             {
                 close = true;

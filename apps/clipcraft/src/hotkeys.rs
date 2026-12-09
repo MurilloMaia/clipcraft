@@ -19,6 +19,9 @@ pub(crate) struct HotkeysState {
     pub(crate) global: Option<Hotkeys>,
     /// Shortcuts that couldn't be registered: the sentence the banners and Settings show.
     pub(crate) error: Option<String>,
+    /// Which shortcuts they are (refused, shared with another, or taken by the system or
+    /// another app): Settings → Shortcuts says so on the row.
+    pub(crate) failed: Vec<HotTarget>,
     /// A paste queue is running (#257): only then is its "Paste next" shortcut registered, so
     /// the keys stay free for other apps the rest of the time.
     pub(crate) queue_active: bool,
@@ -35,6 +38,7 @@ impl Default for HotkeysState {
         Self {
             global: None,
             error: None,
+            failed: Vec::new(),
             queue_active: false,
             pending: Arc::new(Mutex::new(Vec::new())),
             #[cfg(test)]
@@ -202,7 +206,15 @@ impl HotkeysState {
         }
         // Checked on every apply, so a stored file holding a shortcut the rule refuses (edited
         // by hand, or written before the rule) never registers it, at start or later.
-        let (keep, mut errors) = plan(wanted(&store.lock_or_recover()));
+        let all = wanted(&store.lock_or_recover());
+        let (keep, mut errors) = plan(all.clone());
+        self.failed = all
+            .iter()
+            .filter(|(_, text, target)| {
+                !text.is_empty() && !keep.iter().any(|p| p.target == *target)
+            })
+            .map(|(_, _, target)| *target)
+            .collect();
         for Planned {
             label,
             text,
@@ -217,6 +229,7 @@ impl HotkeysState {
                 Ok(()) => hk.registered.push((key, target)),
                 Err(e) => {
                     errors.push(format!("{label}: {} ({e})", platform::pretty_hotkey(&text)));
+                    self.failed.push(target);
                 }
             }
         }
@@ -483,6 +496,13 @@ impl ShelfApp {
             if popup.is_some() {
                 self.popup.open = popup;
             }
+        }
+        // "Test it" on Settings → Shortcuts: the press only says it was heard.
+        if let (Some((id, false)), Some(HotTarget::Action(a))) = (self.keys.editor.testing, target)
+            && crate::settings_ui::keymap_page::id_of(a) == id
+        {
+            self.keys.editor.testing = Some((id, true));
+            return;
         }
         // Before acting, as a tour step waiting for it sees it (tours spec §3.5).
         match target {

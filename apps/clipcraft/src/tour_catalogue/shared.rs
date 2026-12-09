@@ -47,28 +47,6 @@ pub(super) fn try_text(id: &str, with_key: &'static str, without: &'static str) 
     }
 }
 
-/// The keycaps for a fixed shortcut, in this system's words (`theme::sc`): "⇧", "⌘", "N" on a
-/// Mac, "Ctrl", "Shift", "N" elsewhere.
-pub(super) fn caps(mods: &str, key: &str) -> Vec<String> {
-    let shown = crate::theme::sc(mods, key);
-    if crate::theme::os() != crate::theme::Os::Mac {
-        return shown.split('+').map(str::to_string).collect();
-    }
-    let mut out: Vec<String> = Vec::new();
-    let mut rest = String::new();
-    for ch in shown.chars() {
-        if rest.is_empty() && "⌃⌥⇧⌘".contains(ch) {
-            out.push(ch.to_string());
-        } else {
-            rest.push(ch);
-        }
-    }
-    if !rest.is_empty() {
-        out.push(rest);
-    }
-    out
-}
-
 // ------------------------------------------------------------------ batch C (§7.4, T9)
 //
 // The Real tours: they run on the person's own app, never in practice mode (§4.1). The

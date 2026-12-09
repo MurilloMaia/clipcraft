@@ -452,7 +452,7 @@ impl ShelfApp {
                 Some(Icon::Pin),
                 if all_pinned { "Unpin" } else { "Pin" },
             )
-            .hint("⌘", "P")
+            .hint_action("history.pin")
             .clicked();
             temporary = w::button_icon(
                 ui,
@@ -464,21 +464,21 @@ impl ShelfApp {
                     "Make temporary"
                 },
             )
-            .hint("⌘", "T")
+            .hint_action("history.temporary")
             .on_hover_text(t(
                 "Temporary items delete themselves after the time set in Settings",
             ))
             .clicked();
             // The joined text changed on the way out (#224).
             paste_as = w::button_icon(ui, Kind::Secondary, Some(Icon::Paste), "Paste as…")
-                .hint("⇧⌘", "A")
+                .hint_action("paste.as")
                 .on_hover_text(t(
                     "Paste them together, changed: trimmed, one line, case, quoted…",
                 ))
                 .clicked();
             // Each paste gives the next item (#257).
             one_by_one = w::button_icon(ui, Kind::Secondary, Some(Icon::Paste), "Paste one by one")
-                .hint("⇧⌘", "O")
+                .hint_action("queue.start")
                 .on_hover_text(t(
                     "Each paste in the front app gives the next item, in the order you picked them",
                 ))
@@ -514,10 +514,10 @@ impl ShelfApp {
             ui.spacing_mut().item_spacing.x = 8.0;
             use crate::theme::Hint as _;
             delete = w::button_icon(ui, Kind::Secondary, Some(Icon::Trash), "Delete")
-                .hint("⌘", "⌫")
+                .hint_action("list.delete")
                 .clicked();
             clear = w::button(ui, Kind::Secondary, "Clear selection")
-                .hint("", "esc")
+                .hint_action("list.escape")
                 .clicked();
         });
         if let Some(left) = plan.left_out() {

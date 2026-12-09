@@ -105,10 +105,15 @@ pub(super) fn named<R>(ui: &mut egui::Ui, name: &str, add: impl FnOnce(&mut egui
 
 /// Helper text: `Label` in `text_secondary`, wrapped. Translated.
 pub(crate) fn note(ui: &mut egui::Ui, text: &str) {
+    note_text(ui, t(text));
+}
+
+/// [`note`] for a sentence that is already translated and filled in (one with keys in it).
+pub(crate) fn note_text(ui: &mut egui::Ui, text: &str) {
     let pal = th::pal(ui.ctx());
     ui.add(
         egui::Label::new(
-            RichText::new(t(text))
+            RichText::new(text)
                 .font(th::font_at(ui.ctx(), Step::Label, Weight::Regular))
                 .color(pal.text_secondary),
         )

@@ -65,20 +65,38 @@ pub(crate) fn install(km: Keymap) {
 
 /// The chord an egui key press is. None for a key the keymap has no name for. The Windows and
 /// Super key is not seen by egui, so a press never has `meta` off a Mac.
+#[cfg(test)]
 pub(crate) fn chord_from_egui(key: egui::Key, mods: egui::Modifiers) -> Option<Chord> {
-    let name = if key == egui::Key::Questionmark {
-        "Question".to_string()
-    } else {
-        crate::shortcuts::key_name(key)
-    };
+    chord_from_event(key, None, mods)
+}
+
+/// The chord of an egui key event, with the key's place on a US keyboard (`physical`) that a Mac
+/// needs for ⌥ chords. Recording names a key by the same rule (`shortcuts::event_key`,
+/// `shortcuts::mac_recorded_key`), so what is recorded is what fires.
+pub(crate) fn chord_from_event(
+    key: egui::Key,
+    physical: Option<egui::Key>,
+    mods: egui::Modifiers,
+) -> Option<Chord> {
+    chord_from_event_on(os(), key, physical, mods)
+}
+
+/// [`chord_from_event`] for a given system, so a test on one machine checks all three.
+pub(crate) fn chord_from_event_on(
+    os: Os,
+    key: egui::Key,
+    physical: Option<egui::Key>,
+    mods: egui::Modifiers,
+) -> Option<Chord> {
     // egui's `command` is ⌘ on a Mac and Ctrl elsewhere (a window system fills both it and
     // `mac_cmd` / `ctrl`; a test may set only `command`).
-    let mac = os() == Os::Mac;
+    let mac = os == Os::Mac;
+    let (name, implied_shift) = crate::shortcuts::event_key(key, physical, mods, mac)?;
     Some(canonical(Chord::new(
         Mods {
             ctrl: mods.ctrl || (!mac && mods.command),
             alt: mods.alt,
-            shift: mods.shift,
+            shift: mods.shift || implied_shift,
             meta: mac && (mods.mac_cmd || mods.command),
         },
         Key::parse(&name)?,
@@ -104,28 +122,79 @@ pub(crate) fn canonical(mut c: Chord) -> Chord {
     c
 }
 
-/// What the keymap needs to know about this moment: only whether a text field is being edited
-/// (the settings that switch a binding on or off are not read by the screens that use `take`
-/// yet).
-fn state(typing: bool) -> State {
+/// The settings that switch a binding on or off, as of this frame (`sync_keymap` sets them): the
+/// Vim letters, "hold ⌥ to delete it" and "hold ⇧ to paste it and then delete it".
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Flags {
+    pub(crate) vim_keys: bool,
+    pub(crate) alt_deletes: bool,
+    pub(crate) shift_paste_deletes: bool,
+}
+
+thread_local! {
+    static FLAGS: std::cell::Cell<Flags> = const { std::cell::Cell::new(Flags {
+        vim_keys: false,
+        alt_deletes: false,
+        shift_paste_deletes: false,
+    }) };
+}
+
+/// Tell the keymap which settings are on (from the next read on).
+pub(crate) fn set_flags(flags: Flags) {
+    FLAGS.with(|f| f.set(flags));
+}
+
+/// The flags in force.
+pub(crate) fn flags() -> Flags {
+    FLAGS.with(std::cell::Cell::get)
+}
+
+/// What the keymap needs to know about this moment: whether a text field is being edited and
+/// which settings are on.
+pub(crate) fn state(typing: bool) -> State {
+    let f = flags();
     State {
         typing,
-        ..State::default()
+        vim_keys: f.vim_keys,
+        alt_deletes: f.alt_deletes,
+        shift_paste_deletes: f.shift_paste_deletes,
     }
 }
 
 /// Take the press of `id`'s key from this frame's events, if there is one: the four modifiers
 /// match exactly (`⌘P` is not `⇧⌘P`), and the press leaves the frame, with the character it
 /// would have typed when it has ⌥ alone on a Mac (⌥P types π). For code that holds the input.
+/// A key that works in one place only (the pop-up's `⌥P`) is not read here: see [`take_scoped`].
 pub(crate) fn take_in(i: &mut egui::InputState, id: &str, typing: bool) -> bool {
+    take_with(i, id, &state(typing), None)
+}
+
+/// [`take_in`] on a screen of its own (`Scope::Popup`): the keys of the action that work only
+/// there count too.
+pub(crate) fn take_scoped(
+    i: &mut egui::InputState,
+    id: &str,
+    typing: bool,
+    scope: clipcraft_keymap::Scope,
+) -> bool {
+    take_with(i, id, &state(typing), Some(scope))
+}
+
+/// [`take_in`] with the state given: a screen that knows better than the settings (a test, or
+/// the Vim letters only while no field has the keys).
+pub(crate) fn take_with(
+    i: &mut egui::InputState,
+    id: &str,
+    st: &State,
+    scope: Option<clipcraft_keymap::Scope>,
+) -> bool {
     let km = current();
-    let st = state(typing);
     let at = i.events.iter().position(|e| {
         matches!(
             e,
-            egui::Event::Key { key, pressed: true, modifiers, .. }
-                if chord_from_egui(*key, *modifiers)
-                    .is_some_and(|c| km.matches(id, &c, &st))
+            egui::Event::Key { key, physical_key, pressed: true, modifiers, .. }
+                if chord_from_event(*key, *physical_key, *modifiers)
+                    .is_some_and(|c| km.matches_in(id, &c, st, scope))
         )
     });
     let Some(at) = at else {
@@ -142,59 +211,25 @@ pub(crate) fn take_in(i: &mut egui::InputState, id: &str, typing: bool) -> bool 
     true
 }
 
-/// Does `pressed` match `bound` the way egui's own `consume_key` does: the same key, ⌘ (Ctrl)
-/// and ⌃ as they are, and Shift or ⌥ allowed on top? The screens that do not read the keymap
-/// yet still match like that.
-fn loosely(bound: &Chord, pressed: &Chord) -> bool {
-    bound.key == pressed.key
-        && bound.mods.ctrl == pressed.mods.ctrl
-        && bound.mods.meta == pressed.mods.meta
-        && (!bound.mods.shift || pressed.mods.shift)
-        && (!bound.mods.alt || pressed.mods.alt)
-}
-
-/// After a screen took the keys of `ids` from this frame: drop the presses that are one of
-/// their keys or defaults, or one of those with Shift or ⌥ added, but that no action in front
-/// (`active`) has now. A person who moved "Go to tab 1" off ⌥⌘1 gets a ⌥⌘1 that does nothing,
-/// not one that reaches History's ⌘1 (still matched loosely there) and pastes item 1; and ⇧⌥⌘P
-/// neither pauses nor pins.
-pub(crate) fn drop_freed_in(
-    i: &mut egui::InputState,
-    ids: &[&str],
-    active: &[clipcraft_keymap::Scope],
-    typing: bool,
-) {
+/// Is the key of `id` pressed in this frame's events? Nothing is taken: for a place that only
+/// looks (a dialog closing on Esc while the text field it holds ends its own editing).
+pub(crate) fn pressed_in(i: &egui::InputState, id: &str) -> bool {
     let km = current();
-    let st = state(typing);
-    let near: Vec<Chord> = ids
-        .iter()
-        .flat_map(|id| {
-            let mut all = km.default_chords(id);
-            all.extend(km.chords(id));
-            all
-        })
-        .collect();
-    i.events.retain(|e| {
-        let egui::Event::Key {
-            key,
-            pressed: true,
-            modifiers,
-            ..
-        } = e
-        else {
-            return true;
-        };
-        let Some(c) = chord_from_egui(*key, *modifiers) else {
-            return true;
-        };
-        !(near.iter().any(|b| loosely(b, &c)) && km.actions_at(&c, active, &st).is_empty())
-    });
+    let st = state(false);
+    i.events.iter().any(|e| {
+        matches!(
+            e,
+            egui::Event::Key { key, physical_key, pressed: true, modifiers, .. }
+                if chord_from_event(*key, *physical_key, *modifiers)
+                    .is_some_and(|c| km.matches_in(id, &c, &st, None))
+        )
+    })
 }
 
-/// [`drop_freed_in`] for code that holds the context.
-pub(crate) fn drop_freed(ctx: &egui::Context, ids: &[&str], active: &[clipcraft_keymap::Scope]) {
-    let typing = ctx.text_edit_focused();
-    ctx.input_mut(|i| drop_freed_in(i, ids, active, typing));
+/// A fixed mnemonic letter (the letters of the "Paste as" chooser): the bare key, as it is
+/// shown. Not an action of the keymap: the person cannot change what the list shows.
+pub(crate) fn take_letter_in(i: &mut egui::InputState, key: egui::Key) -> bool {
+    i.consume_key(egui::Modifiers::NONE, key)
 }
 
 /// [`take_in`] for code that holds the context.
@@ -219,6 +254,36 @@ pub(crate) fn takes_terminal_paste(text: &str) -> bool {
 /// key (the person removed it).
 pub(crate) fn shown(id: &str) -> Option<String> {
     current().shown(id)
+}
+
+/// The keys of `id` for a sentence: as shown, or "(no key)" when the person removed them, so a
+/// sentence never has a hole in it.
+pub(crate) fn key_or_none(id: &str) -> String {
+    shown(id).unwrap_or_else(|| crate::i18n::t("(no key)").to_string())
+}
+
+/// [`pair_label`] for a sentence: "(no key)" when neither action has a key.
+pub(crate) fn pair_or_none(first: &str, second: &str) -> String {
+    pair_label(first, second).unwrap_or_else(|| crate::i18n::t("(no key)").to_string())
+}
+
+/// [`run_label`] of the nine "Use item" actions for a sentence (`⌘1–9`).
+pub(crate) fn quick_or_none() -> String {
+    run_label(&crate::keys::QUICK).unwrap_or_else(|| crate::i18n::t("(no key)").to_string())
+}
+
+/// The second key of `id` (`⌃N` for "Move down" on a Mac), or "(no key)".
+pub(crate) fn second_or_none(id: &str) -> String {
+    let km = current();
+    km.bound(id).get(1).map_or_else(
+        || crate::i18n::t("(no key)").to_string(),
+        |b| b.chord.compact(km.os()),
+    )
+}
+
+/// The key of "Use item `n`" (1 to 9) as shown; None when it has none or `n` is out of range.
+pub(crate) fn quick(n: usize) -> Option<String> {
+    shown(crate::keys::QUICK.get(n.checked_sub(1)?)?)
 }
 
 /// The first key of `id` as a menu accelerator (`CmdOrCtrl+Comma`, `Ctrl+Alt+K`), for the
@@ -255,21 +320,60 @@ pub(crate) fn accelerator(id: &str) -> Option<String> {
 /// (`⌥⌘← →`), else side by side (`⌥⌘← / ⌃⇥`). None when neither has a key.
 pub(crate) fn pair_label(first: &str, second: &str) -> Option<String> {
     let km = current();
+    pair_of(
+        &km,
+        km.bound(first).first().map(|b| b.chord),
+        km.bound(second).first().map(|b| b.chord),
+    )
+}
+
+/// The second key of each of two actions that go together (`⌃N P`: the keys beside the arrows).
+pub(crate) fn second_pair_label(first: &str, second: &str) -> Option<String> {
+    let km = current();
+    pair_of(
+        &km,
+        km.bound(first).get(1).map(|b| b.chord),
+        km.bound(second).get(1).map(|b| b.chord),
+    )
+}
+
+fn pair_of(km: &Keymap, first: Option<Chord>, second: Option<Chord>) -> Option<String> {
     let os = km.os();
-    match (km.bound(first).first(), km.bound(second).first()) {
-        (Some(a), Some(b)) if a.chord.mods == b.chord.mods => {
-            let all = a.chord.compact(os);
-            let head = all.strip_suffix(&a.chord.key.label(os)).unwrap_or(&all);
-            Some(format!(
-                "{head}{} {}",
-                a.chord.key.label(os),
-                b.chord.key.label(os)
-            ))
+    match (first, second) {
+        (Some(a), Some(b)) if a.mods == b.mods => {
+            let all = a.compact(os);
+            let head = all.strip_suffix(&a.key.label(os)).unwrap_or(&all);
+            Some(format!("{head}{} {}", a.key.label(os), b.key.label(os)))
         }
-        (Some(a), Some(b)) => Some(format!("{} / {}", a.chord.compact(os), b.chord.compact(os))),
-        (Some(one), None) | (None, Some(one)) => Some(one.chord.compact(os)),
+        (Some(a), Some(b)) => Some(format!("{} / {}", a.compact(os), b.compact(os))),
+        (Some(one), None) | (None, Some(one)) => Some(one.compact(os)),
         (None, None) => None,
     }
+}
+
+/// The first key of each of several actions, the modifiers written once when they share them
+/// (`⇧⌘H R G`), else each in turn. None when none has a key.
+pub(crate) fn joined_label(ids: &[&str]) -> Option<String> {
+    let km = current();
+    let os = km.os();
+    let chords: Vec<Chord> = ids
+        .iter()
+        .filter_map(|id| km.bound(id).first().map(|b| b.chord))
+        .collect();
+    let first = chords.first()?;
+    if chords.iter().all(|c| c.mods == first.mods) {
+        let all = first.compact(os);
+        let head = all.strip_suffix(&first.key.label(os)).unwrap_or(&all);
+        let keys: Vec<String> = chords.iter().map(|c| c.key.label(os)).collect();
+        return Some(format!("{head}{}", keys.join(" ")));
+    }
+    Some(
+        chords
+            .iter()
+            .map(|c| c.compact(os))
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
 }
 
 /// The keys of a run of actions (`⌥⌘1–4`): the shared modifiers and the first and last key
@@ -338,6 +442,11 @@ impl crate::app::ShelfApp {
                 s.settings.clone(),
             )
         };
+        set_flags(Flags {
+            vim_keys: st.vim_keys,
+            alt_deletes: st.alt_deletes,
+            shift_paste_deletes: st.shift_paste_deletes,
+        });
         let now = (file, texts);
         if self.keys.seen.as_ref() != Some(&now) {
             install(build(&st));
@@ -354,12 +463,54 @@ pub(crate) mod tests {
     /// The first key of `id` as an egui press: what a test sends to use the action.
     pub(crate) fn first_press(id: &str) -> (K, Modifiers) {
         let chord = current().chords(id)[0];
-        let key = K::ALL
-            .iter()
-            .copied()
-            .find(|k| crate::shortcuts::key_name(*k) == chord.key.name())
-            .unwrap_or(K::Escape);
+        (
+            egui_key(chord.key.name()).unwrap_or(K::Escape),
+            egui_mods(&chord),
+        )
+    }
+
+    /// The egui key that types the keymap key `name` with no Shift (`1`, `Comma`, `Enter`).
+    pub(crate) fn egui_key(name: &str) -> Option<K> {
+        K::ALL.iter().copied().find(|k| {
+            crate::shortcuts::event_key(*k, None, Modifiers::NONE, false)
+                .is_some_and(|(n, shift)| n == name && !shift)
+        })
+    }
+
+    /// The press of the chord `text` ("Mod+Alt+J"), as a test sends it.
+    pub(crate) fn chord_press(text: &str) -> (K, Modifiers) {
+        let chord = Chord::parse(text, os()).expect("a chord");
+        let key = egui_key(chord.key.name()).expect("a key egui knows");
         (key, egui_mods(&chord))
+    }
+
+    /// `st` with each of `changes` (an action's id and its one new key; "" for none) saved, as
+    /// the Shortcuts page saves them. For a test that hands the settings to an app, which builds
+    /// its keymap from them at the start of each frame.
+    pub(crate) fn remap_settings(st: &mut Settings, changes: &[(&str, &str)]) {
+        let mut km = build(st);
+        for (id, text) in changes {
+            let chords = Chord::parse(text, os()).into_iter().collect();
+            km.set(id, chords);
+        }
+        st.keymap = km.to_file(&st.keymap);
+    }
+
+    /// The live keymap changed as [`remap_settings`] says, for a test that reads keys without an
+    /// app; put back to the defaults when it is dropped.
+    pub(crate) struct Remapped;
+
+    impl Drop for Remapped {
+        fn drop(&mut self) {
+            install(build(&Settings::default()));
+        }
+    }
+
+    pub(crate) fn remap(changes: &[(&str, &str)]) -> Remapped {
+        let mut st = Settings::default();
+        remap_settings(&mut st, changes);
+        install(build(&st));
+        Remapped
     }
 
     /// The egui modifiers of `chord` on this system.
@@ -472,46 +623,6 @@ pub(crate) mod tests {
         assert!(!a.unwrap().mods.shift);
     }
 
-    /// A key moved off a window action reaches no screen that still matches loosely: ⌥⌘1 freed
-    /// from "Go to tab 1" is not History's ⌘1 (paste item 1), and ⇧⌥⌘P is neither pause nor
-    /// pin. Keys no window action had stay for the screen.
-    #[test]
-    fn a_freed_key_and_its_loose_forms_are_dropped() {
-        use clipcraft_keymap::Scope;
-        let mut st = Settings::default();
-        let mut km = build(&st);
-        let tab_1 = km.chords("window.tab_1")[0];
-        let new = Chord::parse("Ctrl+Alt+Shift+J", os()).unwrap();
-        km.set("window.tab_1", vec![new]);
-        st.keymap = km.to_file(&st.keymap);
-        install(build(&st));
-        let pause = current().chords("window.pause")[0];
-        let ids = ["window.tab_1", "window.pause"];
-        let active = [Scope::Window, Scope::History];
-        let left = |e: Event| {
-            frame(vec![e], |ctx| {
-                drop_freed(ctx, &ids, &active);
-                ctx.input(|i| i.events.len())
-            })
-        };
-        let cmd = egui_mods(&Chord::parse("Mod+1", os()).unwrap());
-        assert_eq!(left(press(K::Num1, egui_mods(&tab_1))), 0, "the freed key");
-        assert_eq!(
-            left(press(
-                K::P,
-                Modifiers {
-                    shift: true,
-                    ..egui_mods(&pause)
-                }
-            )),
-            0,
-            "the key with Shift added"
-        );
-        assert_eq!(left(press(K::Num1, cmd)), 1, "History's own ⌘1 stays");
-        assert_eq!(left(press(K::P, cmd)), 1, "and so does ⌘P");
-        install(build(&Settings::default()));
-    }
-
     /// A key recorded as Shift+/ (the Mac's monitor) or "?" with Shift (the window) is the key
     /// egui reports for ⌘?, so it works once saved.
     #[test]
@@ -542,5 +653,26 @@ pub(crate) mod tests {
         let l = shown("window.pause").unwrap();
         assert_eq!(l, current().chords("window.pause")[0].compact(os()));
         assert_eq!(shown("no.such.action"), None);
+    }
+
+    /// ⇧⌘1 is recorded as Shift, ⌘ and 1, and the window reports the press as the key `!`: a
+    /// symbol that is no key of the keymap, so the chord never fired (#376).
+    #[test]
+    fn a_shifted_digit_fires_the_action_it_was_given_to() {
+        let mut st = Settings::default();
+        let mut km = build(&st);
+        let new = Chord::parse("Mod+Shift+1", os()).unwrap();
+        km.set("window.pause", vec![new]);
+        st.keymap = km.to_file(&st.keymap);
+        install(build(&st));
+        let shifted = Modifiers {
+            shift: true,
+            ..egui_mods(&Chord::parse("Mod+1", os()).unwrap())
+        };
+        assert!(frame(vec![press(K::Exclamationmark, shifted)], |ctx| take(
+            ctx,
+            "window.pause"
+        )));
+        install(build(&Settings::default()));
     }
 }

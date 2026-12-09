@@ -7,6 +7,10 @@
 //! what is shown cannot drift from what is handled. `docs/specs/shortcuts.md` is the design.
 
 mod chord;
+// The entry points of the fuzz targets (`crates/clipcraft-keymap/fuzz/`), built for `cargo fuzz` and
+// the tests only.
+#[cfg(any(fuzzing, test))]
+pub mod fuzz_api;
 mod keymap;
 mod registry;
 mod rules;

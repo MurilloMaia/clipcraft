@@ -422,11 +422,10 @@ impl ShelfApp {
                         crate::i18n::tf("Add {}", &[&n])
                     };
                     let add_button = |ui: &mut egui::Ui| {
-                        th::Hint::hint(
+                        th::Hint::hint_action(
                             ui.add_enabled_ui(n > 0, |ui| w::button(ui, Kind::Primary, &label))
                                 .inner,
-                            "",
-                            "⏎",
+                            "dialog.press",
                         )
                     };
                     let (cancel, confirm) = if w::cancel_first(th::os()) {
@@ -437,6 +436,7 @@ impl ShelfApp {
                         (x, add_button(ui))
                     };
                     let clicked = confirm.clicked()
+                        // ast-grep-ignore: no-raw-key (Enter in the picker's search row)
                         || ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.any());
                     if clicked && n > 0 {
                         let all: Vec<AppRef> = recent
@@ -453,7 +453,7 @@ impl ShelfApp {
                         }
                         keep = false;
                     }
-                    if th::Hint::hint(cancel, "", "esc").clicked() {
+                    if th::Hint::hint_action(cancel, "dialog.cancel").clicked() {
                         keep = false;
                     }
                 });

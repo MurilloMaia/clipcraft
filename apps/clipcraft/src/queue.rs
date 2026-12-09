@@ -427,7 +427,7 @@ impl ShelfApp {
             && !self.dialog_open()
             && self.dialogs.ask.is_none()
             && self.recorder.key.is_none()
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+            && crate::keymap::take(ctx, "queue.stop")
         {
             self.stop_queue(ctx, false);
             return;
@@ -531,7 +531,7 @@ impl ShelfApp {
                         asked = indicator_ui(ui, place, on_last, hint, &ctx);
                     });
                 if ctx.input(|i| i.viewport().close_requested())
-                    || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                    || crate::keymap::take(&ctx, "queue.stop")
                 {
                     asked.stop = true;
                 }
@@ -544,17 +544,14 @@ impl ShelfApp {
 /// The indicator window's size, in points.
 const INDICATOR_SIZE: egui::Vec2 = egui::vec2(460.0, 64.0);
 
-/// Was ⇧⌘O (Ctrl+Shift+O) pressed (consumed if so)?
+/// Was the key of "Paste the picked items one by one" (⇧⌘O, Ctrl+Shift+O) pressed (consumed if so)?
 pub fn take_queue_key(ctx: &egui::Context) -> bool {
     ctx.input_mut(queue_key_in)
 }
 
 /// `take_queue_key` for code that already holds the input.
 pub fn queue_key_in(i: &mut egui::InputState) -> bool {
-    i.consume_key(
-        egui::Modifiers::SHIFT | egui::Modifiers::COMMAND,
-        egui::Key::O,
-    )
+    crate::keymap::take_in(i, "queue.start", false)
 }
 
 #[cfg(test)]
@@ -816,5 +813,20 @@ mod tests {
         assert!(hint_text("⌥⌘J", true).contains("⌥⌘J"));
         assert!(hint_text("⌥⌘J", true).contains("moves on"));
         assert!(hint_text("⌥⌘J", false).starts_with("Paste it"));
+    }
+
+    /// #366: the key that starts pasting one by one is the keymap's.
+    #[test]
+    fn a_remapped_queue_key_starts_it_and_the_old_one_does_not() {
+        use crate::keymap::tests::{chord_press, frame, press, remap};
+        let read = |text: &str| {
+            let (key, mods) = chord_press(text);
+            frame(vec![press(key, mods)], take_queue_key)
+        };
+        assert!(read("Mod+Shift+O"));
+        assert!(!read("Mod+Alt+Shift+O"), "Alt added is another key");
+        let _moved = remap(&[("queue.start", "Mod+Alt+J")]);
+        assert!(!read("Mod+Shift+O"));
+        assert!(read("Mod+Alt+J"));
     }
 }

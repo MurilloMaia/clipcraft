@@ -736,7 +736,7 @@ fn form_page(
         list.save(editing, &dlg.draft);
         *close = true;
     }
-    if b.cancel.clicked() || th::Hint::hint(b.cancel, "", "esc").clicked() {
+    if b.cancel.clicked() || th::Hint::hint_action(b.cancel, "dialog.cancel").clicked() {
         if editing.is_none() {
             *next = Some(Dialog {
                 page: Page::Catalogue,

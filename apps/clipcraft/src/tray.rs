@@ -364,7 +364,9 @@ fn clip_line(store: &Store, c: &store::Clip, n: Option<usize>, shortcut: Option<
         id: format!("clip:{}", c.id),
         text: label(store, c, n),
         enabled: true,
-        accel: shortcut.map(|k| format!("CmdOrCtrl+{k}")),
+        // The key of "Use item k", as the keymap has it (nothing when the person removed it).
+        accel: shortcut
+            .and_then(|k| crate::keymap::accelerator(crate::keys::QUICK.get(k.checked_sub(1)?)?)),
         icon,
     }
 }

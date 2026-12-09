@@ -6,7 +6,8 @@
 //! `swap`, `take`, `restore`); this module hears the keys, asks, and writes the answer back
 //! into `Settings` (the six shortcuts that work from any app stay in their old fields).
 //!
-//! What is not on this page cannot be changed yet; it is listed below it, as before.
+//! Every shortcut that can be changed is on this page; the keys that are fixed for a reason (Esc,
+//! the text fields' own, the chooser's letters) are listed below it with the rest.
 
 use super::controls::*;
 use crate::app::ShelfApp;
@@ -56,6 +57,21 @@ pub(crate) struct Editor {
     pub generation: u32,
     /// Settings → General's "Open ClipCraft" box heard keys another shortcut has.
     pub general_clash: Option<String>,
+    /// Which rows the filter lets through.
+    pub filter: Filter,
+    /// "Find by keys": the chord whose users are listed.
+    pub find: Option<Chord>,
+    /// "Test it" on a global shortcut: which one, and whether its press was heard.
+    pub testing: Option<(&'static str, bool)>,
+}
+
+/// The filter beside the search field.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Filter {
+    #[default]
+    All,
+    Changed,
+    NotWorking,
 }
 
 /// What hearing a chord led to.
@@ -137,7 +153,7 @@ fn why_text(why: &Why, chord: &Chord, os: clipcraft_keymap::Os) -> String {
         ),
         Why::NotChangeable => t("These keys cannot be changed.").to_string(),
         Why::TakenByFixed { name } => tf(
-            "{} is “{}”, which cannot be changed yet. Press other keys.",
+            "{} is “{}”, which cannot be changed. Press other keys.",
             &[&keys, &t(name)],
         ),
     }
@@ -373,6 +389,47 @@ fn hot_action(id: &str) -> Option<crate::hotkeys::HotAction> {
     })
 }
 
+/// ← and → pressed on a focused chip: the row's own arrows.
+fn chip_arrows(ui: &egui::Ui) -> (bool, bool) {
+    ui.input_mut(|i| {
+        // ast-grep-ignore: no-raw-key (the chips' own arrows)
+        let left = i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft);
+        // ast-grep-ignore: no-raw-key (the chips' own arrows)
+        let right = i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight);
+        (left, right)
+    })
+}
+
+/// The id of a global shortcut's action.
+pub(crate) fn id_of(a: crate::hotkeys::HotAction) -> &'static str {
+    use crate::hotkeys::HotAction;
+    match a {
+        HotAction::History => "global.history",
+        HotAction::Snippets => "global.snippets",
+        HotAction::Secrets => "global.secrets",
+        HotAction::Clear => "global.clear",
+        HotAction::Settings => "global.settings",
+        HotAction::QueueNext => "global.queue_next",
+    }
+}
+
+/// Why a fixed shortcut is fixed, in a sentence.
+fn why_fixed(why: clipcraft_keymap::Fixed) -> &'static str {
+    use clipcraft_keymap::Fixed;
+    match why {
+        Fixed::Esc => t("Esc always gets you out of a dialog, a list or a tour."),
+        Fixed::Tab => t("Tab moves between controls."),
+        Fixed::Keys => t("Enter, Space and the arrows work on whatever has the focus."),
+        Fixed::TextKeys => t("Every text field uses these keys itself."),
+        Fixed::System => t("The system's own key."),
+        Fixed::Chooser => t("Each letter is the one shown in the “Paste as” list."),
+        Fixed::AiQuestion => t("A question from an AI tool is never answered by a key."),
+        Fixed::Follows => t("It follows another shortcut."),
+        Fixed::Setting => t("Switched on by the Vim keys setting above."),
+        Fixed::NotYet => t("It cannot be changed in this version."),
+    }
+}
+
 /// What a row asks for.
 enum RowAct {
     Record(Option<usize>),
@@ -381,11 +438,25 @@ enum RowAct {
 }
 
 impl ShelfApp {
-    /// The page: a note, the count and "Restore defaults…", then the groups of rows.
+    /// The page: a note, the search and filter, the count and "Restore defaults…", then the
+    /// groups of rows, and the keys that are fixed with their reasons.
     pub(super) fn keymap_editor(&mut self, ui: &mut egui::Ui, st: &mut Settings) {
+        let ctx = ui.ctx().clone();
+        self.hear_find();
+        // ⌘Z (Ctrl+Z) takes back the page's last change, while no text is being edited.
+        if !self.keys.editor.undo.is_empty()
+            && self.recorder.key.is_none()
+            && !ctx.text_edit_focused()
+            && ctx.input_mut(|i| crate::keymap::take_in(i, "window.undo_delete", false))
+        {
+            self.undo_keymap(&ctx, st);
+        }
         let mut km = crate::keymap::build(st);
+        let dynamic = self.dynamic_shortcuts();
+        km.set_dynamic(dynamic);
         let os = km.os();
         let changed = km.changed().len();
+        let not_working = self.not_working(&km);
         group(ui, "Change a shortcut");
         note(
             ui,
@@ -403,6 +474,17 @@ impl ShelfApp {
                 }
             });
         }
+        if !not_working.is_empty() {
+            w::status(
+                ui,
+                StatusKind::Warning,
+                &crate::i18n::tn(
+                    not_working.len(),
+                    "{} shortcut is not working",
+                    "{} shortcuts are not working",
+                ),
+            );
+        }
         w::search_field(
             ui,
             &mut self.keys.editor.search,
@@ -410,6 +492,41 @@ impl ShelfApp {
             None,
             280.0,
         );
+        let finding = self.recorder.key == Some(RecKey::Find);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let label = if finding {
+                "Press the keys…"
+            } else {
+                "Find by keys"
+            };
+            if w::button_icon(
+                ui,
+                Kind::Secondary,
+                Some(crate::icons::Icon::Keyboard),
+                label,
+            )
+            .clicked()
+            {
+                self.recorder.key = if finding { None } else { Some(RecKey::Find) };
+                self.recorder.alive = true;
+                self.recorder.recorded = None;
+                self.recorder.refused = None;
+                self.keys.editor.pending = None;
+            }
+            w::segmented(
+                ui,
+                &mut self.keys.editor.filter,
+                &[
+                    (Filter::All, "All"),
+                    (Filter::Changed, "Changed"),
+                    (Filter::NotWorking, "Not working"),
+                ],
+            );
+        });
+        if finding {
+            note(ui, "Press the keys to look for. Esc cancels.");
+        }
         ui.horizontal(|ui| {
             ui.add_enabled_ui(changed > 0, |ui| {
                 if w::button(ui, Kind::Secondary, "Restore defaults…").clicked() {
@@ -423,8 +540,20 @@ impl ShelfApp {
         if self.keys.editor.confirm_all {
             self.restore_all_panel(ui, st, &mut km);
         }
-        let _ = os;
+        // What uses the keys that were pressed for "Find by keys".
+        let users: Option<Vec<&'static str>> = self.keys.editor.find.map(|chord| {
+            clipcraft_keymap::ACTIONS
+                .iter()
+                .filter(|a| km.chords(a.id).contains(&chord))
+                .map(|a| a.id)
+                .collect()
+        });
+        if let (Some(chord), Some(users)) = (self.keys.editor.find, &users) {
+            self.find_result(ui, &km, chord, users);
+        }
         let query = self.keys.editor.search.trim().to_lowercase();
+        let filter = self.keys.editor.filter;
+        let mut shown_any = false;
         for (scope, ids) in changeable(&km) {
             let ids: Vec<&'static str> = ids
                 .into_iter()
@@ -435,16 +564,43 @@ impl ShelfApp {
                         || t(name).to_lowercase().contains(&query)
                         || t(scope.title()).to_lowercase().contains(&query)
                 })
+                .filter(|id| match filter {
+                    Filter::All => true,
+                    Filter::Changed => km.is_changed(id),
+                    Filter::NotWorking => not_working.contains(id),
+                })
+                .filter(|id| users.as_ref().is_none_or(|u| u.contains(id)))
                 .collect();
             if ids.is_empty() {
                 continue;
             }
+            shown_any = true;
             group(ui, scope.title());
+            // One click puts back every changed shortcut of the group.
+            let plan = km.restore_plan(Which::Group(scope)).len();
+            if plan > 0 && w::button(ui, Kind::Ghost, "Restore this group").clicked() {
+                let change = km.restore(Which::Group(scope));
+                write_back(st, &km, &change);
+                self.keys.editor.undo.push(change);
+                let text = tf("{} shortcuts are back to their original keys.", &[&plan]);
+                w::announce(&ctx, text.clone());
+                self.keys.editor.note = Some(text);
+            }
             if scope == Scope::Global {
-                note(
-                    ui,
-                    "These work from any app. A key another app already uses may do nothing: use Type the keys.",
-                );
+                if crate::platform::wayland_session() {
+                    w::status(
+                        ui,
+                        StatusKind::Warning,
+                        t(
+                            "This system does not let an app take keys from other apps. Set a key in your system's keyboard settings that runs “clipcraft-cli show”.",
+                        ),
+                    );
+                } else {
+                    note(
+                        ui,
+                        "These work from any app. A key another app already uses may do nothing: use Type the keys.",
+                    );
+                }
             }
             for id in ids {
                 self.keymap_row(ui, st, &mut km, id);
@@ -459,6 +615,13 @@ impl ShelfApp {
                 );
             }
         }
+        if !shown_any {
+            note(ui, "No shortcut to show.");
+        }
+        // The keys that cannot be changed, each with its reason.
+        if query.is_empty() && filter == Filter::All && users.is_none() {
+            self.fixed_list(ui, &km);
+        }
         // Q1 of docs/specs/shortcuts.md: the default for "Open history" is also paste in most
         // terminals. Said until it has been tried on GNOME and KDE and a new default chosen.
         if crate::keymap::takes_terminal_paste(&st.hotkey_history) {
@@ -469,6 +632,140 @@ impl ShelfApp {
                     "Ctrl+Shift+V also pastes in most Linux terminals. If that bothers you, give Open history other keys.",
                 ),
             );
+        }
+        let _ = os;
+    }
+
+    /// "Find by keys" heard a chord: it is kept as the search, and the recording ends.
+    fn hear_find(&mut self) {
+        if self.recorder.key != Some(RecKey::Find) {
+            return;
+        }
+        self.recorder.alive = true;
+        self.recorder.manual.raw = true;
+        let Some(text) = self.recorder.recorded.take() else {
+            return;
+        };
+        self.recorder.key = None;
+        let os = crate::keymap::os();
+        let text = text.replace("Questionmark", "Question");
+        if let Some(chord) = Chord::parse(&text, os).map(crate::keymap::canonical) {
+            // Tab leaves without searching, as it does when recording a key.
+            let tab = chord.key.name() == "Tab"
+                && !chord.mods.ctrl
+                && !chord.mods.alt
+                && !chord.mods.meta;
+            if !tab {
+                self.keys.editor.find = Some(chord);
+            }
+        }
+    }
+
+    /// What the actions that have `chord` are, and whether they can meet.
+    fn find_result(
+        &mut self,
+        ui: &mut egui::Ui,
+        km: &Keymap,
+        chord: Chord,
+        users: &[&'static str],
+    ) {
+        let keys = chord.compact(km.os());
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            match users.len() {
+                0 => note_text(ui, &tf("Nothing uses {}. It is free.", &[&keys])),
+                1 => note_text(ui, &tf("{} is used by one action.", &[&keys])),
+                n => {
+                    let meet = users.iter().enumerate().any(|(i, a)| {
+                        users[i + 1..]
+                            .iter()
+                            .any(|b| match (km.action(a), km.action(b)) {
+                                (Some(a), Some(b)) => {
+                                    clipcraft_keymap::sets_overlap(a.scopes, b.scopes)
+                                }
+                                _ => false,
+                            })
+                    });
+                    let first = tf("{} is used by {} actions.", &[&keys, &n]);
+                    let second = if meet {
+                        t("Some of them work at the same time, so one has to give way.")
+                    } else {
+                        t("They never work at the same time.")
+                    };
+                    note_text(ui, &format!("{first} {second}"));
+                }
+            }
+            if w::button(ui, Kind::Ghost, "Clear search").clicked() {
+                self.keys.editor.find = None;
+            }
+        });
+        // The fixed ones have no row to show them in.
+        let fixed: Vec<String> = users
+            .iter()
+            .filter_map(|id| km.action(id))
+            .filter(|a| a.remap_on(km.os()) != Remap::Free)
+            .map(|a| t(a.name).to_string())
+            .collect();
+        if !fixed.is_empty() {
+            note_text(ui, &tf("Also fixed: {}.", &[&fixed.join(", ")]));
+        }
+    }
+
+    /// The actions that are not working: a saved key that could not be used, or a global
+    /// shortcut the system did not register.
+    fn not_working(&self, km: &Keymap) -> Vec<&'static str> {
+        let mut out: Vec<&'static str> = km
+            .problems()
+            .iter()
+            .filter_map(|p| match p {
+                clipcraft_keymap::Problem::Refused { id, .. }
+                | clipcraft_keymap::Problem::Unreadable { id } => {
+                    clipcraft_keymap::find(id).map(|a| a.id)
+                }
+            })
+            .collect();
+        for a in &self.hotkeys.failed {
+            if let crate::hotkeys::HotTarget::Action(a) = a {
+                out.push(id_of(*a));
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// The keys that cannot be changed, each with why.
+    fn fixed_list(&self, ui: &mut egui::Ui, km: &Keymap) {
+        let os = km.os();
+        let fixed: Vec<&'static clipcraft_keymap::Action> = clipcraft_keymap::ACTIONS
+            .iter()
+            .filter(|a| matches!(a.remap_on(os), Remap::Fixed(_)))
+            .filter(|a| !km.shown_all(a.id).is_empty())
+            .collect();
+        if fixed.is_empty() {
+            return;
+        }
+        group(ui, "Fixed shortcuts");
+        note(ui, "These keys cannot be changed. Each one says why.");
+        for a in fixed {
+            let Remap::Fixed(why) = a.remap_on(os) else {
+                continue;
+            };
+            row(ui, a.name, |ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    let pal = th::pal(ui.ctx());
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(km.shown_all(a.id).join(" · "))
+                                .font(th::font_at(ui.ctx(), Step::Body, Weight::Medium))
+                                .color(pal.text_primary),
+                        )
+                        .wrap(),
+                    );
+                    note_inline(ui, why_fixed(why));
+                });
+            });
         }
     }
 
@@ -562,9 +859,12 @@ impl ShelfApp {
             .collect::<Vec<_>>()
             .join(" · ");
         let mut act: Option<RowAct> = None;
+        let mut test = false;
         row(ui, action.name, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
+                // The chips and the button after them, left to right: ← and → move between them.
+                let mut ring: Vec<egui::Id> = Vec::new();
                 for (i, c) in chords.iter().enumerate() {
                     let active = recording_idx == Some(Some(i));
                     let shown = c.compact(os);
@@ -573,6 +873,7 @@ impl ShelfApp {
                         &[&name, &spoken(c, os)],
                     );
                     let mut r = chip(ui, &shown, &label, active);
+                    ring.push(r.id);
                     if i == 0
                         && let Some(a) = hot_action(id)
                     {
@@ -586,6 +887,7 @@ impl ShelfApp {
                     }
                     if r.has_focus()
                         && ui.input(|i| {
+                            // ast-grep-ignore: no-raw-key (Delete and Backspace on a focused key chip remove it (the page's own control))
                             i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)
                         })
                     {
@@ -596,6 +898,7 @@ impl ShelfApp {
                     let active = recording_idx == Some(None);
                     let label = tf("{}, no shortcut. Press Enter to add one.", &[&name]);
                     let mut r = chip(ui, t("Add a key…"), &label, active);
+                    ring.push(r.id);
                     if let Some(a) = hot_action(id) {
                         r = crate::tour_ui::TourAnchor::tour_anchor(
                             r,
@@ -605,15 +908,39 @@ impl ShelfApp {
                     if r.clicked() {
                         act = Some(RowAct::Record(None));
                     }
-                } else if chords.len() < km.max_chords(id)
-                    && w::icon_button(
+                } else if chords.len() < km.max_chords(id) {
+                    let add = w::icon_button(
                         ui,
                         crate::icons::Icon::Plus,
                         &tf("Add another key to {}", &[&name]),
-                    )
-                    .clicked()
-                {
-                    act = Some(RowAct::Record(None));
+                    );
+                    ring.push(add.id);
+                    if add.clicked() {
+                        act = Some(RowAct::Record(None));
+                    }
+                }
+                // The arrows are the row's own: egui would look for the nearest control.
+                for id in &ring {
+                    ui.memory_mut(|m| {
+                        m.set_focus_lock_filter(
+                            *id,
+                            egui::EventFilter {
+                                horizontal_arrows: true,
+                                ..egui::EventFilter::default()
+                            },
+                        );
+                    });
+                }
+                if let Some(at) = ring.iter().position(|id| ui.memory(|m| m.has_focus(*id))) {
+                    let (left, right) = chip_arrows(ui);
+                    if right && let Some(next) = ring.get(at + 1) {
+                        ui.memory_mut(|m| m.request_focus(*next));
+                        // The row's own arrows reach the new chip a frame after it has the focus.
+                        ui.ctx().request_repaint();
+                    } else if left && let Some(prev) = at.checked_sub(1).and_then(|p| ring.get(p)) {
+                        ui.memory_mut(|m| m.request_focus(*prev));
+                        ui.ctx().request_repaint();
+                    }
                 }
                 if is_changed {
                     note_inline(ui, t("changed"));
@@ -626,11 +953,39 @@ impl ShelfApp {
                         act = Some(RowAct::Restore);
                     }
                 }
+                // A shortcut that works from any app can be tried: the system does not say when
+                // another app has the keys, so the test is to press them.
+                if let Some(a) = hot_action(id)
+                    && a != crate::hotkeys::HotAction::QueueNext
+                    && let Some(first) = chords.first()
+                {
+                    match self.keys.editor.testing {
+                        Some((tid, true)) if tid == id => {
+                            w::status(ui, StatusKind::Success, t("Heard it."));
+                        }
+                        Some((tid, false)) if tid == id => {
+                            note_inline(ui, &tf("Press {} now to test it.", &[&first.compact(os)]));
+                            ui.ctx().request_repaint();
+                        }
+                        _ => {
+                            if w::button(ui, Kind::Ghost, "Test it").clicked() {
+                                test = true;
+                            }
+                        }
+                    }
+                }
             });
         });
+        if test {
+            self.keys.editor.testing = Some((id, false));
+        }
+        if let Some(a) = hot_action(id) {
+            self.global_status(ui, km, a, &chords);
+        }
         match act {
             Some(RowAct::Record(index)) => {
                 self.keys.editor.pending = None;
+                self.keys.editor.testing = None;
                 let key = RecKey::Keymap(id, index.map_or(u8::MAX, |i| i as u8));
                 self.recorder.key = if self.recorder.key == Some(key) {
                     None
@@ -674,6 +1029,34 @@ impl ShelfApp {
             .is_some_and(|p| p.id == id)
         {
             self.pending_panel(ui, st, km, name);
+        }
+    }
+
+    /// What is known about a shortcut that works from any app: it did not register, or it works
+    /// only while pasting one by one.
+    fn global_status(
+        &self,
+        ui: &mut egui::Ui,
+        km: &Keymap,
+        action: crate::hotkeys::HotAction,
+        chords: &[Chord],
+    ) {
+        use crate::hotkeys::{HotAction, HotTarget};
+        let Some(first) = chords.first() else {
+            return;
+        };
+        if self.hotkeys.failed.contains(&HotTarget::Action(action)) {
+            w::status(
+                ui,
+                StatusKind::Danger,
+                &tf(
+                    "Not working: another app or the system has {}.",
+                    &[&first.compact(km.os())],
+                ),
+            );
+        }
+        if action == HotAction::QueueNext {
+            note(ui, "Works only while you paste items one by one.");
         }
     }
 
@@ -1376,11 +1759,7 @@ mod tests {
 
     fn press(c: &Chord) -> Event {
         let (key, modifiers) = {
-            let key = Key::ALL
-                .iter()
-                .copied()
-                .find(|k| crate::shortcuts::key_name(*k) == c.key.name())
-                .unwrap();
+            let key = crate::keymap::tests::egui_key(c.key.name()).unwrap();
             (key, crate::keymap::tests::egui_mods(c))
         };
         Event::Key {
@@ -1521,5 +1900,227 @@ mod tests {
         assert_eq!(app.tab, Tab::History, "the old key does nothing");
         next(&mut app, vec![press(&new)]);
         assert_eq!(app.tab, Tab::Secrets, "the new one goes to the third tab");
+    }
+
+    /// The page open on Shortcuts, with a frame helper that counts time.
+    fn page() -> (egui::Context, ShelfApp) {
+        let ctx = crate::theme::a11y_check::context();
+        let mut app = crate::app::tests::test_app(&ctx);
+        app.tab = Tab::Settings;
+        app.settings.section = super::super::Section::Shortcuts;
+        frame(&ctx, &mut app, 1.0, vec![]);
+        (ctx, app)
+    }
+
+    /// Everything the page says to a screen reader or shows as text, in one string.
+    fn page_text(ctx: &egui::Context, app: &mut ShelfApp, t: f64) -> String {
+        let mut f = eframe::Frame::_new_kittest();
+        let mut out = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 4000.0))),
+                time: Some(t),
+                events: vec![],
+                ..RawInput::default()
+            },
+            |ui| eframe::App::ui(app, ui, &mut f),
+        );
+        out.textures_delta.clear();
+        let nodes = out
+            .platform_output
+            .accesskit_update
+            .take()
+            .map(|u| u.nodes)
+            .unwrap_or_default();
+        nodes
+            .iter()
+            .flat_map(|(_, n)| [n.label(), n.value()])
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// "Find by keys": the next chord pressed is looked up, not saved, and the page lists what
+    /// has it; a key nothing has is free. ⌘Z takes back the last change; the fixed keys are
+    /// listed with their reasons.
+    #[test]
+    fn find_by_keys_undo_and_the_fixed_list() {
+        let (ctx, mut app) = page();
+        crate::i18n::set_language(crate::i18n::Language::English);
+        let mut t = 2.0;
+        let mut next = |app: &mut ShelfApp, events: Vec<Event>| {
+            t += 0.1;
+            frame(&ctx, app, t, events);
+        };
+        // Find: ⌘P is History's pin and the pop-up's, and Secrets' own pin.
+        app.recorder.key = Some(RecKey::Find);
+        app.recorder.alive = true;
+        next(&mut app, vec![]);
+        let pin = crate::keymap::current().chords("history.pin")[0];
+        next(&mut app, vec![press(&pin)]);
+        next(&mut app, vec![]);
+        assert_eq!(
+            app.keys.editor.find,
+            Some(pin),
+            "the chord is kept for the search"
+        );
+        assert!(app.recorder.key.is_none(), "and it stops listening");
+        let st = app.store.lock().unwrap().settings.clone();
+        assert!(st.keymap.is_empty(), "nothing is saved");
+        let text = page_text(&ctx, &mut app, 3.5);
+        assert!(text.contains("is used by 2 actions"), "{text}");
+        assert!(text.contains("never work at the same time"), "{text}");
+        // A key nothing has is free.
+        app.keys.editor.find = Some(chord("Ctrl+Alt+Shift+F11"));
+        let text = page_text(&ctx, &mut app, 3.6);
+        assert!(text.contains("It is free."), "{text}");
+        app.keys.editor.find = None;
+        // The fixed keys and why.
+        let text = page_text(&ctx, &mut app, 3.7);
+        assert!(text.contains("Fixed shortcuts"), "{text}");
+        assert!(text.contains("Esc always gets you out"), "{text}");
+        // A change, then ⌘Z takes it back.
+        app.recorder.key = Some(RecKey::Keymap("window.pause", 0));
+        app.recorder.alive = true;
+        next(&mut app, vec![]);
+        next(&mut app, vec![press(&free())]);
+        next(&mut app, vec![]);
+        let km = crate::keymap::build(&app.store.lock().unwrap().settings);
+        assert_eq!(km.chords("window.pause"), [free()]);
+        assert_eq!(app.keys.editor.undo.len(), 1);
+        let undo = crate::keymap::current().chords("window.undo_delete")[0];
+        next(&mut app, vec![press(&undo)]);
+        next(&mut app, vec![]);
+        let km = crate::keymap::build(&app.store.lock().unwrap().settings);
+        assert_eq!(
+            km.chords("window.pause"),
+            km.default_chords("window.pause"),
+            "⌘Z put it back"
+        );
+        assert!(app.keys.editor.undo.is_empty());
+    }
+
+    /// "Restore this group" puts back a group's changed shortcuts and nothing else; the filter
+    /// shows what is changed.
+    #[test]
+    fn restore_this_group_and_the_filter() {
+        use super::super::keymap_page::Filter;
+        let (ctx, mut app) = page();
+        crate::i18n::set_language(crate::i18n::Language::English);
+        {
+            let mut s = app.store.lock().unwrap();
+            crate::keymap::tests::remap_settings(
+                &mut s.settings,
+                &[
+                    ("window.pause", "Mod+Alt+Shift+J"),
+                    ("history.pin", "Mod+Alt+Shift+K"),
+                ],
+            );
+        }
+        frame(&ctx, &mut app, 2.0, vec![]);
+        app.keys.editor.filter = Filter::Changed;
+        let text = page_text(&ctx, &mut app, 2.1);
+        assert!(
+            text.contains("Pause or resume saving") && text.contains("Pin / unpin"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("Previous tab"),
+            "only what changed is shown: {text}"
+        );
+        // Restore the window's group: Pause is back, Pin stays changed.
+        let mut km = crate::keymap::build(&app.store.lock().unwrap().settings);
+        let change = km.restore(clipcraft_keymap::Which::Group(Scope::Window));
+        assert_eq!(change.steps.len(), 1);
+        write_back(&mut app.store.lock().unwrap().settings, &km, &change);
+        let km = crate::keymap::build(&app.store.lock().unwrap().settings);
+        assert!(!km.is_changed("window.pause") && km.is_changed("history.pin"));
+    }
+
+    /// ← and → move between the chips of a row.
+    #[test]
+    fn arrows_move_between_the_chips_of_a_row() {
+        let (ctx, mut app) = page();
+        let mut t = 2.0;
+        // One frame; the label of the control that has the focus (what a screen reader says).
+        let mut next = |app: &mut ShelfApp, events: Vec<Event>| -> (Option<egui::Id>, String) {
+            t += 0.1;
+            let mut f = eframe::Frame::_new_kittest();
+            let mut out = ctx.run_ui(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 1400.0))),
+                    time: Some(t),
+                    events,
+                    ..RawInput::default()
+                },
+                |ui| eframe::App::ui(app, ui, &mut f),
+            );
+            out.textures_delta.clear();
+            let focused = ctx.memory(egui::Memory::focused);
+            let label = focused
+                .and_then(|id| {
+                    out.platform_output.accesskit_update.take().and_then(|u| {
+                        u.nodes
+                            .iter()
+                            .find(|(n, _)| *n == id.accesskit_id())
+                            .and_then(|(_, n)| n.label().map(str::to_string))
+                    })
+                })
+                .unwrap_or_default();
+            (focused, label)
+        };
+        let key = |key, modifiers| Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        next(&mut app, vec![]);
+        // Tab until a chip of "Previous tab" has the focus.
+        let mut first = None;
+        for _ in 0..80 {
+            let (id, label) = next(&mut app, vec![key(Key::Tab, Modifiers::NONE)]);
+            if label.contains("Previous tab, shortcut") {
+                first = id;
+                break;
+            }
+        }
+        let first = first.expect("Tab reaches the chips of Previous tab");
+        // The row's own arrows take effect once the chip has had the focus for a frame.
+        next(&mut app, vec![]);
+        let (second, label) = next(&mut app, vec![key(Key::ArrowRight, Modifiers::NONE)]);
+        assert_ne!(second, Some(first), "→ moved to the next chip");
+        assert!(
+            label.contains("Previous tab, shortcut"),
+            "{label}: the row's second key"
+        );
+        next(&mut app, vec![]);
+        let (back, _) = next(&mut app, vec![key(Key::ArrowLeft, Modifiers::NONE)]);
+        assert_eq!(back, Some(first), "← moved back");
+    }
+
+    /// A global shortcut the system refused says so on its row, and "Test it" waits for the
+    /// press and says it was heard, without doing what the shortcut does.
+    #[test]
+    fn a_global_shortcut_that_did_not_register_says_so_and_can_be_tested() {
+        use crate::hotkeys::{HotAction, HotTarget};
+        let (ctx, mut app) = page();
+        crate::i18n::set_language(crate::i18n::Language::English);
+        app.hotkeys
+            .failed
+            .push(HotTarget::Action(HotAction::History));
+        let text = page_text(&ctx, &mut app, 2.0);
+        assert!(
+            text.contains("Not working: another app or the system has"),
+            "{text}"
+        );
+        assert!(text.contains("1 shortcut is not working"), "{text}");
+        // Test it: a press is heard, and the pop-up does not open.
+        app.keys.editor.testing = Some(("global.history", false));
+        app.on_global_hotkey(&ctx, Some(HotTarget::Action(HotAction::History)));
+        assert_eq!(app.keys.editor.testing, Some(("global.history", true)));
+        assert!(app.popup.open.is_none(), "a test only listens");
+        let text = page_text(&ctx, &mut app, 2.1);
+        assert!(text.contains("Heard it."), "{text}");
     }
 }

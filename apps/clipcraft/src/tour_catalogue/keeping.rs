@@ -50,7 +50,7 @@ static SECRETS_STEPS: [Step; 5] = [
             )
             .try_it(
                 t("Try it: click Save to Secrets…, or press"),
-                &caps("⌘", "S"),
+                &caps_for("history.to_secrets"),
             )
             .success(t("Saved. History now shows only its name."))
         },
@@ -215,7 +215,7 @@ static SNIPPETS_STEPS: [Step; 5] = [
                 t("Make a folder"),
                 t("Folders keep snippets in order, and can hold sub-folders. Each folder can have its own shortcut, and its options can keep it away from AI tools."),
             )
-            .try_it(t("Try it: press"), &caps("⇧⌘", "N"))
+            .try_it(t("Try it: press"), &caps_for("snippets.new_folder"))
             .success(t("New folder made."))
         },
         setup: |app, ctx| app.snippets_base(ctx),
@@ -274,8 +274,9 @@ static SNIPPETS_STEPS: [Step; 5] = [
         copy: |_| {
             StepCopy::new(
                 t("Paste it by shortcut"),
-                t(
-                    "Record a shortcut here to paste this snippet from any app. To paste several at once, Shift-click or ⌘-click (Ctrl-click) their rows and press Enter.",
+                &tf(
+                    "Record a shortcut here to paste this snippet from any app. To paste several at once, Shift-click or ⌘-click (Ctrl-click) their rows and press {}.",
+                    &[&crate::keymap::key_or_none("list.use")],
                 ),
             )
         },
@@ -388,7 +389,7 @@ static DELETE_STEPS: [Step; 4] = [
                 t("Delete one"),
                 t("Something in your history that shouldn't be there? Delete it. To delete several, Shift-click or ⌘-click (Ctrl-click) them first: one Undo brings them all back."),
             )
-            .try_it(t("Try it: click the bin, or press"), &caps("⌘", "⌫"))
+            .try_it(t("Try it: click the bin, or press"), &caps_for("list.delete"))
             .success(t("Deleted. It's gone from the list."))
         },
         setup: |app, ctx| {
@@ -597,7 +598,7 @@ static DETAIL_STEPS: [Step; 5] = [
             .try_it(
                 &tf(
                     "Try it: press {}, or choose More actions → Show as code.",
-                    &[&crate::theme::sc("⌘", "E")],
+                    &[&crate::keymap::key_or_none("history.code")],
                 ),
                 &[],
             )
@@ -639,7 +640,7 @@ static DETAIL_STEPS: [Step; 5] = [
                 t("Tidy it up"),
                 &last_body(c, t("Format lines it up neatly.")),
             )
-            .try_it(t("Try it: press"), &caps("⇧⌘", "F"))
+            .try_it(t("Try it: press"), &caps_for("history.format"))
             .success(t("Done. Format tidies it whenever the lines get messy."))
         },
         setup: |app, ctx| {

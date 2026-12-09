@@ -567,6 +567,7 @@ impl ShelfApp {
             Key::End,
         ]
         .into_iter()
+        // ast-grep-ignore: no-raw-key (the gallery's own arrows, one tab stop for the grid)
         .find(|k| ctx.input(|i| i.key_pressed(*k)))
         .map(|k| step(layout, self.settings.ai_apps.columns, at, k));
         if let Some(to) = to.filter(|to| *to != at) {
@@ -1207,7 +1208,7 @@ fn confirm_view(
     let b = w::dialog_buttons(ui, "Cancel", "Run", Kind::Primary, None);
     // Nothing to run (the program is no longer one ClipCraft starts): Run does nothing.
     let can_run = planned.is_some();
-    let cancel = th::Hint::hint(b.cancel, "", "esc");
+    let cancel = th::Hint::hint_action(b.cancel, "dialog.cancel");
     crate::views::focus_once(ui, modal_id, &cancel);
     if cancel.clicked() {
         acts.push(Act::Back);

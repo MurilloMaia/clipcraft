@@ -747,13 +747,37 @@ pub fn show(ctx: &egui::Context) {
 
 /// How a shortcut such as "CmdOrCtrl+Shift+V" reads on this computer.
 pub fn pretty_hotkey(s: &str) -> String {
-    pretty_hotkey_for(s, cfg!(target_os = "macos"))
+    pretty_hotkey_on(s, crate::keymap::os())
+}
+
+/// The name of the key that is ⌘ on a Mac: "Win" on Windows, "Super" on Linux (Q8 of
+/// docs/specs/shortcuts.md; the keymap says the same).
+pub fn super_key_word(os: clipcraft_keymap::Os) -> &'static str {
+    match os {
+        clipcraft_keymap::Os::Mac => "⌘",
+        clipcraft_keymap::Os::Windows => "Win",
+        clipcraft_keymap::Os::Linux => "Super",
+    }
 }
 
 /// `pretty_hotkey` for a Mac or not (spec §5.2, `10-05`): the modifiers always come in the
 /// system's order, whatever order the stored text has: Apple's ⌃ ⌥ ⇧ ⌘ on a Mac,
 /// Ctrl+Alt+Shift+Win elsewhere, then the key. ("CmdOrCtrl+Shift+V" reads "⇧⌘V", not "⌘⇧V".)
+#[cfg(test)]
 pub fn pretty_hotkey_for(s: &str, mac: bool) -> String {
+    pretty_hotkey_on(
+        s,
+        if mac {
+            clipcraft_keymap::Os::Mac
+        } else {
+            clipcraft_keymap::Os::Windows
+        },
+    )
+}
+
+/// `pretty_hotkey` for a system: the same, with the Super key named as that system names it.
+pub fn pretty_hotkey_on(s: &str, os: clipcraft_keymap::Os) -> String {
+    let mac = os == clipcraft_keymap::Os::Mac;
     // Slots in display order: 0 ⌃ / Ctrl, 1 ⌥ / Alt, 2 ⇧ / Shift, 3 ⌘ / Win.
     let mut slots: [Option<&str>; 4] = [None; 4];
     let mut keys: Vec<String> = Vec::new();
@@ -767,7 +791,7 @@ pub fn pretty_hotkey_for(s: &str, mac: bool) -> String {
                 }
             }
             "cmd" | "command" | "super" | "meta" => {
-                slots[3] = Some(if mac { "⌘" } else { "Win" });
+                slots[3] = Some(super_key_word(os));
             }
             "ctrl" | "control" => slots[0] = Some(if mac { "⌃" } else { "Ctrl" }),
             "shift" => slots[2] = Some(if mac { "⇧" } else { "Shift" }),
@@ -1681,6 +1705,12 @@ pub fn x11_session() -> bool {
     false
 }
 
+/// Is this a Wayland session (Linux only)? There an app cannot take keys from other apps, so
+/// the shortcuts that work from any app are not available (Settings → Shortcuts says so).
+pub fn wayland_session() -> bool {
+    cfg!(target_os = "linux") && !x11_session()
+}
+
 /// A Wayland session, from `XDG_SESSION_TYPE` and `WAYLAND_DISPLAY`. Under Wayland the X11
 /// answer would only cover the older apps that run through XWayland, so it is not used at all.
 #[cfg_attr(
@@ -2296,6 +2326,15 @@ mod label_tests {
         assert_eq!(p("CmdOrCtrl+Shift+V", false), "Ctrl+Shift+V");
         assert_eq!(p("Shift+Alt+CmdOrCtrl+V", false), "Ctrl+Alt+Shift+V");
         assert_eq!(p("Cmd+Shift+ArrowLeft", false), "Shift+Win+←");
+        // Linux calls the key Super (Q8 of docs/specs/shortcuts.md; the keymap says the same).
+        assert_eq!(
+            super::pretty_hotkey_on("Cmd+Shift+ArrowLeft", clipcraft_keymap::Os::Linux),
+            "Shift+Super+←"
+        );
+        assert_eq!(
+            super::pretty_hotkey_on("Super+K", clipcraft_keymap::Os::Windows),
+            "Win+K"
+        );
         assert_eq!(p("CmdOrCtrl+Enter", false), "Ctrl+Enter");
         assert_eq!(p("F5", false), "F5");
     }

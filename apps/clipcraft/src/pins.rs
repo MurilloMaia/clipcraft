@@ -432,17 +432,17 @@ impl ShelfApp {
             }
             help_line(
                 ui,
-                t(th::per_os(
-                    "Save with ⌘⏎. Undo brings the old text back for a few seconds.",
-                    "Save with Ctrl+Enter. Undo brings the old text back for a few seconds.",
-                )),
+                &crate::i18n::tf(
+                    "Save with {}. Undo brings the old text back for a few seconds.",
+                    &[&crate::keymap::key_or_none("sheet.save")],
+                ),
             );
             let b = w::dialog_buttons(ui, "Cancel", "Save", Kind::Primary, None);
-            if b.cancel.hint("", "esc").clicked() {
+            if b.cancel.hint_action("dialog.cancel").clicked() {
                 keep_open = false;
             }
             let can = !d.text.trim().is_empty();
-            let chord = ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
+            let chord = ui.input_mut(|i| crate::keymap::take_in(i, "sheet.save", false));
             if can && (b.confirm.clicked() || chord) {
                 save = true;
             }

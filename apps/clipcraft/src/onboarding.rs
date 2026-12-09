@@ -248,14 +248,14 @@ fn welcome_footer(
     }
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        let skip = th::Hint::hint(w::button(ui, Kind::Ghost, "Skip"), "", "esc");
+        let skip = th::Hint::hint_action(w::button(ui, Kind::Ghost, "Skip"), "dialog.cancel");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let label = if step == WelcomeStep::Finish {
                 "Start using ClipCraft"
             } else {
                 "Next"
             };
-            let next = th::Hint::hint(w::button(ui, Kind::Primary, label), "", "⏎");
+            let next = th::Hint::hint_action(w::button(ui, Kind::Primary, label), "dialog.press");
             let back = (current > 0).then(|| w::button(ui, Kind::Secondary, "Back"));
             WelcomeFooter {
                 dots,
@@ -277,7 +277,10 @@ fn tour_footer(ui: &mut egui::Ui, dots: egui::Response, current: usize) -> Welco
     let two_rows = footer_needs_two_rows(ui, ui.available_width());
     // Right to left: the primary at the right edge, then "Start using ClipCraft".
     let pair = |ui: &mut egui::Ui| {
-        let tour = th::Hint::hint(w::button(ui, Kind::Primary, "Show me around"), "", "⏎");
+        let tour = th::Hint::hint_action(
+            w::button(ui, Kind::Primary, "Show me around"),
+            "dialog.press",
+        );
         let next = w::button(ui, Kind::Secondary, "Start using ClipCraft");
         (next, tour)
     };
@@ -287,7 +290,8 @@ fn tour_footer(ui: &mut egui::Ui, dots: egui::Response, current: usize) -> Welco
         let (skip, back) = ui
             .horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                let skip = th::Hint::hint(w::button(ui, Kind::Ghost, "Skip"), "", "esc");
+                let skip =
+                    th::Hint::hint_action(w::button(ui, Kind::Ghost, "Skip"), "dialog.cancel");
                 (skip, back_of(ui))
             })
             .inner;
@@ -307,7 +311,7 @@ fn tour_footer(ui: &mut egui::Ui, dots: egui::Response, current: usize) -> Welco
     }
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        let skip = th::Hint::hint(w::button(ui, Kind::Ghost, "Skip"), "", "esc");
+        let skip = th::Hint::hint_action(w::button(ui, Kind::Ghost, "Skip"), "dialog.cancel");
         ui.with_layout(rtl, |ui| {
             let (next, tour) = pair(ui);
             WelcomeFooter {
@@ -361,7 +365,7 @@ impl ShelfApp {
             });
             let step = wl.step(mac);
             let f = welcome_footer(ui, pages.len(), wl.page.min(pages.len() - 1), step, wl.offer_tour);
-            if f.skip.clicked() || (keys_free && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+            if f.skip.clicked() || (keys_free && ui.input(|i| crate::keymap::pressed_in(i, "dialog.cancel"))) {
                 wl.import_settings = false;
                 done = true;
             }
@@ -370,6 +374,7 @@ impl ShelfApp {
             // A footer button the keyboard focus is on takes Enter itself (it is "clicked").
             let tour_clicked = f.tour.as_ref().is_some_and(egui::Response::clicked);
             let clicked = tour_clicked || f.next.clicked() || f.skip.clicked() || f.back.as_ref().is_some_and(egui::Response::clicked);
+            // ast-grep-ignore: no-raw-key (Enter on the welcome sheet's own primary button, not an action)
             let enter = !clicked && keys_free && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.any());
             if tour_clicked || (enter && offer_tour) {
                 done = true;
@@ -585,7 +590,7 @@ impl ShelfApp {
                     quit = true;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let ok = th::Hint::hint(w::button(ui, Kind::Primary, "Got it"), "", "⏎");
+                    let ok = th::Hint::hint_action(w::button(ui, Kind::Primary, "Got it"), "dialog.press");
                     crate::views::focus_once(ui, modal_id, &ok);
                     if ok.clicked() {
                         hide = true;
@@ -691,7 +696,7 @@ impl ShelfApp {
                         (c, restore(ui))
                     };
                     crate::views::focus_once(ui, modal_id, &cancel);
-                    if th::Hint::hint(cancel, "", "esc").clicked() {
+                    if th::Hint::hint_action(cancel, "dialog.cancel").clicked() {
                         close = true;
                     }
                     if confirm.clicked() && ok {
