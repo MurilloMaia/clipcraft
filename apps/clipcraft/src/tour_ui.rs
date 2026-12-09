@@ -71,6 +71,8 @@ pub enum Anchor {
     DetailLangMenu,
     DetailFormat,
     PictureName,
+    /// A Files item's own actions: Reveal, Copy path and Check files.
+    DetailFiles,
     Banner,
     // pop-up
     PopupSearch,
@@ -552,7 +554,13 @@ static DEMO_STEPS: [tours::Step; 7] = [
         copy: |_| {
             StepCopy::new(
                 crate::i18n::t("The pop-up"),
-                crate::i18n::t("Use ↑ ↓ and press ⏎, or click an item."),
+                &crate::i18n::tf(
+                    "Use {} and press {}, or click an item.",
+                    &[
+                        &crate::keymap::pair_or_none("list.up", "list.down"),
+                        &crate::keymap::key_or_none("list.use"),
+                    ],
+                ),
             )
         },
         setup: |app, ctx| app.demo_base(ctx, true, false),
@@ -1240,25 +1248,14 @@ impl ShelfApp {
     fn tour_keys(&mut self, ctx: &egui::Context) {
         // egui drops the focus on a bare Esc before any app code runs this frame (`Focus::
         // begin_pass`), so Esc goes by where the focus was at the end of the last frame.
-        if self.tours.card_focus
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-        {
+        if self.tours.card_focus && crate::keymap::take(ctx, "tour.leave") {
             self.leave_tour(ctx);
             return;
         }
-        let mac = th::os() == th::Os::Mac;
-        let (f6, alt_cmd_t) = ctx.input_mut(|i| {
-            (
-                i.consume_key(egui::Modifiers::NONE, egui::Key::F6),
-                mac && i.consume_key(
-                    egui::Modifiers::ALT | egui::Modifiers::COMMAND,
-                    egui::Key::T,
-                ),
-            )
-        });
+        let card_key = crate::keymap::take(ctx, "tour.card");
         let focused = ctx.memory(egui::Memory::focused);
         let in_card = self.card_has_focus(ctx);
-        if f6 || alt_cmd_t {
+        if card_key {
             if in_card {
                 self.tours.card_focus = false;
                 let back = self.tours.back_focus.take();
@@ -1287,8 +1284,8 @@ impl ShelfApp {
             let last = focused == ids.last().copied();
             let first = focused == ids.first().copied();
             (
-                last && i.consume_key(egui::Modifiers::NONE, egui::Key::Tab),
-                first && i.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab),
+                last && crate::keymap::take_in(i, "tour.stay_next", false),
+                first && crate::keymap::take_in(i, "tour.stay_back", false),
             )
         });
         let to = if tab {
@@ -1815,10 +1812,9 @@ fn draw_card(ctx: &egui::Context, v: &CardView) -> CardOut {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     ui.add_space((ui.available_width() - 2.0 * tok::CONTROL_H).max(0.0));
                     let more = w::ghost_icon_button(ui, Icon::More, "Tour options");
-                    let close = th::Hint::hint(
+                    let close = th::Hint::hint_action(
                         w::ghost_icon_button(ui, Icon::Close, "Leave tour"),
-                        "",
-                        "esc",
+                        "dialog.cancel",
                     );
                     if more.clicked() {
                         out.menu = true;
@@ -1911,7 +1907,16 @@ fn draw_card(ctx: &egui::Context, v: &CardView) -> CardOut {
                     if !waiting && let Some(ok) = &v.copy.success {
                         let line = w::status(ui, w::StatusKind::Success, ok);
                         // Read without moving the focus, ending with the way to the card.
-                        let said = tf("Done. {} {}", &[ok, &t("Press F6 to go to the tour.")]);
+                        let said = tf(
+                            "Done. {} {}",
+                            &[
+                                ok,
+                                &tf(
+                                    "Press {} to go to the tour.",
+                                    &[&crate::keymap::key_or_none("tour.card")],
+                                ),
+                            ],
+                        );
                         ui.ctx().accesskit_node_builder(line.id, |n| {
                             n.set_label(said);
                             n.set_live(egui::accesskit::Live::Polite);
@@ -2034,7 +2039,7 @@ fn draw_card(ctx: &egui::Context, v: &CardView) -> CardOut {
                         };
                         let r = w::button(ui, Kind::Primary, text);
                         let r = if v.focus_hint {
-                            th::Hint::hint(r, "", "⏎")
+                            th::Hint::hint_action(r, "dialog.press")
                         } else {
                             r
                         };

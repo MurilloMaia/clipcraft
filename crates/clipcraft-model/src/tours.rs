@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 /// The catalogue's revision (§8.3). Bumped when a release adds a tour or rewrites one, and that
 /// tour's `Tour::rev` is set to the new value. Plain copy fixes don't bump it.
-pub const CATALOGUE_REV: u32 = 2;
+pub const CATALOGUE_REV: u32 = 3;
 
 /// After this many offers turned down, a tour is never offered again (§3.6, Q7). Not now, ×,
 /// and a card closed without an answer (its screen left, the app quit) all count. It stays in
@@ -38,11 +38,14 @@ pub enum TourId {
     Delete,
     Detail,
     Pictures,
+    Files,
     Privacy,
+    AiTools,
     Appearance,
     Shortcuts,
     Tray,
     ImportExport,
+    Backups,
     PopupOptions,
     Updates,
     Health,
@@ -58,7 +61,7 @@ pub enum TourId {
 
 impl TourId {
     /// Every tour, in the §2.1 rank (the hub's order inside each group).
-    pub const ALL: [TourId; 24] = [
+    pub const ALL: [TourId; 27] = [
         TourId::Welcome,
         TourId::Popup,
         TourId::History,
@@ -70,11 +73,14 @@ impl TourId {
         TourId::Delete,
         TourId::Detail,
         TourId::Pictures,
+        TourId::Files,
         TourId::Privacy,
+        TourId::AiTools,
         TourId::Appearance,
         TourId::Shortcuts,
         TourId::Tray,
         TourId::ImportExport,
+        TourId::Backups,
         TourId::PopupOptions,
         TourId::Updates,
         TourId::Health,
@@ -99,11 +105,14 @@ impl TourId {
             TourId::Delete => "delete",
             TourId::Detail => "detail",
             TourId::Pictures => "pictures",
+            TourId::Files => "files",
             TourId::Privacy => "privacy",
+            TourId::AiTools => "ai-tools",
             TourId::Appearance => "appearance",
             TourId::Shortcuts => "shortcuts",
             TourId::Tray => "tray",
             TourId::ImportExport => "import-export",
+            TourId::Backups => "backups",
             TourId::PopupOptions => "popup-options",
             TourId::Updates => "updates",
             TourId::Health => "health",

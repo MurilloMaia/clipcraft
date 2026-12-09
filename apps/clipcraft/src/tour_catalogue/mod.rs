@@ -5,7 +5,8 @@
 //! runs in practice mode (`practice.rs`), so every setup and Show me here acts on the practice
 //! store. The welcome tour (T4), batch A (T7: popup, history, search, pins, temporary), batch B
 //! (T8: secrets, snippets, delete, detail, pictures) and batch C (T9: the Real tours, privacy to
-//! menu) make the whole catalogue, one tour per flow of §2. The Real tours run on the person's
+//! menu) made the first catalogue; revision 3 added `files`, `ai-tools` and `backups`. One tour per
+//! flow of §2. The Real tours run on the person's
 //! own app, and the settings ones end with the put-back card (§4.5).
 //!
 //! Every visible word goes through `t` or `tf` at the call, so `i18n_check` sees it (§7.1).
@@ -18,11 +19,13 @@ mod settings;
 mod shared;
 mod welcome;
 
-pub use data_care::{HEALTH, IMPORT_EXPORT, RESET, START_FRESH, UPDATES};
+pub use data_care::{BACKUPS, HEALTH, IMPORT_EXPORT, RESET, START_FRESH, UPDATES};
 pub use everyday::{HISTORY, PINS, POPUP, SEARCH, TEMPORARY};
-pub use keeping::{DELETE, DETAIL, PICTURES, SECRETS, SNIPPETS};
+pub use keeping::{DELETE, DETAIL, FILES, PICTURES, SECRETS, SNIPPETS};
 pub use put_back::put_back_fields;
-pub use settings::{APPEARANCE, MENU, ORDER, POPUP_OPTIONS, PRIVACY, SHORTCUTS, TRAY, TYPES};
+pub use settings::{
+    AI_TOOLS, APPEARANCE, MENU, ORDER, POPUP_OPTIONS, PRIVACY, SHORTCUTS, TRAY, TYPES,
+};
 pub use welcome::WELCOME;
 
 use crate::tours::{Tour, TourId};
@@ -31,7 +34,7 @@ use crate::tours::{Tour, TourId};
 pub(crate) mod tests;
 
 /// Every tour of the catalogue, in the §2.1 rank.
-pub static TOURS: [&Tour; 24] = [
+pub static TOURS: [&Tour; 27] = [
     &WELCOME,
     &POPUP,
     &HISTORY,
@@ -43,11 +46,14 @@ pub static TOURS: [&Tour; 24] = [
     &DELETE,
     &DETAIL,
     &PICTURES,
+    &FILES,
     &PRIVACY,
+    &AI_TOOLS,
     &APPEARANCE,
     &SHORTCUTS,
     &TRAY,
     &IMPORT_EXPORT,
+    &BACKUPS,
     &POPUP_OPTIONS,
     &UPDATES,
     &HEALTH,

@@ -9,7 +9,7 @@ use crate::store::{self, Clip, ClipData, Sensitive, now_secs};
 use crate::sync::LockExt;
 use crate::theme::Named as _;
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, Key, Layout, Margin, Modifiers, RichText, Sense, pos2, vec2,
+    self, Align, Color32, CornerRadius, Layout, Margin, RichText, Sense, pos2, vec2,
 };
 
 /// The History screen's state.
@@ -41,6 +41,9 @@ pub(crate) struct HistoryState {
     pub(crate) focus_search: bool,
     /// Row that was just copied, and when (for the copy flash).
     pub(crate) flash: Option<(u64, f64)>,
+    /// The next `pick` is "Paste and delete" (#326): an item that acts as its snippet (#373)
+    /// pastes it without keeping a new item for it, or the item would come straight back.
+    pub(crate) then_delete: bool,
     /// "Copy text" on a picture, while it is being read (#227).
     pub(crate) ocr: crate::ocr::OnDemand,
     /// What "Check files" found for a Files item (#221), by item and in the order of its paths.
@@ -69,6 +72,7 @@ impl Default for HistoryState {
             edit: None,
             focus_search: true,
             flash: None,
+            then_delete: false,
             ocr: crate::ocr::OnDemand::default(),
             files_checked: std::collections::HashMap::new(),
             hits: std::cell::RefCell::default(),
@@ -331,31 +335,29 @@ pub(crate) fn history_search_id() -> egui::Id {
 /// Delete or ⌘⌫ (Ctrl+Backspace) pressed to delete the selected history item. Runs before the
 /// search box is drawn, so taking the keys here would keep them from the text being edited.
 pub(crate) fn take_delete_keys(ctx: &egui::Context, search_id: egui::Id, search: &str) -> bool {
-    take_list_keys(
-        ctx,
-        search_id,
-        search,
-        &[
-            (Modifiers::COMMAND, Key::Backspace),
-            (Modifiers::NONE, Key::Delete),
-        ],
-    )
+    take_list_keys(ctx, search_id, search, &["list.delete"], None)
 }
 
-/// Take any of `keys` for the list, unless they belong to the text being edited (see
-/// `list_may_take_edit_keys`). Must run before the search box is drawn in the frame.
+/// Take the keys of any of the actions `ids` for the list, unless they belong to the text being
+/// edited (see `list_may_take_edit_keys`). `scope` is the pop-up where its own keys count (`⌥⌫`).
+/// Must run before the search box is drawn in the frame.
 pub(crate) fn take_list_keys(
     ctx: &egui::Context,
     search_id: egui::Id,
     search: &str,
-    keys: &[(Modifiers, Key)],
+    ids: &[&str],
+    scope: Option<clipcraft_keymap::Scope>,
 ) -> bool {
     let text_focused = ctx.text_edit_focused();
     let search_focused = ctx.memory(|m| m.has_focus(search_id));
     if !list_may_take_edit_keys(text_focused, search_focused, search) {
         return false;
     }
-    ctx.input_mut(|i| keys.iter().any(|(m, k)| i.consume_key(*m, *k)))
+    let st = crate::keymap::state(false);
+    ctx.input_mut(|i| {
+        ids.iter()
+            .any(|id| crate::keymap::take_with(i, id, &st, scope))
+    })
 }
 
 /// A row's hover button (pin or bin, #35): a 24-point square with a 16-point icon, in a 32-point
@@ -468,7 +470,13 @@ impl ShelfApp {
     }
 
     /// Choosing an item while holding a modifier key (Settings → Shortcuts). Returns true if handled.
-    fn modified_use(&mut self, ctx: &egui::Context, id: u64, alt: bool, shift: bool) -> bool {
+    pub(crate) fn modified_use(
+        &mut self,
+        ctx: &egui::Context,
+        id: u64,
+        alt: bool,
+        shift: bool,
+    ) -> bool {
         let (alt_on, shift_on) = {
             let s = self.store.lock_or_recover();
             (s.settings.alt_deletes, s.settings.shift_paste_deletes)
@@ -480,6 +488,7 @@ impl ShelfApp {
         }
         if shift && shift_on {
             // Through `pick`, like every other use (it only pretends in practice mode).
+            self.history.then_delete = true;
             self.pick(ctx, crate::app::Pick::Clip(id), How::Paste);
             self.delete_clip(ctx, id);
             self.history.selected = None;
@@ -495,20 +504,21 @@ impl ShelfApp {
         // search.
         if crate::keys::other_text_focused(ctx, Some(history_search_id())) {
             crate::keys::take_find(ctx, history_search_id(), &self.history.search);
-            ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+            crate::keymap::take(ctx, "list.escape");
             return;
         }
         let mut use_sel = None;
         // Code: ⇧⌘F formats (taken before ⌘F, which would also match), ⌘E code on / off; ⇧⌘E
         // (taken before ⌘E) edits the text (#228), F2 goes to the title of a pin.
-        let (k_edit, k_format, k_code, k_title) = ctx.input_mut(|i| {
+        let (k_edit, k_format, k_code, k_title) = {
+            use crate::keymap::take;
             (
-                i.consume_key(Modifiers::SHIFT | Modifiers::COMMAND, Key::E),
-                i.consume_key(Modifiers::SHIFT | Modifiers::COMMAND, Key::F),
-                i.consume_key(Modifiers::COMMAND, Key::E),
-                i.consume_key(Modifiers::NONE, Key::F2),
+                take(ctx, "history.edit"),
+                take(ctx, "history.format"),
+                take(ctx, "history.code"),
+                take(ctx, "history.title"),
             )
-        });
+        };
         if let Some(id) = self.history.selected {
             if k_format {
                 self.format_clip(ctx, id);
@@ -534,16 +544,21 @@ impl ShelfApp {
             let s = self.store.lock_or_recover();
             (s.settings.alt_deletes, s.settings.shift_paste_deletes)
         };
-        let (alt_enter, shift_enter) = ctx.input_mut(|i| {
+        let flags = clipcraft_keymap::State {
+            alt_deletes: alt_on,
+            shift_paste_deletes: shift_on,
+            ..crate::keymap::state(false)
+        };
+        let (alt_enter, shift_enter, plain_enter) = ctx.input_mut(|i| {
+            use crate::keymap::take_with;
             (
-                enter_ok && alt_on && i.consume_key(Modifiers::ALT, Key::Enter),
-                enter_ok && shift_on && i.consume_key(Modifiers::SHIFT, Key::Enter),
+                enter_ok && take_with(i, "history.delete_choosing", &flags, None),
+                enter_ok && take_with(i, "history.paste_delete", &flags, None),
+                // ⇧⏎: use the item as plain text (#220), unless the setting gave the key to
+                // "Paste and delete".
+                enter_ok && take_with(i, "history.paste_plain", &flags, None),
             )
         });
-        // ⇧⏎: use the item as plain text (#220). After the ⇧⏎ paste-and-delete above, which has the key
-        // while that setting is on; before the plain Enter below, which egui would also match.
-        let plain_enter =
-            enter_ok && ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::Enter));
         crate::keys::take_find(ctx, history_search_id(), &self.history.search);
         // The pick keys (⇧↑↓ range, ⌘↑↓ move, ⇧Space toggle), before the plain arrows: egui
         // would match ↑ with ⇧ held too (#223).
@@ -562,13 +577,13 @@ impl ShelfApp {
             },
             &self.history.search,
         );
-        let (up, down, enter, pin, esc) = ctx.input_mut(|i| {
+        let (up, down) = (nav.up, nav.down);
+        let (enter, pin, esc) = ctx.input_mut(|i| {
+            use crate::keymap::take_in;
             (
-                i.consume_key(Modifiers::NONE, Key::ArrowUp) | nav.up,
-                i.consume_key(Modifiers::NONE, Key::ArrowDown) | nav.down,
-                enter_ok && i.consume_key(Modifiers::NONE, Key::Enter),
-                i.consume_key(Modifiers::COMMAND, Key::P),
-                !dragging && i.consume_key(Modifiers::NONE, Key::Escape),
+                enter_ok && take_in(i, "list.use", false),
+                take_in(i, "history.pin", false),
+                !dragging && take_in(i, "list.escape", false),
             )
         });
         // More actions on the selected item: ⇧⌘S snippet, ⌘S secrets, ⌘T temporary, ⌘I show,
@@ -579,13 +594,14 @@ impl ShelfApp {
         let k_color = crate::keys::take_color_key(ctx);
         let k_files = crate::files_ui::take_files_key(ctx);
         let (k_snip, k_secret, k_temp, k_show, k_open, k_copy) = ctx.input_mut(|i| {
+            use crate::keymap::take_in;
             (
-                i.consume_key(Modifiers::SHIFT | Modifiers::COMMAND, Key::S),
-                i.consume_key(Modifiers::COMMAND, Key::S),
-                i.consume_key(Modifiers::COMMAND, Key::T),
-                i.consume_key(Modifiers::COMMAND, Key::I),
-                i.consume_key(Modifiers::COMMAND, Key::O),
-                i.consume_key(Modifiers::COMMAND, Key::Enter),
+                take_in(i, "history.to_snippets", false),
+                take_in(i, "history.to_secrets", false),
+                take_in(i, "history.temporary", false),
+                take_in(i, "history.show", false),
+                take_in(i, "history.open_secrets", false),
+                take_in(i, "list.copy_only", false),
             )
         });
         let multi = self.history.picks.is_multi();
@@ -747,19 +763,8 @@ impl ShelfApp {
                 use_sel = self.history.selected;
             }
         }
-        let digits = [
-            Key::Num1,
-            Key::Num2,
-            Key::Num3,
-            Key::Num4,
-            Key::Num5,
-            Key::Num6,
-            Key::Num7,
-            Key::Num8,
-            Key::Num9,
-        ];
-        for (n, k) in digits.iter().enumerate() {
-            if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, *k)) {
+        for (n, id) in crate::keys::QUICK.iter().enumerate() {
+            if crate::keymap::take(ctx, id) {
                 use_sel = self.history.visible.get(n).copied();
                 use_many = None;
                 if let Some(id) = use_sel {
@@ -852,6 +857,7 @@ impl ShelfApp {
         let (clips, settings, paused, version, index) = {
             let s = self.store.lock_or_recover();
             self.secrets.names = s.secrets.iter().map(|x| (x.id, x.name.clone())).collect();
+            self.secrets.names.extend(s.linked_snippet_titles());
             let sort = s.settings.sort_by;
             let kept = self
                 .history
@@ -1345,11 +1351,20 @@ impl ShelfApp {
             Tile::Icon(i, k) => (i, k),
             _ => (Icon::Palette, TileKind::Neutral),
         };
+        // Pasted from a snippet that still exists (#373): its icon and the word, then its name
+        // as the title; never colour alone.
+        let from_snippet = crate::views::snippet_title(c, &self.secrets.names).is_some();
+        let (icon, tile_kind) = if from_snippet && c.text().is_some() {
+            (Icon::Snippet, TileKind::Neutral)
+        } else {
+            (icon, tile_kind)
+        };
         let time = match c.expires_at {
             Some(exp) => crate::views::time_left(exp.saturating_sub(now_secs())),
             None => crate::views::short_ago(c.created),
         };
         let badge = match (c.lang, c.sensitive) {
+            _ if from_snippet => Some(crate::i18n::t("Snippet")),
             (Some(lang), None) => Some(lang.tag()),
             // Kept formatting (#220); a code language's tag has the place before it.
             (None, None) if c.is_formatted() => Some(crate::i18n::t("Formatted")),
@@ -1364,6 +1379,11 @@ impl ShelfApp {
         };
         let spoken = if sample {
             crate::i18n::tf("{}, sample", &[&spoken])
+        } else {
+            spoken
+        };
+        let spoken = if from_snippet {
+            crate::i18n::tf("{}, snippet", &[&spoken])
         } else {
             spoken
         };
@@ -1450,12 +1470,8 @@ impl ShelfApp {
             // The pick order over the tile: 1, 2, 3…
             crate::snippets_ui::paint_pick_badge(&painter, tile_rect.center(), n, &pal);
         }
-        if num <= 9 {
-            th::paint_hint_in(
-                ui,
-                rect.shrink2(vec2(4.0, 6.0)),
-                &th::sc("⌘", &num.to_string()),
-            );
+        if let Some(keys) = crate::keymap::quick(num) {
+            th::paint_hint_in(ui, rect.shrink2(vec2(4.0, 6.0)), &keys);
         }
         // Copy flash: the row lights up and settles.
         if let Some((fid, t0)) = self.history.flash {
@@ -1553,11 +1569,13 @@ impl ShelfApp {
         if can_move {
             // A screen reader hears that the row can be moved, and how.
             ctx.accesskit_node_builder(resp.id, |n| {
-                n.set_description(crate::i18n::t(if cfg!(target_os = "macos") {
-                    "Can be moved: drag it, or press Option+Up or Option+Down"
-                } else {
-                    "Can be moved: drag it, or press Alt+Up or Alt+Down"
-                }));
+                n.set_description(crate::i18n::tf(
+                    "Can be moved: drag it, or press {} or {}",
+                    &[
+                        &crate::keymap::key_or_none("list.reorder_up"),
+                        &crate::keymap::key_or_none("list.reorder_down"),
+                    ],
+                ));
             });
         }
         let mut out = None;
@@ -1642,7 +1660,7 @@ impl ShelfApp {
                     ui,
                     Some(Icon::Pencil),
                     "Edit text…",
-                    Some(&th::sc("⇧⌘", "E")),
+                    crate::keymap::shown("history.edit").as_deref(),
                     crate::widgets::MenuFlags::default(),
                 )
                 .clicked()
@@ -1920,7 +1938,7 @@ impl HistoryState {
         use crate::theme::{self as th, Step, Weight, tok};
         let pal = th::pal(ui.ctx());
         let id = history_search_id();
-        let key = th::sc("⌘", "F");
+        let key = crate::keymap::shown("list.search").unwrap_or_default();
         let caption = th::font_at(ui.ctx(), Step::Caption, Weight::Regular);
         let mut cleared = false;
         let inner = crate::widgets::field_frame(&pal, false).show(ui, |ui| {
@@ -2056,6 +2074,7 @@ mod tests {
     use super::*;
     use crate::app::tests::{app_frame, tab_key, test_app};
     use crate::keys::step;
+    use eframe::egui::{Key, Modifiers};
 
     const WINDOW: egui::Vec2 = vec2(1100.0, 680.0);
 
@@ -2586,7 +2605,8 @@ mod tests {
 
     /// Settings → Shortcuts' ⌥⏎ from the list: it deletes the selected item while the setting
     /// is on. Before, the plain Enter took it first (egui ignores the extra ⌥) and used the item.
-    /// With the setting off, ⌥⏎ still uses it.
+    /// With the setting off, ⌥⏎ is not Enter any more: the keys match exactly (Q5 of
+    /// docs/specs/shortcuts.md), so it does nothing.
     #[test]
     fn option_enter_deletes_only_with_the_setting_on() {
         for on in [true, false] {
@@ -2614,7 +2634,10 @@ mod tests {
                     clip_by_id(&app, id).is_some(),
                     "⌥⏎ never deletes with it off"
                 );
-                assert_eq!(app.clipboard.writes, writes + 1, "it uses the item");
+                assert_eq!(
+                    app.clipboard.writes, writes,
+                    "⌥⏎ is not Enter: it does not use the item either"
+                );
             }
         }
     }
@@ -3255,5 +3278,63 @@ mod tests {
         hidden.ocr_text = Some("Invoice 42".into());
         hidden.sensitive = Some(store::Sensitive::Manual);
         assert!(!app.query_match(&hidden, "invoice"));
+    }
+
+    /// #366: History reads its keys from the keymap, exactly. A key moved to another one works
+    /// there and not on the old one, and the "ghost" chords nobody listed (⇧⌘P also pinned,
+    /// ⇧⌘T made an item temporary, ⌥⌘S saved to Secrets: egui matched the key with Shift or ⌥
+    /// added) do nothing (Q5 of docs/specs/shortcuts.md).
+    #[test]
+    fn a_remapped_history_key_works_the_old_one_does_not_and_ghosts_do_nothing() {
+        use crate::keymap::tests::{chord_press, remap_settings};
+        let ctx = egui::Context::default();
+        let mut app = test_app(&ctx);
+        settle(&ctx, &mut app);
+        let id = app.history.selected.expect("History opens on an item");
+        let pinned = |app: &ShelfApp| clip_by_id(app, id).unwrap().pinned;
+        let before = pinned(&app);
+        let expires = clip_by_id(&app, id).unwrap().expires_at;
+        let press = |app: &mut ShelfApp, key: Key, mods: Modifiers| {
+            app_frame(&ctx, app, WINDOW, vec![key_event(key, mods)]);
+            settle(&ctx, app);
+        };
+        // The ghosts of ⌘P, ⌘T and ⌘S, and the keys nothing has.
+        let ghost = |m: Modifiers| m | Modifiers::SHIFT;
+        let secrets = app.store.lock_or_recover().secrets.len();
+        for (key, mods) in [
+            (Key::P, ghost(Modifiers::COMMAND)),
+            (Key::T, ghost(Modifiers::COMMAND)),
+            (Key::S, Modifiers::ALT | Modifiers::COMMAND),
+            (Key::I, ghost(Modifiers::COMMAND)),
+            (Key::Enter, Modifiers::ALT | Modifiers::COMMAND),
+        ] {
+            let writes = app.clipboard.writes;
+            press(&mut app, key, mods);
+            assert_eq!(pinned(&app), before, "{mods:?} {key:?} pinned it");
+            assert_eq!(app.clipboard.writes, writes, "{mods:?} {key:?} used it");
+            assert_eq!(app.store.lock_or_recover().secrets.len(), secrets);
+            assert_eq!(
+                clip_by_id(&app, id).unwrap().expires_at,
+                expires,
+                "{mods:?} {key:?} made it temporary"
+            );
+        }
+        // ⌘P pins, as it always did.
+        let (key, mods) = chord_press("Mod+P");
+        press(&mut app, key, mods);
+        assert_ne!(pinned(&app), before, "the default key pins");
+        press(&mut app, key, mods);
+        assert_eq!(pinned(&app), before, "and unpins");
+        // Given another key, that key pins and ⌘P does not.
+        {
+            let mut s = app.store.lock_or_recover();
+            remap_settings(&mut s.settings, &[("history.pin", "Mod+Alt+J")]);
+        }
+        settle(&ctx, &mut app);
+        press(&mut app, key, mods);
+        assert_eq!(pinned(&app), before, "the old key does nothing");
+        let (new_key, new_mods) = chord_press("Mod+Alt+J");
+        press(&mut app, new_key, new_mods);
+        assert_ne!(pinned(&app), before, "the new key pins");
     }
 }

@@ -183,7 +183,7 @@ pub(crate) fn action_row(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
         if widgets::button(ui, Kind::Primary, enter_label(auto_paste))
-            .hint("", "⏎")
+            .hint_action("list.use")
             .tour_anchor(Anchor::DetailPaste)
             .clicked()
         {
@@ -193,7 +193,8 @@ pub(crate) fn action_row(
             let (label, how) = second_use(auto_paste);
             let r = widgets::button(ui, Kind::Secondary, label);
             let r = if auto_paste {
-                r.hint("⌘", "⏎").on_hover_text(t("Copy it without pasting"))
+                r.hint_action("list.copy_only")
+                    .on_hover_text(t("Copy it without pasting"))
             } else {
                 r.on_hover_text(t("Copy, step aside and paste into the app you were using"))
             };
@@ -203,7 +204,7 @@ pub(crate) fn action_row(
         }
         let pin = if pinned { "Unpin" } else { "Pin" };
         if widgets::icon_button_with(ui, Icon::Pin, pin, pinned, false)
-            .hint("⌘", "P")
+            .hint_action("history.pin")
             .tour_anchor(Anchor::DetailPin)
             .clicked()
         {
@@ -220,7 +221,9 @@ pub(crate) fn action_row(
                 ui.spacing_mut().item_spacing.y = 0.0;
                 if fit == RowFit::Tight {
                     let (label, second) = second_use(auto_paste);
-                    let keys = auto_paste.then(|| th::sc("⌘", "⏎"));
+                    let keys = auto_paste
+                        .then(|| crate::keymap::shown("list.copy_only"))
+                        .flatten();
                     let icon = if auto_paste { Icon::Copy } else { Icon::Paste };
                     if widgets::menu_item(
                         ui,
@@ -243,7 +246,7 @@ pub(crate) fn action_row(
                         ui,
                         Some(Icon::Trash),
                         delete,
-                        Some(&th::sc("⌘", "⌫")),
+                        crate::keymap::shown("list.delete").as_deref(),
                         MenuFlags {
                             danger: true,
                             ..Default::default()
@@ -267,7 +270,7 @@ pub(crate) fn action_row(
         if fit == RowFit::All {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if widgets::icon_button_with(ui, Icon::Trash, delete, false, true)
-                    .hint("⌘", "⌫")
+                    .hint_action("list.delete")
                     .tour_anchor(Anchor::DetailBin)
                     .clicked()
                 {
@@ -576,7 +579,7 @@ fn color_actions(ui: &mut Ui, col: Rgba) -> Option<color::Format> {
                     th::font_at(ui.ctx(), Step::Body, Weight::Medium),
                     pal.text_secondary,
                 );
-                let (letter, key) = color_key(fmt);
+                let id = color_action(fmt);
                 let room = (ui.available_width() - tok::CONTROL_H - GAP).max(40.0);
                 ui.allocate_ui_with_layout(
                     vec2(room, tok::CONTROL_H),
@@ -596,7 +599,7 @@ fn color_actions(ui: &mut Ui, col: Rgba) -> Option<color::Format> {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let name = crate::i18n::tf("Copy as {}", &[&fmt.label()]);
                     if widgets::icon_button(ui, Icon::Copy, &name)
-                        .hint(letter, key)
+                        .hint_action(id)
                         .on_hover_text(&name)
                         .clicked()
                     {
@@ -609,12 +612,12 @@ fn color_actions(ui: &mut Ui, col: Rgba) -> Option<color::Format> {
     act
 }
 
-/// The keys of Copy as HEX, RGB and HSL: the modifiers' symbols and the letter.
-pub fn color_key(fmt: color::Format) -> (&'static str, &'static str) {
+/// The action of Copy as HEX, RGB and HSL: its key is the keymap's.
+pub fn color_action(fmt: color::Format) -> &'static str {
     match fmt {
-        color::Format::Hex => ("⇧⌘", "H"),
-        color::Format::Rgb => ("⇧⌘", "R"),
-        color::Format::Hsl => ("⇧⌘", "G"),
+        color::Format::Hex => "color.hex",
+        color::Format::Rgb => "color.rgb",
+        color::Format::Hsl => "color.hsl",
     }
 }
 
@@ -627,7 +630,7 @@ fn link_actions(ui: &mut Ui) -> Option<crate::app::LinkAction> {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(GAP, GAP);
         if widgets::button_icon(ui, Kind::Secondary, Some(Icon::External), "Open in browser")
-            .hint("⌘", "L")
+            .hint_action("link.open")
             .on_hover_text(crate::i18n::t("Open this link in your browser"))
             .clicked()
         {
@@ -639,7 +642,7 @@ fn link_actions(ui: &mut Ui) -> Option<crate::app::LinkAction> {
             Some(Icon::Copy),
             "Copy without tracking",
         )
-        .hint("⇧⌘", "L")
+        .hint_action("link.clean")
         .on_hover_text(crate::i18n::t(
             "Copy the link without utm_ and click-id parameters",
         ))
@@ -653,7 +656,7 @@ fn link_actions(ui: &mut Ui) -> Option<crate::app::LinkAction> {
             Some(Icon::Link),
             "Copy as Markdown link",
         )
-        .hint("⇧⌘", "M")
+        .hint_action("link.markdown")
         .clicked()
         {
             act = Some(LinkAction::CopyMarkdown);
@@ -710,6 +713,21 @@ impl ShelfApp {
                 None => t("Text"),
             },
         };
+        // Pasted from a snippet (#373): while it exists the item says so, with its name; once
+        // it is gone the item is plain text and says that instead.
+        let snip = crate::views::snippet_title(c, &self.secrets.names)
+            .filter(|_| c.text().is_some())
+            .map(str::to_string);
+        let snippet_gone = c.snippet.is_some()
+            && snip.is_none()
+            && c.sensitive.is_none()
+            && c.text().is_some()
+            && !self
+                .secrets
+                .names
+                .contains_key(&c.snippet.map_or(0, clipcraft_model::SnippetRef::id));
+        let title = if snip.is_some() { t("Snippet") } else { title };
+        let snippet_tile = Tile::Icon(Icon::Snippet, TileKind::Neutral);
         let badge = if c.expires_at.is_some() {
             Some((crate::i18n::tc("item", "Temporary"), BadgeKind::Temporary))
         } else if c.sensitive.is_some() {
@@ -719,7 +737,30 @@ impl ShelfApp {
         } else {
             None
         };
-        header(ui, &tile, title, badge);
+        header(
+            ui,
+            if snip.is_some() { &snippet_tile } else { &tile },
+            title,
+            badge,
+        );
+        if let Some(name) = &snip {
+            let line = if name.trim().is_empty() {
+                t("Using it pastes the snippet as it is now.").to_string()
+            } else {
+                crate::i18n::tf(
+                    "From the snippet “{}”. Using it pastes the snippet as it is now.",
+                    &[&name.trim()],
+                )
+            };
+            note(ui, &line);
+        } else if snippet_gone {
+            note(
+                ui,
+                t(
+                    "The snippet no longer exists. Using it pastes the text it had when it was pasted.",
+                ),
+            );
+        }
 
         if let Some(exp) = c.expires_at {
             ui.vertical(|ui| {
@@ -812,7 +853,8 @@ impl ShelfApp {
                                 120.0,
                                 |ui| choice = self.lang_menu(ui, Some(lang)),
                             );
-                            r.hint("⌘", "E").tour_anchor(Anchor::DetailLangMenu);
+                            r.hint_action("history.code")
+                                .tour_anchor(Anchor::DetailLangMenu);
                             if let Some(how) = choice {
                                 self.apply_lang_choice(ctx, c.id, how);
                             }
@@ -825,7 +867,7 @@ impl ShelfApp {
                                         Some(Icon::Menu),
                                         "Format",
                                     )
-                                    .hint("⇧⌘", "F")
+                                    .hint_action("history.format")
                                     .tour_anchor(Anchor::DetailFormat)
                                     .on_hover_text(t(lang.formatter_note()))
                                     .clicked();
@@ -839,7 +881,7 @@ impl ShelfApp {
                     ui.horizontal(|ui| {
                         format =
                             widgets::button_icon(ui, Kind::Secondary, Some(Icon::Menu), "Format")
-                                .hint("⇧⌘", "F")
+                                .hint_action("history.format")
                                 .tour_anchor(Anchor::DetailFormat)
                                 .on_hover_text(t(lang.formatter_note()))
                                 .clicked();
@@ -933,7 +975,7 @@ impl ShelfApp {
                     let busy = self.history.ocr.busy(c.id);
                     ui.add_enabled_ui(!busy, |ui| {
                         if widgets::button_icon(ui, Kind::Secondary, Some(Icon::Text), "Copy text")
-                            .hint("⇧⌘", "C")
+                            .hint_action("files.copy_path")
                             .on_hover_text(t(
                                 "Read the text in this picture and copy it. It is read on this computer; the picture goes nowhere.",
                             ))
@@ -961,7 +1003,7 @@ impl ShelfApp {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(GAP, GAP);
                 if widgets::button(ui, Kind::Secondary, "Keep")
-                    .hint("⌘", "T")
+                    .hint_action("history.temporary")
                     .tour_anchor(Anchor::DetailKeep)
                     .on_hover_text(t("Keep it (not temporary)"))
                     .clicked()
@@ -969,7 +1011,7 @@ impl ShelfApp {
                     self.toggle_temporary(c.id);
                 }
                 if widgets::button_icon(ui, Kind::Secondary, Some(Icon::Lock), "Save to Secrets…")
-                    .hint("⌘", "S")
+                    .hint_action("history.to_secrets")
                     .tour_anchor(Anchor::DetailSaveToSecrets)
                     .on_hover_text(t("Keep it in your system's secure vault under a name"))
                     .clicked()
@@ -1177,7 +1219,7 @@ impl ShelfApp {
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                         let icon = if revealed { Icon::EyeOff } else { Icon::Eye };
                         if widgets::button_icon(ui, Kind::Secondary, Some(icon), label)
-                            .hint("⌘", "I")
+                            .hint_action("history.show")
                             .tour_anchor(Anchor::DetailReveal)
                             .on_hover_text(t(label))
                             .clicked()
@@ -1284,7 +1326,6 @@ impl ShelfApp {
         c: &Clip,
         auto_paste: bool,
     ) -> RowPress {
-        use th::sc;
         let t = crate::i18n::t;
         let text = c.text().is_some();
         let (folders, colour, last_transform): (
@@ -1336,13 +1377,19 @@ impl ShelfApp {
                     ui,
                     Some(Icon::Paste),
                     "Paste as plain text",
-                    (!shift_deletes).then(|| sc("⇧", "⏎")).as_deref(),
+                    (!shift_deletes)
+                        .then(|| crate::keymap::shown("history.paste_plain"))
+                        .flatten()
+                        .as_deref(),
                     MenuFlags::default(),
                 )
                 .on_hover_text(if shift_deletes {
                     crate::i18n::tf(
-                        "Paste the text only, without its bold, links and other formatting. Its keys are {} then P, because ⇧⏎ pastes and deletes (Settings → Shortcuts).",
-                        &[&sc("⇧⌘", "A")],
+                        "Paste the text only, without its bold, links and other formatting. Its keys are {} then P, because {} pastes and deletes (Settings → Shortcuts).",
+                        &[
+                            &crate::keymap::key_or_none("paste.as"),
+                            &crate::keymap::key_or_none("history.paste_delete"),
+                        ],
                     )
                 } else {
                     t("Paste the text only, without its bold, links and other formatting").to_string()
@@ -1385,7 +1432,7 @@ impl ShelfApp {
                     ui,
                     Some(Icon::Lock),
                     "Save to Secrets…",
-                    Some(&sc("⌘", "S")),
+                    crate::keymap::shown("history.to_secrets").as_deref(),
                     MenuFlags::default(),
                 )
                 .tour_anchor(Anchor::DetailSaveToSecrets)
@@ -1404,7 +1451,7 @@ impl ShelfApp {
                     ui,
                     Some(Icon::Timer),
                     mark,
-                    Some(&sc("⌘", "T")),
+                    crate::keymap::shown("history.temporary").as_deref(),
                     MenuFlags::default(),
                 )
                 .on_hover_text(t(
@@ -1421,7 +1468,7 @@ impl ShelfApp {
                         ui,
                         Some(Icon::Pencil),
                         "Edit text…",
-                        Some(&sc("⇧⌘", "E")),
+                        crate::keymap::shown("history.edit").as_deref(),
                         MenuFlags::default(),
                     )
                     .on_hover_text(t("Change the text. Undo brings the old text back."))
@@ -1438,7 +1485,7 @@ impl ShelfApp {
                     ui,
                     Some(Icon::Snippet),
                     "Add to snippets",
-                    Some(&sc("⇧⌘", "S")),
+                    crate::keymap::shown("history.to_snippets").as_deref(),
                     MenuFlags {
                         submenu: true,
                         ..Default::default()
@@ -1488,7 +1535,7 @@ impl ShelfApp {
                 });
                 // Plain text can be shown as code; code has its own Language control.
                 if text && c.lang.is_none() {
-                    let sub = widgets::menu_item(ui, Some(Icon::Code), "Show as code", Some(&sc("⌘", "E")), MenuFlags { submenu: true, ..Default::default() })
+                    let sub = widgets::menu_item(ui, Some(Icon::Code), "Show as code", crate::keymap::shown("history.code").as_deref(), MenuFlags { submenu: true, ..Default::default() })
                         .on_hover_text(t("Show this text with code colors in the language you choose. The text itself doesn't change."));
                     egui::containers::menu::SubMenu::new()
                         .show(ui, &sub, |ui| lang = self.lang_menu(ui, None));

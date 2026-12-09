@@ -8,6 +8,7 @@
 //! | `{date+7d}` `{date-1m}`| A day, week (`w`), month (`m`) or year (`y`) away; with a format |
 //! | `{time+2h}` `{time-30m}`| Hours (`h`) or minutes (`m`) away                                |
 //! | `{clipboard}`          | The text on the clipboard                                        |
+//! | `{selection}`          | The text selected in the app that was in front (#375)           |
 //! | `{ask:Label}`          | What you type for "Label" in the small sheet before pasting      |
 //! | `{cursor}`             | Nothing: after pasting, the caret goes back to this point        |
 //! | `{{`                   | One literal `{`                                                  |
@@ -30,6 +31,10 @@ pub const MAX_BACK: usize = 400;
 pub struct Env<'a> {
     /// The text on the clipboard now (`{clipboard}`); nothing when it holds no text.
     pub clipboard: Option<&'a str>,
+    /// The text selected in the app that was in front when the snippet was chosen
+    /// (`{selection}`, #375); nothing when none was found or the person's rules forbid reading
+    /// it. Only the person's own paste fills it: what an AI tool renders never has one.
+    pub selection: Option<&'a str>,
     /// Local date and time now. `None` when they can't be told: `{date}` and `{time}` then stay
     /// as written.
     pub now: Option<DateTime>,
@@ -53,6 +58,7 @@ enum Part {
     /// Text to paste as it is (also an unknown `{name}`).
     Text(String),
     Clipboard,
+    Selection,
     Cursor,
     Ask(String),
     When {
@@ -137,6 +143,7 @@ fn parse(content: &str) -> Vec<Part> {
 fn parse_body(body: &str, raw: &str) -> Option<Part> {
     match body {
         "clipboard" => return Some(Part::Clipboard),
+        "selection" => return Some(Part::Selection),
         "cursor" => return Some(Part::Cursor),
         _ => {}
     }
@@ -258,6 +265,12 @@ pub fn asks(content: &str) -> Vec<String> {
     out
 }
 
+/// Whether a snippet has a `{selection}` to fill in: only then is the selection of the app in
+/// front read at all (#375).
+pub fn uses_selection(content: &str) -> bool {
+    parse(content).iter().any(|p| matches!(p, Part::Selection))
+}
+
 /// Fill in a snippet.
 pub fn expand(content: &str, env: &Env) -> Expanded {
     let mut text = String::new();
@@ -266,6 +279,7 @@ pub fn expand(content: &str, env: &Env) -> Expanded {
         match part {
             Part::Text(t) => text.push_str(&t),
             Part::Clipboard => text.push_str(env.clipboard.unwrap_or("")),
+            Part::Selection => text.push_str(env.selection.unwrap_or("")),
             Part::Cursor => {
                 cursor_at.get_or_insert(text.len());
             }
@@ -319,6 +333,9 @@ pub fn expand_reporting(content: &str, env: &Env) -> Report {
                     text.push_str("{clipboard}");
                 }
             },
+            // An AI tool never gets the person's selection: it is empty there, not reported
+            // as missing, because the tool can't supply it.
+            Part::Selection => text.push_str(env.selection.unwrap_or("")),
             Part::Cursor => {
                 cursor_at.get_or_insert(text.len());
             }
@@ -377,6 +394,7 @@ mod tests {
         let answers = [("Name".to_string(), "Ana".to_string())];
         let env = |clipboard| Env {
             clipboard,
+            selection: None,
             now: None,
             answers: &answers,
         };
@@ -412,9 +430,42 @@ mod tests {
     ) -> Env<'a> {
         Env {
             clipboard,
+            selection: None,
             now,
             answers,
         }
+    }
+
+    fn with_selection(content: &str, selection: Option<&str>) -> Expanded {
+        let env = Env {
+            selection,
+            ..env(Some("CLIP"), None, &[])
+        };
+        expand(content, &env)
+    }
+
+    #[test]
+    fn selection_is_filled_from_the_environment_and_is_text() {
+        let got = with_selection("> {selection}{cursor} <{selection}", Some("a {date} b"));
+        assert_eq!(got.text, "> a {date} b <a {date} b");
+        assert_eq!(got.back, Some("a {date} b".chars().count() + 2));
+        // None found: empty, and the rest of the snippet still works.
+        let got = with_selection("[{selection}]{cursor}!", None);
+        assert_eq!(got.text, "[]!");
+        assert_eq!(got.back, Some(1));
+        assert!(uses_selection("x {selection}"));
+        assert!(!uses_selection("{{selection}} {clipboard} {selection:x}"));
+    }
+
+    #[test]
+    fn a_report_never_gets_a_selection_and_does_not_ask_for_one() {
+        let env = Env {
+            selection: None,
+            ..env(Some("c"), None, &[])
+        };
+        let r = expand_reporting("<{selection}>{clipboard}", &env);
+        assert_eq!(r.expanded.text, "<>c");
+        assert!(r.unanswered.is_empty() && !r.clipboard_left);
     }
 
     fn run(content: &str) -> String {

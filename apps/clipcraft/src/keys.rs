@@ -2,7 +2,8 @@
 //! full list in Settings → Shortcuts (#32). Also the arrow keys for the lists outside History
 //! (#34).
 
-use crate::theme::{self as th, sc};
+use crate::theme::{self as th};
+use clipcraft_keymap::State;
 use eframe::egui::{self, Key, Modifiers, RichText, Sense, pos2, vec2};
 
 /// The screens that have shortcuts of their own.
@@ -61,125 +62,194 @@ pub fn lines(
     shift_deletes: bool,
 ) -> Vec<(String, &'static str)> {
     let t = crate::i18n::t;
+    use crate::keymap::{joined_label, pair_label, shown};
+    /// The lines whose action has a key.
+    fn keyed(rows: &[(Option<String>, &'static str)]) -> Vec<(String, &'static str)> {
+        rows.iter()
+            .filter_map(|(keys, what)| Some((keys.clone()?, *what)))
+            .collect()
+    }
     let enter = t(crate::app::enter_label(auto_paste));
     let quick = if auto_paste {
         t("Paste item 1–9")
     } else {
         t("Copy item 1–9")
     };
+    // A line is the keys of an action as the keymap has them now (nothing is written by hand
+    // here, so a key changed on the Shortcuts page is the key listed), and what it does.
+    let k = |id: &str| shown(id).unwrap_or_default();
+    let pair = |a: &str, b: &str| pair_label(a, b).unwrap_or_default();
+    let all = |ids: &[&str]| joined_label(ids).unwrap_or_default();
+    let run = crate::keymap::run_label(&QUICK).unwrap_or_default();
     let mut out = match screen {
-        KeyScreen::Window => vec![
-            (sc("⌥⌘", "← →"), t("Previous / next tab")),
-            (sc("⌥⌘", "1–4"), t("Go to tab 1–4")),
-            (sc("⌘", ","), t("Settings")),
-            (help_keys_label(), t("Help and tours")),
-            (sc("⌥⌘", "P"), t("Pause or resume saving")),
-            (clear_keys_label(), t("Clear history…")),
-            (sc("⌘", "Q"), t("Quit ClipCraft")),
-        ],
-        KeyScreen::History => vec![
-            (sc("⌘", "F"), t("Search")),
-            ("↑ ↓".to_string(), t("Move")),
-            (sc("⇧", "↑ ↓"), t("Select a range")),
-            (sc("⌘", "↑ ↓"), t("Move, keeping the selection")),
-            (toggle_keys_label(), t("Add or remove from the selection")),
-            ("⏎".to_string(), enter),
-            (sc("⇧", "⏎"), t(shift_enter_label(shift_deletes))),
-            (sc("⌘", "⏎"), t("Copy only")),
-            (sc("⌘", "1–9"), quick),
-            (sc("⌘", "P"), t("Pin / unpin")),
-            (sc("⌥", "↑ ↓"), t("Move the pin up or down")),
-            ("F2".to_string(), t("Title of a pin")),
-            (sc("⇧⌘", "E"), t("Edit text…")),
-            (sc("⌘", "I"), t("Show / hide hidden text")),
-            (sc("⌘", "S"), t("Save to Secrets…")),
-            (sc("⇧⌘", "S"), t("Add to snippets")),
-            (sc("⌘", "T"), t("Make temporary / keep")),
-            (sc("⌘", "E"), t("Code / plain text")),
-            (sc("⇧⌘", "F"), t("Format code")),
-            (sc("⌘", "O"), t("Open in Secrets")),
-            (sc("⌘", "L"), t("Open link in browser")),
-            (sc("⇧⌘", "L"), t("Copy link without tracking")),
-            (sc("⇧⌘", "M"), t("Copy link as Markdown")),
-            (sc("⇧⌘", "H R G"), t("Copy color as HEX, RGB, HSL")),
-            (sc("⌘", "R"), t("Show copied files in the file manager")),
+        KeyScreen::Window => keyed(&[
             (
-                sc("⇧⌘", "C"),
+                pair_label("window.tab_prev", "window.tab_next"),
+                t("Previous / next tab"),
+            ),
+            (
+                crate::keymap::run_label(&[
+                    "window.tab_1",
+                    "window.tab_2",
+                    "window.tab_3",
+                    "window.tab_4",
+                ]),
+                t("Go to tab 1–4"),
+            ),
+            (shown("window.settings"), t("Settings")),
+            (shown("window.help"), t("Help and tours")),
+            (shown("window.pause"), t("Pause or resume saving")),
+            (shown("window.clear"), t("Clear history…")),
+            (shown("window.quit"), t("Quit ClipCraft")),
+        ]),
+        KeyScreen::History => vec![
+            (k("list.search"), t("Search")),
+            (pair("list.up", "list.down"), t("Move")),
+            (
+                pair("list.range_up", "list.range_down"),
+                t("Select a range"),
+            ),
+            (
+                pair("list.step_up", "list.step_down"),
+                t("Move, keeping the selection"),
+            ),
+            (toggle_keys_label(), t("Add or remove from the selection")),
+            (k("list.use"), enter),
+            (
+                k(if shift_deletes {
+                    "history.paste_delete"
+                } else {
+                    "history.paste_plain"
+                }),
+                t(shift_enter_label(shift_deletes)),
+            ),
+            (k("list.copy_only"), t("Copy only")),
+            (run.clone(), quick),
+            (k("history.pin"), t("Pin / unpin")),
+            (
+                pair("list.reorder_up", "list.reorder_down"),
+                t("Move the pin up or down"),
+            ),
+            (k("history.title"), t("Title of a pin")),
+            (k("history.edit"), t("Edit text…")),
+            (k("history.show"), t("Show / hide hidden text")),
+            (k("history.to_secrets"), t("Save to Secrets…")),
+            (k("history.to_snippets"), t("Add to snippets")),
+            (k("history.temporary"), t("Make temporary / keep")),
+            (k("history.code"), t("Code / plain text")),
+            (k("history.format"), t("Format code")),
+            (k("history.open_secrets"), t("Open in Secrets")),
+            (k("link.open"), t("Open link in browser")),
+            (k("link.clean"), t("Copy link without tracking")),
+            (k("link.markdown"), t("Copy link as Markdown")),
+            (
+                all(&["color.hex", "color.rgb", "color.hsl"]),
+                t("Copy color as HEX, RGB, HSL"),
+            ),
+            (
+                k("files.reveal"),
+                t("Show copied files in the file manager"),
+            ),
+            (
+                k("files.copy_path"),
                 t("Copy the path of copied files, or the text in a picture"),
             ),
-            (sc("⇧⌘", "A"), t("Paste as…")),
-            (sc("⇧⌘", "O"), t("Paste the picked items one by one")),
-            (sc("⌘", "⌫"), t("Delete")),
-            (sc("⌘", "Z"), t("Undo delete")),
+            (k("paste.as"), t("Paste as…")),
+            (k("queue.start"), t("Paste the picked items one by one")),
+            (k("list.delete"), t("Delete")),
+            (k("window.undo_delete"), t("Undo delete")),
             (
-                "esc".to_string(),
+                k("list.escape"),
                 t("Clear the selection or the search, or hide"),
             ),
         ],
         KeyScreen::Snippets => vec![
-            (sc("⌘", "F"), t("Search")),
-            ("↑ ↓".to_string(), t("Move")),
-            ("← →".to_string(), t("Folders")),
-            (sc("⌥", "↑ ↓"), t("Move the snippet up or down")),
-            (sc("⇧", "↑ ↓"), t("Select a range")),
-            (sc("⌘", "↑ ↓"), t("Move, keeping the selection")),
+            (k("list.search"), t("Search")),
+            (pair("list.up", "list.down"), t("Move")),
+            (pair("list.prev_folder", "list.next_folder"), t("Folders")),
+            (
+                pair("list.reorder_up", "list.reorder_down"),
+                t("Move the snippet up or down"),
+            ),
+            (
+                pair("list.range_up", "list.range_down"),
+                t("Select a range"),
+            ),
+            (
+                pair("list.step_up", "list.step_down"),
+                t("Move, keeping the selection"),
+            ),
             (toggle_keys_label(), t("Add or remove from the selection")),
-            ("⏎".to_string(), enter),
-            (sc("⌘", "⏎"), t("Copy only")),
-            (sc("⌘", "1–9"), quick),
-            (sc("⇧⌘", "A"), t("Paste as…")),
-            (sc("⌘", "N"), t("New snippet")),
-            (sc("⇧⌘", "N"), t("New folder")),
-            (sc("⌘", "E"), t("Code / plain text")),
-            (sc("⇧⌘", "F"), t("Format code")),
-            (sc("⌘", "⌫"), t("Delete snippet")),
-            ("esc".to_string(), t("Clear the selection")),
+            (k("list.use"), enter),
+            (k("list.copy_only"), t("Copy only")),
+            (run.clone(), quick),
+            (k("paste.as"), t("Paste as…")),
+            (k("snippets.new"), t("New snippet")),
+            (k("snippets.new_folder"), t("New folder")),
+            (k("history.code"), t("Code / plain text")),
+            (k("history.format"), t("Format code")),
+            (k("list.delete"), t("Delete snippet")),
+            (k("list.escape"), t("Clear the selection")),
         ],
         KeyScreen::Secrets => vec![
-            (sc("⌘", "F"), t("Search")),
-            ("↑ ↓".to_string(), t("Move")),
-            ("⏎".to_string(), enter),
-            (sc("⌘", "⏎"), t("Copy only")),
-            (sc("⌘", "1–9"), quick),
-            (sc("⌘", "N"), t("New secret")),
-            (sc("⌘", "I"), t("Show / hide")),
-            (sc("⌘", "P"), t("Pin in history")),
-            (sc("⌘", "⌫"), t("Delete")),
+            (k("list.search"), t("Search")),
+            (pair("list.up", "list.down"), t("Move")),
+            (k("list.use"), enter),
+            (k("list.copy_only"), t("Copy only")),
+            (run.clone(), quick),
+            (k("secrets.new"), t("New secret")),
+            (k("secrets.show"), t("Show / hide")),
+            (k("secrets.pin"), t("Pin in history")),
+            (k("list.delete"), t("Delete")),
         ],
-        KeyScreen::Settings => vec![(sc("⌥⌘", "↑ ↓"), t("Previous / next section"))],
+        KeyScreen::Settings => keyed(&[(
+            pair_label("settings.section_prev", "settings.section_next"),
+            t("Previous / next section"),
+        )]),
         // The same keys as in the window (#31).
         KeyScreen::Popup => vec![
-            (sc("⌘", "F"), t("Search")),
-            (sc("⇧", "↑ ↓"), t("Select several items")),
-            (sc("⇧", "Space"), t("Add or remove from the selection")),
-            ("⏎".to_string(), enter),
-            (sc("⌘", "⏎"), t("Copy only")),
-            (sc("⌘", "1–9"), quick),
-            ("⇥".to_string(), t("History / Snippets")),
-            (sc("⌘", "P"), t("Pin / unpin")),
-            (sc("⌘", "I"), t("Show / hide hidden text")),
-            (sc("⌘", "S"), t("Save to Secrets…")),
-            (sc("⌘", "L"), t("Open link in browser")),
-            (sc("⇧⌘", "L"), t("Copy link without tracking")),
-            (sc("⇧⌘", "M"), t("Copy link as Markdown")),
-            (sc("⇧⌘", "H R G"), t("Copy color as HEX, RGB, HSL")),
-            (sc("⇧⌘", "A"), t("Paste as…")),
-            (sc("⇧⌘", "O"), t("Paste the picked items one by one")),
-            (sc("⌘", "⌫"), t("Delete")),
-            (sc("⌃", "Space"), t("Preview panel")),
-            (clear_keys_label(), t("Clear history…")),
-            (sc("⌘", ","), t("Settings")),
-            (help_keys_label(), t("Help and tours")),
-            ("esc".to_string(), t("Close")),
+            (k("list.search"), t("Search")),
+            (
+                pair("list.range_up", "list.range_down"),
+                t("Select several items"),
+            ),
+            (toggle_keys_label(), t("Add or remove from the selection")),
+            (k("list.use"), enter),
+            (k("history.paste_plain"), t("Paste as plain text")),
+            (k("list.copy_only"), t("Copy only")),
+            (run.clone(), quick),
+            (k("popup.switch"), t("History / Snippets")),
+            (k("history.pin"), t("Pin / unpin")),
+            (k("history.show"), t("Show / hide hidden text")),
+            (k("history.to_secrets"), t("Save to Secrets…")),
+            (k("link.open"), t("Open link in browser")),
+            (k("link.clean"), t("Copy link without tracking")),
+            (k("link.markdown"), t("Copy link as Markdown")),
+            (
+                all(&["color.hex", "color.rgb", "color.hsl"]),
+                t("Copy color as HEX, RGB, HSL"),
+            ),
+            (k("paste.as"), t("Paste as…")),
+            (k("queue.start"), t("Paste the picked items one by one")),
+            (k("list.delete"), t("Delete")),
+            (k("popup.preview"), t("Preview panel")),
+            (k("window.clear"), t("Clear history…")),
+            (k("window.settings"), t("Settings")),
+            (k("window.help"), t("Help and tours")),
+            (k("list.escape"), t("Close")),
         ],
     };
+    // An action whose key was removed shows no line (a key that is shown is a key that works).
+    out.retain(|(keys, _)| !keys.is_empty());
     // ⇧⏎ is "Paste and delete" (#326): the plain-text paste is in the "Paste as" chooser (P),
     // listed right after its opening key.
     if screen == KeyScreen::History
         && shift_deletes
         && let Some(at) = out.iter().position(|(_, what)| *what == t("Paste as…"))
     {
-        out.insert(at + 1, (sc("⇧⌘", "A P"), t("Paste as plain text")));
+        // "Paste as", then P in the chooser: the chooser's letter is fixed.
+        let keys = format!("{} P", k("paste.as"));
+        out.insert(at + 1, (keys, t("Paste as plain text")));
     }
     // Moving with the keys beside the arrows (#231): right after the search line.
     let mut extra = Vec::new();
@@ -189,13 +259,12 @@ pub fn lines(
             t("Next item, with ⇧ the one before"),
         ));
     }
-    if ctrl_np_moves()
-        && matches!(
-            screen,
-            KeyScreen::History | KeyScreen::Snippets | KeyScreen::Secrets | KeyScreen::Popup
-        )
+    if matches!(
+        screen,
+        KeyScreen::History | KeyScreen::Snippets | KeyScreen::Secrets | KeyScreen::Popup
+    ) && let Some(keys) = crate::keymap::second_pair_label("list.down", "list.up")
     {
-        extra.push((sc("⌃", "N P"), t("Move down / up")));
+        extra.push((keys, t("Move down / up")));
     }
     for (n, line) in extra.into_iter().enumerate() {
         out.insert((1 + n).min(out.len()), line);
@@ -500,14 +569,6 @@ pub struct NavKeys {
     pub right: bool,
 }
 
-/// Do ⌃N / ⌃P move in the lists? Only on a Mac: elsewhere Ctrl is the command key, and Ctrl+N
-/// (new snippet) and Ctrl+P (pin) already have their jobs. On a Mac they are the Emacs keys of
-/// every text field too, but a one-line search box has no line to go down to, so the list takes
-/// them there, while any other field being edited keeps them.
-pub fn ctrl_np_moves() -> bool {
-    cfg!(target_os = "macos")
-}
-
 /// May a bare letter (j k h l) move the list rather than type? Never while a text field has the
 /// keys. The pop-up's search box when it is hidden is no field: typing still goes to the filter
 /// chip, so a letter moves only while that chip is empty (the first letters typed are the
@@ -533,9 +594,10 @@ fn take_exact(i: &mut egui::InputState, key: Key, want: Modifiers) -> bool {
     at.map(|n| i.events.remove(n)).is_some()
 }
 
-/// Take the letter `key` typed with no modifier, and the text it would type.
-fn take_letter(i: &mut egui::InputState, key: Key, text: &str) -> bool {
-    let found = take_exact(i, key, Modifiers::NONE);
+/// Take the Vim letter `id` (`list.vim_up`…) and the text it would type, so a hidden filter chip
+/// does not also read it.
+fn take_vim(i: &mut egui::InputState, id: &str, text: &str, st: &State) -> bool {
+    let found = crate::keymap::take_with(i, id, st, None);
     if found
         && let Some(n) = i
             .events
@@ -547,24 +609,28 @@ fn take_letter(i: &mut egui::InputState, key: Key, text: &str) -> bool {
     found
 }
 
-/// The extra ways to move (#231): ⌃N ⌃P on a Mac, and j k h l when the setting is on and the
+/// The ways to move (#231, #366): the keys of "Move up" and "Move down" (↑ ↓, and ⌃P ⌃N on a Mac,
+/// or whatever the person gave them), and the Vim letters j k h l when the setting is on and the
 /// keys are not for a text field. Call before the search box is drawn, as the other list keys.
 /// `search` is the text of the screen's search box.
 pub fn take_nav_keys(ctx: &egui::Context, nav: Nav, search: &str) -> NavKeys {
     let text_focused = ctx.text_edit_focused();
     let vim = nav.vim && vim_may_take(text_focused, nav.field_hidden, search);
-    let ctrl_np = ctrl_np_moves();
+    let st = State {
+        vim_keys: vim,
+        ..crate::keymap::state(false)
+    };
     ctx.input_mut(|i| {
-        let mut k = NavKeys::default();
-        if ctrl_np {
-            k.down = take_exact(i, Key::N, Modifiers::CTRL);
-            k.up = take_exact(i, Key::P, Modifiers::CTRL);
-        }
+        let mut k = NavKeys {
+            up: crate::keymap::take_with(i, "list.up", &st, None),
+            down: crate::keymap::take_with(i, "list.down", &st, None),
+            ..NavKeys::default()
+        };
         if vim {
-            k.down |= take_letter(i, Key::J, "j");
-            k.up |= take_letter(i, Key::K, "k");
-            k.left = take_letter(i, Key::H, "h");
-            k.right = take_letter(i, Key::L, "l");
+            k.down |= take_vim(i, "list.vim_down", "j", &st);
+            k.up |= take_vim(i, "list.vim_up", "k", &st);
+            k.left = take_vim(i, "list.vim_left", "h", &st);
+            k.right = take_vim(i, "list.vim_right", "l", &st);
         }
         k
     })
@@ -582,11 +648,14 @@ pub fn take_combo(ctx: &egui::Context, key: Key, mods: Modifiers) -> bool {
     })
 }
 
-/// Keys for the Snippets and Secrets lists. Nothing while another text field is being edited;
-/// from the screen's own search box ↑ ↓, Enter and the ⌘ keys still reach the list (#34), as in
-/// History, while ← → stay with the text and ⌘⌫ only acts on an empty box (#60).
+/// Keys for the Snippets and Secrets lists (`screen` says which: ⌘N is a new snippet on one and
+/// a new secret on the other). Nothing while another text field is being edited; from the
+/// screen's own search box ↑ ↓, Enter and the ⌘ keys still reach the list (#34), as in History,
+/// while ← → stay with the text and ⌘⌫ only acts on an empty box (#60). Every key is the
+/// keymap's (#366): a changed key works, and the one it left does not.
 pub fn take_list_keys(
     ctx: &egui::Context,
+    screen: KeyScreen,
     search_id: Option<egui::Id>,
     search: &str,
     nav: Nav,
@@ -602,10 +671,12 @@ pub fn take_list_keys(
     let search_focused = search_id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)));
     let delete = list_may_take_edit_keys(text_focused, search_focused, search);
     let enter = enter_for_list(ctx);
-    // The keys that add to the plain ones come first: egui would match ↑ with ⇧ or ⌥ held too.
     let pick = take_pick_keys(ctx, None);
     let extra = take_nav_keys(ctx, nav, search);
+    let snippets = screen == KeyScreen::Snippets;
+    let secrets = screen == KeyScreen::Secrets;
     let keys = ctx.input_mut(|i| {
+        let mut take = |id: &str| crate::keymap::take_in(i, id, false);
         let mut k = ListKeys {
             reorder_up: pick.reorder_up,
             reorder_down: pick.reorder_down,
@@ -614,33 +685,21 @@ pub fn take_list_keys(
             step_up: pick.step_up,
             step_down: pick.step_down,
             toggle: pick.toggle,
-            up: i.consume_key(Modifiers::NONE, Key::ArrowUp) | extra.up,
-            down: i.consume_key(Modifiers::NONE, Key::ArrowDown) | extra.down,
-            left: (!text_focused && i.consume_key(Modifiers::NONE, Key::ArrowLeft)) | extra.left,
-            right: (!text_focused && i.consume_key(Modifiers::NONE, Key::ArrowRight)) | extra.right,
-            enter: enter && i.consume_key(Modifiers::NONE, Key::Enter),
-            copy_only: i.consume_key(Modifiers::COMMAND, Key::Enter),
+            up: extra.up,
+            down: extra.down,
+            left: (!text_focused && take("list.prev_folder")) | extra.left,
+            right: (!text_focused && take("list.next_folder")) | extra.right,
+            enter: enter && take("list.use"),
+            copy_only: take("list.copy_only"),
             quick: None,
-            new_folder: i.consume_key(Modifiers::SHIFT | Modifiers::COMMAND, Key::N),
-            new: false,
-            delete: delete && i.consume_key(Modifiers::COMMAND, Key::Backspace),
-            show: i.consume_key(Modifiers::COMMAND, Key::I),
-            pin: i.consume_key(Modifiers::COMMAND, Key::P),
+            new_folder: snippets && take("snippets.new_folder"),
+            new: (snippets && take("snippets.new")) | (secrets && take("secrets.new")),
+            delete: delete && take("list.delete"),
+            show: secrets && take("secrets.show"),
+            pin: secrets && take("secrets.pin"),
         };
-        k.new = i.consume_key(Modifiers::COMMAND, Key::N);
-        let digits = [
-            Key::Num1,
-            Key::Num2,
-            Key::Num3,
-            Key::Num4,
-            Key::Num5,
-            Key::Num6,
-            Key::Num7,
-            Key::Num8,
-            Key::Num9,
-        ];
-        for (n, key) in digits.iter().enumerate() {
-            if i.consume_key(Modifiers::COMMAND, *key) {
+        for (n, id) in QUICK.iter().enumerate() {
+            if take(id) {
                 k.quick = Some(n);
             }
         }
@@ -655,6 +714,19 @@ pub fn take_list_keys(
     keys
 }
 
+/// The nine "Use item N" actions, in order.
+pub const QUICK: [&str; 9] = [
+    "list.quick_1",
+    "list.quick_2",
+    "list.quick_3",
+    "list.quick_4",
+    "list.quick_5",
+    "list.quick_6",
+    "list.quick_7",
+    "list.quick_8",
+    "list.quick_9",
+];
+
 /// The keys that pick several rows and move them (#248, #249, #223), read the same way on every
 /// list: Snippets, History and the pop-up's rows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -668,7 +740,7 @@ pub struct PickKeys {
     /// ⌘↑ ⌘↓ (Ctrl on Windows and Linux): move the focus row, the selection stays.
     pub step_up: bool,
     pub step_down: bool,
-    /// ⇧Space (Ctrl+Space on Windows and Linux): add the focus row or take it out.
+    /// ⇧Space: add the focus row or take it out.
     pub toggle: bool,
 }
 
@@ -684,48 +756,45 @@ pub fn take_pick_keys(ctx: &egui::Context, search: Option<(egui::Id, &str)>) -> 
     let on_list = list_has_focus(ctx);
     let in_empty_search =
         search.is_some_and(|(id, text)| text.is_empty() && ctx.memory(|m| m.has_focus(id)));
-    let (toggle_mods, toggle_key) = toggle_keys();
-    ctx.input_mut(|i| PickKeys {
-        reorder_up: (!text_focused || in_empty_search)
-            && on_list
-            && i.consume_key(Modifiers::ALT, Key::ArrowUp),
-        reorder_down: (!text_focused || in_empty_search)
-            && on_list
-            && i.consume_key(Modifiers::ALT, Key::ArrowDown),
-        range_up: i.consume_key(Modifiers::SHIFT, Key::ArrowUp),
-        range_down: i.consume_key(Modifiers::SHIFT, Key::ArrowDown),
-        step_up: i.consume_key(Modifiers::COMMAND, Key::ArrowUp),
-        step_down: i.consume_key(Modifiers::COMMAND, Key::ArrowDown),
-        toggle: on_list
-            && (!text_focused || toggle_in_text() || in_empty_search)
-            && i.consume_key(toggle_mods, toggle_key),
+    ctx.input_mut(|i| {
+        let mut take = |id: &str| crate::keymap::take_in(i, id, false);
+        PickKeys {
+            reorder_up: (!text_focused || in_empty_search) && on_list && take("list.reorder_up"),
+            reorder_down: (!text_focused || in_empty_search)
+                && on_list
+                && take("list.reorder_down"),
+            range_up: take("list.range_up"),
+            range_down: take("list.range_down"),
+            step_up: take("list.step_up"),
+            step_down: take("list.step_down"),
+            toggle: on_list
+                && (!text_focused || toggle_in_text() || in_empty_search)
+                && take("list.toggle"),
+        }
     })
 }
 
-/// The key that adds the focus row to the selection, or takes it out (#248): ⇧Space on a Mac,
-/// where ⌘Space belongs to Spotlight, and Ctrl+Space elsewhere. Space alone types a space in
-/// a text field and presses a focused button, so it can't be the key.
+/// The key that adds the focus row to the selection, or takes it out (#248): ⇧Space on every
+/// system (Q3 of docs/specs/shortcuts.md; it was Ctrl+Space on Windows and Linux, which input
+/// methods use to switch). Space alone types a space in a text field and presses a focused
+/// button, so it can't be the key. The first key of "Add or remove from the selection", as a
+/// test presses it.
+#[cfg(test)]
 pub fn toggle_keys() -> (Modifiers, Key) {
-    if cfg!(target_os = "macos") {
-        (Modifiers::SHIFT, Key::Space)
-    } else {
-        (Modifiers::COMMAND, Key::Space)
-    }
+    let (key, mods) = crate::keymap::tests::first_press("list.toggle");
+    (mods, key)
 }
 
-/// Does the toggle key also work while a text field (the search box) has the focus? Ctrl+Space
-/// types nothing there, but ⇧Space types a space.
+/// Does the toggle key also work while a text field (the search box) has the focus? ⇧Space
+/// types a space there, so only an empty search box lets it through.
 fn toggle_in_text() -> bool {
-    !cfg!(target_os = "macos")
+    false
 }
 
-/// "⇧Space" or "Ctrl+Space", as shown on this computer.
+/// The key of "Add or remove from the selection" as shown on this computer; empty when it has
+/// none.
 pub fn toggle_keys_label() -> String {
-    if cfg!(target_os = "macos") {
-        crate::theme::sc("⇧", "Space")
-    } else {
-        crate::theme::sc("⌘", "Space")
-    }
+    crate::keymap::shown("list.toggle").unwrap_or_default()
 }
 
 /// Is the keyboard on the list (a row has the focus, or nothing does), not on a sidebar item,
@@ -739,19 +808,10 @@ pub fn list_has_focus(ctx: &egui::Context) -> bool {
     }
 }
 
-/// Was ⌘F (Ctrl+F) pressed (#247)? It is taken, so nothing else sees it. ⇧⌘F is not ⌘F here:
-/// egui would match it too, but it formats code, so it is left alone.
+/// Was the key of "Search" (⌘F, Ctrl+F) pressed (#247)? It is taken, so nothing else sees it.
+/// ⇧⌘F is not ⌘F: it formats code.
 pub fn take_find_key(ctx: &egui::Context) -> bool {
-    ctx.input_mut(|i| {
-        let at = i.events.iter().position(|e| {
-            matches!(
-                e,
-                egui::Event::Key { key: Key::F, pressed: true, modifiers, .. }
-                    if modifiers.command && !modifiers.shift && !modifiers.alt
-            )
-        });
-        at.map(|n| i.events.remove(n)).is_some()
-    })
+    crate::keymap::take(ctx, "list.search")
 }
 
 /// Put the focus in the search box `id` and select all its `text`, so typing replaces the old
@@ -799,8 +859,7 @@ pub struct ListKeys {
     /// ⌘↑ ⌘↓ (Ctrl on Windows and Linux): move the focus row, the selection stays (#248).
     pub step_up: bool,
     pub step_down: bool,
-    /// ⇧Space (Ctrl+Space on Windows and Linux): add the focus row to the selection or take it
-    /// out (#248).
+    /// ⇧Space: add the focus row to the selection or take it out (#248).
     pub toggle: bool,
     /// ⌥↑ ⌥↓: move the selected snippet one place (#249); never from a text field.
     pub reorder_up: bool,
@@ -826,51 +885,24 @@ pub fn step(ids: &[u64], current: Option<u64>, delta: i32) -> Option<u64> {
     Some(ids[next])
 }
 
-/// The keys for "Clear history…" inside the window and the pop-up: ⌥⌘⌫ on a Mac. Elsewhere
+/// Was the key for "Clear history…" pressed (consumed if so)? ⌥⌘⌫ on a Mac; elsewhere
 /// Ctrl+Shift+Delete, because Ctrl+Alt+Backspace ends the whole session on X11 setups where the
-/// server's "zap" option is on (and the X server takes it before any app sees it).
-pub fn clear_keys() -> (Modifiers, Key) {
-    if cfg!(target_os = "macos") {
-        (Modifiers::ALT | Modifiers::COMMAND, Key::Backspace)
-    } else {
-        (Modifiers::SHIFT | Modifiers::COMMAND, Key::Delete)
-    }
-}
-
-/// `clear_keys` as shown on this computer: "⌥⌘⌫" or "Ctrl+Shift+Delete".
-pub fn clear_keys_label() -> String {
-    if cfg!(target_os = "macos") {
-        crate::theme::sc("⌥⌘", "⌫")
-    } else {
-        crate::theme::sc("⇧⌘", "Delete")
-    }
-}
-
-/// The key that opens Settings → Help as shown on this computer (docs/specs/tours.md §6.1, Q5):
-/// "⌘?" on a Mac, "F1" elsewhere. F1 works on a Mac too.
-pub fn help_keys_label() -> String {
-    if cfg!(target_os = "macos") {
-        crate::theme::sc("⌘", "?")
-    } else {
-        "F1".to_string()
-    }
+/// server's "zap" option is on (and the X server takes it before any app sees it). The same
+/// key in the window and the pop-up; it can be changed in Settings → Shortcuts.
+pub fn take_clear_key(ctx: &egui::Context) -> bool {
+    crate::keymap::take(ctx, "window.clear")
 }
 
 /// Was the Help key pressed (consumed if so)? F1 everywhere; on a Mac also ⌘? (⌘⇧/: egui
-/// reports it as "?" or as "/" with Shift, by keyboard).
+/// reports it as "?" or as "/" with Shift, by keyboard). It can be changed in Settings →
+/// Shortcuts.
 pub fn take_help_key(ctx: &egui::Context) -> bool {
-    ctx.input_mut(|i| {
-        i.consume_key(Modifiers::NONE, Key::F1)
-            || (cfg!(target_os = "macos")
-                && (i.consume_key(Modifiers::COMMAND, Key::Questionmark)
-                    || i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Slash)))
-    })
+    crate::keymap::take(ctx, "window.help")
 }
 
 /// Which link key was pressed (consumed if so), #222: ⌘L opens the link in the browser, ⇧⌘L
-/// copies it without tracking parameters, ⇧⌘M copies it as a Markdown link. The two with ⇧ come
-/// first, since egui matches ⌘L against ⇧⌘L too. Whether the selected item is a link is for the
-/// caller (`ShelfApp::use_link`); Enter is never one of these.
+/// copies it without tracking parameters, ⇧⌘M copies it as a Markdown link. Whether the selected
+/// item is a link is for the caller (`ShelfApp::use_link`); Enter is never one of these.
 pub fn take_link_key(ctx: &egui::Context) -> Option<crate::app::LinkAction> {
     ctx.input_mut(link_key_in)
 }
@@ -878,16 +910,13 @@ pub fn take_link_key(ctx: &egui::Context) -> Option<crate::app::LinkAction> {
 /// `take_link_key` for code that already holds the input.
 pub fn link_key_in(i: &mut egui::InputState) -> Option<crate::app::LinkAction> {
     use crate::app::LinkAction;
-    let both = Modifiers::SHIFT | Modifiers::COMMAND;
-    if i.consume_key(both, Key::L) {
-        Some(LinkAction::CopyClean)
-    } else if i.consume_key(both, Key::M) {
-        Some(LinkAction::CopyMarkdown)
-    } else if i.consume_key(Modifiers::COMMAND, Key::L) {
-        Some(LinkAction::Open)
-    } else {
-        None
-    }
+    [
+        ("link.clean", LinkAction::CopyClean),
+        ("link.markdown", LinkAction::CopyMarkdown),
+        ("link.open", LinkAction::Open),
+    ]
+    .into_iter()
+    .find_map(|(id, act)| crate::keymap::take_in(i, id, false).then_some(act))
 }
 
 /// Which colour key was pressed (consumed if so), #219: ⇧⌘H copies a colour as HEX, ⇧⌘R as RGB,
@@ -899,14 +928,13 @@ pub fn take_color_key(ctx: &egui::Context) -> Option<clipcraft_color::Format> {
 /// `take_color_key` for code that already holds the input.
 pub fn color_key_in(i: &mut egui::InputState) -> Option<clipcraft_color::Format> {
     use clipcraft_color::Format;
-    let both = Modifiers::SHIFT | Modifiers::COMMAND;
     [
-        (Key::H, Format::Hex),
-        (Key::R, Format::Rgb),
-        (Key::G, Format::Hsl),
+        ("color.hex", Format::Hex),
+        ("color.rgb", Format::Rgb),
+        ("color.hsl", Format::Hsl),
     ]
     .into_iter()
-    .find_map(|(key, fmt)| i.consume_key(both, key).then_some(fmt))
+    .find_map(|(id, fmt)| crate::keymap::take_in(i, id, false).then_some(fmt))
 }
 
 /// May Delete, ⌘⌫ (Ctrl+Backspace) and ⌘Z act on the list? Not while the person is typing in a
@@ -1095,7 +1123,13 @@ mod tests {
         let id = egui::Id::unique("test-list-search");
         let mut keys = ListKeys::default();
         let mut out = ctx.run_ui(input, |ui| {
-            keys = take_list_keys(ui.ctx(), Some(id), search, Nav::default());
+            keys = take_list_keys(
+                ui.ctx(),
+                KeyScreen::Snippets,
+                Some(id),
+                search,
+                Nav::default(),
+            );
             let s = ui.add(egui::TextEdit::singleline(search).id(id));
             let o = ui.add(egui::TextEdit::singleline(other));
             if focus_search {
@@ -1357,7 +1391,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut k = ListKeys::default();
         let mut out = ctx.run_ui(press(Key::ArrowLeft, Modifiers::NONE), |ui| {
-            k = take_list_keys(ui.ctx(), None, "", Nav::default());
+            k = take_list_keys(ui.ctx(), KeyScreen::Snippets, None, "", Nav::default());
         });
         out.textures_delta.clear();
         assert!(k.left);
@@ -1418,8 +1452,8 @@ mod tests {
         fn what_of<'a>(l: &[(String, &'a str)], keys: String) -> Option<&'a str> {
             l.iter().find(|(k, _)| *k == keys).map(|(_, w)| *w)
         }
-        let shift_enter = sc("⇧", "⏎");
-        let plain_keys = sc("⇧⌘", "A P");
+        let shift_enter = crate::keymap::shown("history.paste_plain").unwrap();
+        let plain_keys = format!("{} P", crate::keymap::shown("paste.as").unwrap());
         let off = lines(KeyScreen::History, true, false);
         assert_eq!(
             what_of(&off, shift_enter.clone()),
@@ -1484,8 +1518,10 @@ mod tests {
             ] {
                 let l = lines(screen, auto, false);
                 assert!(
-                    l.iter()
-                        .any(|(k, w)| k == "⏎" && *w == crate::i18n::t(enter)),
+                    l.iter().any(
+                        |(k, w)| Some(k) == crate::keymap::shown("list.use").as_ref()
+                            && *w == crate::i18n::t(enter)
+                    ),
                     "{screen:?}"
                 );
                 assert!(
@@ -1530,17 +1566,17 @@ mod tests {
 
     #[test]
     fn clear_history_keys_avoid_the_x11_session_killer() {
-        let (m, k) = clear_keys();
+        let km = crate::keymap::current();
+        let keys = km.default_chords("window.clear");
+        assert_eq!(keys.len(), 1);
+        let shown = crate::keymap::shown("window.clear").unwrap();
         if cfg!(target_os = "macos") {
-            assert_eq!(
-                (m, k),
-                (Modifiers::ALT | Modifiers::COMMAND, Key::Backspace)
-            );
-            assert_eq!(clear_keys_label(), "⌥⌘⌫");
+            assert_eq!(shown, "⌥⌘⌫");
         } else {
             // Ctrl+Alt+Backspace is the X server's "zap": it ends the session.
-            assert!(!(m.alt && m.command && k == Key::Backspace));
-            assert_eq!(clear_keys_label(), "Ctrl+Shift+Delete");
+            let k = keys[0];
+            assert!(!(k.mods.alt && k.mods.ctrl && k.key.name() == "Backspace"));
+            assert_eq!(shown, "Ctrl+Shift+Delete");
         }
     }
     #[test]
@@ -1552,5 +1588,332 @@ mod tests {
         assert_eq!(step(&ids, Some(10), -1), Some(10));
         assert_eq!(step(&ids, Some(99), -1), Some(10));
         assert_eq!(step(&[], Some(1), 1), None);
+    }
+
+    /// #366: the Snippets and Secrets lists read the keymap, exactly. ⌘N is a new snippet on one
+    /// and a new secret on the other, so a key given to one leaves the other's alone; a moved key
+    /// works there and not on the old one; and a key with Shift or ⌥ added is not the key.
+    #[test]
+    fn the_list_keys_are_the_keymaps_and_each_screen_has_its_own() {
+        use crate::keymap::tests::{chord_press, remap};
+        let read = |screen, (key, mods): (Key, Modifiers)| {
+            let ctx = egui::Context::default();
+            let mut k = ListKeys::default();
+            let mut out = ctx.run_ui(press(key, mods), |ui| {
+                k = take_list_keys(ui.ctx(), screen, None, "", Nav::default());
+            });
+            out.textures_delta.clear();
+            k
+        };
+        let cmd_n = chord_press("Mod+N");
+        // The ghosts: ⌘N with ⇧ or ⌥ added, ⌘⏎ with ⇧, ⌘I and ⌘P with ⇧ on Secrets.
+        for (screen, text) in [
+            (KeyScreen::Secrets, "Mod+Alt+N"),
+            (KeyScreen::Secrets, "Mod+Shift+N"),
+            (KeyScreen::Snippets, "Mod+Alt+N"),
+            (KeyScreen::Secrets, "Mod+Shift+Enter"),
+            (KeyScreen::Secrets, "Mod+Shift+I"),
+            (KeyScreen::Secrets, "Mod+Shift+P"),
+            (KeyScreen::Secrets, "Mod+Alt+1"),
+        ] {
+            let k = read(screen, chord_press(text));
+            assert!(
+                !(k.new || k.copy_only || k.show || k.pin || k.quick.is_some() || k.new_folder),
+                "{text} on {screen:?} is no key"
+            );
+        }
+        assert!(read(KeyScreen::Secrets, cmd_n).new);
+        assert!(read(KeyScreen::Snippets, cmd_n).new);
+        assert!(read(KeyScreen::Snippets, chord_press("Mod+Shift+N")).new_folder);
+        let _moved = remap(&[("secrets.new", "Mod+Alt+J"), ("list.quick_2", "Mod+Alt+K")]);
+        assert!(
+            !read(KeyScreen::Secrets, cmd_n).new,
+            "the old key of a new secret"
+        );
+        assert!(read(KeyScreen::Secrets, chord_press("Mod+Alt+J")).new);
+        assert!(
+            !read(KeyScreen::Snippets, chord_press("Mod+Alt+J")).new,
+            "a key given to Secrets is not Snippets'"
+        );
+        assert!(
+            read(KeyScreen::Snippets, cmd_n).new,
+            "⌘N still makes a snippet"
+        );
+        assert_eq!(read(KeyScreen::Snippets, chord_press("Mod+2")).quick, None);
+        assert_eq!(
+            read(KeyScreen::Snippets, chord_press("Mod+Alt+K")).quick,
+            Some(1)
+        );
+        assert_eq!(
+            read(KeyScreen::Snippets, chord_press("Mod+3")).quick,
+            Some(2)
+        );
+    }
+
+    /// The default keys of the Snippets and Secrets lists still do what they did before the
+    /// lists read the keymap (#376): each default press sets its own flag and no other. The
+    /// remap test above covers moved keys; this guards the keys nobody changed.
+    #[test]
+    fn the_default_list_keys_of_snippets_and_secrets_still_work() {
+        use crate::keymap::tests::chord_press;
+        let _defaults = crate::keymap::tests::remap(&[]);
+        let read = |screen, text: &str| {
+            let (key, mods) = chord_press(text);
+            let ctx = egui::Context::default();
+            let mut k = ListKeys::default();
+            let mut out = ctx.run_ui(press(key, mods), |ui| {
+                k = take_list_keys(ui.ctx(), screen, None, "", Nav::default());
+            });
+            out.textures_delta.clear();
+            k
+        };
+        type Flag = fn(&ListKeys) -> bool;
+        let common: [(&str, Flag); 8] = [
+            ("ArrowUp", |k| k.up),
+            ("ArrowDown", |k| k.down),
+            ("Enter", |k| k.enter),
+            ("Mod+Enter", |k| k.copy_only),
+            ("Mod+1", |k| k.quick == Some(0)),
+            ("Mod+9", |k| k.quick == Some(8)),
+            ("Mod+Backspace", |k| k.delete),
+            ("Delete", |k| k.delete),
+        ];
+        let secrets: [(&str, Flag); 3] = [
+            ("Mod+N", |k| k.new),
+            ("Mod+I", |k| k.show),
+            ("Mod+P", |k| k.pin),
+        ];
+        let snippets: [(&str, Flag); 4] = [
+            ("Mod+N", |k| k.new),
+            ("Mod+Shift+N", |k| k.new_folder),
+            ("ArrowLeft", |k| k.left),
+            ("ArrowRight", |k| k.right),
+        ];
+        let count = |k: &ListKeys| {
+            [
+                k.up,
+                k.down,
+                k.left,
+                k.right,
+                k.enter,
+                k.copy_only,
+                k.quick.is_some(),
+                k.new,
+                k.new_folder,
+                k.delete,
+                k.show,
+                k.pin,
+            ]
+            .iter()
+            .filter(|b| **b)
+            .count()
+        };
+        for (screen, own) in [
+            (KeyScreen::Secrets, &secrets[..]),
+            (KeyScreen::Snippets, &snippets[..]),
+        ] {
+            for (text, flag) in common.iter().chain(own) {
+                let k = read(screen, text);
+                assert!(flag(&k), "{text} on {screen:?}");
+                assert_eq!(count(&k), 1, "{text} on {screen:?} did one thing");
+            }
+        }
+        // ⌘I and ⌘P are Secrets' only.
+        assert!(!read(KeyScreen::Snippets, "Mod+I").show);
+        assert!(!read(KeyScreen::Snippets, "Mod+P").pin);
+    }
+
+    /// A system's keymap with the defaults, installed for this thread.
+    fn with_os(os: clipcraft_keymap::Os) -> std::sync::Arc<clipcraft_keymap::Keymap> {
+        use clipcraft_keymap::{Desktop, Keymap};
+        crate::keymap::install(Keymap::new(
+            os,
+            Desktop::Other,
+            &clipcraft_model::keymap_file::KeymapFile::default(),
+            &[],
+        ));
+        crate::keymap::current()
+    }
+
+    /// §8 test 13 of docs/specs/shortcuts.md: the strip and the reference list the registry's
+    /// keys, on every system. Every action of a screen that has a key is on one of its lines,
+    /// written the way the registry writes it; so a key added to the registry and missed here,
+    /// or listed here by hand, fails this.
+    #[test]
+    fn every_screen_lists_the_keys_of_its_registry_actions() {
+        use clipcraft_keymap::{ACTIONS, Os, Scope};
+        // What a line covers without being the action's own text: the second of a pair
+        // (`↑ ↓`), the rest of a run (`⌘1–9`, `⇧⌘H R G`), a key that follows a setting, and
+        // keys a screen does not list on purpose (the strip is a glance, not a manual).
+        const COVERED: &[&str] = &[
+            "window.tab_next",
+            "window.tab_2",
+            "window.tab_3",
+            "window.tab_4",
+            "settings.section_next",
+            "list.down",
+            "list.range_down",
+            "list.step_down",
+            "list.reorder_down",
+            "list.next_folder",
+            "list.quick_2",
+            "list.quick_3",
+            "list.quick_4",
+            "list.quick_5",
+            "list.quick_6",
+            "list.quick_7",
+            "list.quick_8",
+            "list.quick_9",
+            "color.rgb",
+            "color.hsl",
+            "list.vim_up",
+            "list.vim_down",
+            "list.vim_left",
+            "list.vim_right",
+            "history.paste_delete",
+            "history.delete_choosing",
+        ];
+        for os in Os::ALL {
+            let km = with_os(os);
+            for screen in KeyScreen::ALL {
+                let scopes: &[Scope] = match screen {
+                    KeyScreen::Window => &[Scope::Window],
+                    KeyScreen::History => &[Scope::History, Scope::Lists],
+                    KeyScreen::Snippets => &[Scope::Snippets, Scope::Lists],
+                    KeyScreen::Secrets => &[Scope::Secrets, Scope::Lists],
+                    KeyScreen::Settings => &[Scope::Settings],
+                    KeyScreen::Popup => &[Scope::Popup, Scope::Lists],
+                };
+                let listed = lines(screen, true, false);
+                for a in ACTIONS
+                    .iter()
+                    .filter(|a| a.scopes.iter().any(|s| scopes.contains(s)))
+                    .filter(|a| !COVERED.contains(&a.id) && !a.id.starts_with("global."))
+                {
+                    // Where a screen leaves one out on purpose.
+                    let left_out = match (screen, a.id) {
+                        (KeyScreen::Window, "window.undo_delete") => true, // History lists it
+                        (KeyScreen::Secrets, "list.escape") => true,
+                        (KeyScreen::Popup, "list.step_up") => true,
+                        (KeyScreen::Popup, "popup.switch" | "popup.preview") => false,
+                        (KeyScreen::Popup, "history.paste_plain") => false,
+                        // The tour's and the dialogs' keys are listed on no screen.
+                        (_, id) => id.starts_with("tour.") || id.starts_with("dialog."),
+                    };
+                    let Some(label) = km.shown(a.id) else {
+                        continue;
+                    };
+                    assert!(
+                        left_out || listed.iter().any(|(keys, _)| keys.contains(&label)),
+                        "{os:?} {screen:?}: {} ({label}) is on no line of {listed:?}",
+                        a.id
+                    );
+                }
+            }
+        }
+        crate::keymap::install(crate::keymap::build(&crate::store::Settings::default()));
+    }
+
+    /// The README's table of shortcuts is the registry's, on both kinds of system (#376): each
+    /// row's keys are written from the defaults, so a default that changes fails here with the
+    /// row to paste. (The pop-up's own keys, the Settings sections and the rest are in
+    /// Settings → Shortcuts, which is generated.)
+    #[test]
+    fn the_readme_lists_the_registrys_keys() {
+        use clipcraft_keymap::{Chord, Os};
+        let readme = include_str!("../../../README.md").replace("\r\n", "\n");
+        let kbd = |c: &Chord, os: Os| -> String {
+            c.caps(os)
+                .iter()
+                .map(|k| format!("<kbd>{k}</kbd>"))
+                .collect()
+        };
+        let default = |os: Os, id: &str, n: usize| -> Chord { with_os(os).default_chords(id)[n] };
+        // ⌘ on a Mac and Ctrl on Windows and Linux, which write the same.
+        let both = |id: &str, n: usize| {
+            format!(
+                "{} / {}",
+                kbd(&default(Os::Mac, id, n), Os::Mac),
+                kbd(&default(Os::Windows, id, n), Os::Windows)
+            )
+        };
+        // A family: the first key and the last, with the modifiers once (`⌘1–9`).
+        let family = |first: &str, last: &str, os: Os| {
+            let a = default(os, first, 0);
+            let b = default(os, last, 0);
+            let mut caps = a.caps(os);
+            let digit = caps.pop().unwrap_or_default();
+            let head: String = caps.iter().map(|k| format!("<kbd>{k}</kbd>")).collect();
+            format!("{head}<kbd>{digit}</kbd>–<kbd>{}</kbd>", b.key.label(os))
+        };
+        let rows = [
+            (both("global.history", 0), "Open the pop-up, from any app".to_string()),
+            (
+                both("global.snippets", 0),
+                "Open the pop-up on Snippets, from any app".to_string(),
+            ),
+            (
+                format!(
+                    "{} / {} (macOS)",
+                    kbd(&default(Os::Mac, "list.down", 1), Os::Mac),
+                    kbd(&default(Os::Mac, "list.up", 1), Os::Mac)
+                ),
+                "Move down or up in a list. An optional setting adds <kbd>j</kbd> <kbd>k</kbd> <kbd>h</kbd> <kbd>l</kbd> for lists, never while you type".to_string(),
+            ),
+            (
+                format!(
+                    "{} or double-click",
+                    both("list.use", 0).replace("<kbd>⏎</kbd> / ", "")
+                ),
+                "Paste the selected item (or copy only, if \"Paste automatically\" is off)".to_string(),
+            ),
+            (both("list.copy_only", 0), "Copy without pasting".to_string()),
+            (
+                format!(
+                    "{} / {}",
+                    family("list.quick_1", "list.quick_9", Os::Mac),
+                    family("list.quick_1", "list.quick_9", Os::Windows)
+                ),
+                "Paste item 1 to 9".to_string(),
+            ),
+            (both("list.search", 0), "Search".to_string()),
+            (both("history.pin", 0), "Pin or unpin".to_string()),
+            (
+                both("queue.start", 0),
+                "Paste the picked items one by one".to_string(),
+            ),
+            (both("history.to_secrets", 0), "Save to Secrets".to_string()),
+            (
+                both("history.temporary", 0),
+                "Make temporary, or keep".to_string(),
+            ),
+            (
+                both("list.delete", 0),
+                format!("Delete ({} undoes it)", both("window.undo_delete", 0)),
+            ),
+            (both("window.settings", 0), "Settings".to_string()),
+            (
+                format!(
+                    "{} / {}",
+                    kbd(&default(Os::Mac, "window.help", 0), Os::Mac),
+                    kbd(&default(Os::Windows, "window.help", 0), Os::Windows)
+                ),
+                format!(
+                    "Help and tours ({} works on macOS too)",
+                    kbd(&default(Os::Mac, "window.help", 1), Os::Mac)
+                ),
+            ),
+        ];
+        let missing: Vec<String> = rows
+            .iter()
+            .map(|(keys, what)| format!("| {keys} | {what} |"))
+            .filter(|row| !readme.lines().any(|l| l == row))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "README.md has no line\n{}",
+            missing.join("\n")
+        );
+        crate::keymap::install(crate::keymap::build(&crate::store::Settings::default()));
     }
 }

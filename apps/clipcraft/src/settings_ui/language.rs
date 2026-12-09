@@ -99,8 +99,11 @@ pub(super) fn language_menu(
     let (mut down, mut up, mut enter) = (false, false, false);
     if in_field {
         ui.input_mut(|i| {
+            // ast-grep-ignore: no-raw-key (the language menu's own arrows)
             down = i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown);
+            // ast-grep-ignore: no-raw-key (the language menu's own arrows)
             up = i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp);
+            // ast-grep-ignore: no-raw-key (the language menu's own Enter)
             enter = i.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
         });
     }

@@ -364,7 +364,9 @@ fn clip_line(store: &Store, c: &store::Clip, n: Option<usize>, shortcut: Option<
         id: format!("clip:{}", c.id),
         text: label(store, c, n),
         enabled: true,
-        accel: shortcut.map(|k| format!("CmdOrCtrl+{k}")),
+        // The key of "Use item k", as the keymap has it (nothing when the person removed it).
+        accel: shortcut
+            .and_then(|k| crate::keymap::accelerator(crate::keys::QUICK.get(k.checked_sub(1)?)?)),
         icon,
     }
 }
@@ -542,7 +544,11 @@ pub(crate) fn menu_lines(store: &Store, newer: Option<&str>, os: crate::theme::O
     out.push(item(SHOW, t("Open ClipCraft…"), None));
     out.push(item(SNIPPETS, t("Edit snippets…"), None));
     out.push(item(SECRETS, t("Manage secrets…"), None));
-    out.push(item(SETTINGS, t("Settings…"), Some("CmdOrCtrl+Comma")));
+    out.push(item(
+        SETTINGS,
+        t("Settings…"),
+        crate::keymap::accelerator("window.settings").as_deref(),
+    ));
     out.push(Line::Separator);
     // The quiet indicator (#74, #91): one line when a newer version is out (it opens About),
     // and the manual check.
@@ -652,7 +658,7 @@ fn glyph(style: TrayIconMark, n: usize) -> Vec<bool> {
     let mut m = vec![false; n * n];
     let s = n as f32 / 44.0;
     match style {
-        TrayIconMark::ClipboardLines | TrayIconMark::AppIcon | TrayIconMark::AppMark => {
+        TrayIconMark::AppIcon | TrayIconMark::AppMark | TrayIconMark::AppMarkTile => {
             // Keep the same open, monoline construction as the other tray marks. A filled
             // silhouette loses the familiar clipboard shape when macOS scales it down.
             rounded_rect_outline(&mut m, n, s, (8.0, 8.0, 36.0, 41.0), 3.0, 2.8);
@@ -660,16 +666,6 @@ fn glyph(style: TrayIconMark, n: usize) -> Vec<bool> {
             line(&mut m, n, s, (15.0, 20.0), (29.0, 20.0), 2.5);
             line(&mut m, n, s, (15.0, 26.0), (29.0, 26.0), 2.5);
             line(&mut m, n, s, (15.0, 32.0), (25.0, 32.0), 2.5);
-        }
-        TrayIconMark::ClipboardPlain => {
-            rounded_rect_outline(&mut m, n, s, (8.0, 8.0, 36.0, 41.0), 3.0, 2.8);
-            rounded_rect_outline(&mut m, n, s, (16.0, 3.0, 28.0, 12.0), 2.5, 2.8);
-        }
-        TrayIconMark::ClipboardCheck => {
-            rounded_rect_outline(&mut m, n, s, (8.0, 8.0, 36.0, 41.0), 3.0, 2.8);
-            rounded_rect_outline(&mut m, n, s, (16.0, 3.0, 28.0, 12.0), 2.5, 2.8);
-            line(&mut m, n, s, (15.0, 25.0), (20.0, 30.0), 2.8);
-            line(&mut m, n, s, (20.0, 30.0), (30.0, 19.0), 2.8);
         }
         TrayIconMark::Stack => {
             rounded_rect_outline(&mut m, n, s, (14.0, 5.0, 37.0, 34.0), 2.0, 2.7);
@@ -761,20 +757,14 @@ fn line(mask: &mut [bool], n: usize, scale: f32, from: (f32, f32), to: (f32, f32
 
 fn mark_png(style: TrayIconMark) -> Option<&'static [u8]> {
     Some(match style {
-        TrayIconMark::ClipboardLines => {
-            include_bytes!("../../../assets/icons/tray/clipboard-lines.png")
-        }
-        TrayIconMark::ClipboardPlain => {
-            include_bytes!("../../../assets/icons/tray/clipboard-dense.png")
-        }
-        TrayIconMark::ClipboardCheck => {
-            include_bytes!("../../../assets/icons/tray/clipboard-check.png")
-        }
         TrayIconMark::PaperClip => include_bytes!("../../../assets/icons/tray/paperclip.png"),
         TrayIconMark::Scissors => include_bytes!("../../../assets/icons/tray/scissors.png"),
         TrayIconMark::Stack => include_bytes!("../../../assets/icons/tray/tabs-outline.png"),
         TrayIconMark::TabsFilled => include_bytes!("../../../assets/icons/tray/tabs-filled.png"),
         TrayIconMark::AppMark => include_bytes!("../../../assets/icons/tray/clipcraft-mark.png"),
+        TrayIconMark::AppMarkTile => {
+            include_bytes!("../../../assets/icons/tray/clipcraft-mark-tile.png")
+        }
         TrayIconMark::Bookmark | TrayIconMark::AppIcon => return None,
     })
 }
@@ -1098,11 +1088,12 @@ mod tests {
         }
     }
 
-    /// The monochrome ClipCraft mark is a 44 px canvas whose tile fills 42 px of it, with
-    /// the clipboard and the check in its screen cut out (so it reads as one mark once macOS
-    /// tints it). The picker, the template icon and the blue Windows/Linux mask all use it.
+    /// The monochrome ClipCraft mark is a solid clipboard 42 px tall on a 44 px canvas: its
+    /// clip sits in a notch at the top, and the selected row (a box holding a check and a dash)
+    /// and the two text lines are cut out of it. The picker, the template icon and the blue
+    /// Windows/Linux mask all use it.
     #[test]
-    fn the_monochrome_clipcraft_mark_is_a_tile_with_the_clipboard_cut_out() {
+    fn the_monochrome_clipcraft_mark_is_a_solid_clipboard() {
         let n = 44usize;
         let image = image::load_from_memory(include_bytes!(
             "../../../assets/icons/tray/clipcraft-mark.png"
@@ -1113,24 +1104,37 @@ mod tests {
         let alpha = mark_alpha(TrayIconMark::AppMark, n);
         assert_eq!(alpha.len(), n * n);
         let at = |x: usize, y: usize| alpha[y * n + x];
-        // The opaque area spans nearly the whole canvas and sits in the middle of it.
-        let solid: Vec<usize> = (0..n).filter(|&x| at(x, n / 2 - 9) >= 128).collect();
-        let (first, last) = (solid[0], solid[solid.len() - 1]);
+        let solid_in = |cells: Vec<(usize, usize)>| -> Vec<(usize, usize)> {
+            cells
+                .into_iter()
+                .filter(|&(x, y)| at(x, y) >= 128)
+                .collect()
+        };
+        // It is nearly as tall as the canvas, narrower than it, and centred both ways.
+        let column = solid_in((0..n).map(|y| (n / 2, y)).collect());
+        let (top, bottom) = (column[0].1, column[column.len() - 1].1);
+        assert!(bottom - top + 1 >= 40, "tall: {top}..{bottom}");
         assert!(
-            last - first + 1 >= 40,
-            "the tile fills the canvas: {first}..{last}"
+            top.abs_diff(n - 1 - bottom) <= 1,
+            "centred: {top}..{bottom}"
         );
-        assert!(first <= 2 && last >= n - 3, "{first}..{last}");
+        let row = solid_in((0..n).map(|x| (x, n / 2 + 3)).collect());
+        let (left, right) = (row[0].0, row[row.len() - 1].0);
+        assert!(right - left + 1 < bottom - top + 1, "taller than wide");
         assert!(
-            first.abs_diff(n - 1 - last) <= 1,
-            "centred: {first}..{last}"
+            left.abs_diff(n - 1 - right) <= 1,
+            "centred: {left}..{right}"
         );
-        // The clipboard is cut out, the tile around it is solid.
-        assert!(at(22, 35) < 64, "the clipboard body is clear");
-        assert!(at(6, 22) >= 200, "the tile beside it is solid");
-        // The screen box inside the clipboard is solid, with the check cut out of it.
-        assert!(at(24, 19) >= 200, "the screen box is solid");
-        assert!(at(16, 20) < 64, "the check is transparent inside it");
+        // The body is solid; the clip sits above it with a gap between them.
+        assert!(at(8, 25) >= 200, "the body is solid");
+        assert!(at(22, 3) >= 200, "the clip is solid");
+        assert!(at(22, 7) < 64, "a gap between the clip and the body");
+        // The selected row is a box cut out of the body, with a solid check and dash in it.
+        assert!(at(28, 14) < 64, "the row's box is cut out");
+        assert!(at(14, 19) >= 200, "the check is solid");
+        assert!(at(27, 17) >= 200, "the dash after the check is solid");
+        // The text lines below it are cut out too.
+        assert!(at(21, 29) < 64, "the first line is cut out");
         // It is black with transparency, so a template icon tints it from the shape alone.
         assert!(
             image.pixels().all(|p| p[3] == 0 || p.0[..3] == [0, 0, 0]),

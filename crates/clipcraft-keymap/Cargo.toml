@@ -1,0 +1,16 @@
+[package]
+name = "clipcraft-keymap"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "ClipCraft's keymap: every shortcut, its defaults on each system, clashes and remapping, with no window."
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+clipcraft-model.workspace = true
+serde_json.workspace = true

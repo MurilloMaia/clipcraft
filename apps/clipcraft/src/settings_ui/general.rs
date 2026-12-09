@@ -19,6 +19,13 @@ impl ShelfApp {
             if let Some(e) = &self.hotkeys.error {
                 w::status(ui, StatusKind::Danger, e);
             }
+            if let Some(c) = &self.keys.editor.general_clash {
+                w::status(ui, StatusKind::Warning, c);
+                note(
+                    ui,
+                    "Press other keys here, or settle it on the Shortcuts page.",
+                );
+            }
             note(
                 ui,
                 "Works from any app. Click the box and press the keys you want.",

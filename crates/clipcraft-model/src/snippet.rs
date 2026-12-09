@@ -145,6 +145,18 @@ pub struct Folder {
         deserialize_with = "lenient_origin"
     )]
     pub origin: Option<Origin>,
+    /// Kept away from AI tools by a tool's own deletion of it (#362, #368): it stayed, kept away,
+    /// only because it holds what does not exist for the tool (a kept sub-folder, or snippets a
+    /// rule hides by their title or description). For the tool the folder went, so it is not
+    /// counted as a folder the person keeps away unless it holds a snippet a tool could count
+    /// (the no-oracle rule, D7). Written only when true; an older ClipCraft ignores it. The
+    /// person's own choice to share or keep the folder clears it, and so does Undo.
+    #[serde(
+        default,
+        skip_serializing_if = "is_false",
+        deserialize_with = "lenient_flag"
+    )]
+    pub kept_by_deletion: bool,
 }
 
 impl Folder {
@@ -169,6 +181,7 @@ impl Default for Folder {
             collapsed: false,
             share_with_ai: true,
             origin: None,
+            kept_by_deletion: false,
         }
     }
 }
@@ -185,6 +198,13 @@ fn is_true(b: &bool) -> bool {
 /// build might write) as **kept away**, so the file still loads and the privacy choice errs on
 /// the side of not sharing.
 pub fn lenient_shared<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_bool().unwrap_or(false))
+}
+
+/// A flag read leniently: a boolean as it is, anything else as false, so a value this build
+/// cannot read never costs the folder.
+pub fn lenient_flag<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     let v = serde_json::Value::deserialize(d)?;
     Ok(v.as_bool().unwrap_or(false))
 }
@@ -270,6 +290,33 @@ mod tests {
             );
             let f: Folder = serde_json::from_str(&text).unwrap();
             assert_eq!(f.share_with_ai, shared, "{value}");
+        }
+    }
+
+    /// #368: `kept_by_deletion` is written only when set, survives a round trip, is false in a
+    /// file from before, and a value this build cannot read never costs the folder.
+    #[test]
+    fn kept_by_deletion_is_written_only_when_set() {
+        let old = r#"{"id":1,"name":"F","enabled":true,"snippets":[],"hotkey":""}"#;
+        let f: Folder = serde_json::from_str(old).unwrap();
+        assert!(!f.kept_by_deletion);
+        assert!(
+            !serde_json::to_string(&f)
+                .unwrap()
+                .contains("kept_by_deletion")
+        );
+        let marked = Folder {
+            kept_by_deletion: true,
+            ..f
+        };
+        let back: Folder = serde_json::from_str(&serde_json::to_string(&marked).unwrap()).unwrap();
+        assert!(back.kept_by_deletion);
+        for value in [r#""yes""#, "1", "null", "{}"] {
+            let text = format!(
+                r#"{{"id":1,"name":"F","enabled":true,"snippets":[],"kept_by_deletion":{value}}}"#
+            );
+            let f: Folder = serde_json::from_str(&text).unwrap();
+            assert!(!f.kept_by_deletion, "{value}");
         }
     }
 

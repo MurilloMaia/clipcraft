@@ -82,6 +82,18 @@ pub(crate) fn anchored<R>(
     r.inner
 }
 
+/// Marks what was drawn since `top` (a `ui.cursor().top()` taken before it) as the tour anchor
+/// of `key`: for a group whose body borrows too much to sit in [`anchored`]'s closure.
+pub(crate) fn anchor_since(ui: &egui::Ui, key: crate::tours::SettingKey, top: f32) {
+    let all = ui.min_rect();
+    let bottom = ui.cursor().top().max(top);
+    crate::tour_ui::register_rect_revealed(
+        ui,
+        crate::tour_ui::Anchor::SettingsRow(key),
+        egui::Rect::from_min_max(egui::pos2(all.left(), top), egui::pos2(all.right(), bottom)),
+    );
+}
+
 /// Controls named for a screen reader by `name` (translated), like a form line's: for a
 /// drop-down under a group title rather than on a `row`.
 pub(super) fn named<R>(ui: &mut egui::Ui, name: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
@@ -93,10 +105,15 @@ pub(super) fn named<R>(ui: &mut egui::Ui, name: &str, add: impl FnOnce(&mut egui
 
 /// Helper text: `Label` in `text_secondary`, wrapped. Translated.
 pub(crate) fn note(ui: &mut egui::Ui, text: &str) {
+    note_text(ui, t(text));
+}
+
+/// [`note`] for a sentence that is already translated and filled in (one with keys in it).
+pub(crate) fn note_text(ui: &mut egui::Ui, text: &str) {
     let pal = th::pal(ui.ctx());
     ui.add(
         egui::Label::new(
-            RichText::new(t(text))
+            RichText::new(text)
                 .font(th::font_at(ui.ctx(), Step::Label, Weight::Regular))
                 .color(pal.text_secondary),
         )

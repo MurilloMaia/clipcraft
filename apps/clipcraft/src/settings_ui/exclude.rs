@@ -167,6 +167,7 @@ impl ShelfApp {
                         .clicked()
                         || (valid
                             && r.lost_focus()
+                            // ast-grep-ignore: no-raw-key (Enter in a text row adds what was typed)
                             && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                     if add {
                         st.excluded_apps.push(AppRef {

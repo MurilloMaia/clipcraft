@@ -101,8 +101,8 @@ no longer matches the SVGs, so a forgotten `make-icons.sh` shows up in `cargo te
 
 The default menu-bar / tray icon depends on the system. On Windows and Linux it is the colour app
 icon, the hand-tuned `png/48.png`. On macOS it is the monochrome ClipCraft mark
-(`tray/clipcraft-mark.svg` rendered to `tray/clipcraft-mark.png`, 44 px with a 42 px tile, black with transparency:
-the app icon's tile with the clipboard cut out; a template image macOS tints). The colour icon
+(`tray/clipcraft-mark.svg` rendered to `tray/clipcraft-mark.png`, 44 px with a solid clipboard 42 px tall, black with transparency:
+its clip in a notch, the selected row and two text lines cut out; a template image macOS tints). The colour icon
 on macOS, a choice in Settings → Menu bar, is `tray/clipcraft-mac-44.png` (44 px, a 36 px tile of
 the 48 px artwork centred with a clear margin, no Dock margin or shadow; shown at 22 pt, not a
 template image). `make-icons.sh` writes both PNGs, and the same test checks them (the mark's SVG

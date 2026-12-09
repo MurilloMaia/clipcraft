@@ -26,6 +26,7 @@ pub mod files;
 #[cfg(any(fuzzing, test))]
 pub mod fuzz_api;
 pub mod hash;
+pub mod keymap_file;
 mod lang;
 pub mod rich;
 pub mod rules;
@@ -37,7 +38,7 @@ pub mod tours;
 pub mod update;
 
 pub use app_ref::AppRef;
-pub use clip::{Clip, ClipData, OcrFailure, Sensitive, default_picture_name};
+pub use clip::{Clip, ClipData, OcrFailure, Sensitive, SnippetRef, default_picture_name};
 pub use lang::Lang;
 pub use rich::Rich;
 pub use settings::{
@@ -45,4 +46,6 @@ pub use settings::{
     SensitiveAction, SortBy, TemporaryNotice, ThemeChoice, TrayIconMark, TrayIconStyle,
 };
 pub use settings_file::Settings;
-pub use snippet::{Folder, ORIGIN_AI, Origin, Snippet, lenient_origin, lenient_shared};
+pub use snippet::{
+    Folder, ORIGIN_AI, Origin, Snippet, lenient_flag, lenient_origin, lenient_shared,
+};

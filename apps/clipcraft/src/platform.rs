@@ -142,6 +142,17 @@ pub fn open_url(url: &str) -> bool {
     launch(url)
 }
 
+/// Open an AI app's own "add this server" link (#370): only one that starts with a scheme the
+/// gallery's table has (`cursor://`, `lmstudio://`, `vscode:`), as one address with no space or
+/// control character. Never a web page. Returns false when it was refused or couldn't be
+/// opened.
+pub fn open_app_link(url: &str) -> bool {
+    let known = crate::ai_apps::link_schemes()
+        .iter()
+        .any(|s| url.starts_with(s));
+    known && url.is_ascii() && !url.chars().any(|c| c.is_control() || c == ' ') && launch(url)
+}
+
 /// A link someone copied, http or https, as one address: no spaces or control characters, and no
 /// user name or password in front of the host.
 fn is_copied_web_link(url: &str) -> bool {
@@ -714,6 +725,8 @@ pub fn hide(ctx: &egui::Context, in_tray: bool, hide_dock: bool) {
 }
 
 pub fn show(ctx: &egui::Context) {
+    // Before ClipCraft comes forward: the app still in front is where `{selection}` is read.
+    note_front();
     #[cfg(target_os = "macos")]
     {
         if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
@@ -734,13 +747,37 @@ pub fn show(ctx: &egui::Context) {
 
 /// How a shortcut such as "CmdOrCtrl+Shift+V" reads on this computer.
 pub fn pretty_hotkey(s: &str) -> String {
-    pretty_hotkey_for(s, cfg!(target_os = "macos"))
+    pretty_hotkey_on(s, crate::keymap::os())
+}
+
+/// The name of the key that is ⌘ on a Mac: "Win" on Windows, "Super" on Linux (Q8 of
+/// docs/specs/shortcuts.md; the keymap says the same).
+pub fn super_key_word(os: clipcraft_keymap::Os) -> &'static str {
+    match os {
+        clipcraft_keymap::Os::Mac => "⌘",
+        clipcraft_keymap::Os::Windows => "Win",
+        clipcraft_keymap::Os::Linux => "Super",
+    }
 }
 
 /// `pretty_hotkey` for a Mac or not (spec §5.2, `10-05`): the modifiers always come in the
 /// system's order, whatever order the stored text has: Apple's ⌃ ⌥ ⇧ ⌘ on a Mac,
 /// Ctrl+Alt+Shift+Win elsewhere, then the key. ("CmdOrCtrl+Shift+V" reads "⇧⌘V", not "⌘⇧V".)
+#[cfg(test)]
 pub fn pretty_hotkey_for(s: &str, mac: bool) -> String {
+    pretty_hotkey_on(
+        s,
+        if mac {
+            clipcraft_keymap::Os::Mac
+        } else {
+            clipcraft_keymap::Os::Windows
+        },
+    )
+}
+
+/// `pretty_hotkey` for a system: the same, with the Super key named as that system names it.
+pub fn pretty_hotkey_on(s: &str, os: clipcraft_keymap::Os) -> String {
+    let mac = os == clipcraft_keymap::Os::Mac;
     // Slots in display order: 0 ⌃ / Ctrl, 1 ⌥ / Alt, 2 ⇧ / Shift, 3 ⌘ / Win.
     let mut slots: [Option<&str>; 4] = [None; 4];
     let mut keys: Vec<String> = Vec::new();
@@ -754,7 +791,7 @@ pub fn pretty_hotkey_for(s: &str, mac: bool) -> String {
                 }
             }
             "cmd" | "command" | "super" | "meta" => {
-                slots[3] = Some(if mac { "⌘" } else { "Win" });
+                slots[3] = Some(super_key_word(os));
             }
             "ctrl" | "control" => slots[0] = Some(if mac { "⌃" } else { "Ctrl" }),
             "shift" => slots[2] = Some(if mac { "⇧" } else { "Shift" }),
@@ -934,12 +971,32 @@ pub fn permission_app_name() -> String {
     .clone()
 }
 
-/// The app in front right now (name and bundle id / program path), if it can be told.
+/// An app that was in front, with what reading its selection needs (#375): its process id on
+/// macOS, its window on Windows, nothing on Linux (the selection there is the system's).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FrontTarget {
+    pub app: crate::store::AppRef,
+    pub handle: u64,
+}
+
+/// The process id of a running app (-1 when it has none), for reading its selection.
+#[cfg(target_os = "macos")]
+#[allow(
+    unsafe_code,
+    reason = "sends one AppKit message objc2 only offers with its libc feature"
+)]
+fn process_id(app: &objc2_app_kit::NSRunningApplication) -> i32 {
+    // SAFETY: `processIdentifier` takes no arguments and returns a pid_t (an i32).
+    unsafe { objc2::msg_send![app, processIdentifier] }
+}
+
+/// The app in front right now (name and bundle id / program path, and what reading its
+/// selection needs), if it can be told.
 #[cfg_attr(
     target_os = "windows",
     allow(unsafe_code, reason = "Win32 calls (FFI)")
 )]
-pub fn frontmost_app() -> Option<crate::store::AppRef> {
+pub fn frontmost_target() -> Option<FrontTarget> {
     #[cfg(target_os = "macos")]
     {
         // Called from the watcher thread, so give the system objects a pool to be freed in.
@@ -959,7 +1016,10 @@ pub fn frontmost_app() -> Option<crate::store::AppRef> {
                 .and_then(|u| u.path())
                 .map(|s| s.to_string())
                 .unwrap_or_default();
-            Some(crate::store::AppRef { name, id, path })
+            Some(FrontTarget {
+                handle: u64::try_from(process_id(&app)).unwrap_or(0),
+                app: crate::store::AppRef { name, id, path },
+            })
         });
     }
     #[cfg(target_os = "windows")]
@@ -998,10 +1058,13 @@ pub fn frontmost_app() -> Option<crate::store::AppRef> {
                 .file_stem()
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_default();
-            return Some(crate::store::AppRef {
-                name,
-                id: path.clone(),
-                path,
+            return Some(FrontTarget {
+                handle: hwnd as usize as u64,
+                app: crate::store::AppRef {
+                    name,
+                    id: path.clone(),
+                    path,
+                },
             });
         }
     }
@@ -1010,13 +1073,280 @@ pub fn frontmost_app() -> Option<crate::store::AppRef> {
         if front_app_support() != FrontAppSupport::Available {
             return None;
         }
-        return crate::x11_front::frontmost();
+        return crate::x11_front::frontmost().map(|app| FrontTarget { app, handle: 0 });
     }
     #[allow(
         unreachable_code,
         reason = "the fallback for systems with no branch above; unreachable on the others"
     )]
     None
+}
+
+/// The app that was in front before ClipCraft's own window: what `{selection}` is read from
+/// (#375). The watcher refreshes it on every pass and [`show`] takes it just before ClipCraft
+/// comes forward, so it is the app the person was in when the window or pop-up was opened.
+static REMEMBERED_FRONT: std::sync::Mutex<Option<FrontTarget>> = std::sync::Mutex::new(None);
+
+/// Remember `target` as the app that was in front (ClipCraft itself is never remembered).
+pub fn remember_front(target: FrontTarget) {
+    if !is_self(&target.app) {
+        *crate::sync::LockExt::lock_or_recover(&REMEMBERED_FRONT) = Some(target);
+    }
+}
+
+/// Look at the app in front now and remember it, unless it is ClipCraft.
+pub fn note_front() {
+    if let Some(t) = frontmost_target() {
+        remember_front(t);
+    }
+}
+
+/// The app that was in front before ClipCraft, if one was seen.
+pub fn remembered_front() -> Option<FrontTarget> {
+    crate::sync::LockExt::lock_or_recover(&REMEMBERED_FRONT).clone()
+}
+
+/// What reading the selection of the app in front found (#375).
+#[derive(Debug, PartialEq, Eq)]
+pub enum SelectionRead {
+    /// The selected text (never empty).
+    Text(String),
+    /// Nothing is selected, or the app shows no selection to the system.
+    Nothing,
+    /// The focused field is a password field: its selection is never read.
+    #[cfg_attr(
+        not(any(target_os = "macos", target_os = "windows")),
+        allow(
+            dead_code,
+            reason = "the primary selection on Linux has no password fields"
+        )
+    )]
+    Secure,
+    /// macOS: ClipCraft may not use Accessibility yet.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        allow(dead_code, reason = "only macOS asks for a permission to read")
+    )]
+    NoPermission,
+}
+
+/// The text selected in `target`, through the system's accessibility reading: no key is pressed
+/// and the clipboard is not touched.
+/// * macOS: `AXSelectedText` of the app's focused element (Accessibility).
+/// * Windows: the UI Automation text selection of the focused element.
+/// * Linux: the PRIMARY selection, which holds what was last selected (X11, and Wayland where
+///   the compositor offers primary selection).
+///
+/// Slow or stuck apps are why callers read on their own thread (`selection.rs`).
+pub fn read_selected_text(target: Option<&FrontTarget>) -> SelectionRead {
+    #[cfg(target_os = "macos")]
+    {
+        return mac_selection::read(target);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        return win_selection::read(target);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = target;
+        return match crate::linux_clip::primary_text() {
+            Some(t) if !t.is_empty() => SelectionRead::Text(t),
+            _ => SelectionRead::Nothing,
+        };
+    }
+    #[allow(
+        unreachable_code,
+        reason = "the fallback for systems with no branch above"
+    )]
+    {
+        let _ = target;
+        SelectionRead::Nothing
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[allow(
+    unsafe_code,
+    reason = "reads the focused element's selected text through the Accessibility API (FFI)"
+)]
+mod mac_selection {
+    use super::{FrontTarget, SelectionRead};
+    use core_foundation::base::{CFType, CFTypeRef, TCFType};
+    use core_foundation::string::{CFString, CFStringRef};
+
+    #[link(name = "ApplicationServices", kind = "framework")]
+    unsafe extern "C" {
+        fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
+        fn AXUIElementCopyAttributeValue(
+            element: CFTypeRef,
+            attribute: CFStringRef,
+            value: *mut CFTypeRef,
+        ) -> i32;
+        fn AXUIElementSetMessagingTimeout(element: CFTypeRef, seconds: f32) -> i32;
+    }
+
+    /// kAXErrorAPIDisabled: Accessibility is not allowed for this process.
+    const API_DISABLED: i32 = -25211;
+    /// How long an app that does not answer is waited for, per call.
+    const TIMEOUT_SECS: f32 = 0.5;
+
+    /// One attribute of an element: the error code and the value, if there is one.
+    fn attribute(element: &CFType, name: &str) -> (i32, Option<CFType>) {
+        let key = CFString::new(name);
+        let mut out: CFTypeRef = std::ptr::null();
+        // SAFETY: `element` and `key` are live CF objects for the whole call, and `out` is a
+        // valid place for the one pointer the call writes.
+        let err = unsafe {
+            AXUIElementCopyAttributeValue(
+                element.as_CFTypeRef(),
+                key.as_concrete_TypeRef(),
+                &raw mut out,
+            )
+        };
+        if err != 0 || out.is_null() {
+            return (err, None);
+        }
+        // SAFETY: "Copy" returned a +1 reference that nothing else owns; the wrapper releases it.
+        (err, Some(unsafe { CFType::wrap_under_create_rule(out) }))
+    }
+
+    fn string(value: Option<CFType>) -> Option<String> {
+        value
+            .and_then(CFType::downcast_into::<CFString>)
+            .map(|s| s.to_string())
+    }
+
+    pub fn read(target: Option<&FrontTarget>) -> SelectionRead {
+        if !super::can_paste() {
+            return SelectionRead::NoPermission;
+        }
+        let Some(pid) = target
+            .map(|t| t.handle)
+            .filter(|h| *h > 0)
+            .and_then(|h| i32::try_from(h).ok())
+        else {
+            return SelectionRead::Nothing;
+        };
+        // SAFETY: takes a process id and returns a new reference (or null), owned below.
+        let raw = unsafe { AXUIElementCreateApplication(pid) };
+        if raw.is_null() {
+            return SelectionRead::Nothing;
+        }
+        // SAFETY: "Create" returned a +1 reference that nothing else owns.
+        let app = unsafe { CFType::wrap_under_create_rule(raw) };
+        // SAFETY: `app` is a live element; the call only sets its timeout.
+        unsafe { AXUIElementSetMessagingTimeout(app.as_CFTypeRef(), TIMEOUT_SECS) };
+        let (err, focused) = attribute(&app, "AXFocusedUIElement");
+        if err == API_DISABLED {
+            return SelectionRead::NoPermission;
+        }
+        let Some(focused) = focused else {
+            return SelectionRead::Nothing;
+        };
+        // SAFETY: as above, for the focused element.
+        unsafe { AXUIElementSetMessagingTimeout(focused.as_CFTypeRef(), TIMEOUT_SECS) };
+        if string(attribute(&focused, "AXSubrole").1).as_deref() == Some("AXSecureTextField") {
+            return SelectionRead::Secure;
+        }
+        match string(attribute(&focused, "AXSelectedText").1) {
+            Some(t) if !t.is_empty() => SelectionRead::Text(t),
+            _ => SelectionRead::Nothing,
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[allow(
+    unsafe_code,
+    reason = "reads the selection through UI Automation (COM) and finds the focused window (FFI)"
+)]
+mod win_selection {
+    use super::{FrontTarget, SelectionRead};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+        CoUninitialize,
+    };
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomationTextPattern, UIA_TextPatternId,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GUITHREADINFO, GetGUIThreadInfo, GetWindowThreadProcessId,
+    };
+
+    /// The most of a selection that is read.
+    const MAX_CHARS: i32 = 1_000_000;
+
+    /// The window inside `top` that has the keyboard focus (a control, a browser's page), or
+    /// `top` itself.
+    fn focus_window(top: usize) -> usize {
+        // SAFETY: `info` is a live local with `cbSize` set, as the call requires; the other
+        // call takes a window handle and a null process-id pointer.
+        unsafe {
+            let thread = GetWindowThreadProcessId(top as _, std::ptr::null_mut());
+            let mut info: GUITHREADINFO = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+            if thread != 0 && GetGUIThreadInfo(thread, &raw mut info) != 0 {
+                let focus = info.hwndFocus as usize;
+                if focus != 0 {
+                    return focus;
+                }
+            }
+        }
+        top
+    }
+
+    fn selection_of(hwnd: usize) -> windows::core::Result<SelectionRead> {
+        // SAFETY: COM calls on interfaces created here and dropped before this returns; the
+        // window handle is only passed on to UI Automation, which validates it.
+        unsafe {
+            let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+            let element = uia.ElementFromHandle(HWND(hwnd as *mut _))?;
+            if element
+                .CurrentIsPassword()
+                .is_ok_and(windows::core::BOOL::as_bool)
+            {
+                return Ok(SelectionRead::Secure);
+            }
+            let pattern: IUIAutomationTextPattern =
+                element.GetCurrentPatternAs(UIA_TextPatternId)?;
+            let ranges = pattern.GetSelection()?;
+            let mut text = String::new();
+            for i in 0..ranges.Length()? {
+                let range = ranges.GetElement(i)?;
+                // The window's element is a whole page in a browser: the field the selection is
+                // in is asked too, and a password field there is not read either.
+                if range
+                    .GetEnclosingElement()
+                    .and_then(|e| e.CurrentIsPassword())
+                    .is_ok_and(windows::core::BOOL::as_bool)
+                {
+                    return Ok(SelectionRead::Secure);
+                }
+                text.push_str(&range.GetText(MAX_CHARS)?.to_string());
+            }
+            Ok(if text.is_empty() {
+                SelectionRead::Nothing
+            } else {
+                SelectionRead::Text(text)
+            })
+        }
+    }
+
+    pub fn read(target: Option<&FrontTarget>) -> SelectionRead {
+        let Some(top) = target.map(|t| t.handle).filter(|h| *h != 0) else {
+            return SelectionRead::Nothing;
+        };
+        // SAFETY: initialises COM for this thread; undone below when it succeeded.
+        let init = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let found = selection_of(focus_window(top as usize)).unwrap_or(SelectionRead::Nothing);
+        if init.is_ok() {
+            // SAFETY: pairs the successful `CoInitializeEx` above; every interface is dropped.
+            unsafe { CoUninitialize() };
+        }
+        found
+    }
 }
 
 /// Whether the system asks apps to cut down on motion (#42), when this computer says.
@@ -1373,6 +1703,12 @@ pub fn x11_session() -> bool {
         reason = "the fallback for systems with no branch above; unreachable on the others"
     )]
     false
+}
+
+/// Is this a Wayland session (Linux only)? There an app cannot take keys from other apps, so
+/// the shortcuts that work from any app are not available (Settings → Shortcuts says so).
+pub fn wayland_session() -> bool {
+    cfg!(target_os = "linux") && !x11_session()
 }
 
 /// A Wayland session, from `XDG_SESSION_TYPE` and `WAYLAND_DISPLAY`. Under Wayland the X11
@@ -1990,6 +2326,15 @@ mod label_tests {
         assert_eq!(p("CmdOrCtrl+Shift+V", false), "Ctrl+Shift+V");
         assert_eq!(p("Shift+Alt+CmdOrCtrl+V", false), "Ctrl+Alt+Shift+V");
         assert_eq!(p("Cmd+Shift+ArrowLeft", false), "Shift+Win+←");
+        // Linux calls the key Super (Q8 of docs/specs/shortcuts.md; the keymap says the same).
+        assert_eq!(
+            super::pretty_hotkey_on("Cmd+Shift+ArrowLeft", clipcraft_keymap::Os::Linux),
+            "Shift+Super+←"
+        );
+        assert_eq!(
+            super::pretty_hotkey_on("Super+K", clipcraft_keymap::Os::Windows),
+            "Win+K"
+        );
         assert_eq!(p("CmdOrCtrl+Enter", false), "Ctrl+Enter");
         assert_eq!(p("F5", false), "F5");
     }
@@ -2002,6 +2347,20 @@ mod tests {
         let app = super::app_from_path(std::path::Path::new("/System/Applications/Calculator.app"));
         assert_eq!(app.id, "com.apple.calculator");
         assert!(!app.name.is_empty());
+    }
+
+    /// #368: a banner left by an earlier run names an item that may be another one now, so it
+    /// is never read as an item of this run; an item of this run is.
+    #[test]
+    fn a_notice_of_an_earlier_run_is_never_taken_for_an_item_of_this_one() {
+        use super::{NoticeOf, notice_id, notice_of, run_nonce};
+        let now = run_nonce();
+        assert_eq!(notice_of(&notice_id(now, 7), now), NoticeOf::Item(7));
+        let before = now ^ 1;
+        assert_eq!(notice_of(&notice_id(before, 7), now), NoticeOf::Stale);
+        // The identifier of 0.14.0 had no run number.
+        assert_eq!(notice_of("clipcraft.temp.7", now), NoticeOf::Stale);
+        assert_eq!(notice_of("something.else.7", now), NoticeOf::Other);
     }
 }
 
@@ -2300,25 +2659,29 @@ pub fn refresh_notice_support() {
 }
 
 /// Send the notification for item `item`, which goes in `left_secs` (Windows and Linux take
-/// the notification away by themselves then, even if ClipCraft has quit). False when the system
-/// can't show it (the caller then says it in the window instead); true when it was handed over,
-/// also when macOS is asking for permission first.
-pub fn notify_temporary(title: &str, body: &str, item: u64, left_secs: u64) -> bool {
+/// the notification away by themselves then, even if ClipCraft has quit). With `buttons`, the
+/// notification has "Keep it", "Delete now" and "Save to Secrets…"; without (a burst of items,
+/// which the buttons could not all act on), only a click that opens ClipCraft. False when the
+/// system can't show it (the caller then says it in the window instead); true when it was
+/// handed over, also when macOS is asking for permission first. A system that fails after that
+/// (no notification service, or the permission refused) says so with `Action::NotShown`, and
+/// the window says it instead (#368).
+pub fn notify_temporary(title: &str, body: &str, item: u64, left_secs: u64, buttons: bool) -> bool {
     #[cfg(target_os = "macos")]
     return {
         let _ = left_secs;
-        mac_notice::notify(title, body, item)
+        mac_notice::notify(title, body, item, buttons)
     };
     #[cfg(target_os = "linux")]
-    return linux_notice::notify(title, body, item, left_secs);
+    return linux_notice::notify(title, body, item, left_secs, buttons);
     #[cfg(target_os = "windows")]
-    return win_notice::notify(title, body, item, left_secs);
+    return win_notice::notify(title, body, item, left_secs, buttons);
     #[allow(
         unreachable_code,
         reason = "the fallback for systems with no branch above; unreachable on the others"
     )]
     {
-        let _ = (title, body, item, left_secs);
+        let _ = (title, body, item, left_secs, buttons);
         false
     }
 }
@@ -2336,10 +2699,52 @@ pub fn withdraw_notice(item: u64) {
     let _ = item;
 }
 
-/// The id of the item a notification identifier (`clipcraft.temp.<item>`) is about.
+/// A number that differs in every run of ClipCraft. Item ids are reused from one run to the
+/// next (temporary items are not saved), so a banner left in the notification centre by an
+/// earlier run could name another item now: the run's number is part of the identifier, and
+/// what carries another run's is not acted on (#368).
 #[cfg(target_os = "macos")]
-fn notice_item(identifier: &str) -> Option<u64> {
-    identifier.strip_prefix("clipcraft.temp.")?.parse().ok()
+fn run_nonce() -> u64 {
+    static NONCE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *NONCE.get_or_init(|| {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        // The low bits of the clock and the process number: different even for two starts in
+        // one second.
+        (nanos as u64) ^ (u64::from(std::process::id()) << 40)
+    })
+}
+
+/// The identifier of item `item`'s notification in the run numbered `nonce`.
+#[cfg(target_os = "macos")]
+fn notice_id(nonce: u64, item: u64) -> String {
+    format!("clipcraft.temp.{nonce:x}.{item}")
+}
+
+/// What a notification identifier is about, for the run numbered `nonce`.
+#[cfg(target_os = "macos")]
+#[derive(Debug, PartialEq, Eq)]
+enum NoticeOf {
+    /// An item of this run.
+    Item(u64),
+    /// ClipCraft's, from an earlier run (or an older version): its item may be another one now.
+    Stale,
+    /// Not ClipCraft's temporary notice at all.
+    Other,
+}
+
+#[cfg(target_os = "macos")]
+fn notice_of(identifier: &str, nonce: u64) -> NoticeOf {
+    let Some(rest) = identifier.strip_prefix("clipcraft.temp.") else {
+        return NoticeOf::Other;
+    };
+    match rest.split_once('.') {
+        Some((n, item)) if u64::from_str_radix(n, 16).ok() == Some(nonce) => {
+            item.parse().map_or(NoticeOf::Other, NoticeOf::Item)
+        }
+        _ => NoticeOf::Stale,
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -2348,7 +2753,7 @@ fn notice_item(identifier: &str) -> Option<u64> {
     reason = "defines the notification centre's delegate class (objc2's define_class!) and calls its completion blocks"
 )]
 mod mac_notice {
-    use super::{NoticeSupport, notice_item};
+    use super::{NoticeOf, NoticeSupport, notice_id, notice_of, run_nonce};
     use crate::i18n::t;
     use crate::sync::LockExt;
     use crate::temp_notice::{Action, post};
@@ -2416,14 +2821,18 @@ mod mac_notice {
             ) {
                 let identifier = response.notification().request().identifier().to_string();
                 let action = response.actionIdentifier().to_string();
-                if let Some(item) = notice_item(&identifier) {
-                    match action.as_str() {
+                match notice_of(&identifier, run_nonce()) {
+                    NoticeOf::Item(item) => match action.as_str() {
                         KEEP => post(Action::Keep, item),
                         DELETE => post(Action::Delete, item),
                         SECRET => post(Action::SaveToSecrets, item),
                         DEFAULT_ACTION => post(Action::Open, item),
                         _ => {}
-                    }
+                    },
+                    // A banner of an earlier run: its item may be another one now, so a button
+                    // does nothing; a click only opens ClipCraft, on no item (id 0 is never one).
+                    NoticeOf::Stale if action == DEFAULT_ACTION => post(Action::Open, 0),
+                    NoticeOf::Stale | NoticeOf::Other => {}
                 }
                 done.call(());
             }
@@ -2518,7 +2927,7 @@ mod mac_notice {
         c.setNotificationCategories(&objc2_foundation::NSSet::from_retained_slice(&[category]));
     }
 
-    pub fn notify(title: &str, body: &str, item: u64) -> bool {
+    pub fn notify(title: &str, body: &str, item: u64, buttons: bool) -> bool {
         let Some(c) = center() else { return false };
         if DENIED.load(Ordering::Relaxed) {
             return false;
@@ -2527,9 +2936,12 @@ mod mac_notice {
         let content = UNMutableNotificationContent::new();
         content.setTitle(&NSString::from_str(title));
         content.setBody(&NSString::from_str(body));
-        content.setCategoryIdentifier(&NSString::from_str(CATEGORY));
+        // No buttons for a burst: they would act on the newest item only.
+        if buttons {
+            content.setCategoryIdentifier(&NSString::from_str(CATEGORY));
+        }
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
-            &NSString::from_str(&format!("clipcraft.temp.{item}")),
+            &NSString::from_str(&notice_id(run_nonce(), item)),
             &content,
             None,
         );
@@ -2541,8 +2953,16 @@ mod mac_notice {
         let block = RcBlock::new(move |granted: Bool, _error: *mut NSError| {
             DENIED.store(!granted.as_bool(), Ordering::Relaxed);
             if granted.as_bool() && live(item) {
+                let added = RcBlock::new(move |error: *mut NSError| {
+                    if !error.is_null() {
+                        post(Action::NotShown, item);
+                    }
+                });
                 UNUserNotificationCenter::currentNotificationCenter()
-                    .addNotificationRequest_withCompletionHandler(&request, None);
+                    .addNotificationRequest_withCompletionHandler(&request, Some(&*added));
+            } else if !granted.as_bool() && live(item) {
+                // The person said no to the system's question: the first notice would be lost.
+                post(Action::NotShown, item);
             }
         });
         c.requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert, &block);
@@ -2555,7 +2975,7 @@ mod mac_notice {
         }
         let Some(c) = center() else { return };
         let ids =
-            NSArray::from_retained_slice(&[NSString::from_str(&format!("clipcraft.temp.{item}"))]);
+            NSArray::from_retained_slice(&[NSString::from_str(&notice_id(run_nonce(), item))]);
         c.removePendingNotificationRequestsWithIdentifiers(&ids);
         c.removeDeliveredNotificationsWithIdentifiers(&ids);
     }
@@ -2592,7 +3012,7 @@ mod linux_notice {
 
     /// Send it from a thread of its own (the call goes over D-Bus): true when the thread could
     /// be started. A desktop with no notification service fails there quietly.
-    pub fn notify(title: &str, body: &str, item: u64, left_secs: u64) -> bool {
+    pub fn notify(title: &str, body: &str, item: u64, left_secs: u64, buttons: bool) -> bool {
         let (title, body) = (title.to_string(), body.to_string());
         let (keep, delete, secret) = (
             t("Keep it").to_string(),
@@ -2604,8 +3024,22 @@ mod linux_notice {
         std::thread::Builder::new()
             .name("notice".into())
             .spawn(move || {
-                if let Err(e) = run(&title, &body, item, timeout, [keep, delete, secret]) {
+                let mut shown = false;
+                if let Err(e) = run(
+                    &title,
+                    &body,
+                    item,
+                    timeout,
+                    [keep, delete, secret],
+                    buttons,
+                    &mut shown,
+                ) {
                     eprintln!("notification not sent: {e}");
+                    // No notification service (or it refused): the window says it (#368). Not
+                    // when it was shown and only listening for its buttons failed later.
+                    if !shown {
+                        post(Action::NotShown, item);
+                    }
                 }
             })
             .is_ok()
@@ -2640,6 +3074,8 @@ mod linux_notice {
         item: u64,
         timeout: i32,
         labels: [String; 3],
+        buttons: bool,
+        shown: &mut bool,
     ) -> zbus::Result<()> {
         let conn = zbus::blocking::Connection::session()?;
         let proxy = zbus::blocking::Proxy::new(&conn, DEST, PATH, DEST)?;
@@ -2662,10 +3098,13 @@ mod linux_notice {
             None => None,
         };
         let [keep, delete, secret] = &labels;
-        let actions: Vec<&str> = if signals.is_some() {
+        let actions: Vec<&str> = if signals.is_some() && buttons {
             vec![
                 "default", "", "keep", keep, "delete", delete, "secret", secret,
             ]
+        } else if signals.is_some() {
+            // A burst: a click opens ClipCraft, and there are no buttons to act on one item.
+            vec!["default", ""]
         } else {
             Vec::new()
         };
@@ -2686,6 +3125,7 @@ mod linux_notice {
                 timeout,
             ),
         )?;
+        *shown = true;
         SHOWN
             .lock_or_recover()
             .get_or_insert_with(HashMap::new)
@@ -2798,9 +3238,9 @@ mod win_notice {
     /// The group of every toast ClipCraft sends, so one can be taken back by its tag.
     const GROUP: &str = "clipcraft.temp";
 
-    pub fn notify(title: &str, body: &str, item: u64, left_secs: u64) -> bool {
+    pub fn notify(title: &str, body: &str, item: u64, left_secs: u64, buttons: bool) -> bool {
         register_name();
-        build(title, body, item, left_secs).is_ok()
+        build(title, body, item, left_secs, buttons).is_ok()
     }
 
     /// The moment the item goes, as Windows counts time (100 ns since 1601), for the toast to
@@ -2818,14 +3258,28 @@ mod win_notice {
         })
     }
 
-    fn build(title: &str, body: &str, item: u64, left_secs: u64) -> windows::core::Result<()> {
+    fn build(
+        title: &str,
+        body: &str,
+        item: u64,
+        left_secs: u64,
+        buttons: bool,
+    ) -> windows::core::Result<()> {
+        // A burst has no buttons (they would act on one item only): a click opens ClipCraft.
+        let actions = if buttons {
+            format!(
+                "<actions><action content=\"{}\" arguments=\"keep\" activationType=\"foreground\"/><action content=\"{}\" arguments=\"delete\" activationType=\"foreground\"/><action content=\"{}\" arguments=\"secret\" activationType=\"foreground\"/></actions>",
+                escape(t("Keep it")),
+                escape(t("Delete now")),
+                escape(t("Save to Secrets…")),
+            )
+        } else {
+            String::new()
+        };
         let xml = format!(
-            "<toast launch=\"open\" activationType=\"foreground\"><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual><actions><action content=\"{}\" arguments=\"keep\" activationType=\"foreground\"/><action content=\"{}\" arguments=\"delete\" activationType=\"foreground\"/><action content=\"{}\" arguments=\"secret\" activationType=\"foreground\"/></actions></toast>",
+            "<toast launch=\"open\" activationType=\"foreground\"><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual>{actions}</toast>",
             escape(title),
             escape(body),
-            escape(t("Keep it")),
-            escape(t("Delete now")),
-            escape(t("Save to Secrets…")),
         );
         let doc = XmlDocument::new()?;
         doc.LoadXml(&HSTRING::from(xml))?;
