@@ -15,6 +15,12 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Changed
+- **Lower idle CPU.** While the clipboard has not changed, the watcher no longer reads it, decodes a
+  picture on it or hashes it every half second: on macOS and Windows it skips the read when the
+  system's change counter is the same (one full read at least every 30 s, and at once when a
+  setting it depends on changes). Linux reads as before. (#346)
+
 ## [0.13.1] - 2026-12-08
 
 0.13.0 was tagged but never published: its release build stopped on a wrong check of the Linux
