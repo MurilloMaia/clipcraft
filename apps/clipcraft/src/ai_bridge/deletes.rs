@@ -312,10 +312,18 @@ fn draft_for(s: &Store, who: &Who, t: &Targets, folder_mode: bool) -> Draft {
             crate::i18n::tf("With it: {}", &[&counts(inside, below.len())])
         );
         if t.hidden.contains(id) {
+            // Why it stays: a kept sub-folder, or else snippets a rule hides from tools (#368).
+            let kept_inside = crate::folder_tree::with_children(&s.folders, *id)
+                .iter()
+                .any(|c| {
+                    *c != *id && clipcraft_snippets::folder_tree::kept_from_ai(&s.folders, *c)
+                });
             text.push('\n');
-            text.push_str(crate::i18n::t(
-                "It stays, because it holds a folder you keep away from AI tools; it is now kept away from AI tools too.",
-            ));
+            text.push_str(crate::i18n::t(if kept_inside {
+                "It stays, because it holds a folder you keep away from AI tools; it is now kept away from AI tools too."
+            } else {
+                "It stays, because it holds a snippet whose title or description matches one of your rules; it is now kept away from AI tools too."
+            }));
         }
         facts.push(Fact {
             what: "Folder",
@@ -458,6 +466,9 @@ fn commit(s: &mut Store, t: &Targets) -> (Reply, AiChange) {
     for f in &mut s.folders {
         if t.hidden.contains(&f.id) && f.share_with_ai {
             f.share_with_ai = false;
+            // For the tool it went: `status` does not count it as a folder the person keeps
+            // away (#368).
+            f.kept_by_deletion = true;
             hidden.push(f.id);
         }
     }

@@ -296,24 +296,27 @@ pub(crate) mod ops {
             // A kept folder that holds no snippet, only sub-folders, is not counted: its
             // sub-folders are. So the folder a tool's deletion leaves kept away around kept
             // sub-folders (#362) changes no count, as it would not without them.
+            // For a tool, a snippet hidden by its title or description is not there (D7): a kept
+            // folder holding only such snippets counts as an empty one, and one that a tool's
+            // deletion left kept away around them (`kept_by_deletion`) is not counted at all,
+            // since for the tool it went (#368).
             kept_folders: s
                 .folders
                 .iter()
                 .filter(|f| clipcraft_snippets::folder_tree::kept_from_ai(&s.folders, f.id))
                 .filter(|f| {
-                    // A kept folder that holds only snippets hidden by their title is what a
-                    // tool's deletion of the folder around a hidden snippet leaves (D7): for
-                    // the tool the folder went, so it is not counted, as one with only
-                    // sub-folders is not.
-                    let only_hidden = gate.as_ref().is_some_and(|g| {
-                        !f.snippets.is_empty()
-                            && f.snippets.iter().all(|sn| {
-                                g.snippet(sn) == crate::ai_bridge::withheld::Verdict::Hidden
-                            })
+                    let holds = f.snippets.iter().any(|sn| {
+                        gate.as_ref().is_none_or(|g| {
+                            g.snippet(sn) != crate::ai_bridge::withheld::Verdict::Hidden
+                        })
                     });
-                    !only_hidden
-                        && (!f.snippets.is_empty()
-                            || !s.folders.iter().any(|c| c.parent == Some(f.id)))
+                    if holds {
+                        return true;
+                    }
+                    if for_tool && f.kept_by_deletion && !f.share_with_ai {
+                        return false;
+                    }
+                    !s.folders.iter().any(|c| c.parent == Some(f.id))
                 })
                 .count() as u64,
             time_zone: clipcraft_model::dates::local_zone_name(),

@@ -1975,6 +1975,7 @@
 "deletes {}": "elimina {}"
 "With it: {}": "Junto con ella: {}"
 "It stays, because it holds a folder you keep away from AI tools; it is now kept away from AI tools too.": "Se queda, porque contiene una carpeta que no compartes con herramientas de IA; ahora tampoco se comparte con ellas."
+"It stays, because it holds a snippet whose title or description matches one of your rules; it is now kept away from AI tools too.": "Se queda, porque contiene un snippet cuyo título o descripción coincide con una de tus reglas; ahora tampoco se comparte con herramientas de IA."
 "Deny “{}”": "Rechazar «{}»"
 "Allow": "Permitir"
 "Allow “{}”": "Permitir «{}»"

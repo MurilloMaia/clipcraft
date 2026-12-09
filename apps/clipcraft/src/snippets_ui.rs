@@ -1977,7 +1977,11 @@ impl ShelfApp {
                         })
                         .inner;
                     if changed {
-                        self.edit_folder(f.id, |x| x.share_with_ai = !keep);
+                        self.edit_folder(f.id, |x| {
+                            x.share_with_ai = !keep;
+                            // The person's own choice now (#368).
+                            x.kept_by_deletion = false;
+                        });
                     }
                     help_line(
                         ui,

@@ -272,6 +272,9 @@ fn merge_folders_as(
                 // created", which would raise the same-name warning (#368).
                 if !for_ai {
                     f.origin = None;
+                } else {
+                    // A mark a tool's file carries is not taken (#368).
+                    f.kept_by_deletion = false;
                 }
                 crate::folder_tree::add_folder(&mut store.folders, f, parent);
                 out.new_folders += 1;

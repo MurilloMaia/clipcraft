@@ -204,6 +204,9 @@ struct FileIn {
     /// Who made the folder (#360), read as `Folder` reads it.
     #[serde(default, deserialize_with = "clipcraft_model::lenient_origin")]
     origin: Option<clipcraft_model::Origin>,
+    /// Kept away by a tool's deletion (#368), read as `Folder` reads it.
+    #[serde(default, deserialize_with = "clipcraft_model::lenient_flag")]
+    kept_by_deletion: bool,
     #[serde(default)]
     position: Option<u64>,
 }
@@ -291,6 +294,7 @@ fn load_root(root: &Path, host: &dyn Host) -> std::io::Result<Option<Loaded>> {
                     collapsed: f.collapsed,
                     share_with_ai: f.share_with_ai,
                     origin: f.origin,
+                    kept_by_deletion: f.kept_by_deletion,
                 };
                 let hash = f
                     .position

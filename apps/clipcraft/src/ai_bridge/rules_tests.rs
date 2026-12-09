@@ -486,6 +486,34 @@ fn deleting_a_folder_with_a_snippet_hidden_by_its_title_is_answered_as_without_i
     }
 }
 
+/// #368: a folder the person keeps away that holds only a snippet hidden by its title is, for a
+/// tool, the empty kept folder it would be without that snippet: counted the same.
+#[test]
+fn a_kept_folder_holding_only_a_hidden_snippet_counts_as_the_empty_one() {
+    let (a, b) = (rig(), rig());
+    for (rig, with) in [(&a, true), (&b, false)] {
+        let mut s = rig.store.lock_or_recover();
+        s.folders.push(Folder {
+            id: 52,
+            name: "Locked".into(),
+            enabled: true,
+            share_with_ai: false,
+            snippets: if with {
+                vec![sn(220, CPF, "hidden and kept")]
+            } else {
+                Vec::new()
+            },
+            ..Folder::default()
+        });
+    }
+    assert_eq!(tool_answers(&a), tool_answers(&b));
+    let kept = |rig: &Rig| match rig.call(Command::Status).outcome {
+        Ok(Reply::Status(st)) => st.kept_folders,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(kept(&a), 1);
+}
+
 /// The creds and the token are the rig's; keep the import used.
 #[test]
 fn the_rig_is_the_one_of_the_write_tests() {
