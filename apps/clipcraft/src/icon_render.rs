@@ -14,8 +14,9 @@
 //! - The macOS menu-bar icon (`assets/icons/tray/clipcraft-mac-44.png`) is the 48 px artwork
 //!   scaled to a 36 px tile on a 44 px canvas ([`tray_mac`]).
 //! - The monochrome menu-bar mark (`assets/icons/tray/clipcraft-mark.svg`, rendered to
-//!   `clipcraft-mark.png`, [`tray_mark`]) is the same tile with the clipboard cut out; it is
-//!   black with transparency, so macOS tints it as a template.
+//!   `clipcraft-mark.png`, [`tray_mark`]) is a solid clipboard, 42 px tall, with its clip in a
+//!   notch and the selected row (a check and a dash) and two text lines cut out; it is black
+//!   with transparency, so macOS tints it as a template.
 
 #![allow(
     clippy::expect_used,
@@ -159,13 +160,26 @@ pub fn tray_mac() -> Vec<u8> {
 /// The monochrome ClipCraft mark (`assets/icons/tray/clipcraft-mark.svg`), 44 px, black with
 /// transparency. The SVG uses masks, and resvg crops a masked layer to whole pixels, which
 /// would snap the tile's edge; so it is drawn at 4x and averaged down, which keeps the
-/// anti-aliased edge a browser or `rsvg-convert` gives. The tile fills 42 of the 44 px.
+/// anti-aliased edge a browser or `rsvg-convert` gives. The clipboard fills 42 of the 44 px.
 pub fn tray_mark() -> Vec<u8> {
+    mono_44(include_str!(
+        "../../../assets/icons/tray/clipcraft-mark.svg"
+    ))
+}
+
+/// The earlier monochrome mark (`assets/icons/tray/clipcraft-mark-tile.svg`): the app icon's
+/// tile with the clipboard cut out, still offered in Settings → Menu bar. Drawn like
+/// [`tray_mark`].
+pub fn tray_mark_tile() -> Vec<u8> {
+    mono_44(include_str!(
+        "../../../assets/icons/tray/clipcraft-mark-tile.svg"
+    ))
+}
+
+/// A black-with-transparency SVG at 44 px, drawn at 4x and averaged down.
+fn mono_44(svg: &str) -> Vec<u8> {
     const K: u32 = 4;
-    let big = render(
-        include_str!("../../../assets/icons/tray/clipcraft-mark.svg"),
-        TRAY_MAC * K,
-    );
+    let big = render(svg, TRAY_MAC * K);
     let wide = (TRAY_MAC * K) as usize;
     let mut out = Vec::with_capacity((TRAY_MAC * TRAY_MAC * 4) as usize);
     for y in 0..TRAY_MAC as usize {
@@ -652,6 +666,16 @@ mod tests {
         assert_eq!(size, TRAY_MAC, "{path}");
         assert!(
             max_diff(&px, &tray_mark()) <= 3,
+            "{path} is out of date: run scripts/make-icons.sh"
+        );
+        let path = format!(
+            "{}/../../assets/icons/tray/clipcraft-mark-tile.png",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let (size, px) = decode(&std::fs::read(&path).expect(&path));
+        assert_eq!(size, TRAY_MAC, "{path}");
+        assert!(
+            max_diff(&px, &tray_mark_tile()) <= 3,
             "{path} is out of date: run scripts/make-icons.sh"
         );
         let icns = std::fs::read(format!(
