@@ -987,7 +987,7 @@ fn a_copy_from_an_app_in_exclude_apps_and_one_matching_ignore_text_are_not_delet
             id: "com.bank.app".into(),
             path: String::new(),
         });
-        s.settings.ignore_patterns = vec![r"\bACME-\d+".into()];
+        s.settings.add_dont_save_pattern(r"\bACME-\d+");
         s.add_text("copied from the bank".into());
         let excluded = s.clips[0].id;
         s.clips[0].source = Some(clipcraft_model::AppRef {

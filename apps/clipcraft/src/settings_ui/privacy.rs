@@ -180,29 +180,21 @@ pub(super) fn confidential(ui: &mut egui::Ui, st: &mut store::Settings) {
 }
 
 impl ShelfApp {
-    /// Check pictures only (`CLIPCRAFT_OPEN_DIALOG=rules-*|ignore-*`): open a part of one of the
-    /// two lists of text rules (#360).
+    /// Check pictures only (`CLIPCRAFT_OPEN_DIALOG=rules-*|ignore-*`): open a part of the list of
+    /// text rules (#360). The `ignore-*` names, from when Exclusions had a list of its own, open
+    /// the same list with the text a "Don't save" rule catches.
     pub(crate) fn open_rules_demo(&mut self, what: &str) {
         let (sensitive, part) = match what.split_once('-') {
             Some(("rules", part)) => (true, part),
             Some((_, part)) => (false, part),
             None => return,
         };
-        self.settings.section = if sensitive {
-            super::Section::Privacy
-        } else {
-            super::Section::Exclude
-        };
-        let state = if sensitive {
-            &mut self.settings.rules_sensitive
-        } else {
-            &mut self.settings.rules_ignore
-        };
+        self.settings.section = super::Section::Privacy;
+        let state = &mut self.settings.rules;
         match part {
             "catalogue" => state.open_catalogue(),
             // A pattern that matches most ordinary texts, to show the warning.
-            "form" if sensitive => state.open_form("Everything", r"\d+"),
-            "form" => state.open_form("", r"\d+"),
+            "form" => state.open_form("Everything", r"\d+"),
             "test" if sensitive => state.open_test("Invoice for 529.982.247-25"),
             _ => state.open_test("482913"),
         }
@@ -305,12 +297,19 @@ impl ShelfApp {
             if st.detect_sensitive {
                 "Rules set to “AI only” keep text from AI tools without touching your history."
             } else {
-                "Spotting is off, but rules set to “AI only” still keep text from AI tools."
+                "Spotting is off, but rules set to “Don't save” or “AI only” still work."
             },
         );
-        ui.add_space(8.0);
+
+        anchored(ui, crate::tours::SettingKey::TextRules, |ui| {
+            group(ui, "Text rules");
+            note(
+                ui,
+                "Rules apply in this order: Don't save, then Sensitive, then AI only. A copy that matches a Don't save rule is never saved, so no other rule sees it.",
+            );
+        });
         let mut list = super::sensitive_rules::SensitiveList { st };
-        super::rules_list::show(ui, &mut self.settings.rules_sensitive, &mut list);
+        super::rules_list::show(ui, &mut self.settings.rules, &mut list);
 
         confidential(ui, st);
 

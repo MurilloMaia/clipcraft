@@ -131,6 +131,11 @@ pub struct Settings {
     pub popup_image_height: u32,
     // Ignore
     pub exclude_all_except: bool,
+    /// "Don't save text like this" as ClipCraft 0.13 and before kept it. Since #367 the rules
+    /// are `sensitive_rules` entries with the action `dont_save`; this key is read once (every
+    /// pattern in it becomes such a rule, see [`Settings::migrate_ignore_patterns`]) and written
+    /// back derived from those rules, so an older build still does not save what it did not
+    /// before. Nothing else reads it.
     pub ignore_patterns: Vec<String>,
     /// Settings → Privacy & secrets → Sensitive text (#360, added in 0.14): the rules that make a
     /// copy sensitive or keep a text from AI tools. Left out of the file while nothing is stored
@@ -357,7 +362,32 @@ impl Settings {
             v.auto_paste = true;
             v.settings_rev = 2;
         }
+        v.migrate_ignore_patterns();
         Some(v)
+    }
+
+    /// Every pattern of the old `ignore_patterns` joins the rules as a "Don't save" rule unless
+    /// one has it already (#367), then the key is made what the rules say. Reading a file twice
+    /// changes nothing the second time; a pattern an older build added to the key meanwhile
+    /// comes back as a rule, so nothing the person asked not to save is ever saved.
+    pub fn migrate_ignore_patterns(&mut self) {
+        for p in std::mem::take(&mut self.ignore_patterns) {
+            self.sensitive_rules.add_dont_save(&p);
+        }
+        self.sync_ignore_patterns();
+    }
+
+    /// Make `ignore_patterns` what the enabled "Don't save" rules say: call it before the
+    /// settings are written.
+    pub fn sync_ignore_patterns(&mut self) {
+        self.ignore_patterns = self.sensitive_rules.dont_save_patterns();
+    }
+
+    /// Never save a copy that matches `pattern` (tests and the sample data): the rule, and the
+    /// old key made to match.
+    pub fn add_dont_save_pattern(&mut self, pattern: &str) {
+        self.sensitive_rules.add_dont_save(pattern);
+        self.sync_ignore_patterns();
     }
 
     /// The settings of a new install: the defaults, plus what the system already says about

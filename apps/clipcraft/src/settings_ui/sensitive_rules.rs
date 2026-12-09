@@ -1,11 +1,12 @@
-//! Settings → Privacy & secrets → Sensitive text: the list of rules (#360), as an adapter of the
-//! shared list component (`rules_list`) over `Settings.sensitive_rules`. The three built-in
+//! Settings → Privacy & secrets → Text rules: the one list of rules (#360, #367), as an adapter of
+//! the shared list component (`rules_list`) over `Settings.sensitive_rules`. Each rule has one
+//! of three actions, in the order they apply: Don't save, Sensitive, AI only. The three built-in
 //! checks come first (they are code: they can be switched off, nothing else), then the rules in
 //! the settings file, in its order: catalogue rules, the person's own, and anything a newer
 //! version wrote that this build can't read (shown as "Not available in this version", never
 //! changed, and removed only when the person says so).
 
-use super::rules_list::{CatalogEntry, Choice, Draft, Row, RuleList, Shape};
+use super::rules_list::{self, CatalogEntry, Choice, Draft, Row, RuleList, Shape};
 use crate::i18n::{t, tf};
 use crate::rules::{self, Hit, Verdict};
 use crate::store::{self, SensitiveAction};
@@ -48,7 +49,36 @@ pub(super) fn catalog_texts(id: &str) -> (&'static str, &'static str) {
             t("Phone number"),
             t("A number written with + and a country code, or with an area code in brackets."),
         ),
+        "six_digits" => (
+            preset_name("six_digits"),
+            t("A text that is only six digits."),
+        ),
+        "long_numbers" => (
+            preset_name("long_numbers"),
+            t("A text that is only digits, ten or more."),
+        ),
         _ => ("", ""),
+    }
+}
+
+/// The two presets' names (they were "Don't save text like this" choices before #367).
+fn preset_name(id: &str) -> &'static str {
+    match id {
+        "six_digits" => t("6-digit codes, like 482913 (one-time codes)"),
+        _ => t("Long numbers (10 digits or more)"),
+    }
+}
+
+/// What a rule of the person's own is called in the list: its name, or, for one the old "Don't
+/// save text like this" made, the word it looks for or its pattern.
+fn own_title(r: &SensitiveRule) -> String {
+    let name = r.name.trim();
+    if !name.is_empty() {
+        return name.to_string();
+    }
+    match rules::pattern_word(&r.pattern) {
+        Some(w) => tf("Contains “{}”", &[&w]),
+        None => r.pattern.trim().to_string(),
     }
 }
 
@@ -57,13 +87,18 @@ fn group_title(g: engine::Group) -> &'static str {
         engine::Group::DocumentsBrazil => t("Documents: Brazil"),
         engine::Group::Banking => t("Banking"),
         engine::Group::Contact => t("Contact"),
+        engine::Group::Numbers => t("Numbers"),
     }
 }
 
 /// A rule's English name (from `rules`) in the language shown. The person's own are as typed.
 pub(super) fn shown_name(hit: &Hit) -> String {
     if hit.own {
-        return hit.name.clone();
+        // A rule with no name is called by its pattern; a word reads as the word.
+        return match rules::pattern_word(&hit.name) {
+            Some(w) => tf("Contains “{}”", &[&w]),
+            None => hit.name.clone(),
+        };
     }
     match hit.name.as_str() {
         "Card number" => t("Card number"),
@@ -74,6 +109,8 @@ pub(super) fn shown_name(hit: &Hit) -> String {
         "IBAN" => t("IBAN"),
         "Card number inside a text" => t("Card number inside a text"),
         "Phone number" => t("Phone number"),
+        "6-digit codes, like 482913 (one-time codes)" => preset_name("six_digits"),
+        "Long numbers (10 digits or more)" => preset_name("long_numbers"),
         other => other,
     }
     .to_string()
@@ -97,23 +134,37 @@ fn builtin_texts(id: &str) -> (&'static str, &'static str) {
 }
 
 impl SensitiveList<'_> {
+    /// The rows in the order the rules apply (#367): the "Don't save" rules, then the built-in
+    /// checks and the "Sensitive" rules, then "AI only", each in the order of the file; what
+    /// this build cannot read comes last.
     fn slots(&self) -> Vec<Slot> {
-        let mut out: Vec<Slot> = BUILTIN_IDS.iter().map(|id| Slot::Builtin(id)).collect();
+        let mut keyed: Vec<(u8, Slot)> = BUILTIN_IDS
+            .iter()
+            .map(|id| (1, Slot::Builtin(id)))
+            .collect();
         for (i, e) in self.st.sensitive_rules.0.iter().enumerate() {
-            let is_builtin_row = matches!(
-                e,
-                RuleEntry::Rule(r) if r.kind == RuleKind::Builtin && BUILTIN_IDS.contains(&r.id.as_str())
-            );
-            if !is_builtin_row {
-                out.push(Slot::Entry(i));
-            }
+            let key = match e {
+                RuleEntry::Rule(r) => match r.kind {
+                    RuleKind::Builtin if BUILTIN_IDS.contains(&r.id.as_str()) => continue,
+                    _ => match effective_action(r) {
+                        Some(RuleAction::DontSave) => 0,
+                        Some(RuleAction::Sensitive) => 1,
+                        Some(RuleAction::AiOnly) => 2,
+                        None => 3,
+                    },
+                },
+                RuleEntry::Unread(_) => 3,
+            };
+            keyed.push((key, Slot::Entry(i)));
         }
-        out
+        keyed.sort_by_key(|(key, _)| *key);
+        keyed.into_iter().map(|(_, slot)| slot).collect()
     }
 
     /// What a rule with this action does, in words, given the choices above the list.
     fn words(&self, action: RuleAction) -> String {
         match action {
+            RuleAction::DontSave => t("never saved").to_string(),
             // "text": what is not shared is the copied text (the words beside it, "made temporary",
             // agree with it), not the rule or a folder.
             RuleAction::AiOnly => crate::i18n::tc("text", "not shared with AI tools").to_string(),
@@ -140,16 +191,38 @@ impl SensitiveList<'_> {
     }
 }
 
-const ACTIONS: [RuleAction; 2] = [RuleAction::Sensitive, RuleAction::AiOnly];
+/// What a rule does, as the list shows it. None for a rule this build does not know.
+fn effective_action(r: &SensitiveRule) -> Option<RuleAction> {
+    match r.kind {
+        RuleKind::Catalog => {
+            let default = match (engine::entry(&r.id), engine::preset(&r.id)) {
+                (Some(e), _) => rules::default_action(e),
+                (None, Some(_)) => RuleAction::DontSave,
+                (None, None) => return None,
+            };
+            Some(r.action.unwrap_or(default))
+        }
+        RuleKind::Custom => Some(r.action.unwrap_or(RuleAction::Sensitive)),
+        RuleKind::Builtin => None,
+    }
+}
+
+/// The actions in the order they apply, which is the order the menu and the form list them.
+const ACTIONS: [RuleAction; 3] = [
+    RuleAction::DontSave,
+    RuleAction::Sensitive,
+    RuleAction::AiOnly,
+];
 
 impl RuleList for SensitiveList<'_> {
     fn shape(&self) -> Shape {
         Shape {
-            salt: "sensitive-rules",
+            salt: "text-rules",
             switchable: true,
             names: true,
-            plain: false,
+            plain: true,
             actions: &[
+                "Don't save: a copy that matches is never saved",
                 "Sensitive: temporary or hidden, like a password",
                 "AI only: it stays in your history, but no AI tool gets it",
             ],
@@ -205,21 +278,59 @@ impl RuleList for SensitiveList<'_> {
                                     problem: None,
                                 }
                             }
-                            None => unavailable(&r.id),
+                            None => match engine::preset(&r.id) {
+                                Some(_) => {
+                                    let action = r.action.unwrap_or(RuleAction::DontSave);
+                                    let (name, detail) = catalog_texts(&r.id);
+                                    Row {
+                                        name: name.to_string(),
+                                        kind: t("Catalogue").to_string(),
+                                        action: self.words(action),
+                                        detail: detail.to_string(),
+                                        on: r.enabled,
+                                        can_switch: true,
+                                        can_edit: false,
+                                        can_remove: true,
+                                        choices: choices(action),
+                                        problem: None,
+                                    }
+                                }
+                                None => unavailable(&r.id),
+                            },
                         },
                         RuleKind::Custom => {
                             let action = r.action.unwrap_or(RuleAction::Sensitive);
-                            let problem = engine::check_pattern(&r.pattern).err().map(|e| {
-                                let why = e.to_string();
-                                let why = why.lines().last().unwrap_or("").trim();
-                                let why = why.strip_prefix("error: ").unwrap_or(why);
-                                tf("Not in use: {}", &[&why])
-                            });
+                            // "Don't save" keeps what the old list did: a pattern that matches
+                            // the empty text still works, so it is not called unusable.
+                            let problem = match engine::check_pattern(&r.pattern) {
+                                Err(engine::PatternError::MatchesEmpty)
+                                    if action == RuleAction::DontSave =>
+                                {
+                                    None
+                                }
+                                Err(e) => {
+                                    let why = e.to_string();
+                                    let why = why.lines().last().unwrap_or("").trim();
+                                    let why = why.strip_prefix("error: ").unwrap_or(why);
+                                    Some(tf("Not in use: {}", &[&why]))
+                                }
+                                Ok(()) => None,
+                            };
+                            let title = own_title(r);
+                            let unnamed = r.name.trim().is_empty();
                             Row {
-                                name: r.name.clone(),
-                                kind: t("Yours").to_string(),
+                                kind: if unnamed && rules::pattern_word(&r.pattern).is_some() {
+                                    t("Word").to_string()
+                                } else {
+                                    t("Yours").to_string()
+                                },
+                                detail: if unnamed && title == r.pattern.trim() {
+                                    String::new()
+                                } else {
+                                    r.pattern.clone()
+                                },
+                                name: title,
                                 action: self.words(action),
-                                detail: r.pattern.clone(),
                                 on: r.enabled,
                                 can_switch: true,
                                 can_edit: true,
@@ -266,35 +377,42 @@ impl RuleList for SensitiveList<'_> {
     }
 
     fn catalogue(&self) -> Vec<CatalogEntry> {
-        engine::CATALOG
+        let entries = engine::CATALOG
             .iter()
-            .map(|e| {
-                let (name, description) = catalog_texts(e.id);
+            .map(|e| (e.id, e.group, e.example_match, e.example_miss));
+        let presets = engine::PRESETS
+            .iter()
+            .map(|p| (p.id, p.group, p.example_match, p.example_miss));
+        entries
+            .chain(presets)
+            .map(|(id, group, example_match, example_miss)| {
+                let (name, description) = catalog_texts(id);
                 CatalogEntry {
-                    key: e.id,
-                    group: group_title(e.group),
+                    key: id,
+                    group: group_title(group),
                     name: name.to_string(),
                     description: description.to_string(),
-                    example_match: e.example_match,
-                    example_miss: e.example_miss,
-                    added: self.st.sensitive_rules.find(e.id).is_some(),
+                    example_match,
+                    example_miss,
+                    added: self.st.sensitive_rules.find(id).is_some(),
                 }
             })
             .collect()
     }
 
     fn add(&mut self, key: &str) {
-        if let Some(e) = engine::entry(key)
-            && self.st.sensitive_rules.find(key).is_none()
-        {
-            self.st
-                .sensitive_rules
-                .0
-                .push(RuleEntry::Rule(SensitiveRule::catalog(
-                    key,
-                    rules::default_action(e),
-                )));
+        if self.st.sensitive_rules.find(key).is_some() {
+            return;
         }
+        let action = match (engine::entry(key), engine::preset(key)) {
+            (Some(e), _) => rules::default_action(e),
+            (None, Some(_)) => RuleAction::DontSave,
+            (None, None) => return,
+        };
+        self.st
+            .sensitive_rules
+            .0
+            .push(RuleEntry::Rule(SensitiveRule::catalog(key, action)));
     }
 
     fn draft(&self, row: usize) -> Option<Draft> {
@@ -304,15 +422,19 @@ impl RuleList for SensitiveList<'_> {
         let RuleEntry::Rule(r) = &self.st.sensitive_rules.0[i] else {
             return None;
         };
-        (r.kind == RuleKind::Custom).then(|| Draft {
-            name: r.name.clone(),
-            description: r.description.clone(),
-            pattern: r.pattern.clone(),
-            action: ACTIONS
-                .iter()
-                .position(|a| Some(*a) == r.action)
-                .unwrap_or(0),
-            plain: false,
+        (r.kind == RuleKind::Custom).then(|| {
+            // A word the old list made is edited as a word, a pattern as a pattern.
+            let word = rules::pattern_word(&r.pattern);
+            Draft {
+                name: own_title(r),
+                description: r.description.clone(),
+                plain: word.is_some(),
+                pattern: word.unwrap_or_else(|| r.pattern.clone()),
+                action: ACTIONS
+                    .iter()
+                    .position(|a| Some(*a) == r.action)
+                    .unwrap_or(1),
+            }
         })
     }
 
@@ -335,7 +457,7 @@ impl RuleList for SensitiveList<'_> {
         {
             r.name = d.name.trim().to_string();
             r.description = d.description.trim().to_string();
-            r.pattern = d.pattern.trim().to_string();
+            r.pattern = rules_list::pattern_of(d, d.plain);
             r.action = Some(action);
             return;
         }
@@ -347,7 +469,7 @@ impl RuleList for SensitiveList<'_> {
                 id,
                 &d.name,
                 &d.description,
-                &d.pattern,
+                &rules_list::pattern_of(d, d.plain),
                 action,
             )));
     }
@@ -355,6 +477,7 @@ impl RuleList for SensitiveList<'_> {
     fn test(&self, text: &str) -> String {
         match rules::test(self.st, text) {
             Verdict::None => t("No rule matches this text.").to_string(),
+            Verdict::DontSave(hit) => tf("Not saved: it matches {}.", &[&shown_name(&hit)]),
             Verdict::Sensitive(hit) => tf(
                 "Matches {}: a copy of it would be {}.",
                 &[&shown_name(&hit), &self.words(RuleAction::Sensitive)],
@@ -369,6 +492,10 @@ impl RuleList for SensitiveList<'_> {
 
 fn choices(current: RuleAction) -> Vec<Choice> {
     vec![
+        Choice {
+            label: t("Don't save: a copy that matches is never saved"),
+            current: current == RuleAction::DontSave,
+        },
         Choice {
             label: t("Sensitive: temporary or hidden, like a password"),
             current: current == RuleAction::Sensitive,
@@ -440,20 +567,23 @@ mod tests {
         let mut list = SensitiveList { st: &mut st };
         let rows = list.rows();
         assert_eq!(rows.len(), 6);
-        for r in &rows[3..5] {
+        assert_eq!(
+            rows[3].name, "CPF",
+            "a rule comes before what can't be read"
+        );
+        for r in &rows[4..6] {
             assert!(!r.on && !r.can_switch && r.can_remove);
             assert_eq!(r.kind, "Not available in this version");
         }
-        assert_eq!(rows[5].name, "CPF");
-        list.choose(5, 0);
-        list.switch(5, false);
-        list.switch(5, true);
+        list.choose(3, 1);
+        list.switch(3, false);
+        list.switch(3, true);
         let after: serde_json::Value = serde_json::from_str(&rules_json(list.st)).unwrap();
         let was: serde_json::Value = serde_json::from_str(&before).unwrap();
         assert_eq!(after[0], was[0]);
         assert_eq!(after[1], was[1]);
         assert_eq!(after[2]["action"], "sensitive");
-        list.remove(5);
+        list.remove(3);
         assert_eq!(
             list.rows().len(),
             5,
@@ -472,11 +602,12 @@ mod tests {
         list.add("nothing_like_this");
         assert_eq!(list.st.sensitive_rules.0.len(), 2);
         let rows = list.rows();
-        assert_eq!(rows[3].action, "not shared with AI tools");
+        // In the order the rules apply: Sensitive before AI only.
         assert_eq!(
-            rows[4].action, "made temporary",
+            rows[3].action, "made temporary",
             "the card in a text starts as Sensitive"
         );
+        assert_eq!(rows[4].action, "not shared with AI tools");
         assert!(list.catalogue().iter().filter(|e| e.added).count() == 2);
     }
 
@@ -500,6 +631,10 @@ mod tests {
         };
         assert!(rules_list::check_draft(&list, &dup, None).name.is_some());
         assert!(rules_list::check_draft(&list, &dup, Some(3)).name.is_none());
+        assert_eq!(
+            dup.action, 1,
+            "a new rule starts as Sensitive, not Don't save"
+        );
         // Empty name, a pattern that does not compile, one that matches the empty text.
         for (name, pattern) in [("", "x"), ("N", "("), ("N", r"\d*"), ("N", "")] {
             let bad = rules_list::Draft {
@@ -522,7 +657,7 @@ mod tests {
         assert!(!p.blocks() && p.broad.is_some());
         // Edit it: the id stays, the action changes.
         d.pattern = r"ACME-\d{8}".into();
-        d.action = 1;
+        d.action = 2;
         let edit = list.draft(3).expect("a custom rule can be edited");
         assert_eq!(edit.name, "Order IDs");
         list.save(Some(3), &d);
@@ -572,19 +707,127 @@ mod tests {
         );
     }
 
-    /// Both lists are drawn by the one component (the owner's decision of 2026-12-08), and
-    /// neither draws a list or compiles a pattern of its own.
+    /// The one list is drawn by the one component and matched by the one matcher; Exclusions
+    /// has no list of text rules any more (#367).
     #[test]
-    fn both_lists_use_the_shared_component_and_matcher() {
+    fn one_list_one_component_and_exclusions_has_only_apps_and_skip_one_copy() {
         let privacy = include_str!("privacy.rs");
         let exclude = include_str!("exclude.rs");
-        assert!(privacy.contains("rules_list::show(") && exclude.contains("rules_list::show("));
-        assert!(exclude.contains("impl super::rules_list::RuleList for IgnoreList"));
-        let store = include_str!("../store.rs");
-        assert!(store.contains("clipcraft_text::rules::Matcher"));
+        assert!(privacy.contains("rules_list::show("));
+        assert!(
+            !exclude.contains("rules_list") && !exclude.contains("IgnoreList"),
+            "Exclusions draws no list of text rules"
+        );
+        assert_eq!(
+            exclude.matches("group(ui,").count(),
+            2,
+            "Exclusions keeps only Apps and Skip one copy"
+        );
+        assert!(exclude.contains("group(ui, \"Apps\")"));
+        assert!(exclude.contains("group(ui, \"Skip one copy\")"));
         let mut state = rules_list::State::default();
         assert!(!state.dialog_open());
         state.open_catalogue();
         assert!(state.dialog_open());
+    }
+
+    /// The menu offers the three actions, in the order they apply, and the row says which is on.
+    #[test]
+    fn a_row_offers_the_three_actions_in_the_order_they_apply() {
+        let mut st = store::Settings::default();
+        let mut list = SensitiveList { st: &mut st };
+        list.add("six_digits");
+        list.add("cpf");
+        let row = &list.rows()[0];
+        let labels: Vec<_> = row.choices.iter().map(|c| c.label).collect();
+        assert_eq!(
+            labels,
+            [
+                "Don't save: a copy that matches is never saved",
+                "Sensitive: temporary or hidden, like a password",
+                "AI only: it stays in your history, but no AI tool gets it",
+            ]
+        );
+        assert_eq!(list.shape().actions.len(), 3);
+        assert_eq!(row.action, "never saved");
+        assert!(row.choices[0].current);
+    }
+
+    /// The rows are in the order the rules apply: Don't save, then the built-in checks and the
+    /// Sensitive rules, then AI only, then what this build can't read, whatever the file's order.
+    #[test]
+    fn the_rows_are_in_the_order_the_rules_apply() {
+        let mut st: store::Settings = serde_json::from_str(
+            r#"{"sensitive_rules":[{"id":"x","kind":"smart"},{"id":"cpf","kind":"catalog","action":"ai_only"},{"id":"u-1","kind":"custom","name":"Mine","pattern":"m+","action":"sensitive"},{"id":"u-2","kind":"custom","pattern":"^q$","action":"dont_save"},{"id":"six_digits","kind":"catalog","action":"dont_save"}]}"#,
+        )
+        .unwrap();
+        let list = SensitiveList { st: &mut st };
+        let rows = list.rows();
+        let names: Vec<_> = rows.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "^q$",
+                "6-digit codes, like 482913 (one-time codes)",
+                "Card numbers",
+                "Passwords",
+                "Secret keys",
+                "Mine",
+                "CPF",
+                "x",
+            ]
+        );
+    }
+
+    /// What the old list made is shown, edited and tested like any other rule.
+    #[test]
+    fn what_the_old_list_made_is_shown_edited_and_tested_like_any_rule() {
+        let mut st = store::Settings::from_file(
+            br#"{"ignore_patterns":["(?i)password","\\bACME-\\d+","^\\d{6}$"]}"#,
+        )
+        .unwrap();
+        let mut list = SensitiveList { st: &mut st };
+        let rows = list.rows();
+        assert_eq!(rows[0].name, "Contains \u{201c}password\u{201d}");
+        assert_eq!(rows[0].kind, "Word");
+        assert_eq!(rows[1].name, r"\bACME-\d+");
+        assert_eq!(rows[2].name, "6-digit codes, like 482913 (one-time codes)");
+        assert!(
+            rows.iter()
+                .take(3)
+                .all(|r| r.action == "never saved" && r.can_remove)
+        );
+        let d = list.draft(0).expect("a word can be edited");
+        assert!(d.plain && d.pattern == "password" && d.action == 0);
+        assert_eq!(
+            list.test("My Password is here"),
+            "Not saved: it matches Contains \u{201c}password\u{201d}."
+        );
+        assert!(
+            list.test("482913")
+                .starts_with("Not saved: it matches 6-digit codes")
+        );
+        assert_eq!(list.test("4829131"), "No rule matches this text.");
+        // Changing the action keeps the rule; it no longer stops the copy.
+        list.choose(0, 2);
+        assert!(
+            !list
+                .st
+                .sensitive_rules
+                .dont_save_patterns()
+                .contains(&"(?i)password".to_string())
+        );
+    }
+
+    /// A pattern that matches the empty text still works as "Don't save", as in the old list,
+    /// and is not called unusable.
+    #[test]
+    fn an_old_pattern_that_matches_everything_is_kept_working() {
+        let mut st = store::Settings::from_file(br#"{"ignore_patterns":["^.*$","("]}"#).unwrap();
+        let list = SensitiveList { st: &mut st };
+        let rows = list.rows();
+        assert!(rows[0].problem.is_none());
+        assert!(rows[1].problem.is_some(), "this one does not compile");
+        assert!(crate::rules::RuleSet::new(list.st).dont_save("anything at all"));
     }
 }

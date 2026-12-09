@@ -259,8 +259,6 @@ pub struct Store {
     pub(crate) text_index: Option<Arc<crate::text_index::TextIndex>>,
     /// Compiled "ignore text matching" patterns (the matcher the sensitive-text rules share,
     /// #360), and the settings text they were built from.
-    ignore_rx: clipcraft_text::rules::Matcher,
-    ignore_rx_src: String,
     /// The sensitive-text rules, compiled, and the settings text they were built from.
     rules_cache: Option<(String, std::sync::Arc<crate::rules::RuleSet>)>,
     /// The texts AI tools put on the clipboard or in the history themselves in this run (#360),
@@ -348,8 +346,6 @@ impl Store {
             disk: Arc::default(),
             text_index: None,
             history_open: false,
-            ignore_rx: clipcraft_text::rules::Matcher::new(&[]),
-            ignore_rx_src: String::new(),
             rules_cache: None,
             tool_texts: Default::default(),
             unreadable: Vec::new(),
@@ -840,7 +836,11 @@ impl Store {
             )));
         }
         if self.may_write("settings.json") {
-            files.push(JsonFile::Settings(Box::new(self.settings.clone())));
+            // The old `ignore_patterns` key is written from the "Don't save" rules, so an older
+            // ClipCraft reading the file still does not save what it did not save before (#367).
+            let mut settings = self.settings.clone();
+            settings.sync_ignore_patterns();
+            files.push(JsonFile::Settings(Box::new(settings)));
         }
         // Only names and dates; the values are in the system's secure store.
         if self.may_write("secrets.json") {
@@ -2226,22 +2226,11 @@ impl Store {
         changed
     }
 
-    /// Does the text match one of the "ignore text matching" patterns in Settings? The same
-    /// matcher as the sensitive-text rules (#360), asked about the whole text, as before.
+    /// Does the text match a "Don't save" rule (#367, once "Don't save text like this")? The same
+    /// matcher as the other text rules, asked about the whole text, as before. Not tied to
+    /// "Spot sensitive text automatically": that switch is for the Sensitive rules only.
     pub fn ignored_by_pattern(&mut self, text: &str) -> bool {
-        let src = self.settings.ignore_patterns.join("\n");
-        if src != self.ignore_rx_src {
-            let sources: Vec<clipcraft_text::rules::Source> = self
-                .settings
-                .ignore_patterns
-                .iter()
-                .map(clipcraft_text::rules::Source::new)
-                .collect();
-            self.ignore_rx = clipcraft_text::rules::Matcher::new(&sources);
-            self.ignore_rx_src = src;
-        }
-        self.ignore_rx
-            .is_match(text.trim(), clipcraft_text::rules::Scope::Anywhere)
+        self.rules().dont_save(text)
     }
 
     /// The sensitive-text rules in force, compiled once for as long as the list stays as it is.
@@ -3102,6 +3091,49 @@ pub(crate) mod tests {
         let fresh = dir.join("fresh");
         std::fs::create_dir_all(&fresh).unwrap();
         assert!(!Store::load_from(Some(fresh)).folders.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #367: an old settings.json with "Don't save text like this" loads as rules, is saved with
+    /// both the rules and the old `ignore_patterns` key, and loads again as the same rules; the
+    /// key alone (what an older build keeps) still holds every pattern.
+    #[test]
+    fn the_old_ignore_patterns_are_saved_as_rules_and_as_the_old_key() {
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp"))
+            .join(format!("dont-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("settings.json"),
+            r#"{"max_history": 321, "ignore_patterns": ["^\\d{6}$", "(?i)password"]}"#,
+        )
+        .unwrap();
+        let mut s = Store::load_from(Some(dir.clone()));
+        assert_eq!(s.settings.max_history, 321);
+        assert!(!s.add_text("482913".into()) && !s.add_text("My Password".into()));
+        s.touch();
+        s.save().unwrap();
+        let file: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(
+            file["ignore_patterns"],
+            serde_json::json!(["^\\d{6}$", "(?i)password"]),
+            "an older build still has them"
+        );
+        assert_eq!(file["sensitive_rules"][0]["id"], "six_digits");
+        assert_eq!(file["sensitive_rules"][0]["action"], "dont_save");
+        assert_eq!(file["sensitive_rules"][1]["pattern"], "(?i)password");
+        // Loaded again: the same two rules, not four.
+        let mut back = Store::load_from(Some(dir.clone()));
+        assert_eq!(back.settings.sensitive_rules, s.settings.sensitive_rules);
+        assert!(!back.add_text("482913".into()));
+        // The person takes the code rule away in this version: the old key follows.
+        back.settings.sensitive_rules.0.remove(0);
+        back.touch();
+        back.save().unwrap();
+        let file: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(file["ignore_patterns"], serde_json::json!(["(?i)password"]));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -5224,7 +5256,7 @@ pub(crate) mod tests {
         s.settings.save_text = false;
         assert!(!s.add_temporary_text("text is off".into()));
         s.settings.save_text = true;
-        s.settings.ignore_patterns = vec!["^private ".into()];
+        s.settings.add_dont_save_pattern("^private ");
         assert!(!s.add_temporary_text("private thing".into()));
         assert!(!s.add_temporary_text("   ".into()));
         assert!(s.clips.is_empty());
@@ -5285,7 +5317,7 @@ pub(crate) mod tests {
     #[test]
     fn ignore_rules_and_copy_counts() {
         let mut s = Store::empty(None);
-        s.settings.ignore_patterns = vec![r"^\d{6}$".into()];
+        s.settings.add_dont_save_pattern(r"^\d{6}$");
         assert!(!s.add_text("123456".into()), "six-digit code is ignored");
         assert!(s.add_text("1234567".into()));
         s.add_text("hello".into());

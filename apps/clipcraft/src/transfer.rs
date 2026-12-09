@@ -397,7 +397,7 @@ mod tests {
         assert!(texts(&s).contains(&"fine".to_string()));
         // "Don't save text like this" applies too.
         let mut s = Store::empty(None);
-        s.settings.ignore_patterns = vec!["^fine$".into()];
+        s.settings.add_dont_save_pattern("^fine$");
         assert_eq!(preview(&mut s, &parsed()).history.ignored, 1);
         // Saving text off: nothing.
         let mut s = Store::empty(None);

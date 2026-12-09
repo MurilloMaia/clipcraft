@@ -561,8 +561,7 @@ impl ShelfApp {
         self.settings.app_picker = None;
         self.settings.exclude_sel = None;
         self.settings.exclude_new.clear();
-        self.settings.rules_sensitive = Default::default();
-        self.settings.rules_ignore = Default::default();
+        self.settings.rules = Default::default();
         self.settings.login_error = None;
         self.recorder.key = None;
     }
@@ -1157,7 +1156,7 @@ pub(crate) mod tests {
         real.add_text("already there".into());
         real.add_text("newest".into());
         real.settings.excluded_apps = vec![vault_app.clone()];
-        real.settings.ignore_patterns = vec!["^\\d{6}$".into()];
+        real.settings.add_dont_save_pattern("^\\d{6}$");
         let mut app = app_on(&ctx, real);
         app.enter_practice(&ctx, Some(&DELETE));
         let marks = crate::platform::Marks {

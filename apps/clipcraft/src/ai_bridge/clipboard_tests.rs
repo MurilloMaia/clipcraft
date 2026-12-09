@@ -336,8 +336,7 @@ fn the_history_rule_follows_the_settings_as_they_are_now() {
     rig.store
         .lock_or_recover()
         .settings
-        .ignore_patterns
-        .push("^deploy notes".into());
+        .add_dont_save_pattern("^deploy notes");
     let none = rig.error(pin(9_999_999, true, None));
     let e = rig.error(pin(ids.shown, true, None));
     assert_eq!((e.code, e.message), (none.code, none.message));

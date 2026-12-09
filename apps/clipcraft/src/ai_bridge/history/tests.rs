@@ -905,7 +905,10 @@ fn an_ignore_pattern_added_after_the_copy_withholds_it() {
         text_clip(2, "plain words"),
     ]);
     assert_eq!(rig.page(search(None)).total, 2);
-    rig.store.lock_or_recover().settings.ignore_patterns = vec![r"\bACME-\d+".into()];
+    rig.store
+        .lock_or_recover()
+        .settings
+        .add_dont_save_pattern(r"\bACME-\d+");
     let p = rig.page(search(None));
     assert_eq!((ids(&p), p.total), (vec![2], 1));
     assert_eq!(rig.get(1, 100).unwrap_err().code, ErrorCode::NotFound);

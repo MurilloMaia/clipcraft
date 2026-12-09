@@ -614,8 +614,17 @@ mod tests {
         assert_eq!(ThemeCard::of(st.theme, st.color_theme), ThemeCard::System);
         let again = serde_json::to_value(&st).unwrap();
         for (k, v) in old.as_object().unwrap() {
+            if k == "ignore_patterns" {
+                continue;
+            }
             assert_eq!(again.get(k), Some(v), "setting {k} changed");
         }
+        // The old list is written back from the "Don't save" rules it became (#367): the same
+        // patterns, only the stray space of one trimmed.
+        assert_eq!(
+            again["ignore_patterns"],
+            serde_json::json!(["^\\d{6}$", "(?i)password", "\\bACME-\\d+", "^\\d{10,}$"])
+        );
         assert_eq!(again["color_theme"], "Default");
         // Existing users keep their look: accent, glow, glass, background, preview font.
         assert_eq!(

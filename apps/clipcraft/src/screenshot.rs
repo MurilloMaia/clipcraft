@@ -213,13 +213,12 @@ fn sample_rules(s: &mut Store, mode: &str) {
             serde_json::json!({"id": "ssn", "kind": "smart"}),
         ));
     }
-    s.settings.ignore_patterns = vec![
-        r"^\d{6}$".into(),
-        "(?i)password".into(),
-        r"\bINTERNAL-\d+".into(),
-    ];
+    // What the old "Don't save text like this" list held: a preset, a word and a pattern.
+    for p in [r"^\d{6}$", "(?i)password", r"\bINTERNAL-\d+"] {
+        s.settings.add_dont_save_pattern(p);
+    }
     if mode == "all" {
-        s.settings.ignore_patterns.push("(".into());
+        s.settings.add_dont_save_pattern("(");
     }
 }
 
@@ -575,9 +574,8 @@ pub(crate) fn check_store() -> Store {
     if crate::hooks::is_set("CLIPCRAFT_SHIFT_DELETES") {
         s.settings.shift_paste_deletes = true;
     }
-    // Settings → Privacy & secrets → Sensitive text and Exclusions → Don't save text like this
-    // (#360): `on` has a catalogue rule, a rule of the person's own and a switched-off built-in
-    // check, and three patterns; `all` adds a rule this build can't read and a pattern that does
+    // Settings → Privacy & secrets → Text rules (#360, #367): `on` has a catalogue rule, a rule of
+    // the person's own and a switched-off built-in check, and three "Don't save" rules; `all` adds a rule this build can't read and a pattern that does
     // not compile. Without the hook the lists show their defaults.
     if let Some(mode) = crate::hooks::var("CLIPCRAFT_RULES") {
         sample_rules(&mut s, mode.trim());

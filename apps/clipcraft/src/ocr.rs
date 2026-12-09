@@ -889,7 +889,7 @@ mod tests {
     #[test]
     fn the_ignore_patterns_and_saved_secrets_apply_to_picture_text() {
         let (mut s, id) = store_with_picture();
-        s.settings.ignore_patterns = vec!["(?i)internal only".into()];
+        s.settings.add_dont_save_pattern("(?i)internal only");
         assert_eq!(
             s.ocr_record(id, Ok("INTERNAL ONLY\nplan".into())),
             Kept::Nothing

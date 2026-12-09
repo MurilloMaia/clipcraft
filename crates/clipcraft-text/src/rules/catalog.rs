@@ -12,6 +12,8 @@ pub enum Group {
     DocumentsBrazil,
     Banking,
     Contact,
+    /// The "Don't save" presets (#367): texts that are only digits.
+    Numbers,
 }
 
 /// One ready-made rule. Its name and description are the app's to translate (by `id`); the
@@ -85,4 +87,49 @@ pub const CATALOG: &[Entry] = &[
 #[must_use]
 pub fn entry(id: &str) -> Option<&'static Entry> {
     CATALOG.iter().find(|e| e.id == id)
+}
+
+/// A ready-made "Don't save" rule (#367): the two presets of the old "Don't save text like this"
+/// list. Each is one regular expression for the whole text with no check, so what it matches is
+/// exactly what the pattern says; `settings.json` stores only its `id` (and its action, which
+/// starts as "Don't save").
+#[derive(Clone, Copy, Debug)]
+pub struct Preset {
+    /// Stable: it is what `settings.json` stores for a preset in use.
+    pub id: &'static str,
+    pub group: Group,
+    pub pattern: &'static str,
+    pub example_match: &'static str,
+    pub example_miss: &'static str,
+}
+
+/// The presets, in the order the dialog shows them. Their patterns are the ones the old list
+/// wrote into `ignore_patterns`, which is how they are told apart there.
+pub const PRESETS: &[Preset] = &[
+    Preset {
+        id: "six_digits",
+        group: Group::Numbers,
+        pattern: r"^\d{6}$",
+        example_match: "482913",
+        example_miss: "4829131",
+    },
+    Preset {
+        id: "long_numbers",
+        group: Group::Numbers,
+        pattern: r"^\d{10,}$",
+        example_match: "1234567890",
+        example_miss: "123456789",
+    },
+];
+
+/// The preset with this id.
+#[must_use]
+pub fn preset(id: &str) -> Option<&'static Preset> {
+    PRESETS.iter().find(|p| p.id == id)
+}
+
+/// The preset whose pattern is exactly `pattern` (trimmed).
+#[must_use]
+pub fn preset_for_pattern(pattern: &str) -> Option<&'static Preset> {
+    PRESETS.iter().find(|p| p.pattern == pattern.trim())
 }

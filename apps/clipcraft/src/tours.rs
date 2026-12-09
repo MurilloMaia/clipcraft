@@ -546,8 +546,9 @@ pub enum SettingKey {
     SkipOneCopy,
     /// Exclusions: which apps' copies are ignored.
     ExcludedApps,
-    /// Exclusions → "Don't save text like this".
-    IgnoreText,
+    /// Privacy & secrets → Text rules (the "Don't save" rules, once Exclusions → "Don't save text
+    /// like this", #367).
+    TextRules,
     /// Appearance → Interface size.
     UiScale,
     /// Pop-up → Position.

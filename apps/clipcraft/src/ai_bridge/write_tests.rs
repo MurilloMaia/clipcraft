@@ -931,8 +931,7 @@ fn a_snippet_from_the_history_follows_the_history_tools_rule() {
     rig.store
         .lock_or_recover()
         .settings
-        .ignore_patterns
-        .push("^fn main".into());
+        .add_dont_save_pattern("^fn main");
     let none = rig.error(from_history(9_999_999));
     // Failure messages name the item by its place, not by anything taken from its text.
     for (n, id) in [ids[0], key_inside].into_iter().enumerate() {

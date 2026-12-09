@@ -2,6 +2,12 @@
 //! `Settings.sensitive_rules` means, compiled once into a [`RuleSet`] over the shared matcher
 //! of `clipcraft_text::rules`. No window here: Settings' list is `rules_ui.rs`.
 //!
+//! * A rule of the action **Don't save** (#367; what "Don't save text like this" in Exclusions
+//!   was) runs first: a copy of a text it matches is never saved and no other rule sees it. It
+//!   does not depend on the master switch, and it is not in the names an AI tool is told (it
+//!   keeps a matching history item from a tool at read time, as the patterns always did).
+//!   Unlike the others it accepts a pattern that matches the empty text, as the old list did:
+//!   a pattern that used to stop a copy must not silently stop.
 //! * A rule of the action **Sensitive** makes a copy sensitive (like a password) when the copy
 //!   is one short line of it (decision D2); the master switch "Spot sensitive text
 //!   automatically" turns that off. A rule of the action **AI only** never touches a copy: it
@@ -41,6 +47,8 @@ pub(crate) fn catalog_name(id: &str) -> Option<&'static str> {
         "iban" => Some("IBAN"),
         "card_in_text" => Some("Card number inside a text"),
         "phone" => Some("Phone number"),
+        "six_digits" => Some("6-digit codes, like 482913 (one-time codes)"),
+        "long_numbers" => Some("Long numbers (10 digits or more)"),
         _ => None,
     }
 }
@@ -54,9 +62,39 @@ pub(crate) fn default_action(entry: &engine::Entry) -> RuleAction {
     }
 }
 
+/// "(?i)" and the escaped words: the pattern "anything containing: word" (any capitals).
+pub(crate) fn word_pattern(word: &str) -> String {
+    format!("(?i){}", regex::escape(word))
+}
+
+/// The word, if `pat` is exactly what `word_pattern` makes ("(?i)password" from the old
+/// Examples menu is one). Anything else is a real pattern.
+pub(crate) fn pattern_word(pat: &str) -> Option<String> {
+    let rest = pat.trim().strip_prefix("(?i)")?;
+    let mut word = String::new();
+    let mut chars = rest.chars();
+    while let Some(c) = chars.next() {
+        word.push(if c == '\\' { chars.next()? } else { c });
+    }
+    let plain = !word.is_empty() && word.trim() == word && !word.contains(',');
+    (plain && regex::escape(&word) == rest).then_some(word)
+}
+
+/// What a rule of the person's own is called to an AI tool: its name as typed, or "Your rule" for
+/// one the old list made and that has no name (its pattern is never told).
+fn own_english(r: &clipcraft_model::rules::SensitiveRule) -> String {
+    match r.name.trim() {
+        "" => "Your rule".to_string(),
+        name => name.to_string(),
+    }
+}
+
 /// A rule in force: it is on, this build knows it, and its pattern compiles.
 struct Active {
     english: String,
+    /// What Settings' "Test a text" calls it: the name as typed, or the pattern of a rule with
+    /// none (the list shows a word as "Contains “word”").
+    shown: String,
     action: RuleAction,
     /// The person's own rule (its name is as typed), not the catalogue's.
     own: bool,
@@ -66,6 +104,9 @@ struct Active {
 pub(crate) struct RuleSet {
     matcher: Matcher,
     active: Vec<Active>,
+    /// The "Don't save" rules: asked first, about the whole text (#367).
+    dont_save: Matcher,
+    dont_active: Vec<Active>,
     builtin: [bool; 3],
     custom: usize,
 }
@@ -75,45 +116,78 @@ impl RuleSet {
         let rules = &settings.sensitive_rules;
         let mut sources = Vec::new();
         let mut active = Vec::new();
+        let mut dont_sources = Vec::new();
+        let mut dont_active = Vec::new();
         let mut custom = 0;
         for e in &rules.0 {
             let RuleEntry::Rule(r) = e else { continue };
             if !r.enabled {
                 continue;
             }
-            match r.kind {
-                RuleKind::Builtin => {}
+            // What the rule finds, what it is called, what it does, whether it is the person's.
+            let (source, english, action, own) = match r.kind {
+                RuleKind::Builtin => continue,
                 RuleKind::Catalog => {
-                    let Some(entry) = engine::entry(&r.id) else {
-                        continue;
-                    };
-                    sources.push(Source::checked(entry.pattern, entry.check));
-                    active.push(Active {
-                        english: catalog_name(&r.id).unwrap_or(&r.id).to_string(),
-                        action: r.action.unwrap_or_else(|| default_action(entry)),
-                        own: false,
-                    });
-                }
-                RuleKind::Custom => {
-                    custom += 1;
-                    if engine::check_pattern(&r.pattern).is_err() {
+                    if let Some(entry) = engine::entry(&r.id) {
+                        (
+                            Source::checked(entry.pattern, entry.check),
+                            catalog_name(&r.id).unwrap_or(&r.id).to_string(),
+                            r.action.unwrap_or_else(|| default_action(entry)),
+                            false,
+                        )
+                    } else if let Some(preset) = engine::preset(&r.id) {
+                        (
+                            Source::new(preset.pattern),
+                            catalog_name(&r.id).unwrap_or(&r.id).to_string(),
+                            r.action.unwrap_or(RuleAction::DontSave),
+                            false,
+                        )
+                    } else {
                         continue;
                     }
-                    sources.push(Source::new(r.pattern.trim()));
-                    active.push(Active {
-                        english: r.name.trim().to_string(),
-                        action: r.action.unwrap_or(RuleAction::Sensitive),
-                        own: true,
-                    });
                 }
+                RuleKind::Custom => {
+                    let action = r.action.unwrap_or(RuleAction::Sensitive);
+                    if action != RuleAction::DontSave {
+                        custom += 1;
+                        if engine::check_pattern(&r.pattern).is_err() {
+                            continue;
+                        }
+                    }
+                    (Source::new(r.pattern.trim()), own_english(r), action, true)
+                }
+            };
+            let shown = match (own, r.name.trim()) {
+                (true, "") => r.pattern.trim().to_string(),
+                _ => english.clone(),
+            };
+            let entry = Active {
+                english,
+                shown,
+                action,
+                own,
+            };
+            if action == RuleAction::DontSave {
+                dont_sources.push(source);
+                dont_active.push(entry);
+            } else {
+                sources.push(source);
+                active.push(entry);
             }
         }
         Self {
             matcher: Matcher::new(&sources),
             active,
+            dont_save: Matcher::new(&dont_sources),
+            dont_active,
             builtin: [CARD, PASSWORD, SECRET_KEY].map(|id| rules.builtin_on(id)),
             custom,
         }
+    }
+
+    /// Does a "Don't save" rule match `text`? The whole text, trimmed, as the old list asked.
+    pub(crate) fn dont_save(&self, text: &str) -> bool {
+        self.dont_save.is_match(text.trim(), Scope::Anywhere)
     }
 
     /// Does the list leave this built-in finding on for a copy?
@@ -189,6 +263,8 @@ pub(crate) struct Hit {
 pub(crate) enum Verdict {
     /// Nothing matches.
     None,
+    /// A copy of it would never be saved (#367).
+    DontSave(Hit),
     /// A copy of it would be sensitive.
     Sensitive(Hit),
     /// A copy stays as it is, but an AI tool does not get it.
@@ -200,9 +276,15 @@ pub(crate) enum Verdict {
 pub(crate) fn test(settings: &Settings, text: &str) -> Verdict {
     let set = RuleSet::new(settings);
     let hit = |i: usize| Hit {
-        name: set.active[i].english.clone(),
+        name: set.active[i].shown.clone(),
         own: set.active[i].own,
     };
+    if let Some(i) = set.dont_save.first(text.trim(), Scope::Anywhere) {
+        return Verdict::DontSave(Hit {
+            name: set.dont_active[i].shown.clone(),
+            own: set.dont_active[i].own,
+        });
+    }
     if settings.detect_sensitive {
         if let Some(found) = crate::store::detect_sensitive(text)
             && set.builtin_allows(found)
