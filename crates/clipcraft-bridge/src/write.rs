@@ -157,8 +157,11 @@ pub struct Saved {
     /// The snippet's id.
     pub id: u64,
     pub folder_id: u64,
-    /// "Folder" or "Folder › Sub-folder", as ClipCraft shows it.
+    /// "Folder" or "Folder/Sub-folder": the form `folder` takes in the write tools.
     pub folder_path: String,
+    /// The same as a list, one name a level (unambiguous even for a name with a "/" in it).
+    #[serde(default)]
+    pub folder: Vec<String>,
     /// How many folders had to be made for it (0, 1 or 2).
     pub created_folders: u32,
 }

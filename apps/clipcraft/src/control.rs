@@ -268,6 +268,7 @@ pub(crate) mod ops {
             items: shown().count() as u64,
             pinned: shown().filter(|c| c.pinned).count() as u64,
             snippets: s.folders.iter().map(|f| f.snippets.len() as u64).sum(),
+            time_zone: clipcraft_model::dates::local_zone_name(),
         })
     }
 
@@ -884,7 +885,11 @@ mod tests {
             Reply::Status(status),
         )))
         .unwrap();
-        assert!(!wire.contains("one") && !wire.contains("token"), "{wire}");
+        // Quoted: the field name `time_zone` has "one" in it, and is not text.
+        assert!(
+            !wire.contains("\"one\"") && !wire.contains("\"two\"") && !wire.contains("token"),
+            "{wire}"
+        );
     }
 
     #[test]

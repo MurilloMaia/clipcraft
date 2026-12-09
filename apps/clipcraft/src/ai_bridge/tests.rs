@@ -178,6 +178,61 @@ fn page(r: Reply) -> SnippetPage {
     }
 }
 
+// ---- folders in the form the tools take (#363)
+
+#[test]
+fn a_folder_comes_back_as_a_path_the_tools_take_and_as_an_unambiguous_list() {
+    let rig = Rig::new(&all_read());
+    {
+        let mut s = rig.store.lock_or_recover();
+        // The person can name a folder with a "/" in it; a tool cannot.
+        s.folders.push(folder(
+            4,
+            "Ops/Prod",
+            None,
+            vec![snippet(15, "Deploy", "go")],
+        ));
+    }
+    let all = page(rig.reply(list(None, None, 50, None)));
+    let by_id = |id: u64| all.items.iter().find(|i| i.id == id).unwrap();
+    // A sub-folder: "Support/Mail", not the screen's "Support › Mail", and the same as a list.
+    assert_eq!(by_id(12).folder_path, "Support/Mail");
+    assert_eq!(by_id(12).folder, ["Support", "Mail"]);
+    // The list is the unambiguous form: one level, whatever the name holds.
+    assert_eq!(by_id(15).folder, ["Ops/Prod"]);
+    assert!(all.items.iter().all(|i| !i.folder_path.contains('›')));
+    // What came back is what the tools take: the path finds the same folder again.
+    let s = rig.store.lock_or_recover();
+    for i in all.items.iter().filter(|i| i.id != 15) {
+        assert_eq!(
+            writes::resolve_folder(&s, Some(&i.folder_path)),
+            Ok(writes::Target::Existing(i.folder_id)),
+            "{}",
+            i.folder_path
+        );
+    }
+    // A "/" in a name is always the next level when a tool writes: it cannot make such a folder.
+    assert_eq!(
+        writes::resolve_folder(&s, Some("New/Deep")),
+        Ok(writes::Target::Make {
+            parent: None,
+            names: vec!["New".into(), "Deep".into()]
+        })
+    );
+    drop(s);
+    // `snippet_get` says the same.
+    let Reply::Snippet(b) = rig.reply(Command::SnippetGet { id: 12 }) else {
+        panic!("not a snippet");
+    };
+    assert_eq!(
+        (b.folder_path.as_str(), b.folder),
+        (
+            "Support/Mail",
+            vec!["Support".to_string(), "Mail".to_string()]
+        )
+    );
+}
+
 // ---- the grant decisions
 
 #[test]
@@ -420,6 +475,7 @@ fn the_list_is_ordered_paged_and_limited() {
     let first = all.items[0].clone();
     assert_eq!(first.title, "Refund approved");
     assert_eq!(first.folder_path, "Support");
+    assert_eq!(first.folder, ["Support"]);
     assert_eq!(first.lang.as_deref(), Some(Lang::Shell.tag()));
     assert_eq!(first.placeholders, ["Name", "Order"]);
     assert_eq!(

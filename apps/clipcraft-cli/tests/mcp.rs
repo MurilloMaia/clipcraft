@@ -432,6 +432,15 @@ fn an_ai_tool_pairs_lists_reads_and_fills_snippets_through_a_real_app() {
         ]
     );
 
+    // `status` tells the person's zone, for the UTC times that history results give.
+    let r = mcp.call_tool("status", json!({}));
+    assert!(
+        r["result"]["structuredContent"]["time_zone"]
+            .as_str()
+            .is_some_and(|z| !z.is_empty()),
+        "{r}"
+    );
+
     // The token is in a file of the tool's own, in the data folder, for its owner only.
     let file = sandbox.data().join("mcp-clients.json");
     let stored: Value =
@@ -747,6 +756,24 @@ fn an_ai_tool_reads_the_history_only_with_the_grant_and_never_what_is_hidden() {
     assert!(out.get("next_cursor").is_none());
     assert_eq!(out["items"][0]["pin_title"], "Restart the API");
     assert_eq!(out["items"][0]["source_app"], "Terminal");
+    // The zone is there once; the times stay UTC. An item with no app says why.
+    assert!(
+        out["time_zone"].as_str().is_some_and(|z| !z.is_empty()),
+        "{out}"
+    );
+    assert!(
+        out["items"][0]["copied_at"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z')
+    );
+    assert!(
+        out["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| { i["source_app"].is_string() || i["source_app_reason"].is_string() })
+    );
     assert_eq!(out["items"][0]["pinned"], true);
     assert_eq!(
         r["result"]["_meta"]["io.github.murillomaia.clipcraft/untrusted-content"],
@@ -873,7 +900,9 @@ fn an_ai_tool_saves_and_changes_snippets_through_a_real_app_and_the_person_answe
     assert_eq!(r["result"]["isError"], false, "{r}");
     let made = &r["result"]["structuredContent"];
     assert_eq!(made["created_folders"], 2, "{r}");
-    assert_eq!(made["folder_path"], "DevOps › K8s");
+    // The path comes back in the form the tools take, so it can be passed back as it is.
+    assert_eq!(made["folder_path"], "DevOps/K8s");
+    assert_eq!(made["folder"], json!(["DevOps", "K8s"]));
     let new_id = made["id"].as_u64().expect("an id");
     // The answer holds ids and a path, not the text.
     assert!(!r.to_string().contains("kubectl"), "{r}");

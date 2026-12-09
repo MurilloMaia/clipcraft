@@ -22,7 +22,7 @@
 //!   (`history::shareable`, the rule of #317's `history_get`).
 //! * **The answer** is ids and a folder path; the activity log keeps ids too, never text.
 
-use super::{TITLE_CHARS, clean, has_hidden, is_hidden, not_found, offered};
+use super::{TITLE_CHARS, clean, folder_ref, has_hidden, is_hidden, not_found, offered};
 use crate::store::{Store, now_secs};
 use crate::sync::LockExt;
 use clipcraft_bridge::auth::Caller;
@@ -745,7 +745,8 @@ fn commit_create(s: &mut Store, who: &Who, plan: CreatePlan, now: u64) -> (Reply
     let reply = Reply::Saved(Saved {
         id,
         folder_id,
-        folder_path: path_of(s, folder_id),
+        folder_path: folder_ref(s, folder_id).0,
+        folder: folder_ref(s, folder_id).1,
         created_folders: u32::try_from(made.len()).unwrap_or(u32::MAX),
     });
     (reply, AiChange::Created { id, folders: made })
@@ -958,7 +959,8 @@ fn commit_update(s: &mut Store, plan: UpdatePlan) -> Result<(Reply, AiChange), E
     let reply = Reply::Saved(Saved {
         id,
         folder_id: now_in,
-        folder_path: path_of(s, now_in),
+        folder_path: folder_ref(s, now_in).0,
+        folder: folder_ref(s, now_in).1,
         created_folders: u32::try_from(made.len()).unwrap_or(u32::MAX),
     });
     Ok((
@@ -1030,7 +1032,8 @@ pub(crate) fn apply(
                 let reply = Reply::Saved(Saved {
                     id: plan.id,
                     folder_id,
-                    folder_path: path_of(&s, folder_id),
+                    folder_path: folder_ref(&s, folder_id).0,
+                    folder: folder_ref(&s, folder_id).1,
                     created_folders: 0,
                 });
                 return Ok((reply, None));

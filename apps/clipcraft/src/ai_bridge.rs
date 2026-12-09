@@ -662,6 +662,21 @@ fn is_hidden(c: char) -> bool {
         )
 }
 
+/// Where folder `id` is, as the tools take a folder (#363): the path `"Folder/Sub-folder"` and the
+/// same as a list of names, which stays unambiguous for a name that has a "/" in it (the person
+/// can make one in ClipCraft; a tool cannot, and names such a folder by its id). "No folder" is
+/// an empty path and an empty list. The `›` of the screen is for the screen only.
+fn folder_ref(s: &Store, id: u64) -> (String, Vec<String>) {
+    let mut names = Vec::new();
+    if let Some(f) = s.folders.iter().find(|f| f.id == id).filter(|f| !f.loose) {
+        if let Some(p) = f.parent.and_then(|p| s.folders.iter().find(|x| x.id == p)) {
+            names.push(clean(&p.name, TITLE_CHARS));
+        }
+        names.push(clean(&f.name, TITLE_CHARS));
+    }
+    (names.join("/"), names)
+}
+
 fn has_hidden(text: &str) -> bool {
     text.chars().any(is_hidden)
 }
@@ -797,10 +812,8 @@ pub(crate) fn list(s: &Store, p: &ListParams) -> Result<Reply, ErrorBody> {
             id: sn.id,
             title: clean(&sn.title, TITLE_CHARS),
             folder_id: f.id,
-            folder_path: clean(
-                &clipcraft_snippets::folder_tree::path_label(&s.folders, f.id),
-                TITLE_CHARS,
-            ),
+            folder_path: folder_ref(s, f.id).0,
+            folder: folder_ref(s, f.id).1,
             description: clean(&sn.description, DESCRIPTION_CHARS),
             lang: sn.lang.map(|l| l.tag().to_string()),
             uses: sn.uses,
@@ -824,10 +837,8 @@ pub(crate) fn get(s: &Store, id: u64) -> Result<Reply, ErrorBody> {
         title: clean(&sn.title, TITLE_CHARS),
         content: sn.content.clone(),
         description: clean(&sn.description, DESCRIPTION_CHARS),
-        folder_path: clean(
-            &clipcraft_snippets::folder_tree::path_label(&s.folders, folder.id),
-            TITLE_CHARS,
-        ),
+        folder_path: folder_ref(s, folder.id).0,
+        folder: folder_ref(s, folder.id).1,
         lang: sn.lang.map(|l| l.tag().to_string()),
         asks: crate::placeholders::asks(&sn.content),
         has_hidden_characters: has_hidden(&sn.content),
