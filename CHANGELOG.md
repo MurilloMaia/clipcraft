@@ -44,7 +44,7 @@ build-provenance attestation for every file.
   Several snippets pasted together add one item each. The item is kept like a copy of the same
   text (nothing while saving is paused, nothing a *Don't save* rule matches, a hidden item for a
   sensitive text), and it never reaches an AI tool when its snippet is in a folder kept from AI
-  tools, also after the snippet is deleted. `history.db` stores the link as one more field, so
+  tools or is kept from them by a text rule, also after the snippet is deleted. `history.db` stores the link as one more field, so
   older builds open it and read the item as plain text.
 - **A gallery of AI apps in Settings → AI tools (#370).** *Connect an AI tool* is now a gallery:
   pick Claude Code, Claude Desktop, Cline, Codex, Copilot CLI, Devin Desktop (formerly Windsurf),
