@@ -384,14 +384,14 @@ struct DbCopy {
 }
 
 impl DbCopy {
-    fn new(path: &Path, host: &dyn Host) -> Result<Self, ImportError> {
+    fn new(path: &Path, host: &dyn Host, base: &Path) -> Result<Self, ImportError> {
         use std::sync::atomic::{AtomicU32, Ordering};
         static N: AtomicU32 = AtomicU32::new(0);
         let size = std::fs::metadata(path)?.len();
         if size > MAX_DB_BYTES {
             return Err(ImportError::TooLarge(size));
         }
-        let dir = std::env::temp_dir().join(format!(
+        let dir = base.join(format!(
             "clipcraft-import-{}-{}",
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)
@@ -425,7 +425,13 @@ impl Drop for DbCopy {
 /// Maccy's history from its database file (a copy of it is read). `NotFormat` when it isn't a
 /// SQLite file or hasn't Maccy's tables.
 pub fn parse_maccy_db(path: &Path, host: &dyn Host) -> Result<Parsed, ImportError> {
-    let copy = DbCopy::new(path, host)?;
+    parse_maccy_db_in(path, host, &std::env::temp_dir())
+}
+
+/// [`parse_maccy_db`] with the folder that holds the temporary copy chosen by the caller (a
+/// test gives it a folder of its own, so it can prove the copy is gone).
+fn parse_maccy_db_in(path: &Path, host: &dyn Host, base: &Path) -> Result<Parsed, ImportError> {
+    let copy = DbCopy::new(path, host, base)?;
     let not_maccy = |_: rusqlite::Error| ImportError::NotFormat("Maccy");
     let conn = rusqlite::Connection::open_with_flags(
         &copy.db,
@@ -1110,14 +1116,15 @@ mod tests {
             before,
             "the original is untouched"
         );
-        assert!(
-            !std::fs::read_dir(std::env::temp_dir())
-                .unwrap()
-                .flatten()
-                .any(|e| e
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with(&format!("clipcraft-import-{}-", std::process::id()))),
+        // The copies go to a folder of this test alone, so another test's copy can't be mistaken
+        // for it; once the read is over, nothing is left in that folder.
+        let tmp = dir.join("copies");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let again = parse_maccy_db_in(&db, &PlainHost, &tmp).unwrap();
+        assert_eq!(texts(&again), ["beta text", "alpha text"]);
+        assert_eq!(
+            std::fs::read_dir(&tmp).unwrap().count(),
+            0,
             "the copy is removed"
         );
         // Not a database, and a database that isn't Maccy's.
