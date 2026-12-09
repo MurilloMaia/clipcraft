@@ -112,7 +112,8 @@ impl ShelfApp {
                 self.use_snippet(ctx, *id, content, sheet.paste, Some(&answers), *keep);
                 // As after any pick from the pop-up: out of the way, the full layout back.
                 if self.popup.open.is_some() {
-                    if !sheet.paste {
+                    // Also while `{selection}` is still being read (see `ShelfApp::pick_as`).
+                    if !sheet.paste || self.clipboard.selection.busy() {
                         self.hide_window(ctx);
                     }
                     self.restore_full_layout(ctx);

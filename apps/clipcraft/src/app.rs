@@ -1235,7 +1235,10 @@ impl ShelfApp {
         // (pasting already stepped aside, so it lands in the app you were using), then put the
         // full window back behind the scenes.
         if self.popup.open.is_some() {
-            if !paste {
+            // A snippet whose `{selection}` is still being read (#375) pastes when it is known:
+            // until then nothing has stepped aside, and the pop-up would turn into the full
+            // window on screen for as long as the other app takes to answer.
+            if !paste || self.clipboard.selection.busy() {
                 self.hide_window(ctx);
             }
             self.restore_full_layout(ctx);
