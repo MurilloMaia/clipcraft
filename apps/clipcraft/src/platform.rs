@@ -2690,6 +2690,7 @@ mod linux_notice {
         std::thread::Builder::new()
             .name("notice".into())
             .spawn(move || {
+                let mut shown = false;
                 if let Err(e) = run(
                     &title,
                     &body,
@@ -2697,10 +2698,14 @@ mod linux_notice {
                     timeout,
                     [keep, delete, secret],
                     buttons,
+                    &mut shown,
                 ) {
                     eprintln!("notification not sent: {e}");
-                    // No notification service (or it refused): the window says it (#368).
-                    post(Action::NotShown, item);
+                    // No notification service (or it refused): the window says it (#368). Not
+                    // when it was shown and only listening for its buttons failed later.
+                    if !shown {
+                        post(Action::NotShown, item);
+                    }
                 }
             })
             .is_ok()
@@ -2736,6 +2741,7 @@ mod linux_notice {
         timeout: i32,
         labels: [String; 3],
         buttons: bool,
+        shown: &mut bool,
     ) -> zbus::Result<()> {
         let conn = zbus::blocking::Connection::session()?;
         let proxy = zbus::blocking::Proxy::new(&conn, DEST, PATH, DEST)?;
@@ -2785,6 +2791,7 @@ mod linux_notice {
                 timeout,
             ),
         )?;
+        *shown = true;
         SHOWN
             .lock_or_recover()
             .get_or_insert_with(HashMap::new)
