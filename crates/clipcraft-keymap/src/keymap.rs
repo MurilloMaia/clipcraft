@@ -278,7 +278,15 @@ impl Keymap {
                 continue;
             };
             if action.remap_on(os) != Remap::Free {
-                // Cannot be changed here: the saved value is ignored but kept.
+                // Cannot be changed in this build (a later one may have made it changeable):
+                // the saved value is ignored, and kept as read so a save writes it back.
+                if let Some(value) = file
+                    .system(os.storage_name())
+                    .into_iter()
+                    .find_map(|(k, v)| (k == *id).then_some(v))
+                {
+                    self.raw_kept.insert((*id).to_string(), value.clone());
+                }
                 continue;
             }
             self.set_custom(id, Some(chords.clone()));
@@ -290,8 +298,11 @@ impl Keymap {
         for (id, chords) in checking {
             let mut kept = Vec::new();
             let mut trouble = false;
+            let defaults = self.default_chords(id);
             for c in chords {
-                let refused = rules::in_app_refusal(os, &c).is_some();
+                // An action's own default is never refused for it (the pop-up's Tab), so a list
+                // that keeps it next to a new key reads back whole.
+                let refused = !defaults.contains(&c) && rules::in_app_refusal(os, &c).is_some();
                 let taken = self
                     .report_for(id, &c)
                     .clashes
@@ -581,9 +592,10 @@ impl Keymap {
         if action.remap_on(self.os) != Remap::Free {
             return Change::default();
         }
+        let max = self.max_chords(action.id);
         let mut list: Vec<Chord> = Vec::new();
         for c in chords {
-            if !list.contains(&c) && list.len() < MAX_CHORDS {
+            if !list.contains(&c) && list.len() < max {
                 list.push(c);
             }
         }
@@ -598,11 +610,24 @@ impl Keymap {
     /// the end), and nothing else changed.
     pub fn with_chord(&self, id: &str, index: Option<usize>, chord: Chord) -> Vec<Chord> {
         let mut list = self.chords(id);
+        let max = self.max_chords(id);
         match index {
             Some(i) if i < list.len() => list[i] = chord,
+            // Full (a global shortcut has one key): the new chord replaces the last.
+            _ if list.len() >= max => list[max - 1] = chord,
             _ => list.push(chord),
         }
         list
+    }
+
+    /// How many keys `id` can have: [`MAX_CHORDS`], and one for a shortcut that works from
+    /// any app (it is kept in its old one-key field of `settings.json`).
+    pub fn max_chords(&self, id: &str) -> usize {
+        if registry::is_global(id) {
+            1
+        } else {
+            MAX_CHORDS
+        }
     }
 
     /// Take `chord` from every action that has it where both would work, and give it to `id`
@@ -677,7 +702,9 @@ impl Keymap {
             } else {
                 rules::in_app_refusal(self.os, &c)
             };
-            if refused.is_some() || !trial.report_for(who, &c).clashes.is_empty() {
+            let own_default = self.default_chords(who).contains(&c);
+            if (refused.is_some() && !own_default) || !trial.report_for(who, &c).clashes.is_empty()
+            {
                 return None;
             }
         }

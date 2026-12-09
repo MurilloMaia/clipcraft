@@ -541,6 +541,16 @@ fn a_saved_key_for_a_fixed_action_is_ignored() {
     let km = Keymap::new(Os::Mac, Desktop::Other, &f, &[]);
     assert_eq!(km.chords("window.quit"), km.default_chords("window.quit"));
     assert_eq!(km.chords("list.search"), km.default_chords("list.search"));
+    // A later version that can change them saved these keys: they are written back as read.
+    let mut km = km;
+    km.set("window.pause", vec![c("Alt+Cmd+J", Os::Mac)]);
+    let out = serde_json::to_value(km.to_file(&f)).unwrap();
+    assert_eq!(out["macos"]["window.quit"], serde_json::json!(["Cmd+J"]));
+    assert_eq!(out["macos"]["list.search"], serde_json::json!(["Cmd+J"]));
+    assert_eq!(
+        out["macos"]["window.pause"],
+        serde_json::json!(["Alt+Cmd+J"])
+    );
 }
 
 #[test]
@@ -664,4 +674,174 @@ fn a_saved_key_that_an_unchanged_action_has_does_not_work() {
     );
     assert_eq!(km.chords("window.pause"), km.default_chords("window.pause"));
     assert_eq!(km.problems().len(), 1);
+}
+
+/// A shortcut that works from any app has one key: it is kept in its old one-key field.
+#[test]
+fn a_global_shortcut_has_one_key() {
+    for os in Os::ALL {
+        let mut km = plain(os);
+        assert_eq!(km.max_chords("global.history"), 1);
+        assert_eq!(km.max_chords("window.pause"), MAX_CHORDS);
+        let extra = c("Ctrl+Alt+F9", os);
+        let list = km.with_chord("global.history", None, extra);
+        assert_eq!(list, [extra], "a new key replaces the one it has");
+        km.set("global.history", vec![extra, c("Ctrl+Alt+F10", os)]);
+        assert_eq!(km.chords("global.history"), [extra]);
+    }
+}
+
+/// The pop-up's Tab may stay next to a key added to it: the list reads back whole.
+#[test]
+fn a_default_kept_beside_a_new_key_reads_back() {
+    for os in Os::ALL {
+        let mut km = plain(os);
+        let list = km.with_chord("popup.switch", None, c("Ctrl+Alt+F9", os));
+        km.set("popup.switch", list.clone());
+        let back = Keymap::new(os, Desktop::Other, &km.to_file(&KeymapFile::default()), &[]);
+        assert!(back.problems().is_empty(), "{os:?}: {:?}", back.problems());
+        assert_eq!(back.chords("popup.switch"), list);
+    }
+}
+
+/// Random sequences of what the page does (record a key, answer a clash by taking it or
+/// swapping, remove a key, restore one or all), each step only when the page would allow it.
+/// After every step no two actions that meet share a key and the keymap reads back from its
+/// file exactly; at the end, undoing every step in reverse gives the defaults back.
+#[test]
+fn random_edits_stay_consistent_read_back_and_undo() {
+    let mut seed: u64 = 0x5eed_366;
+    let mut next = move |n: usize| -> usize {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((seed >> 33) as usize) % n.max(1)
+    };
+    for os in Os::ALL {
+        let free: Vec<&'static str> = ACTIONS
+            .iter()
+            .filter(|a| a.remap_on(os) == Remap::Free)
+            .map(|a| a.id)
+            .collect();
+        // Every default of a changeable action, and some keys nobody has.
+        let mut pool: Vec<Chord> = free
+            .iter()
+            .flat_map(|id| plain(os).default_chords(id))
+            .collect();
+        for t in [
+            "Ctrl+Alt+J",
+            "Ctrl+Alt+K",
+            "Ctrl+Alt+Shift+L",
+            "F6",
+            "F7",
+            "Ctrl+F8",
+            "Alt+Shift+M",
+        ] {
+            pool.push(c(t, os));
+        }
+        for _round in 0..60 {
+            let mut km = plain(os);
+            let start: Vec<Vec<Chord>> = ACTIONS.iter().map(|a| km.chords(a.id)).collect();
+            let mut done: Vec<Change> = Vec::new();
+            for _step in 0..14 {
+                let id = free[next(free.len())];
+                let have = km.chords(id).len();
+                let change = match next(6) {
+                    0..=2 => {
+                        let index = if have > 0 && next(2) == 0 {
+                            Some(next(have))
+                        } else {
+                            None
+                        };
+                        let chord = pool[next(pool.len())];
+                        let report = km.check(id, &chord);
+                        if report.blocked.is_some() || report.already {
+                            continue;
+                        }
+                        if report.clashes.is_empty() {
+                            let list = km.with_chord(id, index, chord);
+                            km.set(id, list)
+                        } else if let (true, Some(i), [one]) =
+                            (next(2) == 0, index, report.clashes.as_slice())
+                        {
+                            match km.swap(id, i, chord, &one.id) {
+                                Some(ch) => ch,
+                                None => km.take(id, index, chord),
+                            }
+                        } else {
+                            km.take(id, index, chord)
+                        }
+                    }
+                    3 if have > 0 => {
+                        let mut list = km.chords(id);
+                        list.remove(next(have));
+                        km.set(id, list)
+                    }
+                    4 => {
+                        // Restore one: its defaults taken back from whoever has them (the
+                        // page asks first), as one change.
+                        let mut ch = Change::default();
+                        let a = registry::find(id).unwrap();
+                        for d in km.default_chords(id) {
+                            for o in km.uses(id, &d).clashes {
+                                let without: Vec<Chord> =
+                                    km.chords(&o.id).into_iter().filter(|x| *x != d).collect();
+                                ch.steps.extend(km.set(&o.id, without).steps);
+                            }
+                        }
+                        ch.steps.extend(km.restore(Which::One(a.id)).steps);
+                        ch
+                    }
+                    5 if next(4) == 0 => km.restore(Which::All),
+                    _ => continue,
+                };
+                done.push(change);
+                // No two actions that meet share a key, and none has too many.
+                for a in &free {
+                    assert!(km.chords(a).len() <= km.max_chords(a), "{os:?} {a}");
+                    for k in km.chords(a) {
+                        assert!(
+                            km.uses(a, &k).clashes.is_empty(),
+                            "{os:?}: {a} {} clashes: {:?}",
+                            k.compact(os),
+                            km.uses(a, &k).clashes
+                        );
+                    }
+                }
+                // The file (and the six old fields) read back as the same keymap.
+                let globals: Vec<(&str, String)> = ACTIONS
+                    .iter()
+                    .filter(|a| registry::is_global(a.id))
+                    .map(|a| {
+                        (
+                            a.id,
+                            km.chords(a.id)
+                                .first()
+                                .map(Chord::stored)
+                                .unwrap_or_default(),
+                        )
+                    })
+                    .collect();
+                let refs: Vec<(&str, &str)> =
+                    globals.iter().map(|(i, t)| (*i, t.as_str())).collect();
+                let back = Keymap::new(
+                    os,
+                    Desktop::Other,
+                    &km.to_file(&KeymapFile::default()),
+                    &refs,
+                );
+                assert!(back.problems().is_empty(), "{os:?}: {:?}", back.problems());
+                for a in ACTIONS {
+                    assert_eq!(back.chords(a.id), km.chords(a.id), "{os:?} {}", a.id);
+                }
+            }
+            for ch in done.iter().rev() {
+                km.revert(ch);
+            }
+            for (a, s) in ACTIONS.iter().zip(&start) {
+                assert_eq!(km.chords(a.id), *s, "{os:?} {} after undo", a.id);
+            }
+            assert!(km.changed().is_empty());
+        }
+    }
 }
