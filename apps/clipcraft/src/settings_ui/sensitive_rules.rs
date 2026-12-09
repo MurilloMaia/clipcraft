@@ -309,10 +309,7 @@ impl RuleList for SensitiveList<'_> {
                                     None
                                 }
                                 Err(e) => {
-                                    let why = e.to_string();
-                                    let why = why.lines().last().unwrap_or("").trim();
-                                    let why = why.strip_prefix("error: ").unwrap_or(why);
-                                    Some(tf("Not in use: {}", &[&why]))
+                                    Some(tf("Not in use: {}", &[&rules_list::pattern_problem(&e)]))
                                 }
                                 Ok(()) => None,
                             };
@@ -535,6 +532,56 @@ mod tests {
 
     fn rules_json(st: &store::Settings) -> String {
         serde_json::to_string(&st.sensitive_rules).unwrap()
+    }
+
+    /// A rule whose pattern cannot be used says why in a sentence of ours that every language
+    /// has, never the matcher's own English words alone ("empty pattern"); an invalid one keeps
+    /// the regex crate's detail after it.
+    #[test]
+    fn a_pattern_that_cannot_be_used_is_explained_in_a_translated_sentence() {
+        use clipcraft_text::rules::PatternError;
+        let mut st = store::Settings::default();
+        for (n, pattern) in ["(", ""].iter().enumerate() {
+            st.sensitive_rules
+                .0
+                .push(RuleEntry::Rule(SensitiveRule::custom(
+                    format!("u-{n}"),
+                    &format!("Rule {n}"),
+                    "",
+                    pattern,
+                    RuleAction::Sensitive,
+                )));
+        }
+        let list = SensitiveList { st: &mut st };
+        let problems: Vec<String> = list.rows().into_iter().filter_map(|r| r.problem).collect();
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(
+            problems
+                .iter()
+                .all(|p| !p.contains("empty pattern") && !p.contains("error:"))
+        );
+        for (e, key) in [
+            (PatternError::Empty, "The pattern is empty."),
+            (
+                PatternError::MatchesEmpty,
+                "This pattern matches the empty text, so it would match every text.",
+            ),
+            (
+                PatternError::Invalid("unclosed group".into()),
+                "This is not a valid pattern: {}",
+            ),
+        ] {
+            assert!(crate::i18n::translated_in_every_language(key), "{key}");
+            let said = rules_list::pattern_problem(&e);
+            assert_ne!(said, e.to_string(), "the matcher's own words alone");
+        }
+        assert!(
+            rules_list::pattern_problem(&PatternError::Invalid("x\nerror: unclosed group".into()))
+                .ends_with("unclosed group")
+        );
+        for key in ["Description (optional)", "The text to look for"] {
+            assert!(crate::i18n::translated_in_every_language(key), "{key}");
+        }
     }
 
     #[test]

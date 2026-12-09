@@ -2121,3 +2121,6 @@
 "{} folders you already had are now kept away from AI tools, as they were in the file.": "{} dossiers que vous aviez déjà sont désormais gardés à l’écart des outils d’IA, comme dans le fichier."
 "{} folder you already have will be kept away from AI tools, as it is in the file.": "{} dossier que vous avez déjà sera gardé à l’écart des outils d’IA, comme dans le fichier."
 "{} folders you already have will be kept away from AI tools, as they are in the file.": "{} dossiers que vous avez déjà seront gardés à l’écart des outils d’IA, comme dans le fichier."
+"Description (optional)": "Description (facultative)"
+"The text to look for": "Le texte à chercher"
+"The pattern is empty.": "Le motif est vide."

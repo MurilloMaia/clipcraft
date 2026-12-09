@@ -2122,3 +2122,6 @@
 "{} folders you already had are now kept away from AI tools, as they were in the file.": "{} carpetas que ya tenías ahora no se comparten con herramientas de IA, como en el archivo."
 "{} folder you already have will be kept away from AI tools, as it is in the file.": "{} carpeta que ya tienes dejará de compartirse con herramientas de IA, como en el archivo."
 "{} folders you already have will be kept away from AI tools, as they are in the file.": "{} carpetas que ya tienes dejarán de compartirse con herramientas de IA, como en el archivo."
+"Description (optional)": "Descripción (opcional)"
+"The text to look for": "El texto que buscar"
+"The pattern is empty.": "El patrón está vacío."
