@@ -257,13 +257,16 @@ first one, so no tour hook ever reads or writes your data folder.
   | `secrets` | practice | `save-secret`, `your-secrets`, `show-secret`, `paste-secret`, `stored-in` |
   | `snippets` | practice | `make-folder`, `add-snippet`, `insert-date`, `paste-by-shortcut`, `snippets-anywhere` |
   | `delete` | practice | `delete-one`, `undo`, `clear-all`, `on-a-schedule` |
-  | `detail` | practice | `everything-about-it`, `more-actions`, `code-as-code`, `tidy-it-up` |
+  | `detail` | practice | `everything-about-it`, `more-actions`, `paste-another-way`, `code-as-code`, `tidy-it-up` |
   | `pictures` | practice | `pictures-too`, `name-it`, `only-pictures` |
-  | `privacy` | real | `pause-saving`, `skip-one`, `never-these-apps`, `text-never-saved` |
+  | `files` | practice | `files-too`, `find-them`, `only-files` |
+  | `privacy` | real | `pause-saving`, `skip-one`, `never-these-apps`, `text-never-saved`, `hide-from-sharing` |
+  | `ai-tools` | real, look only | `off-until-you-say`, `connect-a-tool`, `stays-private`, `what-it-may-do`, `activity` |
   | `appearance` | real, settings | `pick-theme`, `pick-accent`, `language`, `bigger-or-calmer` |
   | `shortcuts` | real, settings | `hold-to-see`, `keep-on-screen`, `change-any` |
   | `tray` | real | `close-it`, `bring-it-back`, `quit-for-real` |
-  | `import-export` | real, look only | `bring-in`, `take-out`, `history-file`, `before-reset` |
+  | `import-export` | real, look only | `from-another-app`, `bring-in`, `take-out`, `history-file`, `before-reset` |
+  | `backups` | real, look only | `back-up-now`, `automatic`, `restore`, `storage` |
   | `popup-options` | real, settings | `where-it-opens`, `what-it-shows`, `popup-or-window` |
   | `updates` | real | `new-versions`, `your-choice` |
   | `health` | real | `is-it-working`, `fix-it`, `support-details` |

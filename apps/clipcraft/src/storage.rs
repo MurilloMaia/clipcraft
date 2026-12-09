@@ -252,11 +252,13 @@ impl ShelfApp {
     /// Settings → Backup & data → Storage: what the data takes, and "Free up space…".
     pub(crate) fn storage_section(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        let top = ui.cursor().top();
         group(ui, "Storage");
         note(
             ui,
             "How much room ClipCraft's data takes on this computer. “Free up space…” shows what a clean-up would remove before it removes anything.",
         );
+        crate::settings_ui::anchor_since(ui, crate::tours::SettingKey::Storage, top);
         let meter: Arc<Mutex<Meter>> = ctx.data_mut(|d| {
             d.get_temp_mut_or_insert_with(meter_id(), Arc::<Mutex<Meter>>::default)
                 .clone()

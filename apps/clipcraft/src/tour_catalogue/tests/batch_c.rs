@@ -2,12 +2,14 @@ use super::*;
 
 // -------------------------------------------------------------- batch C (T9)
 
-pub(super) const BATCH_C: [&Tour; 13] = [
+pub(super) const BATCH_C: [&Tour; 15] = [
     &PRIVACY,
+    &AI_TOOLS,
     &APPEARANCE,
     &SHORTCUTS,
     &TRAY,
     &IMPORT_EXPORT,
+    &BACKUPS,
     &POPUP_OPTIONS,
     &UPDATES,
     &HEALTH,
@@ -18,9 +20,21 @@ pub(super) const BATCH_C: [&Tour; 13] = [
     &MENU,
 ];
 
+/// What revision 3 added or gave a step (0.15.0): three tours, and a step each in
+/// `import-export` and `detail`.
+pub(super) const REV_3: [&Tour; 5] = [&FILES, &AI_TOOLS, &BACKUPS, &IMPORT_EXPORT, &DETAIL];
+
 /// The tours that only point at buttons that export, import, reset or set data aside
-/// (§4.1: "Real, Look only"), and `updates`, which points at the update check.
-pub(super) const LOOK_ONLY: [&Tour; 4] = [&IMPORT_EXPORT, &RESET, &START_FRESH, &UPDATES];
+/// (§4.1: "Real, Look only"), `updates`, which points at the update check, and `ai-tools`,
+/// which points at the switch and the grants and changes none of them.
+pub(super) const LOOK_ONLY: [&Tour; 6] = [
+    &IMPORT_EXPORT,
+    &BACKUPS,
+    &RESET,
+    &START_FRESH,
+    &UPDATES,
+    &AI_TOOLS,
+];
 
 /// A test app with the batch C tours' state: the history unreadable (for `start-fresh`)
 /// and "keep running" on (for `tray`), as a person meeting those tours would have it.
@@ -59,30 +73,39 @@ pub(super) fn names(ctx: &egui::Context, app: &mut ShelfApp) -> Vec<String> {
     nodes.into_iter().map(|n| n.1).collect()
 }
 
-/// The batch C tours (§7.4): Real tours of the spec's lengths, at revision 2 (the release
-/// batches A and B ship in, §8.3), offered only by their own triggers (§3.6); the three
+/// The batch C tours (§7.4) and the Real tours of revision 3: Real tours of the spec's lengths,
+/// at the revision they shipped or last changed in (§8.3), offered only by their own triggers (§3.6); the three
 /// that point at data-moving buttons are Look only, with no Show me (§4.1).
 #[test]
 fn the_batch_c_tours_are_the_specs() {
-    for (tour, key, steps, offer) in [
-        (&PRIVACY, "privacy", 5, None),
+    for (tour, key, steps, offer, rev) in [
+        (&PRIVACY, "privacy", 5, None, 2),
+        (
+            &AI_TOOLS,
+            "ai-tools",
+            5,
+            Some(Trigger::SectionOpened(Section::AiTools)),
+            3,
+        ),
         (
             &APPEARANCE,
             "appearance",
             4,
             Some(Trigger::SectionOpened(Section::Appearance)),
+            2,
         ),
-        (&SHORTCUTS, "shortcuts", 3, None),
-        (&TRAY, "tray", 3, Some(Trigger::FirstClose)),
-        (&IMPORT_EXPORT, "import-export", 4, None),
-        (&POPUP_OPTIONS, "popup-options", 3, None),
-        (&UPDATES, "updates", 2, None),
-        (&HEALTH, "health", 3, None),
-        (&RESET, "reset", 3, None),
-        (&START_FRESH, "start-fresh", 4, Some(Trigger::Unreadable)),
-        (&TYPES, "types", 3, None),
-        (&ORDER, "order", 2, None),
-        (&MENU, "menu", 3, None),
+        (&SHORTCUTS, "shortcuts", 3, None, 2),
+        (&TRAY, "tray", 3, Some(Trigger::FirstClose), 2),
+        (&IMPORT_EXPORT, "import-export", 5, None, 3),
+        (&BACKUPS, "backups", 4, None, 3),
+        (&POPUP_OPTIONS, "popup-options", 3, None, 2),
+        (&UPDATES, "updates", 2, None, 2),
+        (&HEALTH, "health", 3, None, 2),
+        (&RESET, "reset", 3, None, 2),
+        (&START_FRESH, "start-fresh", 4, Some(Trigger::Unreadable), 2),
+        (&TYPES, "types", 3, None, 2),
+        (&ORDER, "order", 2, None, 2),
+        (&MENU, "menu", 3, None, 2),
     ] {
         assert_eq!(tour.key(), key);
         assert_eq!(
@@ -92,7 +115,10 @@ fn the_batch_c_tours_are_the_specs() {
         );
         assert_eq!(tour.steps.len(), steps, "{key}");
         assert_eq!(tour.offer_on, offer, "{key}");
-        assert_eq!(tour.rev, 2, "{key}: the release batches A and B ship in");
+        assert_eq!(
+            tour.rev, rev,
+            "{key}: the revision it shipped or last changed in"
+        );
         assert!(crate::tour_ui::catalogue(key).is_some_and(|t| t.id == tour.id));
         for s in tour.steps {
             if s.kind == StepKind::Look {
@@ -142,7 +168,7 @@ fn the_batch_c_tours_are_the_specs() {
 }
 
 /// §9.4 test 5, `every_flow_has_a_tour`: the catalogue has one tour for each flow of §2
-/// (F01–F24, in the §2.1 rank), and no other.
+/// (F01–F27, in the §2.1 rank), and no other.
 #[test]
 fn every_flow_has_a_tour() {
     let flows = [
@@ -157,11 +183,14 @@ fn every_flow_has_a_tour() {
         "delete",
         "detail",
         "pictures",
+        "files",
         "privacy",
+        "ai-tools",
         "appearance",
         "shortcuts",
         "tray",
         "import-export",
+        "backups",
         "popup-options",
         "updates",
         "health",
@@ -177,17 +206,13 @@ fn every_flow_has_a_tour() {
     assert_eq!(all, flows, "TourId::ALL");
 }
 
-/// §8.3 as built: batch C ships in the same release as batches A and B, so it is revision
-/// 2 too and both constants stay at 2. A new install (`start_rev` 0) sees it New and gets
-/// its offers; an install from before tours that ran 0.6.5 (`start_rev` 1) sees it New
-/// with the Help dot, but no offer; one that starts at 2 sees nothing new.
+/// §8.3 as built: batch C shipped in the same release as batches A and B, at revision 2, and
+/// PRE_TOURS_REV stays 2. A new install (`start_rev` 0) sees it New and gets its offers; an
+/// install from before tours that ran 0.6.5 (`start_rev` 1) sees it New with the Help dot, but
+/// no offer; one that starts at 2 sees New only what revision 3 added or changed.
 #[test]
 fn batch_c_is_new_for_0_6_5_and_offered_to_new_installs_only() {
-    assert_eq!(crate::tours::CATALOGUE_REV, 2);
     assert_eq!(crate::tours::PRE_TOURS_REV, 2);
-    for t in BATCH_C {
-        assert_eq!(t.rev, 2, "{}", t.key());
-    }
     for (start, offers, new) in [(0, true, true), (1, false, true), (2, false, false)] {
         let st = crate::tours::ToursState {
             start_rev: Some(start),
@@ -198,6 +223,7 @@ fn batch_c_is_new_for_0_6_5_and_offered_to_new_installs_only() {
             assert_eq!(st.may_offer(t), offers, "start_rev {start}: {}", t.key());
         }
         for t in BATCH_C {
+            let new = new || t.rev > start;
             assert_eq!(st.is_new(t), new, "start_rev {start}: {} New", t.key());
             assert!(st.to_announce(t), "start_rev {start}: {}", t.key());
         }
@@ -227,6 +253,83 @@ fn batch_c_is_new_for_0_6_5_and_offered_to_new_installs_only() {
         );
         assert!(none.is_none(), "start_rev {start}");
     }
+}
+
+/// Revision 3 (0.15.0): `files`, `ai-tools` and `backups` are new, and `import-export` and
+/// `detail` got a step. Everyone who had tours before sees them New, with the Help dot, and
+/// gets the cards of the two that have one, whatever revision they started at; an install
+/// that starts at 3 sees nothing new. A tour finished at revision 2 that changed is Updated.
+#[test]
+fn revision_3_is_new_for_everyone_and_offered_by_its_triggers() {
+    assert_eq!(crate::tours::CATALOGUE_REV, 3);
+    let highest = TOURS.iter().map(|t| t.rev).max();
+    assert_eq!(highest, Some(crate::tours::CATALOGUE_REV));
+    let at_3: Vec<&str> = TOURS
+        .iter()
+        .filter(|t| t.rev == 3)
+        .map(|t| t.key())
+        .collect();
+    let mut want: Vec<&str> = REV_3.iter().map(|t| t.key()).collect();
+    want.sort_by_key(|k| TOURS.iter().position(|t| t.key() == *k));
+    assert_eq!(at_3, want);
+    for start in [0, 1, 2] {
+        let st = crate::tours::ToursState {
+            start_rev: Some(start),
+            announced_rev: start,
+            ..Default::default()
+        };
+        for t in REV_3 {
+            assert!(st.is_new(t), "start_rev {start}: {} New", t.key());
+            assert!(st.to_announce(t), "start_rev {start}: {}", t.key());
+        }
+        assert!(
+            st.help_news(&REV_3, None),
+            "start_rev {start}: the Help dot"
+        );
+        for (trigger, tour) in [
+            (Trigger::SectionOpened(Section::AiTools), &AI_TOOLS),
+            (Trigger::FirstFiles, &FILES),
+        ] {
+            let got = crate::tours::offer_now(
+                &st,
+                crate::tours::OfferRun::default(),
+                &tours(),
+                &[trigger],
+                true,
+            );
+            assert_eq!(got.map(Tour::key), Some(tour.key()), "start_rev {start}");
+        }
+    }
+    let st = crate::tours::ToursState {
+        start_rev: Some(3),
+        announced_rev: 3,
+        ..Default::default()
+    };
+    for t in REV_3 {
+        assert!(!st.is_new(t), "{}: nothing new at 3", t.key());
+        assert!(!st.may_offer(t), "{}: no card at 3", t.key());
+    }
+    assert!(!st.help_news(&REV_3, None));
+    // Done at revision 2, then given a step: Updated in the hub.
+    let mut st = crate::tours::ToursState {
+        start_rev: Some(0),
+        ..Default::default()
+    };
+    st.set_progress(&DETAIL, crate::tours::Progress::Done, 1);
+    if let Some(crate::tours::Slot::Known(r)) = st.records.get_mut("detail") {
+        r.rev = 2;
+    }
+    assert!(st.is_updated(&DETAIL));
+}
+
+#[test]
+fn every_ai_tools_step_anchor_is_drawn() {
+    every_step_anchor_is_drawn(&AI_TOOLS);
+}
+
+#[test]
+fn every_backups_step_anchor_is_drawn() {
+    every_step_anchor_is_drawn(&BACKUPS);
 }
 
 #[test]

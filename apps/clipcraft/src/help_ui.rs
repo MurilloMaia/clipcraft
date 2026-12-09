@@ -51,8 +51,8 @@ impl Group {
         use TourId as T;
         Some(match id {
             T::Welcome | T::Popup | T::History => Group::StartHere,
-            T::Search | T::Pins | T::Detail | T::Pictures => Group::Everyday,
-            T::Temporary | T::Secrets | T::Privacy | T::Delete => Group::Safe,
+            T::Search | T::Pins | T::Detail | T::Pictures | T::Files => Group::Everyday,
+            T::Temporary | T::Secrets | T::Privacy | T::AiTools | T::Delete => Group::Safe,
             T::Appearance
             | T::Shortcuts
             | T::PopupOptions
@@ -60,9 +60,13 @@ impl Group {
             | T::Order
             | T::Menu
             | T::Types => Group::Yours,
-            T::ImportExport | T::Tray | T::Updates | T::Health | T::Reset | T::StartFresh => {
-                Group::Moving
-            }
+            T::ImportExport
+            | T::Backups
+            | T::Tray
+            | T::Updates
+            | T::Health
+            | T::Reset
+            | T::StartFresh => Group::Moving,
             T::Demo => return None,
         })
     }
@@ -83,6 +87,9 @@ fn icon(id: TourId) -> Icon {
         T::Delete => Icon::Trash,
         T::Detail => Icon::Panel,
         T::Pictures => Icon::Image,
+        T::Files => Icon::Folder,
+        T::AiTools => Icon::Link,
+        T::Backups => Icon::Export,
         T::Privacy => Icon::Shield,
         T::Appearance => Icon::Palette,
         T::Shortcuts => Icon::Keyboard,

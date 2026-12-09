@@ -112,7 +112,7 @@ hub's order (§3.7).
 | 13 | F13 Appearance and language | `appearance` | Themes, accents, density, size, language, motion |
 | 14 | F14 Shortcuts and key hints | `shortcuts` | Hold ⌘ for badges, change any shortcut |
 | 15 | F15 Tray, closing and quitting | `tray` | Where the app went when the window closed |
-| 16 | F16 Import, export and backups | `import-export` | Once, when moving in or out |
+| 16 | F16 Import and export | `import-export` | Once, when moving in or out |
 | 17 | F17 Pop-up options | `popup-options` | Fine tuning |
 | 18 | F18 Updates | `updates` | Rare, and About explains itself |
 | 19 | F19 Is everything working? (health) | `health` | When something seems broken |
@@ -121,6 +121,13 @@ hub's order (§3.7).
 | 22 | F22 What gets saved (Settings → Content types) | `types` | Explains why a copy wasn't saved, and turns on code detection. Most people never need to change it |
 | 23 | F23 Order and duplicates | `order` | Changes how the list behaves, so worth knowing, but the defaults suit most people |
 | 24 | F24 The menu-bar / tray menu's options | `menu` | Fine tuning of a menu people already use |
+| 25 | F25 Copied files | `files` | Only for people who copy files; offered the first time one shows up |
+| 26 | F26 AI tools | `ai-tools` | Off by default, and what a tool can and cannot get is the first question people ask |
+| 27 | F27 Backups and storage | `backups` | Set up once; Restore and Free up space are rare and guarded |
+
+F25 to F27 came with catalogue revision 3 (0.15.0, §8.3). They are numbered in the order they
+were added; in `TourId::ALL`, and so in the hub, each sits beside its neighbour: `files` after
+`pictures`, `ai-tools` after `privacy`, `backups` after `import-export`.
 
 "Favourites" in the brief means pins. The app has no separate favourites, and this spec adds
 none.
@@ -539,6 +546,44 @@ none.
   - GNOME needs the AppIndicator extension for any of it.
 - **Code:** `settings_ui.rs` (`Section::Menu`), `tray.rs` (`Tray::refresh`).
 
+#### F25 Copied files (`files`)
+
+- **Goal:** know that files copied in a file manager are one History item that holds only
+  their paths, and find them again.
+- **Steps today** (History; #221):
+  1. A Files item: the name (or "3 files") with the folder under it.
+  2. Its details: **Reveal**, **Copy path** and **Check files**; Enter puts the files that are
+     still there back on the clipboard.
+  3. The Files filter in the sidebar.
+- **In practice mode:** the practice store has one sample of two made-up paths
+  (`practice::sample_files`), added whatever "Files" is set to; Reveal, Copy path and Check
+  files open and copy nothing (`use_files`).
+- **Code:** `files_ui.rs`, `history_ui.rs` (`Filter::Files`), `store.rs` (`add_files`).
+
+#### F26 AI tools (`ai-tools`)
+
+- **Goal:** understand, before turning it on, what an AI tool gets and what it never gets.
+- **Steps today** (Settings → AI tools; `Section::AiTools`, #314):
+  1. **Allow AI tools**, off by default.
+  2. **Connect an AI tool**: the gallery of apps with their steps (#370).
+  3. **What stays private**, with the folders kept away from AI tools.
+  4. **Paired tools**: a grant per thing a tool can do (always, never, or for a time), and Remove.
+  5. **Activity**: every request of the last 7 days, never an item's text.
+- **The tour is Look only:** it never turns AI tools on, pairs a tool, changes a grant or
+  clears the log, so there is nothing to put back.
+- **Code:** `ai_tools_ui.rs`, `ai_apps_ui.rs`, `ai_bridge.rs`.
+
+#### F27 Backups and storage (`backups`)
+
+- **Goal:** keep a copy of the data, get it back, and see how much room it takes.
+- **Steps today** (Settings → Backup & data; `Section::Data`, #217, #328, #234):
+  1. **Back up now**, and the backup folder.
+  2. **Automatic backups**: how often, how many to keep, what goes in.
+  3. **Restore from a backup…**: adds, removes nothing, with a preview.
+  4. **Storage** and **Free up space…**.
+- **The tour is Look only:** it presses none of them.
+- **Code:** `data_ui.rs`, `backup.rs`, `auto_backup.rs`, `storage.rs`.
+
 ---
 
 ## 3. Tour model
@@ -758,6 +803,7 @@ status bar, 12 pt in), 320 wide, with no spotlight:
   `SectionOpened`).
 - The first temporary item appears (`temporary`).
 - The first picture appears (`pictures`).
+- The first copied files appear (`files`), and Settings → AI tools is opened (`ai-tools`).
 - The pop-up opens for the first time without the welcome tour done (`popup`).
 - The first window close (`tray`). The existing "ClipCraft is still running" dialog gets a
   third, quiet text button, "Show me how it works".
@@ -823,9 +869,9 @@ Tours                                                        (Heading)
   🔍 Search and filters               1 min · 4 steps    New            [Start]
   📌 Pin what you reuse               30 s · 3 steps     Skipped        [Start]
   …
-  KEEP THINGS SAFE   (temporary, secrets, privacy, delete)
+  KEEP THINGS SAFE   (temporary, secrets, privacy, ai-tools, delete)
   MAKE IT YOURS      (appearance, shortcuts, popup-options, snippets, order, menu, types)
-  MOVING AND MAINTENANCE (import-export, tray, updates, health, reset, start-fresh)
+  MOVING AND MAINTENANCE (import-export, backups, tray, updates, health, reset, start-fresh)
 
   [Reset tour progress…]   (asks in place: "Mark every tour as not started?" [Cancel] [Reset])
 
@@ -891,9 +937,9 @@ The card says so, and the tour offers to put them back (§4.5).
 
 | Tour | `sandbox` | Why |
 |---|---|---|
-| welcome, popup, history, search, pins, temporary, secrets, snippets, delete, detail, pictures | **Practice** | They act on items. Practising on sample items is safe and makes the steps repeatable |
+| welcome, popup, history, search, pins, temporary, secrets, snippets, delete, detail, pictures, files | **Practice** | They act on items. Practising on sample items is safe and makes the steps repeatable |
 | privacy, appearance, shortcuts, popup-options, tray, updates, health, types, order, menu | **Real** | They change preferences or point at system state. Their Do steps are settings changes or harmless real actions (closing the window, holding ⌘) |
-| import-export, reset, start-fresh | **Real, Look only** | Every step is Look. The tour points at the buttons and explains them, never waits for them, and Show me never presses them |
+| import-export, backups, reset, start-fresh, ai-tools | **Real, Look only** | Every step is Look. The tour points at the buttons and explains them, never waits for them, and Show me never presses them |
 
 ### 4.2 Practice mode: a memory-only store swapped in
 
@@ -1697,7 +1743,7 @@ skips P2 and P3 (`when` per step).
 | T1 | L · `HistoryRow(sample card)` | Spotted and hidden | When you copy a card number, password or key, ClipCraft hides it and removes it after {} s. It's never saved to disk. Watch the sample password below: it removes itself in a moment. | |
 | T2 | D · `DetailReveal` · `Revealed` | Peek at it | Show reveals it for a few seconds. | Try: press {⌘} I, or click Show. OK: It hides again by itself. |
 | T3 | D · `DetailKeep` · `Kept` | Keep it after all | If it isn't secret, Keep makes it a normal item. | Try: press {⌘} T, or click Keep. OK: Kept. It won't remove itself now. |
-| T4 | L · `SidebarSection(Privacy)` (Settings rail item) | You decide | Choose the time, or turn spotting off, in Settings → Privacy & secrets. | |
+| T4 | L · `SidebarSection(Privacy)` (Settings rail item) | You decide | Choose the time, what counts as sensitive, and whether ClipCraft tells you, in Settings → Privacy & secrets. | |
 
 T1's `{}` is the person's `sensitive_ttl_secs`. If `sensitive_action` is Ignore or Keep, T1's
 body follows `onboarding::privacy_line`'s wording for that action.
@@ -1726,7 +1772,7 @@ Practice mode uses a memory vault, so the tour itself never triggers the prompt.
 
 | # | Kind / anchor / wait | Title | Body | Try / OK |
 |---|---|---|---|---|
-| G1 | D · `SnippetsNewFolder` · `FolderCreated` | Make a folder | Folders keep snippets in order, and can hold sub-folders. Each folder can have its own shortcut. | Try: press ⇧ {⌘} N. OK: New folder made. |
+| G1 | D · `SnippetsNewFolder` · `FolderCreated` | Make a folder | Folders keep snippets in order, and can hold sub-folders. Each folder can have its own shortcut, and its options can keep it away from AI tools. | Try: press ⇧ {⌘} N. OK: New folder made. |
 | G2 | D · `SnippetsNew` · `SnippetCreated` | Add a snippet | Give it a title and type the text you reuse. | Try: press {⌘} N. OK: Saved. |
 | G3 | D · `SnippetInsert` · `PlaceholderInserted` | Fill in the date for you | Insert {date}, {time} or {clipboard}. They're filled in each time you paste. | OK: It's filled in when you paste. |
 | G4 | L · `SnippetShortcut` | Paste it by shortcut | Record a shortcut here to paste this snippet from any app. | |
@@ -1740,20 +1786,23 @@ in the format string. G5 falls back like W3.
 | Tour | Kind | Steps (title — body; wait) |
 |---|---|---|
 | `delete` (practice, 4) | P | 1 Delete one — "Press {⌘} ⌫, or click the bin." (`Deleted`) · 2 Changed your mind? — "Press {⌘} Z to bring it back." (`Undone`; the toast is held, §6.5) · 3 Clear everything — "Clear history removes many items at once. You can keep pinned ones." (`Cleared`; anchor `ClearDialogKeepPinned` once the dialog is open; Show me opens the dialog) · 4 Clear on a schedule — "Settings → History & clearing can clear history when you quit, or every day or week." (L) |
-| `detail` (practice, 4) | P | 1 Everything about it — "See when you copied it, how often you used it, and where it came from." (L, `DetailMeta`) · 2 More actions — "More has Save to Secrets, Make temporary, Add to snippets and Show as code." (`MoreMenuOpened`) · 3 Show code as code — "Code gets colours and a Format button." (`ShownAsCode`, selects a code sample) · 4 Tidy it up — "Format lines it up neatly." (`Formatted`) |
-| `pictures` (practice, 3) | P | 1 Pictures too — "Copied pictures show up with a preview." (L, a picture row) · 2 Name it — "Give a picture a name to find it later." (`PictureRenamed`) · 3 Only pictures — "Choose Images to see just pictures." (`FilterChosen(Images)`) |
-| `privacy` (real, 5) | R | 1 Pause saving — "Turn this off and ClipCraft stops saving copies until you turn it on again." (`SavingToggled`, anchor `SavingSwitch`. OK: "Paused." Next step's setup offers Resume) · 2 Skip just one — "The {menu} menu has Ignore next copy, for one private copy." (L) · 3 Never from these apps — "List apps whose copies ClipCraft should ignore." (L, Settings → Exclusions) · 4 Text you never want saved — "Skip one-time codes, long numbers or your own patterns." (L) · 5 Sharing your screen? — "Hide ClipCraft from screen sharing and recordings in Settings → Privacy & secrets." (L, Settings → Privacy & secrets → Screen sharing; the Linux copy adds "Not available on Linux."). Put-back list: none (Pause is shown and undone in step 1) |
+| `detail` (practice, 5; rev 3) | P | 1 Everything about it — "See when you copied it, how often you used it, and where it came from. A link, a color, a date or a number also shows its parts, each with its own Copy." (L, `DetailMeta`) · 2 More actions — "More has Save to Secrets, Make temporary, Add to snippets, Show as code and more." (`MoreMenuOpened`) · 3 Paste it another way — "More also has Paste as, which changes a text on its way out. An item that kept its formatting can be pasted with it or as plain text." (L, `DetailMore`; added in revision 3) · 4 Show code as code — "Code gets colours and a Format button." (`ShownAsCode`, selects a code sample) · 5 Tidy it up — "Format lines it up neatly." (`Formatted`) |
+| `pictures` (practice, 3) | P | 1 Pictures too — "Copied pictures show up with a preview. Where your system can read text, Copy text copies the words in a picture." (L, a picture row) · 2 Name it — "Give a picture a name to find it later." (`PictureRenamed`) · 3 Only pictures — "Choose Images to see just pictures." (`FilterChosen(Images)`) |
+| `files` (practice, 3; rev 3) | P | 1 Files too — "Files you copy in your file manager show up as one item. ClipCraft keeps where they are, never what is in them." (L, the sample's row) · 2 Find them again — "Reveal shows them in your file manager, Copy path copies where they are, and Check files says which are still there." (L, `DetailFiles`) · 3 Only files — "Choose Files to see just the files you copied." (`FilterChosen(Files)`) |
+| `privacy` (real, 5) | R | 1 Pause saving — "Turn this off and ClipCraft stops saving copies until you turn it on again." (`SavingToggled`, anchor `SavingSwitch`. OK: "Paused." Next step's setup offers Resume) · 2 Skip just one — "The {menu} menu has Ignore next copy, for one private copy." (L) · 3 Never from these apps — "List apps whose copies ClipCraft should ignore." (L, Settings → Exclusions) · 4 Rules for text — "A text rule says what happens to a text that matches it: never saved, hidden like a password, or kept from AI tools. Pick rules from the list or write your own." (L, Settings → Privacy & secrets → Text rules) · 5 Sharing your screen? — "Hide ClipCraft from screen sharing and recordings in Settings → Privacy & secrets." (L, Settings → Privacy & secrets → Screen sharing; the Linux copy adds "Not available on Linux."). Put-back list: none (Pause is shown and undone in step 1) |
+| `ai-tools` (real, look, 5; rev 3) | L | 1 Off until you turn it on — "An AI tool, such as a chat assistant or a code editor, gets nothing from ClipCraft until you turn this on, pair the tool and choose what it may do." (`SettingsRow(AllowAiTools)`) · 2 Connect a tool — "Pick your AI app to see how to add ClipCraft to it. The first time it connects, it waits here for your answer." · 3 What no tool gets — "Secrets, hidden and temporary items, and text that looks like a password are never handed out. Text rules and a snippet folder's options can keep more away." · 4 You choose what each one may do — "Each paired tool has its own list: read snippets, save them, read your history, and more. Each one is Always, Never or for a while, and Remove ends its access at once." · 5 See what they asked for — "Every request is listed here: which tool, when, and how many items. Never the text of an item." Offered the first time Settings → AI tools opens. No Show me, nothing to put back |
 | `appearance` (real, 4) | R | 1 Pick a theme — "Seven looks, including High contrast. The preview changes as you choose." (`ThemeChosen`) · 2 Pick an accent — "The accent colours buttons and selection. Some themes bring their own." (`AccentChosen`; skipped when the theme has its own accent) · 3 Your language — "English, Português, or match your system." (L) · 4 Bigger or calmer — "Interface size makes everything larger. Reduce motion keeps things still." (L). Put-back: theme, color_theme, accent, language, ui_scale, density, reduce_motion |
 | `shortcuts` (real, 3) | R | 1 Hold to see keys — "Hold {⌘} on any screen. Every button shows its key." (`HintsShown`) · 2 Keep them on screen — "This button keeps the list of keys open." (`StripOpened`) · 3 Change any shortcut — "Click a shortcut, then press the keys you want." (L, `ShortcutField(History)`. Recording is allowed but not required). Put-back: the five `hotkey_*` |
 | `popup-options` (real, 3) | R | 1 Where it opens — "At the pointer, under the {menu} icon, in the middle, or where you left it." (L) · 2 What it shows — "Turn the preview, search field, icons and footer on or off." (L) · 3 Pop-up or window — "Your shortcut can open the full window instead, in Settings → General." (L). Put-back: the `popup_*` fields and `open_mode` |
 | `tray` (real, 3) | R | 1 Close it, it keeps going — "Close this window. ClipCraft keeps saving in the {menu}." (`WindowHidden`) · 2 Bring it back — "Click the ClipCraft icon in the {menu}, or press {hotkey}." (`WindowShown`; when the window shows, the card is waiting with OK "Welcome back.") · 3 Quit for real — "Choose Quit ClipCraft in the {menu} menu, or press {⌘} Q in this window." (L, never waits). No tray icon: step 2 says "press {hotkey}" only |
-| `import-export` (real, look, 4) | L | 1 Bring snippets in — "Import a ClipCraft or Clipy snippets file from a folder's ··· menu." · 2 Take them with you — "Export saves your snippets to a file." · 3 Your history, as a file — "Settings → Backup & data → Export history saves it as a file." · 4 A copy before a reset — "Restore factory settings offers Save a backup first." |
+| `import-export` (real, look, 5; rev 3) | L | 1 Coming from another app? — "Import from another app… reads a file from another clipboard manager, shows what it will add, and replaces nothing." (`SettingsRow(ImportFromApp)`; added in revision 3) · 2 Bring snippets in — "Import a ClipCraft or Clipy snippets file from a folder's ··· menu." · 3 Take them with you — "Export saves your snippets to a file." · 4 Your history, as a file — "Settings → Backup & data → Export history saves it as a file." · 5 A copy before a reset — "Restore factory settings offers Save a backup first." |
+| `backups` (real, look, 4; rev 3) | L | 1 A copy you keep — "Back up now saves your settings, your snippets and the text of your history to a file. The values of your secrets are never in it." · 2 Or let ClipCraft do it — "Automatic backups save one every day, week or month, and keep as many as you choose." · 3 Bring a backup back — "Restoring adds what a backup holds to what you have and removes nothing. You see what will happen first." · 4 How much room it takes — "Storage shows what your history, pictures and snippets take on this computer. Free up space… shows what would go before anything is removed." The tour presses none of them |
 | `updates` (real, 2) | L | 1 New versions — "ClipCraft checks once a day and shows a dot here when there's one." (`SidebarSection(About)`) · 2 Your choice — "Turn the check off in Settings → About." |
-| `health` (real, 3) | L | 1 Is everything working? — "This list checks saving, pasting, the {menu} icon, shortcuts and the vault." · 2 Fix it — "Each problem has a button that takes you to the fix." · 3 Copy support details — "Paste these in a bug report. They have no personal data." |
+| `health` (real, 3) | L | 1 Is everything working? — "This list checks saving, pasting, the {menu} icon, shortcuts, the vault and more." · 2 Fix it — "Each problem has a button that takes you to the fix." · 3 Copy support details — "Paste these in a bug report. They have no personal data." |
 | `reset` (real, look, 3) | L | 1 Start over, a little or a lot — "Choose to reset settings only, or more." · 2 Keep a copy first — "Save a backup first lets you bring things back later." · 3 Everything means everything — "To erase everything, you type RESET. It can't be undone." The tour never opens the dialog |
 | `start-fresh` (real, look, 4) | L | 1 Your history couldn't be read — "The file is damaged, locked, or from a newer ClipCraft. ClipCraft didn't change it." (`Banner`) · 2 What still works — "Everything works, but new copies are kept only until you quit." · 3 Start fresh — "Start fresh renames the old file and starts a new history with what you copied today. Nothing is deleted." (anchor: the banner's Start fresh…, never pressed by the tour) · 4 Getting it back — "To go back, rename the old file. The README explains how." |
 
-| `types` (real, 3) | R | 1 What's saved — "Choose whether text and pictures are saved." (L, `SettingsRow(SaveText)`) · 2 Copies marked private — "Password managers mark some copies as confidential. Choose what ClipCraft does with them." (L; macOS only, other systems skip it) · 3 Spot code — "Turn this on, and text that looks like code gets colours and a Format button." (`SettingChanged(CodeAutoDetect)`, optional: Next also goes on). Put-back: `save_text`, `save_images`, `confidential`, `ignore_remote`, the four `code_*` fields |
+| `types` (real, 3) | R | 1 What's saved — "Choose whether text, pictures and copied files are saved." (L, `SettingsRow(SaveText)`) · 2 Copies marked private — "Password managers mark some copies as confidential. Choose what ClipCraft does with them." (L; macOS only, other systems skip it) · 3 Spot code — "Turn this on, and text that looks like code gets colours and a Format button." (`SettingChanged(CodeAutoDetect)`, optional: Next also goes on). Put-back: `save_text`, `save_images`, `confidential`, `ignore_remote`, the four `code_*` fields |
 | `order` (real, 2) | R | 1 What comes first — "Sort by last used, time copied, or most used." (`SettingChanged(SortBy)`, optional) · 2 Copying the same thing — "Copy something twice, and ClipCraft moves it to the top instead of saving it twice." (L). Put-back: `sort_by`, `save_duplicates`, `replace_duplicate`. The history limit is pointed at, never changed by the tour, because lowering it deletes items |
 | `menu` (real, 3) | R | 1 The icon — "Show or hide the {menu} icon, and pick its look." (L) · 2 How much it shows — "Choose how many items show at the top, and how many per folder." (L) · 3 Snippets in the menu — "Show your snippet folders, above or below the history." (L). Turning the icon off isn't a step: without the icon, closing the window leaves no way back except the shortcut. Put-back: the `tray_*` fields, `group_size`, `title_length`, `show_numbers`, `numbers_from_zero`, `snippets_above_history` |
 
@@ -1959,7 +2008,16 @@ T9 ship in the same release as T7, so every tour but `welcome` is revision 2, an
 `CATALOGUE_REV` and `PRE_TOURS_REV` are 2 (pinned by the batch revision tests in
 `tour_catalogue/tests/`).
 
-Example: 0.8 adds a "Sync" tour with `rev: 3`, and `CATALOGUE_REV` becomes 3.
+**Revision 3 (0.15.0).** `CATALOGUE_REV` is 3 and `PRE_TOURS_REV` stays 2. Three tours are new
+(`files`, `ai-tools`, `backups`), and two got a step and are revision 3 too: `import-export`
+("Coming from another app?") and `detail` ("Paste it another way"). Everyone who had tours
+sees these five as New or, when they had finished one, Updated, with the Help dot once; the
+`files` and `ai-tools` cards go to everyone the first time their trigger holds, as the example
+below describes. The other wording changes of that release (text rules, the temporary notice,
+Copy text, copied files) are plain copy fixes and bump nothing. Pinned by
+`revision_3_is_new_for_everyone_and_offered_by_its_triggers`.
+
+Example (written before revision 3 existed): 0.8 adds a "Sync" tour with `rev: 3`, and `CATALOGUE_REV` becomes 3.
 `PRE_TOURS_REV` stays 2.
 
 - A person who installed at 0.7 (`start_rev: 0`) sees the Help dot once, and the Sync offer

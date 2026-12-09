@@ -106,7 +106,7 @@ pub fn take_files_key(ctx: &egui::Context) -> Option<FileAction> {
 pub fn file_actions(ui: &mut Ui) -> Option<FileAction> {
     let t = crate::i18n::t;
     let mut act = None;
-    ui.horizontal_wrapped(|ui| {
+    let row = ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(GAP, GAP);
         if widgets::button_icon(ui, Kind::Secondary, Some(Icon::Folder), "Reveal")
             .hint("⌘", "R")
@@ -133,6 +133,7 @@ pub fn file_actions(ui: &mut Ui) -> Option<FileAction> {
             act = Some(FileAction::Check);
         }
     });
+    crate::tour_ui::register_rect(ui, crate::tour_ui::Anchor::DetailFiles, row.response.rect);
     act
 }
 

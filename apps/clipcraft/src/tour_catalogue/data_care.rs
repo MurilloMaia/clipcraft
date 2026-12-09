@@ -10,19 +10,35 @@ use crate::tours::{SandboxKind, SettingKey, Step, StepCopy, Tour, TourId, Trigge
 
 // ------------------------------------------------------------------ import-export
 
-/// `import-export`: Import, export and backups (real, Look only, 4 steps). It points at
-/// Import…, Export…, Export history… and Restore factory settings…, and never presses them
-/// (§4.1): every step is Look, none has a Show me.
+/// `import-export`: Import and export (real, Look only, 5 steps). It points at Import from
+/// another app…, Import…, Export…, Export history… and Restore factory settings…, and never
+/// presses them (§4.1): every step is Look, none has a Show me. Revision 3 added the first
+/// step; backups have their own tour, `backups`.
 pub static IMPORT_EXPORT: Tour = Tour {
     id: TourId::ImportExport,
     title: || t("Bring things in, take them out"),
-    rev: 2,
+    rev: 3,
     sandbox: SandboxKind::Real,
     offer_on: None,
     steps: &IMPORT_EXPORT_STEPS,
 };
 
-static IMPORT_EXPORT_STEPS: [Step; 4] = [
+static IMPORT_EXPORT_STEPS: [Step; 5] = [
+    Step {
+        key: "from-another-app",
+        anchor: &[Anchor::SettingsRow(SettingKey::ImportFromApp)],
+        place: Side::Above,
+        copy: |_| {
+            StepCopy::new(
+                t("Coming from another app?"),
+                t(
+                    "Import from another app… reads a file from another clipboard manager, shows what it will add, and replaces nothing.",
+                ),
+            )
+        },
+        setup: |app, ctx| app.settings_at(ctx, Section::Data),
+        ..Step::BLANK
+    },
     Step {
         key: "bring-in",
         anchor: &[Anchor::FolderMenu, Anchor::SidebarTab(Tab::Snippets)],
@@ -70,6 +86,82 @@ static IMPORT_EXPORT_STEPS: [Step; 4] = [
             StepCopy::new(
                 t("A copy before a reset"),
                 t("Restore factory settings offers Save a backup first."),
+            )
+        },
+        setup: |app, ctx| app.settings_at(ctx, Section::Data),
+        ..Step::BLANK
+    },
+];
+
+// ------------------------------------------------------------------ backups
+
+/// `backups`: Backups and storage (real, Look only, 4 steps; revision 3). It points at Back up
+/// now, Automatic backups, Restore from a backup… and Storage, and never presses them (§4.1).
+pub static BACKUPS: Tour = Tour {
+    id: TourId::Backups,
+    title: || t("Back up and restore"),
+    rev: 3,
+    sandbox: SandboxKind::Real,
+    offer_on: None,
+    steps: &BACKUPS_STEPS,
+};
+
+static BACKUPS_STEPS: [Step; 4] = [
+    Step {
+        key: "back-up-now",
+        anchor: &[Anchor::SettingsRow(SettingKey::BackUpNow)],
+        place: Side::Below,
+        copy: |_| {
+            StepCopy::new(
+                t("A copy you keep"),
+                t(
+                    "Back up now saves your settings, your snippets and the text of your history to a file. The values of your secrets are never in it.",
+                ),
+            )
+        },
+        setup: |app, ctx| app.settings_at(ctx, Section::Data),
+        ..Step::BLANK
+    },
+    Step {
+        key: "automatic",
+        anchor: &[Anchor::SettingsRow(SettingKey::AutoBackups)],
+        place: Side::Below,
+        copy: |_| {
+            StepCopy::new(
+                t("Or let ClipCraft do it"),
+                t(
+                    "Automatic backups save one every day, week or month, and keep as many as you choose.",
+                ),
+            )
+        },
+        setup: |app, ctx| app.settings_at(ctx, Section::Data),
+        ..Step::BLANK
+    },
+    Step {
+        key: "restore",
+        anchor: &[Anchor::SettingsRow(SettingKey::RestoreBackup)],
+        place: Side::Above,
+        copy: |_| {
+            StepCopy::new(
+                t("Bring a backup back"),
+                t(
+                    "Restoring adds what a backup holds to what you have and removes nothing. You see what will happen first.",
+                ),
+            )
+        },
+        setup: |app, ctx| app.settings_at(ctx, Section::Data),
+        ..Step::BLANK
+    },
+    Step {
+        key: "storage",
+        anchor: &[Anchor::SettingsRow(SettingKey::Storage)],
+        place: Side::Above,
+        copy: |_| {
+            StepCopy::new(
+                t("How much room it takes"),
+                t(
+                    "Storage shows what your history, pictures and snippets take on this computer. Free up space… shows what would go before anything is removed.",
+                ),
             )
         },
         setup: |app, ctx| app.settings_at(ctx, Section::Data),
@@ -146,9 +238,11 @@ static HEALTH_STEPS: [Step; 3] = [
                 per_os(
                     c,
                     t(
-                        "This list checks saving, pasting, the menu-bar icon, shortcuts and the vault.",
+                        "This list checks saving, pasting, the menu-bar icon, shortcuts, the vault and more.",
                     ),
-                    t("This list checks saving, pasting, the tray icon, shortcuts and the vault."),
+                    t(
+                        "This list checks saving, pasting, the tray icon, shortcuts, the vault and more.",
+                    ),
                 ),
             )
         },

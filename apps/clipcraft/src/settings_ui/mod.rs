@@ -36,7 +36,9 @@ mod types;
 pub use appearance::{
     ThemeCard, TitleBarKey, apply_look_hooks, egui_theme, title_bar_key, title_bar_theme,
 };
-pub(crate) use controls::{anchored, body_font, dialog_body, group, note, pick_named, row};
+pub(crate) use controls::{
+    anchor_since, anchored, body_font, dialog_body, group, note, pick_named, row,
+};
 pub(crate) use language::{language_hook_id, language_select};
 #[cfg(test)]
 pub(crate) use lowering::Lowering;
