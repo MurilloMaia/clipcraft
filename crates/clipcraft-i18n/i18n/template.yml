@@ -1620,7 +1620,7 @@
 "The clipboard holds a picture or files, so ClipCraft did not press copy to read the selection. {selection} is empty.": ""
 "ClipCraft could not put your clipboard back after reading the selection.": ""
 "For {selection}, press copy in the app when it shares no selection": ""
-"Off: {selection} uses only what the system shares with ClipCraft (Accessibility on macOS, UI Automation on Windows, the primary selection on Linux), and no key is pressed. On: when that finds nothing, ClipCraft steps aside, presses ⌘C (Ctrl+C) in the app in front, reads the copy and puts your clipboard back. It uses the clipboard for a moment, and does not run while a picture or files are on it.": ""
+"Off: {selection} uses only what the system shares with ClipCraft (Accessibility on macOS, UI Automation on Windows, the primary selection on Linux), and no key is pressed. On: when that finds nothing, ClipCraft steps aside, presses ⌘C (Ctrl+C) in the app in front, reads the copy and puts your clipboard back. It uses the clipboard for a moment, and does not run while a picture or files are on it. On Windows and Linux, Ctrl+C in a terminal can stop the running command instead of copying.": ""
 "Fill in before pasting": ""
 "Fill in before copying": ""
 "Client": ""

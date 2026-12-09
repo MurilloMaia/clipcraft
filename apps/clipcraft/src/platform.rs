@@ -1290,7 +1290,17 @@ mod win_selection {
             let ranges = pattern.GetSelection()?;
             let mut text = String::new();
             for i in 0..ranges.Length()? {
-                text.push_str(&ranges.GetElement(i)?.GetText(MAX_CHARS)?.to_string());
+                let range = ranges.GetElement(i)?;
+                // The window's element is a whole page in a browser: the field the selection is
+                // in is asked too, and a password field there is not read either.
+                if range
+                    .GetEnclosingElement()
+                    .and_then(|e| e.CurrentIsPassword())
+                    .is_ok_and(windows::core::BOOL::as_bool)
+                {
+                    return Ok(SelectionRead::Secure);
+                }
+                text.push_str(&range.GetText(MAX_CHARS)?.to_string());
             }
             Ok(if text.is_empty() {
                 SelectionRead::Nothing

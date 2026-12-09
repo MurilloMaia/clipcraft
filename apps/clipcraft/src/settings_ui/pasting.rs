@@ -57,7 +57,7 @@ impl ShelfApp {
             &mut st.snippet_selection_copy,
             "For {selection}, press copy in the app when it shares no selection",
             Some(
-                "Off: {selection} uses only what the system shares with ClipCraft (Accessibility on macOS, UI Automation on Windows, the primary selection on Linux), and no key is pressed. On: when that finds nothing, ClipCraft steps aside, presses ⌘C (Ctrl+C) in the app in front, reads the copy and puts your clipboard back. It uses the clipboard for a moment, and does not run while a picture or files are on it.",
+                "Off: {selection} uses only what the system shares with ClipCraft (Accessibility on macOS, UI Automation on Windows, the primary selection on Linux), and no key is pressed. On: when that finds nothing, ClipCraft steps aside, presses ⌘C (Ctrl+C) in the app in front, reads the copy and puts your clipboard back. It uses the clipboard for a moment, and does not run while a picture or files are on it. On Windows and Linux, Ctrl+C in a terminal can stop the running command instead of copying.",
             ),
         );
     }

@@ -293,19 +293,18 @@ struct SystemBoard(arboard::Clipboard);
 
 impl Board for SystemBoard {
     fn snapshot(&mut self) -> Snapshot {
+        // Files and pictures first: they often come with a text as well (a copied file's name,
+        // a picture's address), and putting back only that text would lose them.
+        let files = self.0.get().file_list().is_ok_and(|l| !l.is_empty());
+        if files || self.0.get_image().is_ok() {
+            return Snapshot::Unsupported;
+        }
         match self.0.get_text() {
             Ok(text) if !text.is_empty() => {
                 let rich = crate::clip_rich::read(&mut self.0, crate::clip_rich::generation());
                 Snapshot::Text { text, rich }
             }
-            Ok(_) | Err(arboard::Error::ContentNotAvailable) => {
-                let files = self.0.get().file_list().is_ok_and(|l| !l.is_empty());
-                if files || self.0.get_image().is_ok() {
-                    Snapshot::Unsupported
-                } else {
-                    Snapshot::Empty
-                }
-            }
+            Ok(_) | Err(arboard::Error::ContentNotAvailable) => Snapshot::Empty,
             Err(_) => Snapshot::Unsupported,
         }
     }
@@ -460,12 +459,21 @@ impl ShelfApp {
             // One reading at a time: the second request is the same key pressed twice.
             return true;
         }
+        let real = self.clipboard.selection.fake.is_none() && self.screenshot.is_none();
+        if real {
+            // A snippet's own shortcut works with ClipCraft's window hidden: the app in front
+            // now is the one to read, even if the watcher has not looked since the person
+            // switched to it. With ClipCraft in front this keeps the app remembered before it.
+            crate::platform::note_front();
+        }
         let target = crate::platform::remembered_front();
         let (excluded, copy_allowed) = {
             let s = self.store.lock_or_recover();
             (
                 is_excluded(&s, target.as_ref()),
-                s.settings.snippet_selection_copy,
+                // A `--screenshot` run never steps aside to press a key.
+                s.settings.snippet_selection_copy
+                    && (real || self.clipboard.selection.fake.is_some()),
             )
         };
         let (tx, rx) = std::sync::mpsc::channel();
