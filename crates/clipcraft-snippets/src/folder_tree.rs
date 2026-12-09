@@ -227,6 +227,27 @@ pub fn depth(folders: &[Folder], id: u64) -> usize {
     find(folders, id).map_or(0, |f| usize::from(is_sub(f)))
 }
 
+/// Is folder `id` kept away from AI tools (#360): marked itself, or inside a folder that is?
+/// The "No folder" folder never is (it holds what is in no folder; there is nothing to keep
+/// as a whole). An id that is not there is not kept.
+pub fn kept_from_ai(folders: &[Folder], id: u64) -> bool {
+    let mut at = folders.iter().find(|f| f.id == id);
+    // The tree is two levels deep; the bound only guards a file with a loop.
+    for _ in 0..=folders.len() {
+        let Some(f) = at else { return false };
+        if !f.loose && !f.share_with_ai {
+            return true;
+        }
+        at = f.parent.and_then(|p| folders.iter().find(|x| x.id == p));
+    }
+    false
+}
+
+/// The folders an AI tool may know about: every one that is not kept away from it.
+pub fn shared_with_ai(folders: &[Folder]) -> impl Iterator<Item = &Folder> {
+    folders.iter().filter(|f| !kept_from_ai(folders, f.id))
+}
+
 /// The sub-folders of `id`, in order.
 pub fn children(folders: &[Folder], id: u64) -> Vec<&Folder> {
     folders.iter().filter(|f| f.parent == Some(id)).collect()
@@ -684,5 +705,46 @@ mod tests {
             repair(&mut again);
             assert_eq!(ids(&again), order);
         }
+    }
+
+    /// #360: a folder is kept away from AI tools by its own mark or its parent's, never the
+    /// "No folder" folder, and an unknown id is not kept.
+    #[test]
+    fn a_folder_is_kept_from_ai_tools_by_its_mark_or_its_parents() {
+        let mut v: Vec<Folder> = (1..=3)
+            .map(|i| folder(i, &format!("F{i}"), None, &[i * 10]))
+            .collect();
+        add_folder(&mut v, folder(4, "Sub", None, &[40]), Some(1));
+        add_folder(&mut v, folder(5, "Other sub", None, &[50]), Some(2));
+        ensure_loose(&mut v, || 100);
+        let kept = |v: &[Folder]| -> Vec<u64> {
+            let mut ids: Vec<u64> = v
+                .iter()
+                .filter(|f| kept_from_ai(v, f.id))
+                .map(|f| f.id)
+                .collect();
+            ids.sort_unstable();
+            ids
+        };
+        assert!(kept(&v).is_empty());
+        v.iter_mut().find(|f| f.id == 1).unwrap().share_with_ai = false;
+        assert_eq!(kept(&v), [1, 4]);
+        // A sub-folder on its own leaves its parent shared.
+        v.iter_mut().find(|f| f.id == 5).unwrap().share_with_ai = false;
+        assert_eq!(kept(&v), [1, 4, 5]);
+        // The loose folder is never kept, whatever its flag says.
+        v.iter_mut().find(|f| f.id == 100).unwrap().share_with_ai = false;
+        assert!(!kept_from_ai(&v, 100));
+        assert!(!kept_from_ai(&v, 999));
+        assert_eq!(shared_with_ai(&v).count(), v.len() - 3);
+    }
+
+    /// A file with a loop in its parents cannot hang the check.
+    #[test]
+    fn the_kept_check_ends_on_a_loop() {
+        let mut a = folder(1, "A", Some(2), &[]);
+        let b = folder(2, "B", Some(1), &[]);
+        a.share_with_ai = true;
+        assert!(!kept_from_ai(&[a, b], 1));
     }
 }

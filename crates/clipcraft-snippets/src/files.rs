@@ -198,6 +198,9 @@ struct FileIn {
     loose: bool,
     #[serde(default)]
     collapsed: bool,
+    /// Missing: shared with AI tools (#360); read as `Folder` reads it.
+    #[serde(default = "yes", deserialize_with = "clipcraft_model::lenient_shared")]
+    share_with_ai: bool,
     #[serde(default)]
     position: Option<u64>,
 }
@@ -283,6 +286,7 @@ fn load_root(root: &Path, host: &dyn Host) -> std::io::Result<Option<Loaded>> {
                     parent: f.parent,
                     loose: f.loose,
                     collapsed: f.collapsed,
+                    share_with_ai: f.share_with_ai,
                 };
                 let hash = f
                     .position

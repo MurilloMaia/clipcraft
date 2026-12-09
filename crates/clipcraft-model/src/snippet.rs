@@ -105,7 +105,7 @@ impl Snippet {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Folder {
     pub id: u64,
     pub name: String,
@@ -124,6 +124,51 @@ pub struct Folder {
     /// Its sub-folders are folded away in the sidebar.
     #[serde(default, skip_serializing_if = "is_false")]
     pub collapsed: bool,
+    /// False: the person keeps this folder, its sub-folders and their snippets away from AI
+    /// tools (#360, docs/specs/sensitive-text-rules.md section 5). Over the MCP server such a
+    /// folder does not exist, its name included. Written only when false, so a file that never
+    /// uses it is written back byte for byte, and read as true when missing, so every older
+    /// file keeps sharing as it did. Any value that is not a boolean reads as kept away.
+    #[serde(
+        default = "shared",
+        skip_serializing_if = "is_true",
+        deserialize_with = "lenient_shared"
+    )]
+    pub share_with_ai: bool,
+}
+
+impl Default for Folder {
+    /// A folder with nothing set. It is shared with AI tools unless the person says otherwise,
+    /// so a derived `Default` (which would read false) is not used.
+    fn default() -> Self {
+        Self {
+            id: 0,
+            name: String::new(),
+            enabled: false,
+            snippets: Vec::new(),
+            hotkey: String::new(),
+            parent: None,
+            loose: false,
+            collapsed: false,
+            share_with_ai: true,
+        }
+    }
+}
+
+fn shared() -> bool {
+    true
+}
+
+fn is_true(b: &bool) -> bool {
+    *b
+}
+
+/// `share_with_ai` read leniently: a boolean as it is, anything else (a richer value a newer
+/// build might write) as **kept away**, so the file still loads and the privacy choice errs on
+/// the side of not sharing.
+pub fn lenient_shared<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_bool().unwrap_or(false))
 }
 
 fn is_false(b: &bool) -> bool {
@@ -169,6 +214,45 @@ mod tests {
             (back.parent, back.loose, back.collapsed),
             (Some(1), true, true)
         );
+    }
+
+    /// #360: `share_with_ai` is written only when the folder is kept away from AI tools, so a
+    /// file from before (or one that never uses it) is written back byte for byte; it reads as
+    /// shared when missing, a boolean as it is, and anything else as kept away.
+    #[test]
+    fn share_with_ai_is_written_only_when_false() {
+        let old =
+            r#"[{"id":1,"name":"Replies","enabled":true,"snippets":[],"hotkey":"Ctrl+Alt+R"}]"#;
+        let folders: Vec<Folder> = serde_json::from_str(old).unwrap();
+        assert!(folders[0].share_with_ai);
+        assert!(Folder::default().share_with_ai);
+        let written = serde_json::to_string(&folders).unwrap();
+        assert!(!written.contains("share_with_ai"), "{written}");
+        assert_eq!(serde_json::to_string(&folders).unwrap(), written);
+
+        let kept = Folder {
+            share_with_ai: false,
+            ..folders[0].clone()
+        };
+        let written = serde_json::to_string(&kept).unwrap();
+        assert!(written.contains(r#""share_with_ai":false"#), "{written}");
+        let back: Folder = serde_json::from_str(&written).unwrap();
+        assert!(!back.share_with_ai);
+
+        for (value, shared) in [
+            ("true", true),
+            ("false", false),
+            (r#""no""#, false),
+            ("0", false),
+            (r#"{"mode":"later"}"#, false),
+            ("null", false),
+        ] {
+            let text = format!(
+                r#"{{"id":1,"name":"F","enabled":true,"snippets":[],"share_with_ai":{value}}}"#
+            );
+            let f: Folder = serde_json::from_str(&text).unwrap();
+            assert_eq!(f.share_with_ai, shared, "{value}");
+        }
     }
 
     /// Only a snippet's title and content are required; everything added later reads as empty.
