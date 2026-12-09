@@ -507,21 +507,30 @@ impl Executor for AppExecutor {
             // Export or import with no path (#358): the person chooses the file in the system's
             // window. The window's thread shows it; this connection waits for them.
             Command::SnippetsExportAsk(_) => {
+                let tool = ai_bridge::who_of(&self.store, caller)
+                    .map(|w| w.id)
+                    .unwrap_or_default();
+                self.asks.check_cooldown(&tool)?;
                 let slot = self.asks.take(ai_bridge::window::Which::Export)?;
                 let ask = ai_bridge::window::WindowAsk {
                     _slot: slot,
                     picked: Arc::default(),
                 };
-                return self.hand_over(
+                let answer = self.hand_over(
                     command,
                     (false, None, false),
                     Some(ask),
                     ai_bridge::Allowed::default(),
                     FILE_WINDOW_WAIT,
                 );
+                if matches!(&answer, Ok(Reply::FileWindow(a)) if !a.saved) {
+                    self.asks.note_cancel(&tool);
+                }
+                return answer;
             }
             Command::SnippetsImportAsk(p) => {
                 let who = ai_bridge::who_of(&self.store, caller).ok_or_else(not_paired)?;
+                self.asks.check_cooldown(&who.id)?;
                 let slot = self.asks.take(ai_bridge::window::Which::Import)?;
                 let picked = Arc::new(Mutex::new(None));
                 let ask = ai_bridge::window::WindowAsk {
@@ -541,6 +550,7 @@ impl Executor for AppExecutor {
                 };
                 let file = picked.lock_or_recover().take();
                 let Some(mut file) = file else {
+                    self.asks.note_cancel(&who.id);
                     return Ok(answer);
                 };
                 // What the person chose is read like any import: a plan, or the question first.
@@ -2781,6 +2791,16 @@ mod tests {
         assert!(asks.take(Which::Export).is_ok());
         drop(other);
         assert!(asks.take(Which::Import).is_ok());
+    }
+
+    /// A tool whose window the person cancelled waits before it asks again; others do not (#368).
+    #[test]
+    fn a_tool_whose_window_was_cancelled_waits_before_asking_again() {
+        let asks = Asks::default();
+        assert!(asks.check_cooldown("c1").is_ok());
+        asks.note_cancel("c1");
+        assert_eq!(asks.check_cooldown("c1").unwrap_err().code, ErrorCode::Busy);
+        assert!(asks.check_cooldown("c2").is_ok());
     }
 
     #[test]
