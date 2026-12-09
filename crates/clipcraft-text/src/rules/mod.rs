@@ -19,7 +19,7 @@ mod check;
 pub mod matcher;
 pub mod sample;
 
-pub use catalog::{CATALOG, Entry, Group, entry};
+pub use catalog::{CATALOG, Entry, Group, PRESETS, Preset, entry, preset, preset_for_pattern};
 pub use check::Check;
 pub use matcher::{
     COPY_OUTSIDE_CHARS, COPY_WINDOW_BYTES, Matcher, PatternError, SIZE_LIMIT, Scope, Source,
