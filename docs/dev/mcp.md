@@ -172,6 +172,31 @@ A client sees a tool only while its grants allow it. "Grant" is the label in Set
 - **`tools/list` while pairing waits (#358 addition).** A client lists tools within a few seconds (`claude mcp list`: 5 s), so `tools/list` no longer waits `PAIR_WAIT`: until the person approves, it answers at once with `status` alone, whose description says it waits for approval in Settings → AI tools, and a watcher task polls the pairing and sends `notifications/tools/list_changed` when it is approved. Tool calls still wait up to `PAIR_WAIT`.
 - **Not done.** No roots cache (every call with a path asks again, one more round trip), and Settings does not know a roots-capable client's mode until its first call with a path.
 
+## As built (#370): the gallery of AI apps
+
+Settings → AI tools → "Connect an AI tool" is a gallery of apps (`ai_apps_ui.rs`), not two blocks. "On this computer" holds the apps ClipCraft found, "Other apps" the rest, each card opens a dialog with that app's exact steps. Owner decisions (2026-12-09): ClipCraft **never edits another program's settings file**; it copies, runs a CLI's own add command after a confirmation, or opens the app's own URL scheme (never a vendor's `https://` page, which would send this computer's path to a website). No brand logos in v1: every card has our own neutral glyph (`Icon::Terminal`, `Editor`, `Chat`, `Link`), and each entry has an optional `logo` slot that stays `None`. Continue is left out (Cursor acquired it; its repository is read-only). Renamed apps read "Grok Build (formerly Cursor)" and "Devin Desktop (formerly Windsurf)"; the old name is on the card and still finds the paired tool.
+
+- **Files.** `ai_apps.rs` the catalogue and the builders (no window code); `ai_apps_detect.rs` detection and the primary action; `ai_apps_run.rs` running a command; `ai_apps_ui.rs` the page and the dialog; `widgets::app_card` the card.
+- **Detection** asks only whether a path exists. The program lookup is every folder of the `PATH`, then the usual folders (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/bin`, `~/.npm-global/bin`, `~/.bun/bin`, `~/.volta/bin`, `/snap/bin` on Linux; on Windows `%USERPROFILE%\.local\bin`, `%APPDATA%\npm`, `%LOCALAPPDATA%\Microsoft\WinGet\Links`), because a window app starts with a short `PATH`. A bundle is `<name>.app` in `/Applications` or `~/Applications`. A folder an app leaves behind (`What::Weak`) counts only when nothing better is found. Nothing is listed, read or started. It runs when the page opens after having been left, and on "Check again". The tests stand temporary folders in for the machine (`Env`).
+- **The primary action** (`detect::primary`) is the app's add command if its program was found and can be run; else its link; else none, with the reason shown. The manual way (line to copy, block, file, restart) is always shown under it.
+- **Running a CLI** (`ai_apps_run.rs`): `Command::new(<full path found>)` with an argument list, stdin closed, stdout and stderr captured, the home folder as working folder, the usual folders added to `PATH`, on a thread, 20 seconds, "Stop" ends it. A Windows `.cmd` or `.bat` (an npm install) is found but not run: it would need `cmd.exe`; the dialog says so and the line stays to copy. Its output is shown as it is (escape sequences and control characters removed, 2,000 characters), never logged or kept. Exit code 0 is the only success, worded "finished without an error", never "ClipCraft was added". Never in a practice tour, a `--screenshot` run or `--headless`. The tests use a fake program in a temporary folder.
+- **The confirmation** shows the full path and one numbered argument per line, so a space in a path cannot be misread. Cancel has the focus; Enter runs nothing unless "Run" has it.
+- **Keyboard.** The grid is one Tab stop; the arrows walk the cards in reading order (Up and Down keep the column, across the two sections), Home and End jump, Enter or Space opens the dialog. The dialog traps the focus, and closing it returns the focus to the card.
+- **Not in the table (U: could not be read on an official page, check on a real install).** See the comments beside each entry; the ones to confirm are the VS Code `--add-mcp` format (its docs were restructured on the day of the check), Windows paths of Claude Desktop, Copilot CLI, Cursor/Grok Build, LM Studio, Zed and OpenCode, whether Cline's editor extension reads the file its CLI writes, Gemini's `mcp add` never asking a question, and the client names a paired tool declares (only `gemini-cli-mcp-client` is confirmed; the "Paired" mark is a hint from a self-declared name and never decides a grant).
+
+### Adding an app to the gallery
+
+One entry in `CATALOGUE` (`ai_apps.rs`), then a test run:
+
+1. `id` (the product's own id, never reused), `name`, `former` (the old name, if renamed), `kind`, `icon` (one of our glyphs), `logo: None`.
+2. `docs` (the official pages the facts come from) and `checked` (the day you read them). Every fact carries its source; a fact you could not read there gets a `U` comment beside it. Do not copy another product's wording, icons or artwork (ATTRIBUTION.md).
+3. `detect`: probes per system (`What::Program`, `Bundle`, `BundleFile`, `Path`, `Weak`). Paths only; never a directory listing or a read of the app's files.
+4. How to set it up, any of: `command` (the program's own add command as `Arg`s; `automatic: true` only if it never asks a question and means the same in every version; use the user scope, because most default to the current project), `link` (the app's own scheme, with its builder in `link_url`), `block` (a `BlockKind`, the file per system and how the app opens it itself).
+5. `notes` and `client_names`. A new string goes into all four locales (`GLOSSARY.md`), then `cargo test write_i18n_template -- --ignored`.
+6. A brand logo only with an `ATTRIBUTION.md` row (source, terms, date) in the same change; the brands' terms were surveyed on 2026-12-09 and none allows recolouring.
+
+`cargo test ai_apps` checks the entry (a source, a date, one place for the path, no logo yet), the quoting on each system, and the builders.
+
 ## Survey (2026-12-07)
 
 ### An MCP server for ClipCraft: survey and proposal

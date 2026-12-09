@@ -1579,6 +1579,129 @@ pub fn kind_tile(p: &egui::Painter, rect: Rect, icon: Icon, kind: TileKind) {
     icons::paint_at(p, icon, rect.center(), 16.0, fg);
 }
 
+/// What an app card of the AI apps gallery (#370) shows.
+pub struct AppCard<'a> {
+    /// Fixed, so the arrow keys can move the focus to a card that is drawn later.
+    pub id: Id,
+    /// The app's name, and its old name as shown after it ("(formerly Cursor)").
+    pub name: &'a str,
+    pub former: Option<&'a str>,
+    /// Its kind, already translated ("Terminal app").
+    pub kind: &'a str,
+    pub icon: Icon,
+    pub found: bool,
+    pub paired: bool,
+    /// Only one card of the grid is reached by Tab; the arrows move between them.
+    pub tab_stop: bool,
+    pub width: f32,
+}
+
+/// An app card: one control, 52 high. A 24-point kind tile, the name (cut with "…" when it is
+/// long, the whole name in the tooltip), the kind under it and, when it applies, a check and
+/// "Paired" (the word carries it; the colour is extra), and a chevron. Its accessible name is
+/// "Set up {name}", described by the kind and by "Found on this computer" and "Paired".
+pub fn app_card(ui: &mut Ui, c: &AppCard<'_>) -> Response {
+    let pal = th::pal(ui.ctx());
+    let (rect, _) = ui.allocate_exact_size(vec2(c.width, 52.0), Sense::hover());
+    let sense = if c.tab_stop {
+        Sense::click()
+    } else {
+        Sense::CLICK
+    };
+    let resp = ui.interact(rect, c.id, sense);
+    let t = touch(ui, &resp);
+    let p = painter(ui, t);
+    let r = tok::R_CARD;
+    p.rect_filled(rect, cr(r), th::lerp(pal.surface, pal.hover, t.hover));
+    p.rect_stroke(
+        rect,
+        cr(r),
+        Stroke::new(tok::STROKE_CONTROL, pal.border_control),
+        StrokeKind::Inside,
+    );
+    let tile = Rect::from_center_size(
+        pos2(rect.left() + 12.0 + 12.0, rect.center().y),
+        vec2(24.0, 24.0),
+    );
+    kind_tile(&p, tile, c.icon, TileKind::Neutral);
+    let chevron_x = rect.right() - 12.0 - 8.0;
+    icons::paint_at(
+        &p,
+        Icon::ChevronRight,
+        pos2(chevron_x, rect.center().y),
+        16.0,
+        pal.text_tertiary,
+    );
+    let text_x = tile.right() + 8.0;
+    let text_w = (chevron_x - 8.0 - 8.0 - text_x).max(40.0);
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = text_w;
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    job.wrap.overflow_character = Some('\u{2026}');
+    job.append(
+        c.name,
+        0.0,
+        egui::TextFormat::simple(font(ui, Step::Body, Weight::SemiBold), pal.text_primary),
+    );
+    if let Some(former) = c.former {
+        job.append(
+            &format!(" {former}"),
+            0.0,
+            egui::TextFormat::simple(font(ui, Step::Body, Weight::Regular), pal.text_secondary),
+        );
+    }
+    let name_g = ui.painter().layout_job(job);
+    let kind_g = galley(ui, c.kind, font(ui, Step::Label, Weight::Regular));
+    let paired_g = c.paired.then(|| {
+        galley(
+            ui,
+            crate::i18n::t("Paired"),
+            font(ui, Step::Label, Weight::Medium),
+        )
+    });
+    let total = name_g.size().y + 2.0 + kind_g.size().y;
+    let top = rect.center().y - total / 2.0;
+    p.galley(pos2(text_x, top), name_g.clone(), pal.text_primary);
+    let line2 = top + name_g.size().y + 2.0;
+    let kind_w = kind_g.size().x;
+    text_at(&p, pos2(text_x, line2), kind_g, pal.text_secondary);
+    if let Some(g) = paired_g {
+        let x = text_x + kind_w + 8.0;
+        icons::paint_at(
+            &p,
+            Icon::Check,
+            pos2(x + 6.0, line2 + g.size().y / 2.0),
+            12.0,
+            pal.success,
+        );
+        text_at(&p, pos2(x + 16.0, line2), g, pal.success);
+    }
+    let name = crate::i18n::tf("Set up {}", &[&c.full_name()]);
+    finish(ui, &resp, rect, r, egui::Role::Button, &name, None);
+    let mut about = vec![c.kind.to_string()];
+    if c.found {
+        about.push(crate::i18n::t("Found on this computer").to_string());
+    }
+    if c.paired {
+        about.push(crate::i18n::t("Paired").to_string());
+    }
+    let about = about.join(", ");
+    resp.ctx
+        .accesskit_node_builder(resp.id, |n| n.set_description(about));
+    resp.on_hover_text(c.full_name())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+impl AppCard<'_> {
+    fn full_name(&self) -> String {
+        match self.former {
+            Some(f) => format!("{} {f}", self.name),
+            None => self.name.to_string(),
+        }
+    }
+}
+
 /// The 6-point "a new version is out" dot.
 pub fn update_dot(p: &egui::Painter, center: Pos2) {
     let pal = th::pal(p.ctx());

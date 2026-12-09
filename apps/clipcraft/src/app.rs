@@ -1994,6 +1994,7 @@ impl eframe::App for ShelfApp {
         self.close_hint_ui(&ctx);
         self.ask_ui(&ctx);
         self.ai_confirm_dialog(&ctx);
+        self.ai_apps_dialog(&ctx);
         self.tour_overlay(&ctx);
         self.offer_card(&ctx);
     }

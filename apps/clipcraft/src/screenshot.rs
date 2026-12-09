@@ -998,6 +998,12 @@ impl ShelfApp {
         // Check pictures only: CLIPCRAFT_OPEN_DIALOG=clear|reset|secret opens "Clear history",
         // "Restore factory settings" or "Save to Secrets" (for the selected item when it is text).
         if self.screenshot.is_some() {
+            // #370: Settings → AI tools, the gallery of apps (`found`, `none`) and its dialog
+            // open at a view (`steps:<id>`, `confirm:<id>`, `ok:<id>`, `error:<id>`,
+            // `sent:<id>`), on sample results.
+            if let Some(v) = crate::hooks::var("CLIPCRAFT_AI_GALLERY") {
+                self.ai_apps_hook(&v);
+            }
             match crate::hooks::var("CLIPCRAFT_OPEN_DIALOG").as_deref() {
                 Some("clear") => {
                     self.tab = Tab::History;

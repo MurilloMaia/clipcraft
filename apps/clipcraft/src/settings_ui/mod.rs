@@ -80,6 +80,8 @@ pub(crate) struct SettingsState {
     pub(crate) ai_clear_error: Option<String>,
     /// AI tools: why an approval did not go through (no random source for the token), if so.
     pub(crate) ai_approve_error: Option<String>,
+    /// AI tools: the gallery of apps and its open dialog (#370).
+    pub(crate) ai_apps: crate::ai_apps_ui::State,
 }
 
 impl Default for SettingsState {
@@ -95,6 +97,7 @@ impl Default for SettingsState {
             ai_drafts: std::collections::HashMap::new(),
             ai_clear_error: None,
             ai_approve_error: None,
+            ai_apps: Default::default(),
         }
     }
 }

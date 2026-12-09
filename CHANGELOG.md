@@ -16,6 +16,16 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **A gallery of AI apps in Settings → AI tools (#370).** *Connect an AI tool* is now a gallery:
+  pick Claude Code, Claude Desktop, Cline, Codex, Copilot CLI, Devin Desktop (formerly Windsurf),
+  Gemini CLI, Goose, Grok Build (formerly Cursor), LM Studio, OpenCode, VS Code or Zed, or *Another
+  app*, and see its exact steps, with this computer's path to `clipcraft-cli`, the settings file
+  for this system and a Copy button. The apps ClipCraft finds on this computer (it only checks
+  whether their usual folder or program exists; it starts nothing and reads none of their files)
+  are listed first, and a paired tool shows *Paired*. For a command-line app that has its own add
+  command, *Set up automatically…* runs that command after you have seen the full program path and
+  each argument; Grok Build, LM Studio and VS Code can also open their own add link. ClipCraft never
+  edits another app's files. Use the arrow keys to move between the cards.
 - **A bigger catalogue of text rules (#369).** *Add a rule…* now offers 21 more ready-made rules,
   each checked by its check digits or its written rules, in these regions: Brazil (PIS/PASEP/NIT,
   CNH, voter ID, Renavam, SUS card, PIX copy-and-paste code, boleto and utility-bill line, Mercosul
@@ -39,6 +49,11 @@ build-provenance attestation for every file.
 ### Removed
 - **The lined, detailed and checked clipboard marks** are gone from Settings → Menu bar. A
   setting that chose one now shows the ClipCraft mark.
+
+### Fixed
+- **The Claude Code line adds ClipCraft for you, not for one folder (#370).** The command shown
+  in *Connect an AI tool* now has `--scope user`; without it Claude Code added ClipCraft to the
+  project in the current folder only.
 
 ## [0.14.0] - 2026-12-09
 

@@ -72,11 +72,15 @@ impl Env {
     pub(crate) fn real() -> Env {
         let os = Os::current();
         let home = dirs::home_dir();
-        let vars: Vec<(String, PathBuf)> =
-            ["USERPROFILE", "APPDATA", "LOCALAPPDATA", "ProgramFiles"]
-                .iter()
-                .filter_map(|n| std::env::var_os(n).map(|v| ((*n).to_string(), PathBuf::from(v))))
-                .collect();
+        let vars: Vec<(String, PathBuf)> = [
+            ("USERPROFILE", std::env::var_os("USERPROFILE")),
+            ("APPDATA", std::env::var_os("APPDATA")),
+            ("LOCALAPPDATA", std::env::var_os("LOCALAPPDATA")),
+            ("ProgramFiles", std::env::var_os("ProgramFiles")),
+        ]
+        .into_iter()
+        .filter_map(|(n, v)| v.map(|v| (n.to_string(), PathBuf::from(v))))
+        .collect();
         let path = std::env::var_os("PATH")
             .map(|p| std::env::split_paths(&p).collect())
             .unwrap_or_default();

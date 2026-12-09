@@ -42,7 +42,6 @@ impl Os {
 }
 
 const ALL: &[Os] = &[Os::Mac, Os::Windows, Os::Linux];
-const UNIX: &[Os] = &[Os::Mac, Os::Linux];
 const MAC: &[Os] = &[Os::Mac];
 const WIN: &[Os] = &[Os::Windows];
 const LINUX: &[Os] = &[Os::Linux];
@@ -216,6 +215,10 @@ pub(crate) struct App {
     pub former: Option<&'static str>,
     pub kind: Kind,
     pub icon: Icon,
+    #[allow(
+        dead_code,
+        reason = "the slot for a brand logo (#370); every entry is None in v1"
+    )]
     pub logo: Option<Logo>,
     /// The official pages the facts of this entry come from, and the day they were checked.
     #[cfg_attr(
@@ -836,14 +839,6 @@ impl App {
     pub(crate) fn is_other(&self) -> bool {
         self.id == OTHER
     }
-
-    /// The name as a card and a dialog show it, with the former one after it.
-    pub(crate) fn full_name(&self, formerly: &str) -> String {
-        match self.former {
-            Some(f) => format!("{} {}", self.name, formerly.replace("{}", f)),
-            None => self.name.to_string(),
-        }
-    }
 }
 
 /// The apps in the order the page shows them: by name, "Another app" last.
@@ -1301,15 +1296,12 @@ mod tests {
     #[test]
     fn renamed_apps_keep_their_old_names() {
         let grok = app("cursor");
+        assert_eq!((grok.name, grok.former), ("Grok Build", Some("Cursor")));
         assert_eq!(
-            grok.full_name("(formerly {})"),
-            "Grok Build (formerly Cursor)"
+            (app("devin-desktop").name, app("devin-desktop").former),
+            ("Devin Desktop", Some("Windsurf"))
         );
-        assert_eq!(
-            app("devin-desktop").full_name("(formerly {})"),
-            "Devin Desktop (formerly Windsurf)"
-        );
-        assert_eq!(app("zed").full_name("(formerly {})"), "Zed");
+        assert_eq!(app("zed").former, None);
         for (client, id) in [
             ("Cursor", "cursor"),
             ("grok build", "cursor"),
