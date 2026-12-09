@@ -112,6 +112,15 @@ pub fn rules(data: &[u8]) {
         assert!(hits.windows(2).all(|w| w[0] < w[1]), "in order: {hits:?}");
         assert_eq!(matcher.first(text, scope), hits.first().copied());
     }
+    // "Try a text": the same rules as `matching` anywhere, each with a place the dialog can cut
+    // the text at.
+    let found = matcher.found(text);
+    let sources: Vec<usize> = found.iter().map(|f| f.source).collect();
+    assert_eq!(sources, matcher.matching(text, Scope::Anywhere));
+    for f in &found {
+        assert!(f.start <= f.end && f.count >= 1, "{f:?}");
+        assert!(text.get(f.start..f.end).is_some(), "{f:?}");
+    }
 }
 
 #[cfg(test)]

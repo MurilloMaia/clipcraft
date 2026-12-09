@@ -5,7 +5,7 @@
 //!
 //! * [`catalog`]: the ready-made rules (documents, banking and contact formats of several
 //!   regions), each a regular expression and a [`Check`] (checksum and boundaries) run on every
-//!   match, with two made-up example texts and the [`Region`] it belongs to.
+//!   match, with two made-up example texts and its [`Tag`]s.
 //! * [`matcher`]: [`Matcher`], [`Scope`] (what a copy sees, what an AI tool's read sees) and
 //!   [`check_pattern`], the reasons a person's own pattern is refused.
 //! * [`sample`]: the ordinary texts a new rule is tried on, so a pattern that would catch most of

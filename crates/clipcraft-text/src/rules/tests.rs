@@ -238,8 +238,8 @@ fn every_check_digit_format_takes_a_valid_number_and_refuses_a_changed_or_repeat
         ("pis", "123.45678.90-0", "123.45678.90-1", "000.00000.00-0"),
         ("pis", "23456789013", "23456789012", "11111111111"),
         ("cnh", "98765432109", "98765432108", "00000000000"),
-        // The widely used test number.
-        ("cnh", "02650306461", "02650306462", "99999999999"),
+        // Made up; the first rest is 10, so the first digit is 0 and 2 comes off the second.
+        ("cnh", "31415926507", "31415926508", "99999999999"),
         (
             "titulo_eleitor",
             "1234 5678 1198",

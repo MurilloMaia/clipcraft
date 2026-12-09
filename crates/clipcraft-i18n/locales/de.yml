@@ -2155,7 +2155,7 @@
 "Portuguese taxpayer number, nine digits, checked by its check digit.": "Portugiesische Steuernummer, neun Ziffern, geprüft über die Prüfziffer."
 "Spanish identity number: eight digits (DNI) or X, Y or Z and seven digits (NIE), with its check letter.": "Spanische Ausweisnummer: acht Ziffern (DNI) oder X, Y oder Z und sieben Ziffern (NIE), mit Kontrollbuchstabe."
 "Mexican population registry key, 18 characters, checked by its check digit.": "Mexikanischer Bevölkerungsregisterschlüssel, 18 Zeichen, geprüft über die Prüfziffer."
-"Mexican taxpayer key for a person (13 characters) or a company (12), checked by its last character.": "Mexikanische Steuerschlüssel einer Person (13 Zeichen) oder Firma (12), geprüft über das letzte Zeichen."
+"Mexican taxpayer key for a person (13 characters) or a company (12), checked by its last character.": "Mexikanischer Steuerschlüssel einer Person (13 Zeichen) oder Firma (12), geprüft über das letzte Zeichen."
 "Argentine tax or labour ID, 11 digits with a check digit.": "Argentinische Steuer- oder Arbeitsnummer, 11 Ziffern mit Prüfziffer."
 "Chilean national ID, written 12.345.678-5, with its check digit or K.": "Chilenische Ausweisnummer, geschrieben 12.345.678-5, mit Prüfziffer oder K."
 "Social Security number": "Social-Security-Nummer (USA)"

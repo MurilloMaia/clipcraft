@@ -412,12 +412,13 @@ pub(super) fn page(
 
     // Enter adds the selected row.
     let mut to_add: Option<&'static str> = None;
-    if enter
-        && field.lost_focus()
-        && let Some(r) = rows.iter().find(|r| Some(&r.key) == cat.selected.as_ref())
-    {
-        to_add = r.add_key;
+    if enter && field.lost_focus() {
+        // The field gives up the focus on Enter; it keeps it here even with nothing to add, so
+        // the next arrow key still moves the selection.
         field.request_focus();
+        if let Some(r) = rows.iter().find(|r| Some(&r.key) == cat.selected.as_ref()) {
+            to_add = r.add_key;
+        }
     }
 
     count_line(ui, cat, rows.len());
