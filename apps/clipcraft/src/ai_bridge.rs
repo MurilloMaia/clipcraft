@@ -1048,15 +1048,21 @@ pub(crate) fn render(
         ));
     }
     // The clipboard is filled in only if the history would hand it over too: not a detector's
-    // find, not a saved secret, nothing a pattern of Exclusions or a rule keeps back.
+    // find, not a saved secret, nothing a pattern of Exclusions or a rule keeps back. A text an
+    // AI tool gave ClipCraft itself in this run is the tool's own: it already knows it, so it is
+    // filled in by what the text is alone (its length, the detector, the rules), never by what
+    // the person has (their items, their secrets, their kept snippets), or the answer would tell
+    // the tool about those (no oracle, D7; re-check of the 0.14.0 fixes).
     let clipboard = match clip {
         Clip::On(Some(text))
             if text.chars().count() <= MAX_CLIPBOARD_CHARS
                 && crate::store::detect_sensitive(text).is_none()
                 && !history::flagged(text)
-                && !gate.clipboard_blocked(text)
-                && s.find_secret(text).is_none()
-                && s.shows_text(text) =>
+                && !gate.rule_blocked(text)
+                && (s.tool_texts.contains(text)
+                    || (!gate.is_kept(text)
+                        && s.find_secret(text).is_none()
+                        && s.shows_text(text))) =>
         {
             Some(text)
         }

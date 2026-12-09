@@ -397,7 +397,11 @@ The code wins where it differs from the text above. What differs, or was decided
   and see whether it vanished, an oracle on the kept folders (D7). That is decided by where the
   text came from, never by the text: `{clipboard}` holding a text a tool gave ClipCraft in this
   run (`clipboard_copy` with a text, `queue_load` with texts, a `history_pin` title; kept by hash
-  in memory, the last 65,536) is filled in; a history item a tool's copy made, and a pin title a
+  in memory, the last 65,536) is filled in by what the text is alone (its length, the detector,
+  the rules), never by what the person has (their items, their saved secrets, their kept
+  snippets), since the tool already knows it; any other clipboard text is filled in only if the
+  history shows it as an item and it is neither a saved secret's value nor a kept snippet's
+  text; a history item a tool's copy made, and a pin title a
   tool chose, are the tool's own. A tool's copy (`clipboard_copy` with `keep: history` or
   `temporary`, `queue_load` with texts) lands only on an item an AI tool's copy made
   (found by its text among those items, whatever the history's order): never on the person's
