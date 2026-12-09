@@ -2206,8 +2206,8 @@ pub(crate) mod tests {
         (
             "auto_backup.rs",
             "rotate",
-            1,
-            "removes the oldest automatic backups after one was written; only the clipboard watcher starts it (`poll`), through `take_job`, which finds no backup folder in the practice store (it has no data folder), and the switch is read-only in practice mode",
+            2,
+            "removes the oldest automatic backups after one was written, and this install's `.part` files an unfinished backup left; only the clipboard watcher starts it (`poll`), through `take_job`, which finds no backup folder in the practice store (it has no data folder), and the switch is read-only in practice mode",
         ),
         (
             "data_ui.rs",
