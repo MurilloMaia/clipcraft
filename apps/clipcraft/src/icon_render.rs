@@ -159,7 +159,7 @@ pub fn tray_mac() -> Vec<u8> {
 /// The monochrome ClipCraft mark (`assets/icons/tray/clipcraft-mark.svg`), 44 px, black with
 /// transparency. The SVG uses masks, and resvg crops a masked layer to whole pixels, which
 /// would snap the tile's edge; so it is drawn at 4x and averaged down, which keeps the
-/// anti-aliased edge a browser or `rsvg-convert` gives. The tile spans about 38 px of the 44.
+/// anti-aliased edge a browser or `rsvg-convert` gives. The tile fills 42 of the 44 px.
 pub fn tray_mark() -> Vec<u8> {
     const K: u32 = 4;
     let big = render(

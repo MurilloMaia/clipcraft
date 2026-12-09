@@ -919,7 +919,7 @@ mod tests {
         }
     }
 
-    /// The monochrome ClipCraft mark is a 44 px canvas whose tile fills almost all of it, with
+    /// The monochrome ClipCraft mark is a 44 px canvas whose tile fills 42 px of it, with
     /// the clipboard and the check in its screen cut out (so it reads as one mark once macOS
     /// tints it). The picker, the template icon and the blue Windows/Linux mask all use it.
     #[test]
@@ -938,10 +938,10 @@ mod tests {
         let solid: Vec<usize> = (0..n).filter(|&x| at(x, n / 2 - 9) >= 128).collect();
         let (first, last) = (solid[0], solid[solid.len() - 1]);
         assert!(
-            last - first + 1 >= 36,
+            last - first + 1 >= 40,
             "the tile fills the canvas: {first}..{last}"
         );
-        assert!(first <= 4 && last >= n - 5, "{first}..{last}");
+        assert!(first <= 2 && last >= n - 3, "{first}..{last}");
         assert!(
             first.abs_diff(n - 1 - last) <= 1,
             "centred: {first}..{last}"
