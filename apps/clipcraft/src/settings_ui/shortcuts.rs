@@ -231,6 +231,10 @@ impl ShelfApp {
 
         // The read-only "Keyboard shortcuts" list (every key in the window and the pop-up).
         ui.add_space(16.0);
+        note(
+            ui,
+            "The shortcuts of the other screens (History, Snippets, Secrets and the rest of the pop-up) can't be changed yet. They are listed here.",
+        );
         crate::keys::shortcut_reference(ui, st.auto_paste, st.shift_paste_deletes);
     }
 }

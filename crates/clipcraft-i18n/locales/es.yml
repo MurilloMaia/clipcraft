@@ -2383,3 +2383,6 @@
 "Click the tabs to switch between History and Snippets.": "Haz clic en las pestañas para cambiar entre el Historial y los Snippets."
 "These are your Snippets.": "Estos son tus Snippets."
 "Try it: click Snippets.": "Pruébalo: haz clic en Snippets."
+
+# Shortcuts: the keymap, remapping and clash warnings (#366)
+"The shortcuts of the other screens (History, Snippets, Secrets and the rest of the pop-up) can't be changed yet. They are listed here.": "Los atajos de las otras pantallas (Historial, Snippets, Secrets y el resto de la ventana emergente) todavía no se pueden cambiar. Están en esta lista."

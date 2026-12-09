@@ -2379,3 +2379,6 @@
 "Click the tabs to switch between History and Snippets.": ""
 "These are your Snippets.": ""
 "Try it: click Snippets.": ""
+
+# Shortcuts: the keymap, remapping and clash warnings (#366)
+"The shortcuts of the other screens (History, Snippets, Secrets and the rest of the pop-up) can't be changed yet. They are listed here.": ""

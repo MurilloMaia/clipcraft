@@ -37,6 +37,8 @@ pub(crate) struct Pending {
     pub choice: Option<Choice>,
     /// Can the keys be swapped with the one action that has them?
     pub can_swap: bool,
+    /// "Restore default" found its keys taken: taking them back restores the whole default.
+    pub restoring: bool,
     pub generation: u32,
 }
 
@@ -207,6 +209,7 @@ pub(crate) fn hear(
         report,
         choice: None,
         can_swap,
+        restoring: false,
         generation,
     }))
 }
@@ -222,6 +225,26 @@ pub(crate) fn resolve(km: &mut Keymap, p: &Pending) -> Option<Change> {
         Choice::Swap => {
             let other = p.report.clashes.first()?;
             km.swap(p.id, p.index?, p.chord, &other.id)
+        }
+        Choice::Take if p.restoring => {
+            // The keys go back to the action whose default they are: taken from whoever has
+            // them, then the whole default is restored, as one change.
+            let mut change = Change::default();
+            for other in p
+                .report
+                .clashes
+                .iter()
+                .filter(|o| o.kind == OtherKind::Action)
+            {
+                let without: Vec<Chord> = km
+                    .chords(&other.id)
+                    .into_iter()
+                    .filter(|c| *c != p.chord)
+                    .collect();
+                change.steps.extend(km.set(&other.id, without).steps);
+            }
+            change.steps.extend(km.restore(Which::One(p.id)).steps);
+            Some(change)
         }
         Choice::Take => Some(km.take(p.id, p.index, p.chord)),
     }
@@ -436,23 +459,16 @@ impl ShelfApp {
                 );
             }
         }
-        if cfg!(target_os = "linux") {
-            // Q1 of docs/specs/shortcuts.md: the default for "Open history" is also paste in
-            // most terminals. Said until the owner has tried a new default on GNOME and KDE.
-            if km.chords("global.history").first().is_some_and(|c| {
-                !km.check("global.secrets", c)
-                    .advice
-                    .iter()
-                    .all(|n| n.id != "global_paste_linux")
-            }) {
-                w::status(
-                    ui,
-                    StatusKind::Info,
-                    t(
-                        "Ctrl+Shift+V also pastes in most Linux terminals. If that bothers you, give Open history other keys.",
-                    ),
-                );
-            }
+        // Q1 of docs/specs/shortcuts.md: the default for "Open history" is also paste in most
+        // terminals. Said until it has been tried on GNOME and KDE and a new default chosen.
+        if crate::keymap::takes_terminal_paste(&st.hotkey_history) {
+            w::status(
+                ui,
+                StatusKind::Info,
+                t(
+                    "Ctrl+Shift+V also pastes in most Linux terminals. If that bothers you, give Open history other keys.",
+                ),
+            );
         }
     }
 
@@ -685,6 +701,7 @@ impl ShelfApp {
                 report,
                 choice: None,
                 can_swap: false,
+                restoring: true,
                 generation: self.keys.editor.generation,
             });
             return;
@@ -995,10 +1012,7 @@ impl ShelfApp {
         }
         if confirm {
             if let Some(change) = resolve(km, &p) {
-                let restored = (p.index.is_none()
-                    && km.default_chords(p.id).contains(&p.chord)
-                    && !km.is_changed(p.id))
-                .then_some(());
+                let restored = p.restoring.then_some(());
                 self.finish(ui.ctx(), st, km, change, name, restored);
             } else {
                 self.keys.editor.pending = None;
@@ -1305,6 +1319,42 @@ mod tests {
         let change = resolve(&mut km, &p).unwrap();
         assert_eq!(km.chords("global.secrets"), [key]);
         assert!(!change.is_empty());
+    }
+
+    /// "Restore default" finds its keys taken by another action: it asks, and taking them
+    /// back gives the whole default back in one change, leaving the other without them.
+    #[test]
+    fn restoring_a_default_that_another_action_has_asks_first() {
+        let st = Settings::default();
+        let mut km = crate::keymap::build(&st);
+        let default = km.chords("window.tab_1")[0];
+        km.take("window.pause", Some(0), default);
+        assert!(km.chords("window.tab_1").is_empty());
+        assert_eq!(km.chords("window.pause"), [default]);
+        let report = km.uses("window.tab_1", &default);
+        assert_eq!(report.clashes.len(), 1);
+        let mut p = Pending {
+            id: "window.tab_1",
+            index: None,
+            chord: default,
+            report,
+            choice: Some(Choice::Take),
+            can_swap: false,
+            restoring: true,
+            generation: 1,
+        };
+        let change = resolve(&mut km, &p).unwrap();
+        assert_eq!(km.chords("window.tab_1"), [default]);
+        assert!(
+            !km.is_changed("window.tab_1"),
+            "the default is not a change"
+        );
+        assert!(km.chords("window.pause").is_empty());
+        km.revert(&change);
+        assert!(km.chords("window.tab_1").is_empty());
+        assert_eq!(km.chords("window.pause"), [default]);
+        p.choice = None;
+        assert!(resolve(&mut km, &p).is_none());
     }
 
     // ---- the page, with keys

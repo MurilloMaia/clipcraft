@@ -132,6 +132,18 @@ pub(crate) fn take(ctx: &egui::Context, id: &str) -> bool {
     ctx.input_mut(|i| take_in(i, id, typing))
 }
 
+/// Does this stored global shortcut (`CmdOrCtrl+Shift+V`) take paste from most Linux terminals?
+/// Said in the welcome and in Settings → Shortcuts on Linux (Q1 of docs/specs/shortcuts.md: the
+/// default is not changed until it has been tried on GNOME and KDE).
+pub(crate) fn takes_terminal_paste(text: &str) -> bool {
+    os() == Os::Linux
+        && Chord::parse(text, Os::Linux).is_some_and(|c| {
+            clipcraft_keymap::advice(Os::Linux, desktop(), &c, &[clipcraft_keymap::Scope::Global])
+                .iter()
+                .any(|n| n.id == "global_paste_linux")
+        })
+}
+
 /// The first key of `id` as shown on this computer (`⌥⌘P`, `Ctrl+Alt+P`); None when it has no
 /// key (the person removed it).
 pub(crate) fn shown(id: &str) -> Option<String> {
