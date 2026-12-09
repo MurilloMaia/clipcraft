@@ -2858,4 +2858,44 @@ impl ShelfApp {
             );
         }
     }
+
+    /// #364: "Delete now" or "Keep it" on a system notification during a practice tour acts on
+    /// the real item it is about (practice mode is left first), not on the sample store, where
+    /// that id isn't.
+    #[test]
+    fn a_notification_button_during_practice_acts_on_the_real_item() {
+        use crate::temp_notice::Action;
+        let ctx = egui::Context::default();
+        let (dir, mut real) = real_store("practice-notice");
+        real.add_text_rich("4242 4242 4242 4242".into(), false, None);
+        real.add_text_rich("Zx9!kQ2#vB7$".into(), false, None);
+        let (card, key) = (real.clips[1].id, real.clips[0].id);
+        assert!(real.clips[0].expires_at.is_some() && real.clips[1].expires_at.is_some());
+        let mut app = app_on(&ctx, real);
+
+        app.enter_practice(&ctx, Some(&DELETE));
+        app.notice_action(&ctx, Action::Delete, card);
+        assert!(!app.practising(), "practice mode was left");
+        assert!(
+            !app.store
+                .lock_or_recover()
+                .clips
+                .iter()
+                .any(|c| c.id == card),
+            "the real item was deleted"
+        );
+
+        app.enter_practice(&ctx, Some(&DELETE));
+        app.notice_action(&ctx, Action::Keep, key);
+        assert!(!app.practising());
+        let kept = app
+            .store
+            .lock_or_recover()
+            .clips
+            .iter()
+            .find(|c| c.id == key)
+            .map(|c| c.expires_at);
+        assert_eq!(kept, Some(None), "the real item was kept");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

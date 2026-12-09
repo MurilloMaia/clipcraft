@@ -64,6 +64,7 @@ Settings → Privacy & secrets → Temporary items → **When something becomes 
 - **macOS asks for permission** when you choose "System notification", and, for the default, the first time a notice is due (never at launch). If you say no, or this is a build that runs from a build folder instead of the installed app, ClipCraft says so in Settings and uses its own message in the window instead.
 - On Windows ClipCraft registers its name for notifications under `HKEY_CURRENT_USER\Software\Classes\AppUserModelId` the first time it sends one.
 - While you are looking at ClipCraft's window the message appears there instead of in the system's notification.
+- The notification is taken back when its item is kept, deleted, saved to Secrets or removed, and when ClipCraft quits. On Windows, and on Linux desktops that honour the time, the system also removes it by itself when the item's time is up.
 
 The menu-bar or tray icon shows a **small clock in its bottom-right corner** while a temporary item is waiting; its pie slice is the time left on the item that goes first. It is the same on every icon (black on the macOS menu-bar marks, which the system tints; orange on the others), is redrawn at most once a second, and disappears when no temporary item is left (kept, deleted, saved to Secrets or expired).
 

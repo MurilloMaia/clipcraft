@@ -28,9 +28,6 @@ impl ShelfApp {
     /// buttons, and keep the tray clock right.
     pub(crate) fn temporary_signals(&mut self, ctx: &egui::Context) {
         tn::set_waker(ctx);
-        if !std::mem::replace(&mut self.window.temp.support_read, true) {
-            platform::refresh_notice_support();
-        }
         let real = Arc::clone(self.real_store());
         let time = ctx.input(|i| i.time);
         let now = now_secs();
@@ -40,6 +37,12 @@ impl ShelfApp {
             let mut s = real.lock_or_recover();
             (tn::drain(&mut s), s.settings.temporary_notice, s.version)
         };
+        // The system is asked nothing at all unless its notifications are the choice.
+        if mode == TemporaryNotice::System
+            && !std::mem::replace(&mut self.window.temp.support_read, true)
+        {
+            platform::refresh_notice_support();
+        }
         if mode != TemporaryNotice::Off {
             self.window.temp.batch.push(time, events);
         }
@@ -109,7 +112,7 @@ impl ShelfApp {
             TemporaryNotice::System if focused => in_app(self),
             TemporaryNotice::System => {
                 let first = notice.items.first().copied().unwrap_or(0);
-                if platform::notify_temporary(&notice.title, &notice.body, first) {
+                if platform::notify_temporary(&notice.title, &notice.body, first, notice.left) {
                     self.window.temp.delivered.push(first);
                 } else {
                     in_app(self);
@@ -119,7 +122,12 @@ impl ShelfApp {
     }
 
     /// A button of the notification (or a click on it) for item `id`, if it is still there.
-    fn notice_action(&mut self, ctx: &egui::Context, action: Action, id: u64) {
+    pub(crate) fn notice_action(&mut self, ctx: &egui::Context, action: Action, id: u64) {
+        // The notification is about a real item: practice mode's sample store has ids of its
+        // own, so acting there could reach another item. Leave it first.
+        if self.practising() {
+            self.leave_practice_keeping_place();
+        }
         let (there, waiting) = {
             let s = self.real_store().lock_or_recover();
             (s.clips.iter().any(|c| c.id == id), tn::is_waiting(&s, id))
@@ -144,6 +152,16 @@ impl ShelfApp {
     }
 }
 
+impl ShelfApp {
+    /// On quit: take back the system notifications still showing, since their items go with
+    /// ClipCraft (temporary items are never saved).
+    pub(crate) fn withdraw_temporary_notices(&mut self) {
+        for id in std::mem::take(&mut self.window.temp.delivered) {
+            platform::withdraw_notice(id);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,5 +178,23 @@ mod tests {
             CLOCK_EVERY >= Duration::from_secs(1),
             "at most about once a second"
         );
+    }
+
+    /// A button on an old notification whose item was kept meanwhile (or whose id now names an
+    /// ordinary item) changes nothing: only an item still waiting to be removed is acted on.
+    #[test]
+    fn a_stale_notification_button_never_touches_another_item() {
+        let ctx = egui::Context::default();
+        let mut app = crate::app::tests::test_app(&ctx);
+        let ordinary = {
+            let mut s = app.store.lock_or_recover();
+            s.add_text("an ordinary item".into());
+            s.clips[0].id
+        };
+        app.notice_action(&ctx, Action::Delete, ordinary);
+        app.notice_action(&ctx, Action::Keep, ordinary);
+        let s = app.store.lock_or_recover();
+        let c = s.clips.iter().find(|c| c.id == ordinary);
+        assert!(c.is_some_and(|c| c.sensitive.is_none() && c.expires_at.is_none()));
     }
 }

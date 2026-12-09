@@ -43,6 +43,8 @@ pub struct Notice {
     pub body: String,
     /// The items, newest first; the actions and the click act on the first.
     pub items: Vec<u64>,
+    /// Seconds until the first item goes (the system may take the notification away then).
+    pub left: u64,
 }
 
 impl Notice {
@@ -74,11 +76,13 @@ pub fn compose(events: &[TempEvent], now: u64) -> Option<Notice> {
         .min()
         .unwrap_or(0);
     let items: Vec<u64> = events.iter().map(|e| e.id).collect();
+    let left_secs = first.expires_at.saturating_sub(now);
     Some(if events.len() == 1 {
         Notice {
             title: tf("{} is temporary", &[&t(kind_label(first.kind))]),
             body: tf("It will be removed in {}.", &[&left(soonest)]),
             items,
+            left: left_secs,
         }
     } else {
         Notice {
@@ -89,6 +93,7 @@ pub fn compose(events: &[TempEvent], now: u64) -> Option<Notice> {
             ),
             body: tf("The first one will be removed in {}.", &[&left(soonest)]),
             items,
+            left: left_secs,
         }
     })
 }

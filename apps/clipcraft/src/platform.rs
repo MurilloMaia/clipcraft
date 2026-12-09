@@ -2299,22 +2299,26 @@ pub fn refresh_notice_support() {
     mac_notice::refresh();
 }
 
-/// Send the notification for item `item`. False when the system can't show it (the caller then
-/// says it in the window instead); true when it was handed over, also when macOS is asking for
-/// permission first.
-pub fn notify_temporary(title: &str, body: &str, item: u64) -> bool {
+/// Send the notification for item `item`, which goes in `left_secs` (Windows and Linux take
+/// the notification away by themselves then, even if ClipCraft has quit). False when the system
+/// can't show it (the caller then says it in the window instead); true when it was handed over,
+/// also when macOS is asking for permission first.
+pub fn notify_temporary(title: &str, body: &str, item: u64, left_secs: u64) -> bool {
     #[cfg(target_os = "macos")]
-    return mac_notice::notify(title, body, item);
+    return {
+        let _ = left_secs;
+        mac_notice::notify(title, body, item)
+    };
     #[cfg(target_os = "linux")]
-    return linux_notice::notify(title, body, item);
+    return linux_notice::notify(title, body, item, left_secs);
     #[cfg(target_os = "windows")]
-    return win_notice::notify(title, body, item);
+    return win_notice::notify(title, body, item, left_secs);
     #[allow(
         unreachable_code,
         reason = "the fallback for systems with no branch above; unreachable on the others"
     )]
     {
-        let _ = (title, body, item);
+        let _ = (title, body, item, left_secs);
         false
     }
 }
@@ -2326,7 +2330,9 @@ pub fn withdraw_notice(item: u64) {
     mac_notice::withdraw(item);
     #[cfg(target_os = "windows")]
     win_notice::withdraw(item);
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
+    linux_notice::withdraw(item);
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     let _ = item;
 }
 
@@ -2344,6 +2350,7 @@ fn notice_item(identifier: &str) -> Option<u64> {
 mod mac_notice {
     use super::{NoticeSupport, notice_item};
     use crate::i18n::t;
+    use crate::sync::LockExt;
     use crate::temp_notice::{Action, post};
     use block2::RcBlock;
     use objc2::rc::Retained;
@@ -2357,10 +2364,22 @@ mod mac_notice {
         UNNotificationResponse, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
     };
     use std::cell::RefCell;
+    use std::collections::HashSet;
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, Ordering};
 
     /// The person said no in System Settings (learnt from the system's own answers).
     static DENIED: AtomicBool = AtomicBool::new(false);
+
+    /// The items whose notice was handed over and not taken back. The first notice waits for
+    /// the person's answer to the system's question; if the item went meanwhile, it isn't sent.
+    static LIVE: Mutex<Option<HashSet<u64>>> = Mutex::new(None);
+
+    fn live(item: u64) -> bool {
+        LIVE.lock_or_recover()
+            .as_ref()
+            .is_some_and(|l| l.contains(&item))
+    }
 
     const CATEGORY: &str = "clipcraft.temp";
     const KEEP: &str = "clipcraft.keep";
@@ -2514,11 +2533,14 @@ mod mac_notice {
             &content,
             None,
         );
+        LIVE.lock_or_recover()
+            .get_or_insert_with(HashSet::new)
+            .insert(item);
         // Asking is a no-op once the person has answered; the first time it shows the system's
-        // question, and the notice goes out when it is granted.
+        // question, and the notice goes out when it is granted, if the item is still there.
         let block = RcBlock::new(move |granted: Bool, _error: *mut NSError| {
             DENIED.store(!granted.as_bool(), Ordering::Relaxed);
-            if granted.as_bool() {
+            if granted.as_bool() && live(item) {
                 UNUserNotificationCenter::currentNotificationCenter()
                     .addNotificationRequest_withCompletionHandler(&request, None);
             }
@@ -2528,9 +2550,14 @@ mod mac_notice {
     }
 
     pub fn withdraw(item: u64) {
+        if let Some(l) = LIVE.lock_or_recover().as_mut() {
+            l.remove(&item);
+        }
         let Some(c) = center() else { return };
-        let id = NSString::from_str(&format!("clipcraft.temp.{item}"));
-        c.removeDeliveredNotificationsWithIdentifiers(&NSArray::from_retained_slice(&[id]));
+        let ids =
+            NSArray::from_retained_slice(&[NSString::from_str(&format!("clipcraft.temp.{item}"))]);
+        c.removePendingNotificationRequestsWithIdentifiers(&ids);
+        c.removeDeliveredNotificationsWithIdentifiers(&ids);
     }
 }
 
@@ -2538,8 +2565,10 @@ mod mac_notice {
 mod linux_notice {
     use super::NOTICE_APP_ID;
     use crate::i18n::t;
+    use crate::sync::LockExt;
     use crate::temp_notice::{Action, post};
     use std::collections::HashMap;
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use zbus::zvariant::Value;
 
@@ -2550,31 +2579,90 @@ mod linux_notice {
     static LISTENING: AtomicUsize = AtomicUsize::new(0);
     const MAX_LISTENING: usize = 8;
 
+    /// The service's id of each item's notification, so it can be taken back.
+    static SHOWN: Mutex<Option<HashMap<u64, u32>>> = Mutex::new(None);
+
+    /// Gives the listening slot back however the thread ends.
+    struct Slot;
+    impl Drop for Slot {
+        fn drop(&mut self) {
+            LISTENING.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+
     /// Send it from a thread of its own (the call goes over D-Bus): true when the thread could
     /// be started. A desktop with no notification service fails there quietly.
-    pub fn notify(title: &str, body: &str, item: u64) -> bool {
+    pub fn notify(title: &str, body: &str, item: u64, left_secs: u64) -> bool {
         let (title, body) = (title.to_string(), body.to_string());
         let (keep, delete, secret) = (
             t("Keep it").to_string(),
             t("Delete now").to_string(),
             t("Save to Secrets…").to_string(),
         );
+        // The service closes it when the item goes (those that honour the time).
+        let timeout = i32::try_from(left_secs.max(1).saturating_mul(1000)).unwrap_or(i32::MAX);
         std::thread::Builder::new()
             .name("notice".into())
             .spawn(move || {
-                if let Err(e) = run(&title, &body, item, [keep, delete, secret]) {
+                if let Err(e) = run(&title, &body, item, timeout, [keep, delete, secret]) {
                     eprintln!("notification not sent: {e}");
                 }
             })
             .is_ok()
     }
 
-    fn run(title: &str, body: &str, item: u64, labels: [String; 3]) -> zbus::Result<()> {
+    /// Take back the notification of `item`, from a thread of its own; its listener ends with it.
+    pub fn withdraw(item: u64) {
+        let Some(id) = SHOWN
+            .lock_or_recover()
+            .as_mut()
+            .and_then(|m| m.remove(&item))
+        else {
+            return;
+        };
+        let _ = std::thread::Builder::new()
+            .name("notice-close".into())
+            .spawn(move || {
+                let close = || -> zbus::Result<()> {
+                    let conn = zbus::blocking::Connection::session()?;
+                    let proxy = zbus::blocking::Proxy::new(&conn, DEST, PATH, DEST)?;
+                    proxy.call::<_, _, ()>("CloseNotification", &(id,))
+                };
+                if let Err(e) = close() {
+                    eprintln!("notification not taken back: {e}");
+                }
+            });
+    }
+
+    fn run(
+        title: &str,
+        body: &str,
+        item: u64,
+        timeout: i32,
+        labels: [String; 3],
+    ) -> zbus::Result<()> {
         let conn = zbus::blocking::Connection::session()?;
         let proxy = zbus::blocking::Proxy::new(&conn, DEST, PATH, DEST)?;
-        let listen = LISTENING.fetch_add(1, Ordering::Relaxed) < MAX_LISTENING;
+        let slot = (LISTENING.fetch_add(1, Ordering::Relaxed) < MAX_LISTENING).then_some(Slot);
+        if slot.is_none() {
+            LISTENING.fetch_sub(1, Ordering::Relaxed);
+        }
+        // Listen before sending, so a quick click isn't missed.
+        let signals = match slot {
+            Some(_) => {
+                let rule = zbus::MatchRule::builder()
+                    .msg_type(zbus::message::Type::Signal)
+                    .interface(DEST)?
+                    .path(PATH)?
+                    .build();
+                Some(zbus::blocking::MessageIterator::for_match_rule(
+                    rule, &conn, None,
+                )?)
+            }
+            None => None,
+        };
         let [keep, delete, secret] = &labels;
-        let actions: Vec<&str> = if listen {
+        let actions: Vec<&str> = if signals.is_some() {
             vec![
                 "default", "", "keep", keep, "delete", delete, "secret", secret,
             ]
@@ -2595,26 +2683,29 @@ mod linux_notice {
                 body,
                 actions,
                 hints,
-                -1i32,
+                timeout,
             ),
         )?;
-        if listen {
-            let result = wait_for_buttons(&conn, id, item);
-            LISTENING.fetch_sub(1, Ordering::Relaxed);
-            return result;
-        }
-        LISTENING.fetch_sub(1, Ordering::Relaxed);
-        Ok(())
+        SHOWN
+            .lock_or_recover()
+            .get_or_insert_with(HashMap::new)
+            .insert(item, id);
+        let result = match signals {
+            Some(signals) => wait_for_buttons(signals, id, item),
+            None => Ok(()),
+        };
+        drop(slot);
+        result
     }
 
-    /// Pass on the button pressed on notification `id` until it is closed.
-    fn wait_for_buttons(conn: &zbus::blocking::Connection, id: u32, item: u64) -> zbus::Result<()> {
-        let rule = zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .interface(DEST)?
-            .path(PATH)?
-            .build();
-        for msg in zbus::blocking::MessageIterator::for_match_rule(rule, conn, None)? {
+    /// Pass on the button pressed on notification `id` until it is closed (by the person, the
+    /// service's timeout, or `withdraw`).
+    fn wait_for_buttons(
+        signals: zbus::blocking::MessageIterator,
+        id: u32,
+        item: u64,
+    ) -> zbus::Result<()> {
+        for msg in signals {
             let msg = msg?;
             let header = msg.header();
             let Some(member) = header.member() else {
@@ -2636,6 +2727,11 @@ mod linux_notice {
                 "NotificationClosed" => {
                     let (nid, _reason): (u32, u32) = msg.body().deserialize()?;
                     if nid == id {
+                        if let Some(m) = SHOWN.lock_or_recover().as_mut()
+                            && m.get(&item) == Some(&id)
+                        {
+                            m.remove(&item);
+                        }
                         break;
                     }
                 }
@@ -2699,12 +2795,30 @@ mod win_notice {
             .replace('"', "&quot;")
     }
 
-    pub fn notify(title: &str, body: &str, item: u64) -> bool {
+    /// The group of every toast ClipCraft sends, so one can be taken back by its tag.
+    const GROUP: &str = "clipcraft.temp";
+
+    pub fn notify(title: &str, body: &str, item: u64, left_secs: u64) -> bool {
         register_name();
-        build(title, body, item).is_ok()
+        build(title, body, item, left_secs).is_ok()
     }
 
-    fn build(title: &str, body: &str, item: u64) -> windows::core::Result<()> {
+    /// The moment the item goes, as Windows counts time (100 ns since 1601), for the toast to
+    /// leave the notification centre then by itself, also if ClipCraft has quit.
+    fn expiry(left_secs: u64) -> Option<windows::Foundation::DateTime> {
+        const FROM_1601: u64 = 11_644_473_600;
+        let unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_secs();
+        let secs = unix.checked_add(FROM_1601)?.checked_add(left_secs.max(1))?;
+        let ticks = i64::try_from(secs.checked_mul(10_000_000)?).ok()?;
+        Some(windows::Foundation::DateTime {
+            UniversalTime: ticks,
+        })
+    }
+
+    fn build(title: &str, body: &str, item: u64, left_secs: u64) -> windows::core::Result<()> {
         let xml = format!(
             "<toast launch=\"open\" activationType=\"foreground\"><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual><actions><action content=\"{}\" arguments=\"keep\" activationType=\"foreground\"/><action content=\"{}\" arguments=\"delete\" activationType=\"foreground\"/><action content=\"{}\" arguments=\"secret\" activationType=\"foreground\"/></actions></toast>",
             escape(title),
@@ -2717,6 +2831,12 @@ mod win_notice {
         doc.LoadXml(&HSTRING::from(xml))?;
         let toast = ToastNotification::CreateToastNotification(&doc)?;
         toast.SetTag(&HSTRING::from(item.to_string()))?;
+        toast.SetGroup(&HSTRING::from(GROUP))?;
+        if let Some(at) = expiry(left_secs) {
+            let at: windows::Foundation::IReference<windows::Foundation::DateTime> =
+                windows::Foundation::PropertyValue::CreateDateTime(at)?.cast()?;
+            toast.SetExpirationTime(&at)?;
+        }
         toast.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(
             move |_, args| {
                 let arguments = args
@@ -2742,7 +2862,7 @@ mod win_notice {
         if let Ok(history) = ToastNotificationManager::History() {
             let _ = history.RemoveGroupedTagWithId(
                 &HSTRING::from(item.to_string()),
-                &HSTRING::new(),
+                &HSTRING::from(GROUP),
                 &HSTRING::from(NOTICE_APP_ID),
             );
         }
