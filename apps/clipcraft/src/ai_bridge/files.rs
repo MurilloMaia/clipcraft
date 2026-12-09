@@ -19,8 +19,9 @@
 //!   (as for any import), and the person is asked before anything is added (a plan is free:
 //!   `dry_run`). Undo takes the snippets, and the folders made for them, out again.
 //! * **`cleanup_plan`** only looks: copies of a snippet, folders with nothing in them, snippets
-//!   never used. It names ids, titles and folders, never text, and changes nothing. Deleting is
-//!   not something it does or offers: a tool that wants a snippet gone has no tool for it.
+//!   never used. It names ids, titles and folders, never text, and changes nothing. It deletes
+//!   nothing and offers no deletion itself: `snippet_delete` (`deletes.rs`) is a separate tool
+//!   that asks the person.
 //! * **`history_delete`** deletes only items the tool could have read (`history::shareable`, the
 //!   rule of `history_get`: every other id is answered like one that does not exist), after the
 //!   person has seen the items and allowed it, and only the items they saw; the window deletes

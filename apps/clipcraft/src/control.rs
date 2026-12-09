@@ -281,10 +281,16 @@ pub(crate) mod ops {
                 })
                 .map(|f| f.snippets.len() as u64)
                 .sum(),
+            // A kept folder that holds no snippet, only sub-folders, is not counted: its
+            // sub-folders are. So the folder a tool's deletion leaves kept away around kept
+            // sub-folders (#362) changes no count, as it would not without them.
             kept_folders: s
                 .folders
                 .iter()
                 .filter(|f| clipcraft_snippets::folder_tree::kept_from_ai(&s.folders, f.id))
+                .filter(|f| {
+                    !f.snippets.is_empty() || !s.folders.iter().any(|c| c.parent == Some(f.id))
+                })
                 .count() as u64,
             time_zone: clipcraft_model::dates::local_zone_name(),
         })
@@ -437,6 +443,23 @@ impl Executor for AppExecutor {
                     )
                 })?;
                 return self.hand_to_the_ui(command, false, Some(who), asked, allowed);
+            }
+            // Deleting snippets or a folder (#362): always asked, whoever made them; the person
+            // allows what they saw, and the window deletes exactly that and offers Undo.
+            Command::SnippetDelete(ref p) => {
+                let who = ai_bridge::who_of(&self.store, caller).ok_or_else(not_paired)?;
+                let (draft, approved) = ai_bridge::prepare_snippet_delete(&self.store, &who, p)?;
+                let ctx = self.ctx.clone();
+                let allowed = ai_bridge::ask_window(&self.store, draft, move || {
+                    ctx.request_repaint();
+                })?;
+                return self.hand_to_the_ui(
+                    Command::SnippetDelete(approved),
+                    false,
+                    Some(who),
+                    true,
+                    allowed,
+                );
             }
             // Adding the snippets of a file (#319): a plan is answered here; adding asks the
             // person (what they see is what the file would add), then the window does it.
@@ -784,6 +807,10 @@ impl crate::app::ShelfApp {
                 Ok(reply)
             }
             Command::HistoryDelete(p) => self.delete_for_ai(ctx, &p, asked),
+            Command::SnippetDelete(p) => {
+                let who = who.ok_or_else(|| ops::failed("no tool to delete for"))?;
+                self.delete_snippets_for_ai(ctx, &who, &p, asked, allowed)
+            }
             Command::ClipboardCopy(_)
             | Command::QueueLoad(_)
             | Command::HistoryPin(_)
@@ -984,6 +1011,51 @@ impl crate::app::ShelfApp {
         Ok(ai_bridge::deleted_reply(n))
     }
 
+    /// `snippet_delete`, after the person allowed it (#362): delete what they saw and offer Undo,
+    /// as one step with the other deletions of the list they allowed together. A deletion that
+    /// could not be undone is not made: while the person's own Undo is open, or a practice tour
+    /// runs, the tool is told to try again.
+    fn delete_snippets_for_ai(
+        &mut self,
+        ctx: &egui::Context,
+        who: &ai_bridge::Who,
+        p: &clipcraft_bridge::write::SnippetDelete,
+        asked: bool,
+        allowed: ai_bridge::Allowed,
+    ) -> Result<Reply, ErrorBody> {
+        if !asked {
+            return Err(ai_bridge::refuse_write(
+                "Deleting snippets needs the person's yes in ClipCraft, and it was not asked.",
+            ));
+        }
+        if self.practising() || self.persons_undo_open(ctx) {
+            return Err(ErrorBody::new(
+                ErrorCode::Busy,
+                "ClipCraft cannot delete right now without a way to undo it. Nothing was deleted: try again in a few seconds.",
+            ));
+        }
+        let (reply, change) = ai_bridge::apply_snippet_delete(self.real_store(), who, p, asked)?;
+        // What the window still shows of what is gone.
+        let gone: Vec<u64> = self
+            .real_store()
+            .lock_or_recover()
+            .folders
+            .iter()
+            .map(|f| f.id)
+            .collect();
+        if self.snippets.sel_folder.is_some_and(|f| !gone.contains(&f)) {
+            self.snippets.sel_folder = None;
+        }
+        self.snippets.picks.clear();
+        self.snippets.confirm_delete_snippet = None;
+        self.snippets.confirm_delete_multi = false;
+        if change.has_hotkey() {
+            self.apply_hotkeys();
+        }
+        self.offer_ai_undo(ctx, Some(change), allowed.batch);
+        Ok(reply)
+    }
+
     fn run_window_control(
         &mut self,
         ctx: &egui::Context,
@@ -1053,6 +1125,7 @@ impl crate::app::ShelfApp {
             | Command::SnippetCreate(_)
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_)
+            | Command::SnippetDelete(_)
             | Command::SnippetsExport(_)
             | Command::SnippetsImport(_)
             | Command::SnippetsExportAsk(_)
@@ -1575,6 +1648,319 @@ mod tests {
         // The person's own Undo is still theirs.
         app.undo_delete(&ctx);
         assert!(app.store.lock_or_recover().snippet(snippet).is_some());
+    }
+
+    /// An app with a paired tool that may read and write snippets, and a folder `Old` (900) with
+    /// two snippets (901, 902) and a sub-folder `Sub` (910) with one (903).
+    fn app_with_a_folder() -> (crate::app::ShelfApp, Sender<UiRequest>, egui::Context) {
+        let (app, tx, ctx) = app_with_link();
+        {
+            use clipcraft_model::ai_tools::{Grant, Scope};
+            let mut s = app.store.lock_or_recover();
+            s.settings.ai_tools.enabled = true;
+            s.settings.ai_tools.add_client(
+                "Claude Desktop",
+                &[
+                    (Scope::SnippetsRead, Grant::Always),
+                    (Scope::SnippetsWrite, Grant::Always),
+                ],
+                jiff::Timestamp::now(),
+            );
+            let sn = |id: u64, title: &str| clipcraft_model::Snippet {
+                id,
+                title: title.into(),
+                content: format!("text of {title}"),
+                ..clipcraft_model::Snippet::default()
+            };
+            let folder =
+                |id: u64, name: &str, parent: Option<u64>, snippets| clipcraft_model::Folder {
+                    id,
+                    name: name.into(),
+                    enabled: true,
+                    parent,
+                    snippets,
+                    ..clipcraft_model::Folder::default()
+                };
+            s.folders = vec![
+                folder(900, "Old", None, vec![sn(901, "One"), sn(902, "Two")]),
+                folder(910, "Sub", Some(900), vec![sn(903, "Three")]),
+                folder(920, "Keep", None, vec![sn(904, "Four")]),
+            ];
+        }
+        (app, tx, ctx)
+    }
+
+    /// What `prepare` hands the window to carry out, for a request from the wire.
+    fn approved(app: &crate::app::ShelfApp, p: clipcraft_bridge::write::SnippetDelete) -> Command {
+        let (_, approved) = ai_bridge::prepare_snippet_delete(&app.store, &who(), &p).unwrap();
+        Command::SnippetDelete(approved)
+    }
+
+    fn snippets_of(app: &crate::app::ShelfApp) -> Vec<u64> {
+        let s = app.store.lock_or_recover();
+        let mut all: Vec<u64> = s
+            .folders
+            .iter()
+            .flat_map(|f| f.snippets.iter().map(|x| x.id))
+            .collect();
+        all.sort_unstable();
+        all
+    }
+
+    fn by_ids(ids: &[u64]) -> clipcraft_bridge::write::SnippetDelete {
+        clipcraft_bridge::write::SnippetDelete {
+            ids: ids.to_vec(),
+            folder: None,
+        }
+    }
+
+    fn by_folder(f: &str) -> clipcraft_bridge::write::SnippetDelete {
+        clipcraft_bridge::write::SnippetDelete {
+            ids: Vec::new(),
+            folder: Some(f.into()),
+        }
+    }
+
+    /// #362: a deletion the person allowed is made by the window, which offers Undo; without the
+    /// yes nothing is deleted whatever else is true.
+    #[test]
+    fn a_snippet_deletion_by_a_tool_is_made_by_the_window_and_undo_brings_it_back() {
+        let (mut app, tx, ctx) = app_with_a_folder();
+        let all = snippets_of(&app);
+        let command = approved(&app, by_ids(&[901, 904]));
+        // Not asked: refused, nothing deleted, no Undo.
+        let e = ask_as(&mut app, &ctx, &tx, command.clone(), Some(who())).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Denied);
+        assert_eq!(snippets_of(&app), all);
+        assert!(!app.undo_open(&ctx));
+        // Allowed: deleted, and the toast's Undo is offered, in words.
+        let r = ask_allowed(&mut app, &ctx, &tx, command);
+        assert!(
+            matches!(&r, Ok(Reply::SnippetsDeleted(d)) if d.snippets == 2 && d.folders == 0),
+            "{r:?}"
+        );
+        assert_eq!(snippets_of(&app), [902, 903]);
+        assert_eq!(
+            app.toasts.undo.as_ref().map(|u| u.deleted.label()),
+            Some("2 snippets deleted".to_string())
+        );
+        app.undo_delete(&ctx);
+        assert_eq!(snippets_of(&app), all, "they are back");
+        let s = app.store.lock_or_recover();
+        assert_eq!(s.folders[0].snippets[0].id, 901, "in their places");
+        assert_eq!(s.folders[2].snippets[0].id, 904);
+    }
+
+    #[test]
+    fn a_folder_deleted_by_a_tool_comes_back_with_its_snippets_and_sub_folder_in_one_undo() {
+        let (mut app, tx, ctx) = app_with_a_folder();
+        let before = serde_json::to_string(&app.store.lock_or_recover().folders).unwrap();
+        app.snippets.sel_folder = Some(910);
+        let command = approved(&app, by_folder("Old"));
+        let r = ask_allowed(&mut app, &ctx, &tx, command);
+        assert!(
+            matches!(&r, Ok(Reply::SnippetsDeleted(d)) if d.snippets == 3 && d.folders == 2),
+            "{r:?}"
+        );
+        let names: Vec<String> = app
+            .store
+            .lock_or_recover()
+            .folders
+            .iter()
+            .map(|f| f.name.clone())
+            .collect();
+        assert_eq!(names, ["Keep"]);
+        assert_eq!(
+            app.snippets.sel_folder, None,
+            "the sidebar does not show a folder that is gone"
+        );
+        app.undo_delete(&ctx);
+        assert_eq!(
+            serde_json::to_string(&app.store.lock_or_recover().folders).unwrap(),
+            before
+        );
+    }
+
+    /// #362 and #359: what one list of deletions allowed is one Undo step, and a list that came
+    /// before does not join it.
+    #[test]
+    fn the_deletions_of_one_list_are_one_undo_step() {
+        let (mut app, tx, ctx) = app_with_a_folder();
+        let all = snippets_of(&app);
+        let send = |app: &mut crate::app::ShelfApp, command: Command, batch: Option<u64>| {
+            let (reply, answer) = channel();
+            tx.send(UiRequest {
+                command,
+                reply,
+                expires: Instant::now() + Duration::from_secs(5),
+                allow_clipboard: false,
+                who: Some(who()),
+                asked: true,
+                window: None,
+                allowed: ai_bridge::Allowed {
+                    batch,
+                    trusted: false,
+                },
+            })
+            .unwrap();
+            app.handle_control(&ctx);
+            answer.try_recv().expect("answered in the same frame")
+        };
+        let (a, b, c) = (
+            approved(&app, by_ids(&[901])),
+            approved(&app, by_ids(&[902])),
+            approved(&app, by_folder("Keep")),
+        );
+        send(&mut app, a, Some(5)).unwrap();
+        send(&mut app, b, Some(5)).unwrap();
+        send(&mut app, c, Some(5)).unwrap();
+        assert_eq!(snippets_of(&app), [903]);
+        assert_eq!(
+            app.toasts.undo.as_ref().map(|u| u.deleted.label()),
+            Some("3 changes by an AI tool".to_string())
+        );
+        app.undo_delete(&ctx);
+        assert_eq!(snippets_of(&app), all);
+        // Another list is a step of its own.
+        let (a, b) = (
+            approved(&app, by_ids(&[901])),
+            approved(&app, by_ids(&[902])),
+        );
+        send(&mut app, a, Some(6)).unwrap();
+        send(&mut app, b, Some(7)).unwrap();
+        app.undo_delete(&ctx);
+        assert_eq!(snippets_of(&app), [902, 903, 904]);
+    }
+
+    /// #362: a deletion that could not be undone is not made: while the person's own Undo is open
+    /// or a practice tour runs, the tool is told to try again.
+    #[test]
+    fn a_snippet_deletion_waits_for_the_persons_undo_and_for_a_practice_tour() {
+        let (mut app, tx, ctx) = app_with_a_folder();
+        let all = snippets_of(&app);
+        let command = approved(&app, by_ids(&[901]));
+        let mine =
+            app.store
+                .lock_or_recover()
+                .add_text_snippet(None, "Mine", "the person wrote this");
+        app.delete_snippet(&ctx, mine);
+        assert!(app.undo_open(&ctx));
+        let e = ask_allowed(&mut app, &ctx, &tx, command.clone()).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Busy);
+        assert_eq!(snippets_of(&app), all);
+        // Their Undo is still theirs.
+        app.undo_delete(&ctx);
+        assert!(app.store.lock_or_recover().snippet(mine).is_some());
+        app.store.lock_or_recover().remove_snippet(mine);
+        // A tool's own earlier deletion does not stand in the way of the next one.
+        ask_allowed(&mut app, &ctx, &tx, command).unwrap();
+        let next = approved(&app, by_ids(&[902]));
+        ask_allowed(&mut app, &ctx, &tx, next).unwrap();
+        assert_eq!(snippets_of(&app), [903, 904]);
+        app.undo_delete(&ctx);
+        // A practice tour: the window shows sample data and its Undo is the tour's.
+        let again = approved(&app, by_ids(&[903]));
+        app.enter_practice(&ctx, None);
+        assert!(app.practising());
+        let e = ask_allowed(&mut app, &ctx, &tx, again).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Busy);
+    }
+
+    /// #362: the whole path through the executor the sockets use: the question waits in the store
+    /// with nothing deleted, a no deletes nothing, a yes deletes through the window, the log row
+    /// has counts and no text.
+    #[test]
+    fn a_deletion_waits_for_the_person_then_goes_through_the_window() {
+        use clipcraft_bridge::auth::{Caller, Transport};
+        let (mut app, tx, ctx) = app_with_a_folder();
+        let client = app.store.lock_or_recover().settings.ai_tools.clients[0]
+            .id
+            .clone();
+        let creds = clipcraft_bridge::ai::Credentials {
+            client_id: client,
+            token: "t".into(),
+        };
+        let exec = Arc::new(ai_bridge::Logged {
+            inner: AppExecutor {
+                store: Arc::clone(&app.store),
+                ui: tx,
+                ctx: ctx.clone(),
+                asks: ai_bridge::window::Asks::default(),
+            },
+            store: Arc::clone(&app.store),
+        });
+        let store = Arc::clone(&app.store);
+        let all = snippets_of(&app);
+        let call = |command: Command| {
+            let (exec, creds) = (Arc::clone(&exec), creds.clone());
+            std::thread::spawn(move || {
+                let client = ClientInfo::new("t", None);
+                let caller = Caller {
+                    client: &client,
+                    credentials: Some(&creds),
+                    transport: Transport::LocalSocket,
+                };
+                exec.execute(&caller, command)
+            })
+        };
+        let wait_for_the_question = || {
+            for _ in 0..400 {
+                if store.lock_or_recover().ai_confirm.first().is_some() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            panic!("the person was not asked");
+        };
+        // The snippet is the tool's own, and still it asks.
+        store.lock_or_recover().folders[0].snippets[0].origin = Some(clipcraft_model::Origin::ai(
+            "Claude Desktop",
+            "c1",
+            crate::store::now_secs(),
+        ));
+        // No: nothing deleted.
+        let no = call(Command::SnippetDelete(by_ids(&[901])));
+        wait_for_the_question();
+        assert_eq!(snippets_of(&app), all, "nothing is deleted while it waits");
+        assert!(
+            store.lock_or_recover().ai_confirm.take_news(),
+            "the window comes forward"
+        );
+        store.lock_or_recover().ai_confirm.answer_all(false);
+        let e = no.join().unwrap().unwrap_err();
+        assert_eq!(e.code, ErrorCode::Denied);
+        assert_eq!(snippets_of(&app), all);
+        // Yes: the window deletes.
+        let yes = call(Command::SnippetDelete(by_folder("Old")));
+        wait_for_the_question();
+        store.lock_or_recover().ai_confirm.answer_all(true);
+        let mut reply = None;
+        for _ in 0..400 {
+            app.handle_control(&ctx);
+            if yes.is_finished() {
+                reply = Some(yes.join().unwrap());
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            matches!(&reply, Some(Ok(Reply::SnippetsDeleted(d))) if d.snippets == 3 && d.folders == 2),
+            "{reply:?}"
+        );
+        assert_eq!(snippets_of(&app), [904]);
+        app.undo_delete(&ctx);
+        assert_eq!(snippets_of(&app), all);
+        // The log: the tool, a count, a refusal for the no, and no text or id.
+        let log = store.lock_or_recover().ai_activity.entries().to_vec();
+        let rows: Vec<_> = log.iter().filter(|e| e.tool == "snippet_delete").collect();
+        assert_eq!(rows.len(), 2);
+        assert!(rows[0].refused && rows[0].count == 0);
+        assert!(!rows[1].refused && rows[1].count == 3);
+        assert!(rows.iter().all(|e| e.ids.is_empty()));
+        let wire = serde_json::to_string(&log).unwrap();
+        for never in ["One", "Two", "Three", "text of", "Old"] {
+            assert!(!wire.contains(never), "{never} is in the log: {wire}");
+        }
     }
 
     /// #359 review: a change that went through by trust promised Undo. While the person's own

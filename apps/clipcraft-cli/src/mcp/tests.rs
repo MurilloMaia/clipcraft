@@ -10,7 +10,7 @@ use clipcraft_bridge::ai::{
     Credentials, GrantList, PairState, PairStatus, Rendered, SnippetBody, SnippetItem, SnippetPage,
 };
 use clipcraft_bridge::protocol::{ClientInfo, Command, ErrorBody, ErrorCode, Reply, Scope, Status};
-use clipcraft_bridge::write::Saved;
+use clipcraft_bridge::write::{Saved, SnippetsDeleted};
 use rmcp::ServiceExt;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -129,6 +129,17 @@ impl App for Fake {
         }
         Ok(match command {
             // The person said no (or did not answer): a refusal with words for the model.
+            // The person says no to a deletion of snippet 5, whoever made it.
+            Command::SnippetDelete(ref p) if p.ids.contains(&5) => {
+                return Err(refused(
+                    ErrorCode::Denied,
+                    "The person said no in ClipCraft, so nothing was deleted.",
+                ));
+            }
+            Command::SnippetDelete(p) => Reply::SnippetsDeleted(SnippetsDeleted {
+                snippets: u32::try_from(p.ids.len()).unwrap_or(0).max(3),
+                folders: u32::from(p.folder.is_some()),
+            }),
             Command::SnippetUpdate(ref p) if p.id == 5 => {
                 return Err(refused(
                     ErrorCode::Denied,
@@ -996,7 +1007,7 @@ fn the_catalog_matches_the_scopes_the_app_knows() {
         assert!(Scope::from_name(t.scope.name()).is_some());
         assert!(t.also.is_none_or(|a| Scope::from_name(a.name()).is_some()));
     }
-    assert_eq!(tools.len(), 18);
+    assert_eq!(tools.len(), 19);
 }
 
 // ---- writes (#316)
@@ -1014,6 +1025,7 @@ fn the_write_tools_need_their_grants_and_one_needs_two() {
             "snippet_render",
             "snippet_create",
             "snippet_update",
+            "snippet_delete",
             "cleanup_plan"
         ]
     );
@@ -1030,6 +1042,7 @@ fn the_write_tools_need_their_grants_and_one_needs_two() {
             "snippet_create",
             "snippet_update",
             "snippet_from_history",
+            "snippet_delete",
             "cleanup_plan"
         ]
     );
@@ -1037,7 +1050,10 @@ fn the_write_tools_need_their_grants_and_one_needs_two() {
     app.with(|a| a.grants = vec!["history:read"]);
     assert_eq!(names(&s.list()), ["history_search", "history_get"]);
     app.with(|a| a.grants = vec!["snippets:write"]);
-    assert_eq!(names(&s.list()), ["snippet_create", "snippet_update"]);
+    assert_eq!(
+        names(&s.list()),
+        ["snippet_create", "snippet_update", "snippet_delete"]
+    );
     // A tool that is not granted is refused by the app, whatever the list said.
     let r = s.call("snippet_from_history", json!({"clip_id": 1}));
     assert_eq!(r["result"]["isError"], true, "{r}");
@@ -1128,6 +1144,113 @@ fn the_write_tools_say_what_they_are_in_their_hints_and_have_strict_limited_sche
         .find(|t| t["name"] == "snippet_update")
         .unwrap();
     assert!(update["description"].as_str().unwrap().contains("person"));
+}
+
+#[test]
+fn snippet_delete_says_it_always_asks_and_is_destructive_with_a_strict_schema() {
+    let app = Fake::new(&WRITES);
+    let mut s = Session::start(&app, "delete-hints");
+    let tools = s.list();
+    let t = tools
+        .iter()
+        .find(|t| t["name"] == "snippet_delete")
+        .unwrap();
+    assert_eq!(t["inputSchema"]["additionalProperties"], json!(false));
+    assert_eq!(t["outputSchema"]["type"], "object");
+    let a = &t["annotations"];
+    assert_eq!(a["destructiveHint"], json!(true));
+    assert_eq!(a["readOnlyHint"], json!(false));
+    assert_eq!(a["openWorldHint"], json!(false));
+    for hint in ["destructiveHint", "idempotentHint", "readOnlyHint"] {
+        assert!(a[hint].is_boolean(), "{hint}");
+    }
+    assert_eq!(
+        t["inputSchema"]["properties"]["ids"]["maxItems"],
+        clipcraft_bridge::write::MAX_SNIPPET_DELETE_IDS
+    );
+    assert_eq!(
+        t["inputSchema"]["properties"]["folder"]["maxLength"],
+        clipcraft_bridge::write::MAX_FOLDER_CHARS
+    );
+    assert_eq!(t["inputSchema"]["required"], Value::Null, "ids or folder");
+    // A model reads this before it calls: it always asks, even for its own snippets, and it can
+    // be refused or time out.
+    let d = t["description"].as_str().unwrap();
+    for word in ["ALWAYS", "person", "yourself", "undo"] {
+        assert!(d.contains(word), "{word} in {d}");
+    }
+}
+
+#[test]
+fn snippet_delete_arguments_that_do_not_fit_reach_nobody_and_the_answer_is_counts() {
+    let app = Fake::new(&WRITES);
+    let mut s = Session::start(&app, "delete-args");
+    let tools = s.list();
+    let before = app.seen().len();
+    let ids51: Vec<u64> = (1..=51).collect();
+    for args in [
+        json!({}),
+        json!({"ids": []}),
+        json!({"folder": " "}),
+        json!({"ids": [1], "folder": "A"}),
+        json!({"ids": ["1"]}),
+        json!({"ids": [1], "all": true}),
+        json!({"folder": "x".repeat(201)}),
+        json!({"ids": ids51}),
+    ] {
+        let r = s.call("snippet_delete", args.clone());
+        assert_eq!(r["error"]["code"], -32602, "{args}: {r}");
+    }
+    assert_eq!(app.seen().len(), before, "nothing reached the app");
+    for args in [json!({"ids": [7, 8]}), json!({"folder": "Old/Mail"})] {
+        let r = s.call("snippet_delete", args);
+        let result = &r["result"];
+        assert_eq!(result["isError"], false, "{r}");
+        let schema = &tools
+            .iter()
+            .find(|t| t["name"] == "snippet_delete")
+            .unwrap()["outputSchema"];
+        fits(
+            schema,
+            schema,
+            &result["structuredContent"],
+            "snippet_delete",
+        )
+        .unwrap();
+        let keys: Vec<&str> = result["structuredContent"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(keys.len(), 2, "{keys:?}");
+        assert!(keys.contains(&"deleted_snippets") && keys.contains(&"deleted_folders"));
+    }
+    // The person's no reaches the model in words.
+    let r = s.call("snippet_delete", json!({"ids": [5]}));
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    assert!(
+        r["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("said no")
+    );
+}
+
+#[test]
+fn snippet_delete_becomes_the_command_the_app_reads() {
+    use super::tools::command_for;
+    let obj = |v: Value| v.as_object().cloned();
+    let c = command_for("snippet_delete", obj(json!({"ids": [4, 6]}))).unwrap();
+    assert!(matches!(&c, Command::SnippetDelete(p) if p.ids == [4, 6] && p.folder.is_none()));
+    let c = command_for("snippet_delete", obj(json!({"folder": "A/B"}))).unwrap();
+    assert!(
+        matches!(&c, Command::SnippetDelete(p) if p.ids.is_empty() && p.folder.as_deref() == Some("A/B"))
+    );
+    // It needs `snippets:write`, which every client with the grant sees it under.
+    assert_eq!(c_scope("snippet_delete"), Some(Scope::SnippetsWrite));
+    assert_eq!(c.scope(), Some(Scope::SnippetsWrite));
+    assert_eq!(c.also_needs(), None);
 }
 
 #[test]

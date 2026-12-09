@@ -25,6 +25,7 @@
 //! is only ever put in `content`, `text`, `title`, `description` and `preview` fields, and what
 //! reaches a preview is cleaned of control, direction and invisible characters.
 
+mod deletes;
 mod files;
 pub(crate) mod window;
 mod writes;
@@ -32,6 +33,7 @@ pub(crate) use clipboard::{
     Plan as ClipboardPlan, ToolMarks, keep_all, keep_text, limits as clipboard_limits,
     note as clipboard_note, pin as pin_item, plan as clipboard_plan, prepare as prepare_clipboard,
 };
+pub(crate) use deletes::{apply as apply_snippet_delete, prepare as prepare_snippet_delete};
 pub(crate) use files::{apply_delete, apply_import, deleted_reply, prepare_delete, prepare_import};
 pub(crate) use writes::{
     AiChange, Allowed, AskKind, ChangeLine, ConfirmQueue, Draft, Fact, Who, apply as apply_write,
@@ -205,6 +207,7 @@ fn tool_name(command: &Command) -> Option<&'static str> {
         Command::SnippetCreate(_) => "snippet_create",
         Command::SnippetUpdate(_) => "snippet_update",
         Command::SnippetFromHistory(_) => "snippet_from_history",
+        Command::SnippetDelete(_) => "snippet_delete",
         Command::SnippetsExport(_) | Command::SnippetsExportAsk(_) => "snippets_export",
         Command::SnippetsImport(_) | Command::SnippetsImportAsk(_) => "snippets_import",
         Command::CleanupPlan(_) => "cleanup_plan",
@@ -367,6 +370,8 @@ impl<E: Executor> Executor for Logged<E> {
                     Vec::new(),
                 ),
                 Ok(Reply::Deleted(d)) => (d.deleted, Vec::new()),
+                // A snippet deletion (#362): how many snippets, never which.
+                Ok(Reply::SnippetsDeleted(d)) => (d.snippets, Vec::new()),
                 // The clipboard tools: how many items, and the one a pin names (never text, and
                 // never the name or id of a secret).
                 Ok(Reply::Copied { .. }) => (1, id.into_iter().collect()),
@@ -627,7 +632,7 @@ pub(crate) fn handle(
             ErrorCode::Unsupported,
             "this is done in ClipCraft's window",
         )),
-        Command::HistoryDelete(_) => Err(ErrorBody::new(
+        Command::HistoryDelete(_) | Command::SnippetDelete(_) => Err(ErrorBody::new(
             ErrorCode::Unsupported,
             "a deletion needs ClipCraft's window, where Undo is offered",
         )),
@@ -1032,6 +1037,8 @@ pub(crate) mod history;
 
 #[cfg(test)]
 mod clipboard_tests;
+#[cfg(test)]
+mod delete_tests;
 #[cfg(test)]
 mod file_tests;
 #[cfg(test)]

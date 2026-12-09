@@ -11,7 +11,7 @@ use super::write_tests::{Rig, folder, history_rig, snippet};
 use super::*;
 use clipcraft_bridge::files::{CleanupParams, CleanupWhat, ExportParams, ImportParams};
 use clipcraft_bridge::protocol::Response;
-use clipcraft_bridge::write::{SnippetCreate, SnippetFromHistory, SnippetUpdate};
+use clipcraft_bridge::write::{SnippetCreate, SnippetDelete, SnippetFromHistory, SnippetUpdate};
 use clipcraft_model::ai_tools::Grant;
 use clipcraft_model::{Folder, Snippet};
 
@@ -713,4 +713,157 @@ fn deleting_a_tool_folder_takes_back_only_what_tools_put_there() {
     );
     drop(s);
     assert_eq!(kept_state(&a), kept_before);
+}
+
+// ---- snippet_delete (#362)
+
+/// The worlds without the picture in Support, so a deletion of Support can take all of it. A
+/// headless rig refuses deletions, so the two steps the window takes are called directly.
+fn delete_worlds() -> (Rig, Rig) {
+    let (a, b, _) = worlds();
+    for rig in [&a, &b] {
+        let mut s = rig.store.lock_or_recover();
+        for f in &mut s.folders {
+            f.snippets.retain(|sn| sn.image.is_none());
+        }
+    }
+    (a, b)
+}
+
+fn deleter() -> writes::Who {
+    writes::Who {
+        id: "c1".into(),
+        name: "Tool 1".into(),
+        paired_at: 1_000,
+    }
+}
+
+/// What A held that B never had, by id, whatever the folders are now marked.
+fn kept_content(rig: &Rig) -> String {
+    let s = rig.store.lock_or_recover();
+    s.folders
+        .iter()
+        .filter(|f| [500, 510, 520, 530, 41].contains(&f.id))
+        .map(|f| format!("{f:?}\n"))
+        .collect()
+}
+
+fn tool_status(rig: &Rig) -> (u64, u64) {
+    match rig.call(Command::Status).outcome {
+        Ok(Reply::Status(s)) => (s.snippets, s.kept_folders),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The person's yes to `p` in both worlds: the same answer to the tool (or the same refusal
+/// before anyone is asked), the same data for it afterwards, the same `status` as before, and
+/// what A keeps away untouched. A's change, for Undo.
+fn delete_same(a: &Rig, b: &Rig, p: &SnippetDelete) -> Option<AiChange> {
+    let (kept_before, status_a, status_b) = (kept_content(a), tool_status(a), tool_status(b));
+    let run = |rig: &Rig| {
+        deletes::prepare(&rig.store, &deleter(), p)
+            .and_then(|(_, approved)| deletes::apply(&rig.store, &deleter(), &approved, true))
+    };
+    let (ra, rb) = (run(a), run(b));
+    assert_eq!(
+        format!("{:?}", ra.as_ref().map(|r| &r.0)),
+        format!("{:?}", rb.as_ref().map(|r| &r.0)),
+        "{p:?}"
+    );
+    assert_eq!(visible_state(a), visible_state(b), "{p:?}");
+    assert_eq!(kept_content(a), kept_before, "{p:?} changed a kept folder");
+    // The tool's `status` moved the same way in both (its kept count not at all).
+    let (after_a, after_b) = (tool_status(a), tool_status(b));
+    assert_eq!(status_a.1, after_a.1, "{p:?}");
+    assert_eq!(status_b.1, after_b.1, "{p:?}");
+    assert_eq!(status_a.0 - after_a.0, status_b.0 - after_b.0, "{p:?}");
+    ra.ok().map(|r| r.1)
+}
+
+fn by_ids(ids: &[u64]) -> SnippetDelete {
+    SnippetDelete {
+        ids: ids.to_vec(),
+        folder: None,
+    }
+}
+
+fn by_folder(spec: &str) -> SnippetDelete {
+    SnippetDelete {
+        ids: Vec::new(),
+        folder: Some(spec.into()),
+    }
+}
+
+#[test]
+fn deleting_a_kept_folder_or_a_kept_snippet_is_answered_as_for_none() {
+    for spec in [
+        "Personal",
+        "500",
+        "Personal/Kids",
+        "510",
+        "Support/Cousins",
+        "520",
+        "Empty and kept",
+        "530",
+        "Only a kept child/Kept child",
+        "41",
+    ] {
+        let (a, b) = delete_worlds();
+        assert!(delete_same(&a, &b, &by_folder(spec)).is_none(), "{spec}");
+    }
+    let (a, b) = delete_worlds();
+    assert!(delete_same(&a, &b, &by_ids(&[501, 511, 521])).is_none());
+    // With a snippet it may see, only that one goes.
+    let (a, b) = delete_worlds();
+    assert!(delete_same(&a, &b, &by_ids(&[501, 100, 521])).is_some());
+    assert!(a.snippet(100).is_none() && a.snippet(501).is_some() && a.snippet(521).is_some());
+}
+
+/// A folder with a kept sub-folder: for the tool it goes as it would without the sub-folder
+/// (the same reply, counts included, and the folder no longer there for a list, a path or a
+/// count). For the person it stays, with the kept sub-folder, kept away itself; Undo brings
+/// everything back as it was, the folder shared again.
+#[test]
+fn a_folder_around_a_kept_sub_folder_goes_for_the_tool_and_stays_for_the_person() {
+    for spec in ["Support", "10", "Only a kept child", "40"] {
+        let (a, b) = delete_worlds();
+        // In the order the store keeps (a parent before its sub-folders), as Undo leaves it.
+        crate::folder_tree::repair(&mut a.store.lock_or_recover().folders);
+        let before = serde_json::to_string(&a.store.lock_or_recover().folders).unwrap();
+        let change = delete_same(&a, &b, &by_folder(spec)).expect(spec);
+        let support = matches!(spec, "Support" | "10");
+        let root = if support { 10 } else { 40 };
+        {
+            let s = a.store.lock_or_recover();
+            let f = s.folders.iter().find(|f| f.id == root).expect("it stays");
+            assert!(!f.share_with_ai, "{spec}: kept away now");
+            assert!(f.snippets.is_empty(), "{spec}: what the tool saw went");
+            assert_eq!(s.folders.iter().all(|f| f.id != 20), support, "Mail");
+        }
+        // A later call cannot tell either: the path is not there in both.
+        let mut later = vec![by_folder(spec)];
+        if support {
+            later.push(by_folder("Support/Mail"));
+        }
+        for p in later {
+            assert!(delete_same(&a, &b, &p).is_none(), "{spec}");
+        }
+        assert!(a.store.lock_or_recover().undo_ai_change(change));
+        assert_eq!(
+            serde_json::to_string(&a.store.lock_or_recover().folders).unwrap(),
+            before,
+            "{spec}: Undo puts it all back"
+        );
+    }
+}
+
+/// The person's question says the folder stays and why; it is theirs, so it may.
+#[test]
+fn the_person_is_told_that_a_folder_with_a_kept_sub_folder_stays() {
+    let (a, _) = delete_worlds();
+    let (draft, _) = deletes::prepare(&a.store, &deleter(), &by_folder("Support")).unwrap();
+    let said: String = draft.facts.iter().map(|f| f.text.clone() + "\n").collect();
+    assert!(said.contains("It stays"), "{said}");
+    assert!(!said.contains("Cousins"), "{said}");
+    assert_eq!(draft.deletes, Some((4, 1)), "Mail goes, Support stays");
 }

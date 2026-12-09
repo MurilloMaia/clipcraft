@@ -16,6 +16,15 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **AI tools: `snippet_delete` (#362).** An AI tool can ask to delete snippets by id, or a folder with
+  its snippets and sub-folders. It always asks you, even for a snippet the tool made itself, and
+  "allow this tool's changes for 10 minutes" never covers it. The question names each snippet (title,
+  folder, a short preview) and says how many snippets and sub-folders go with a folder; Deny is
+  selected, Esc denies, no answer in 30 seconds is a no. Deletions from one tool are one list you
+  answer together, and Undo brings back the snippets, and the folder with its sub-folders, in one
+  step. A tool only deletes what it could see (the rest is answered as if it did not exist). A
+  folder that holds a folder you keep away from AI tools stays, with it, and is kept away from AI
+  tools too. The server now has 19 tools.
 - **Snippet folders kept away from AI tools (#360).** A folder's options in Snippets have
   *Don't share with AI tools*. The folder, its sub-folders and their snippets then do not exist for
   an AI tool: not listed, read, searched, counted, exported, changed or saved into, and not even

@@ -809,7 +809,15 @@ impl ShelfApp {
                 }
                 ok
             }
-            crate::undo::Deleted::Ai(change) => self.store.lock_or_recover().undo_ai_change(change),
+            crate::undo::Deleted::Ai(change) => {
+                // A deletion that took a snippet with a global shortcut gives it back.
+                let hotkey = change.has_hotkey();
+                let ok = self.store.lock_or_recover().undo_ai_change(change);
+                if ok && hotkey {
+                    self.apply_hotkeys();
+                }
+                ok
+            }
             crate::undo::Deleted::Edited(e) => {
                 let id = e.id();
                 let ok = self.store.lock_or_recover().undo_edit(e);
