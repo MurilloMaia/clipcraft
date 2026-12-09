@@ -6,7 +6,7 @@
 
 use crate::{
     AppRef, ClearEvery, ConfidentialAction, Highlight, Lang, OpenMode, PopupPosition, SearchMode,
-    SensitiveAction, SortBy, ThemeChoice, TrayIconMark, TrayIconStyle,
+    SensitiveAction, SortBy, TemporaryNotice, ThemeChoice, TrayIconMark, TrayIconStyle,
 };
 use serde::{Deserialize, Serialize};
 
@@ -237,6 +237,30 @@ pub struct Settings {
         skip_serializing_if = "crate::auto_backup::AutoBackup::is_default"
     )]
     pub auto_backup: crate::auto_backup::AutoBackup,
+    /// Settings → Privacy & secrets → Temporary items → "When something becomes temporary, tell
+    /// me" (#364, added in 0.14). A system notification by default, also for a settings file
+    /// from before it. Left out of the file while it is the default; a choice this build can't
+    /// read (a later version's) reads as the default.
+    #[serde(
+        deserialize_with = "lenient_temporary_notice",
+        skip_serializing_if = "is_default_notice"
+    )]
+    pub temporary_notice: TemporaryNotice,
+}
+
+fn is_default_notice(n: &TemporaryNotice) -> bool {
+    *n == TemporaryNotice::default()
+}
+
+fn lenient_temporary_notice<'de, D>(deserializer: D) -> Result<TemporaryNotice, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value
+        .as_str()
+        .and_then(TemporaryNotice::from_stored)
+        .unwrap_or_default())
 }
 
 fn lenient_tray_icon_style<'de, D>(deserializer: D) -> Result<TrayIconStyle, D::Error>
@@ -460,6 +484,7 @@ impl Default for Settings {
             tours: crate::tours::ToursState::default(),
             ai_tools: crate::ai_tools::AiTools::default(),
             auto_backup: crate::auto_backup::AutoBackup::default(),
+            temporary_notice: TemporaryNotice::default(),
         }
     }
 }

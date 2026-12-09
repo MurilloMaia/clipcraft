@@ -28,6 +28,8 @@ pub(crate) struct WindowState {
     pub(crate) applied_look: Option<(crate::theme::ColorTheme, crate::theme::Accent)>,
     /// The icon blink and the sound for a saved copy (#232).
     pub(crate) feedback: crate::feedback::Reactor,
+    /// The notice of a copy that became temporary, and the tray clock (#364).
+    pub(crate) temp: crate::temp_notice::State,
     /// Whether the windows were last kept out of screen sharing (`Some(true)`) or shown to it
     /// (`Some(false)`), once the system took it; None until then (#230).
     pub(crate) capture_hidden: Option<bool>,
@@ -44,6 +46,7 @@ impl Default for WindowState {
             applied_theme: None,
             applied_look: None,
             feedback: crate::feedback::Reactor::default(),
+            temp: crate::temp_notice::State::default(),
             capture_hidden: None,
         }
     }
@@ -205,6 +208,7 @@ impl ShelfApp {
             t.refresh(&mut real.lock_or_recover(), newer.as_deref());
         }
         self.copy_feedback(ctx);
+        self.temporary_signals(ctx);
 
         let ids: Vec<String> = std::mem::take(&mut *self.window.pending_tray.lock_or_recover());
         if self.practising() && ids.iter().any(|id| crate::tray::parse(id).is_some()) {

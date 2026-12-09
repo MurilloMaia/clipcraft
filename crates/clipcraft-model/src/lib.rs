@@ -41,7 +41,7 @@ pub use lang::Lang;
 pub use rich::Rich;
 pub use settings::{
     ClearEvery, ConfidentialAction, Highlight, OpenMode, PopupPosition, SearchMode,
-    SensitiveAction, SortBy, ThemeChoice, TrayIconMark, TrayIconStyle,
+    SensitiveAction, SortBy, TemporaryNotice, ThemeChoice, TrayIconMark, TrayIconStyle,
 };
 pub use settings_file::Settings;
 pub use snippet::{Folder, ORIGIN_AI, Origin, Snippet, lenient_origin, lenient_shared};

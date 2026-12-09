@@ -2010,6 +2010,23 @@
 "Revoke": "Widerrufen"
 "Revoke the changes allowed without asking for {}": "Ohne Nachfrage erlaubte Änderungen für {} widerrufen"
 "{} changes by an AI tool": "{} Änderungen durch ein KI-Werkzeug"
+
+# 0.14: telling the person a copy became temporary (#364)
+"{} is temporary": "{} ist temporär"
+"It will be removed in {}.": "Wird in {} entfernt."
+"{} item is temporary": "{} Eintrag ist temporär"
+"{} items are temporary": "{} Einträge sind temporär"
+"The first one will be removed in {}.": "Der erste wird in {} entfernt."
+"Keep it": "Behalten"
+"Delete now": "Jetzt löschen"
+"When something becomes temporary, tell me": "Wenn etwas temporär wird, mich benachrichtigen"
+"In ClipCraft": "In ClipCraft"
+"System notification": "Systembenachrichtigung"
+"It says only what kind of text it is and how long is left, never the text itself. A copy that a password manager marks confidential is not announced.": "Sie nennt nur, welche Art von Text es ist und wie viel Zeit bleibt, nie den Text selbst. Eine Kopie, die ein Passwortmanager als vertraulich markiert, wird nicht gemeldet."
+"This build can't send system notifications (only the installed app can), so ClipCraft's own message is used.": "Dieser Build kann keine Systembenachrichtigungen senden (nur die installierte App kann das); stattdessen erscheint die Meldung in ClipCraft selbst."
+"Notifications are turned off for ClipCraft in your system's settings, so ClipCraft's own message is used.": "Benachrichtigungen für ClipCraft sind in den Systemeinstellungen ausgeschaltet; stattdessen erscheint die Meldung in ClipCraft selbst."
+"The icon in the menu bar or tray shows a small clock while a temporary item is waiting.": "Das Symbol in der Menüleiste oder im Tray zeigt eine kleine Uhr, solange ein temporärer Eintrag wartet."
+
 "Don't share with AI tools": "Nicht mit KI-Werkzeugen teilen"
 "Not shared, because the folder it is inside is not.": "Nicht geteilt, weil der Ordner, in dem er liegt, es nicht ist."
 "AI tools do not see this folder, its sub-folders or their snippets, not even their names. You use them as always.": "KI-Werkzeuge sehen diesen Ordner, seine Unterordner und ihre Snippets nicht, nicht einmal ihre Namen. Du nutzt sie wie immer."

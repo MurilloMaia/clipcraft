@@ -96,6 +96,51 @@ pub(crate) fn export_history(
     crate::private::write(path, bytes)
 }
 
+/// Privacy & secrets → Temporary items → "When something becomes temporary, tell me" (#364):
+/// off, a message in ClipCraft, or the system's notification (the default). Neither says what
+/// was copied; the notice only names its kind and the time left.
+fn temporary_notice(ui: &mut egui::Ui, st: &mut store::Settings) {
+    use clipcraft_model::TemporaryNotice as N;
+    row(ui, "When something becomes temporary, tell me", |ui| {
+        let before = st.temporary_notice;
+        pick(
+            ui,
+            &mut st.temporary_notice,
+            &[
+                (N::Off, "Off"),
+                (N::InApp, "In ClipCraft"),
+                (N::System, "System notification"),
+            ],
+            200.0,
+        );
+        // macOS asks the first time the person chooses it, never at launch.
+        if st.temporary_notice == N::System && before != N::System {
+            platform::ask_notice_permission();
+        }
+        if st.temporary_notice == N::System {
+            note(
+                ui,
+                match platform::system_notice_support() {
+                    platform::NoticeSupport::Ready => {
+                        "It says only what kind of text it is and how long is left, never the text itself. A copy that a password manager marks confidential is not announced."
+                    }
+                    platform::NoticeSupport::NeedsInstalledApp => {
+                        "This build can't send system notifications (only the installed app can), so ClipCraft's own message is used."
+                    }
+                    platform::NoticeSupport::Denied => {
+                        "Notifications are turned off for ClipCraft in your system's settings, so ClipCraft's own message is used."
+                    }
+                },
+            );
+        } else {
+            note(
+                ui,
+                "The icon in the menu bar or tray shows a small clock while a temporary item is waiting.",
+            );
+        }
+    });
+}
+
 /// Privacy & secrets → Confidential copies: what password managers mark, and other devices.
 pub(super) fn confidential(ui: &mut egui::Ui, st: &mut store::Settings) {
     group(ui, "Confidential copies");
@@ -190,6 +235,7 @@ impl ShelfApp {
             None,
         );
         note(ui, "Temporary items are never written to disk.");
+        temporary_notice(ui, st);
 
         group(ui, "Passwords, cards, keys");
         checkbox(

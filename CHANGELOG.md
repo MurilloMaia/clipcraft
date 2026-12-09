@@ -25,6 +25,15 @@ build-provenance attestation for every file.
   step. A tool only deletes what it could see (the rest is answered as if it did not exist). A
   folder that holds a folder you keep away from AI tools stays, with it, and is kept away from AI
   tools too. The server now has 19 tools.
+- **Tell me when a copy becomes temporary (#364).** Settings → Privacy & secrets → Temporary
+  items → *When something becomes temporary, tell me*: *System notification* (the default), *In
+  ClipCraft* or *Off*. The notice says only the kind ("Card number") and the time left, never the
+  text, and has *Keep it*, *Delete now* and *Save to Secrets…* where the system has buttons;
+  clicking it opens ClipCraft on the item. A burst is one notice; a copy a password manager marked
+  confidential is not announced. On macOS the permission is asked when you choose it (or at the
+  first notice), never at launch; a build that isn't the installed app uses the message in the
+  window and says so. The menu-bar and tray icon shows a small clock in its bottom-right corner
+  while a temporary item is waiting.
 - **Snippet folders kept away from AI tools (#360).** A folder's options in Snippets have
   *Don't share with AI tools*. The folder, its sub-folders and their snippets then do not exist for
   an AI tool: not listed, read, searched, counted, exported, changed or saved into, and not even

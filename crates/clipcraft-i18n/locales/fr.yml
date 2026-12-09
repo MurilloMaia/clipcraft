@@ -2010,6 +2010,23 @@
 "Revoke": "Révoquer"
 "Revoke the changes allowed without asking for {}": "Révoquer les modifications autorisées sans demander pour {}"
 "{} changes by an AI tool": "{} modifications par un outil d’IA"
+
+# 0.14: telling the person a copy became temporary (#364)
+"{} is temporary": "{} est temporaire"
+"It will be removed in {}.": "Il sera supprimé dans {}."
+"{} item is temporary": "{} élément est temporaire"
+"{} items are temporary": "{} éléments sont temporaires"
+"The first one will be removed in {}.": "Le premier sera supprimé dans {}."
+"Keep it": "Le garder"
+"Delete now": "Supprimer maintenant"
+"When something becomes temporary, tell me": "Quand un élément devient temporaire, me prévenir"
+"In ClipCraft": "Dans ClipCraft"
+"System notification": "Notification système"
+"It says only what kind of text it is and how long is left, never the text itself. A copy that a password manager marks confidential is not announced.": "Elle indique seulement quel type de texte c'est et le temps restant, jamais le texte lui-même. Une copie qu'un gestionnaire de mots de passe marque comme confidentielle n'est pas signalée."
+"This build can't send system notifications (only the installed app can), so ClipCraft's own message is used.": "Cette version ne peut pas envoyer de notifications système (seule l'application installée le peut) ; le message de ClipCraft lui-même est utilisé."
+"Notifications are turned off for ClipCraft in your system's settings, so ClipCraft's own message is used.": "Les notifications de ClipCraft sont désactivées dans les réglages du système ; le message de ClipCraft lui-même est utilisé."
+"The icon in the menu bar or tray shows a small clock while a temporary item is waiting.": "L'icône de la barre des menus ou de la zone de notification affiche une petite horloge tant qu'un élément temporaire attend."
+
 "Don't share with AI tools": "Ne pas partager avec les outils d’IA"
 "Not shared, because the folder it is inside is not.": "Non partagé, car le dossier dans lequel il se trouve ne l’est pas."
 "AI tools do not see this folder, its sub-folders or their snippets, not even their names. You use them as always.": "Les outils d’IA ne voient pas ce dossier, ses sous-dossiers ni leurs snippets, pas même leurs noms. Vous les utilisez comme toujours."

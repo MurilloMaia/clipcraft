@@ -70,6 +70,9 @@ ureq = { version = "3.5.2", default-features = false, features = ["native-tls"] 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Which app is in front, on X11 (already used by enigo and arboard; pure Rust).
 x11rb = "0.14"
+# The system notification of a copy that became temporary (#364): the freedesktop notification
+# service over D-Bus (already in the tree through accesskit, ksni and keyring; MIT).
+zbus = "5"
 # Password managers' clipboard mark under Wayland (already used by arboard through egui-winit).
 wl-clipboard-rs = "0.9.5"
 # The update check on Linux: rustls with the Mozilla root list, so no OpenSSL either.
@@ -78,8 +81,8 @@ ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 [target.'cfg(target_os = "windows")'.dependencies]
 # Text from pictures (#227): Windows' own on-device recogniser, Windows.Media.Ocr (already in
 # the tree through other crates; MIT OR Apache-2.0).
-windows = { version = "0.62", default-features = false, features = ["Foundation", "Globalization", "Graphics_Imaging", "Media_Ocr", "Storage_Streams", "Win32_System_WinRT"] }
-windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Power", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Diagnostics_Debug", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell"] }
+windows = { version = "0.62", default-features = false, features = ["Data_Xml_Dom", "Foundation", "Globalization", "Graphics_Imaging", "Media_Ocr", "Storage_Streams", "UI_Notifications", "Win32_System_WinRT"] }
+windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Power", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Registry", "Win32_System_Diagnostics_Debug", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = { version = "0.25", features = ["elcapitan"] }
@@ -88,6 +91,9 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSURL"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication", "NSPasteboard", "NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext", "objc2-core-graphics", "NSEvent", "NSScreen", "NSAccessibility", "NSWindow", "block2"] }
 block2 = "0.6"
+# The system notification of a copy that became temporary (#364): UNUserNotificationCenter
+# (MIT OR Apache-2.0 OR Zlib), only what is used.
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 # Text from pictures (#227): the Vision framework's on-device recogniser.
 objc2-vision = { version = "0.3.2", default-features = false, features = ["std", "VNRecognizeTextRequest", "VNRequest", "VNObservation", "VNRequestHandler", "VNTypes"] }
 

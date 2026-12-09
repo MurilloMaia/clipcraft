@@ -28,7 +28,7 @@ pub(crate) struct CheckRun {
     pub(crate) watchdog_armed: bool,
     /// Check pictures only: CLIPCRAFT_GALLERY=1 draws the components gallery instead of the app.
     pub(crate) gallery: bool,
-    /// Check pictures only: CLIPCRAFT_TOAST=success|info|error|undo keeps that toast showing.
+    /// Check pictures only: CLIPCRAFT_TOAST=success|info|error|temporary|undo keeps that toast showing.
     pub(crate) demo_toast: Option<String>,
 }
 
@@ -1138,8 +1138,20 @@ impl ShelfApp {
                         u.until = now + 3600.0;
                     }
                 }
-                "success" | "info" | "error" if self.toasts.current.is_none() => {
+                "success" | "info" | "error" | "temporary" if self.toasts.current.is_none() => {
                     match kind {
+                        // The message of "In ClipCraft" (#364), for a sample card number.
+                        "temporary" => {
+                            let at = crate::store::now_secs() + 42;
+                            let sample = crate::temp_notice::TempEvent {
+                                id: 0,
+                                kind: clipcraft_model::Sensitive::Card,
+                                expires_at: at,
+                            };
+                            if let Some(n) = crate::temp_notice::compose(&[sample], at - 42) {
+                                self.toasts.info(ctx, n.message());
+                            }
+                        }
                         "success" => self.toasts.success(ctx, crate::i18n::t("Copied")),
                         "info" => {
                             self.toasts

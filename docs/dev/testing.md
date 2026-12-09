@@ -171,7 +171,7 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
   a newer ClipCraft: the History banner with "Start fresh…", the start-up toast, and the
   "History file" group in Settings → Backup & data. Nothing is renamed: the sample data has no
   data folder.
-- `CLIPCRAFT_TOAST=success|info|error|undo` keeps a sample message of that kind showing.
+- `CLIPCRAFT_TOAST=success|info|error|undo` keeps a sample message of that kind showing; `temporary` shows the message of "In ClipCraft" for a sample card number (#364).
 - `CLIPCRAFT_SHOW_HINTS=1` shows the shortcut badges and the strip, as while ⌘ / Ctrl is held.
 - `CLIPCRAFT_TAB=<n>` presses Tab `n` times before the picture is taken, to show the keyboard
   focus ring.

@@ -212,6 +212,31 @@ pub enum ConfidentialAction {
     Record,
 }
 
+/// Settings → Privacy & secrets → Temporary items (#364): how a copy that has just become
+/// temporary is announced. Stored by variant name, like the other choices; a name this build
+/// does not know reads as the default (`System`), see `TemporaryNotice::from_stored`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TemporaryNotice {
+    /// Nothing is said (the menu-bar clock, if on, still shows).
+    Off,
+    /// A short message in ClipCraft's own window.
+    InApp,
+    /// The operating system's notification (where this build can send one).
+    #[default]
+    System,
+}
+
+impl TemporaryNotice {
+    pub const ALL: [TemporaryNotice; 3] = [Self::Off, Self::InApp, Self::System];
+
+    /// The choice stored under `name` (a later version's unknown name is `None`).
+    pub fn from_stored(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|c| format!("{c:?}").as_str() == name)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -233,6 +258,8 @@ mod tests {
         assert_eq!(stored(ClearEvery::Week), r#""Week""#);
         assert_eq!(stored(TrayIconStyle::Bookmark), r#""Bookmark""#);
         assert_eq!(stored(ConfidentialAction::Temporary), r#""Temporary""#);
+        assert_eq!(stored(TemporaryNotice::InApp), r#""InApp""#);
+        assert_eq!(stored(TemporaryNotice::System), r#""System""#);
     }
 
     #[test]

@@ -546,6 +546,8 @@ impl ShelfApp {
         crate::control::cleanup();
         // Before a clear on quit takes the temporary items with it.
         self.wipe_clipboard_on_quit();
+        // Their notifications go with them (#364).
+        self.withdraw_temporary_notices();
         {
             let mut s = self.store.lock_or_recover();
             if s.settings.clear_on_quit {

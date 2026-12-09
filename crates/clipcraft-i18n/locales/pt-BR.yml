@@ -2015,6 +2015,23 @@
 "Revoke": "Revogar"
 "Revoke the changes allowed without asking for {}": "Revogar as alterações permitidas sem perguntar para {}"
 "{} changes by an AI tool": "{} alterações de uma ferramenta de IA"
+
+# 0.14: telling the person a copy became temporary (#364)
+"{} is temporary": "{} é temporário"
+"It will be removed in {}.": "Será removido em {}."
+"{} item is temporary": "{} item é temporário"
+"{} items are temporary": "{} itens são temporários"
+"The first one will be removed in {}.": "O primeiro será removido em {}."
+"Keep it": "Manter"
+"Delete now": "Apagar agora"
+"When something becomes temporary, tell me": "Quando algo se tornar temporário, avisar"
+"In ClipCraft": "No ClipCraft"
+"System notification": "Notificação do sistema"
+"It says only what kind of text it is and how long is left, never the text itself. A copy that a password manager marks confidential is not announced.": "Diz só que tipo de texto é e quanto tempo falta, nunca o texto em si. Uma cópia que um gerenciador de senhas marca como confidencial não é anunciada."
+"This build can't send system notifications (only the installed app can), so ClipCraft's own message is used.": "Esta versão não pode enviar notificações do sistema (só o app instalado pode), então a mensagem do próprio ClipCraft é usada."
+"Notifications are turned off for ClipCraft in your system's settings, so ClipCraft's own message is used.": "As notificações do ClipCraft estão desligadas nos ajustes do sistema, então a mensagem do próprio ClipCraft é usada."
+"The icon in the menu bar or tray shows a small clock while a temporary item is waiting.": "O ícone na barra de menus ou na bandeja mostra um pequeno relógio enquanto um item temporário está esperando."
+
 "Don't share with AI tools": "Não compartilhar com ferramentas de IA"
 "Not shared, because the folder it is inside is not.": "Não compartilhada, porque a pasta em que ela está não é compartilhada."
 "AI tools do not see this folder, its sub-folders or their snippets, not even their names. You use them as always.": "As ferramentas de IA não veem esta pasta, suas subpastas nem os snippets delas, nem mesmo os nomes. Você os usa como sempre."
