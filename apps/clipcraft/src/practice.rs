@@ -317,6 +317,9 @@ impl Sandbox {
             None => p.new_id(),
         };
         c.id = pid;
+        // A pasted snippet's link (#373) names a real snippet, which the practice store does not
+        // have: there the item would say its snippet no longer exists.
+        c.snippet = None;
         if let Some(img) = img {
             p.images.insert(pid, img);
         }

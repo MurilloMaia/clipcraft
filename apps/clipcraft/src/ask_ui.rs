@@ -13,8 +13,13 @@ use eframe::egui::{self, Id, Key, Modifiers};
 
 /// What the sheet does once it is filled in.
 pub(crate) enum AskJob {
-    /// One snippet's text, pasted or copied as `paste` says.
-    One { id: u64, content: String },
+    /// One snippet's text, pasted or copied as `paste` says; `keep`: kept in the history
+    /// afterwards (#373), not for "Paste and delete" on the snippet's own item.
+    One {
+        id: u64,
+        content: String,
+        keep: bool,
+    },
     /// Several snippets joined (#248): one sheet for all their fields.
     Joined {
         ids: Vec<u64>,
@@ -103,8 +108,8 @@ impl ShelfApp {
         }
         let answers = sheet.answers();
         match &sheet.job {
-            AskJob::One { id, content } => {
-                self.use_snippet(ctx, *id, content, sheet.paste, Some(&answers));
+            AskJob::One { id, content, keep } => {
+                self.use_snippet(ctx, *id, content, sheet.paste, Some(&answers), *keep);
                 // As after any pick from the pop-up: out of the way, the full layout back.
                 if self.popup.open.is_some() {
                     if !sheet.paste {
@@ -195,6 +200,7 @@ impl ShelfApp {
             AskJob::One {
                 id: 0,
                 content: "{ask:Client} {ask:Project}".to_string(),
+                keep: false,
             },
             true,
         ));

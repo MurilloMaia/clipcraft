@@ -41,6 +41,9 @@ pub(crate) struct HistoryState {
     pub(crate) focus_search: bool,
     /// Row that was just copied, and when (for the copy flash).
     pub(crate) flash: Option<(u64, f64)>,
+    /// The next `pick` is "Paste and delete" (#326): an item that acts as its snippet (#373)
+    /// pastes it without keeping a new item for it, or the item would come straight back.
+    pub(crate) then_delete: bool,
     /// "Copy text" on a picture, while it is being read (#227).
     pub(crate) ocr: crate::ocr::OnDemand,
     /// What "Check files" found for a Files item (#221), by item and in the order of its paths.
@@ -69,6 +72,7 @@ impl Default for HistoryState {
             edit: None,
             focus_search: true,
             flash: None,
+            then_delete: false,
             ocr: crate::ocr::OnDemand::default(),
             files_checked: std::collections::HashMap::new(),
             hits: std::cell::RefCell::default(),
@@ -468,7 +472,13 @@ impl ShelfApp {
     }
 
     /// Choosing an item while holding a modifier key (Settings → Shortcuts). Returns true if handled.
-    fn modified_use(&mut self, ctx: &egui::Context, id: u64, alt: bool, shift: bool) -> bool {
+    pub(crate) fn modified_use(
+        &mut self,
+        ctx: &egui::Context,
+        id: u64,
+        alt: bool,
+        shift: bool,
+    ) -> bool {
         let (alt_on, shift_on) = {
             let s = self.store.lock_or_recover();
             (s.settings.alt_deletes, s.settings.shift_paste_deletes)
@@ -480,6 +490,7 @@ impl ShelfApp {
         }
         if shift && shift_on {
             // Through `pick`, like every other use (it only pretends in practice mode).
+            self.history.then_delete = true;
             self.pick(ctx, crate::app::Pick::Clip(id), How::Paste);
             self.delete_clip(ctx, id);
             self.history.selected = None;

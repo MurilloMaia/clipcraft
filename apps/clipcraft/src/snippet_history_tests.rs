@@ -324,3 +324,68 @@ fn an_item_from_a_kept_folder_stays_kept_from_tools_after_the_snippet_is_deleted
     assert!(crate::ai_bridge::history_shareable(&s, item).is_none());
     assert_eq!(s.clips[0].text(), Some("gate code 4521 then ring"));
 }
+
+/// "Paste and delete" (⇧⏎, #326) on a snippet's item pastes the snippet as it is now and leaves
+/// no item for it: not the old one, and no new one for that paste, also when the fields are
+/// asked first and when every paste would add an item.
+#[test]
+fn paste_and_delete_on_a_snippets_item_leaves_none() {
+    let (ctx, mut app, ids) = setup(&["Best regards, Ana", "Hi {ask:Name}"]);
+    {
+        let mut s = app.store.lock_or_recover();
+        s.settings.shift_paste_deletes = true;
+        s.settings.save_duplicates = true;
+        s.settings.replace_duplicate = false;
+    }
+    app.use_snippet_id(&ctx, ids[0], false);
+    let item = app.store.lock_or_recover().clips[0].id;
+    assert!(app.modified_use(&ctx, item, false, true));
+    assert_eq!(
+        app.clipboard.last_text.as_deref(),
+        Some("Best regards, Ana")
+    );
+    assert!(items(&app).is_empty(), "{:?}", items(&app));
+
+    app.use_snippet_id(&ctx, ids[1], false);
+    ask(&mut app, 0, "Zoë");
+    app.ask_finish(&ctx);
+    let item = app.store.lock_or_recover().clips[0].id;
+    assert!(app.modified_use(&ctx, item, false, true));
+    assert!(app.ask_open(), "the fields are asked again");
+    ask(&mut app, 0, "Ana");
+    app.ask_finish(&ctx);
+    assert_eq!(app.clipboard.last_text.as_deref(), Some("Hi Ana"));
+    assert!(items(&app).is_empty(), "{:?}", items(&app));
+    // And the next ordinary paste is kept again.
+    app.use_snippet_id(&ctx, ids[0], false);
+    assert_eq!(items(&app).len(), 1);
+}
+
+/// A kept mark is never stale at a deletion: a snippet moved into a kept folder with no other
+/// change, then deleted (either way a snippet goes), leaves its item kept from AI tools (#373).
+#[test]
+fn a_snippet_moved_into_a_kept_folder_then_deleted_leaves_a_kept_item() {
+    for take in [false, true] {
+        let (mut s, id) = store_with_snippet("gate {ask:Code}");
+        assert!(s.record_snippet_paste(id, "gate 4521".into()));
+        let item = s.clips[0].id;
+        assert!(!s.clips[0].snippet.unwrap().kept());
+        let mut private = s.folders[0].clone();
+        private.id = s.new_id();
+        private.snippets.clear();
+        private.share_with_ai = false;
+        private.loose = false;
+        private.name = "Private".into();
+        // Moved by hand, with no `touch`, then deleted.
+        private.snippets.push(s.folders[0].snippets.remove(0));
+        s.folders.push(private);
+        if take {
+            assert!(s.take_snippet(id).is_some());
+        } else {
+            s.remove_snippet(id);
+        }
+        assert!(s.linked_snippet(&s.clips[0].clone()).is_none());
+        assert!(s.clips[0].snippet.unwrap().kept(), "take: {take}");
+        assert!(crate::ai_bridge::history_shareable(&s, item).is_none());
+    }
+}

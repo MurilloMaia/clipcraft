@@ -1411,6 +1411,9 @@ impl Store {
 
     /// Delete a snippet (and its picture file, if it had one).
     pub fn remove_snippet(&mut self, id: u64) {
+        // Where it is now decides whether its history items stay kept from AI tools (#373),
+        // also if that changed without a `touch` since.
+        self.note_kept_links();
         let mut had_image = false;
         for f in &mut self.folders {
             if let Some(pos) = f.snippets.iter().position(|s| s.id == id) {
@@ -1762,8 +1765,9 @@ impl Store {
 
     /// Bring every link's `kept` mark up to date with where its snippet is now, so that a
     /// snippet deleted later leaves an item that is still kept from AI tools (#373). Runs with
-    /// every change (`touch`), before the change that deletes the snippet can be made.
-    fn note_kept_links(&mut self) {
+    /// every change (`touch`), and again right before a snippet is deleted (`remove_snippet`,
+    /// `take_snippet`), so a change that skipped `touch` cannot leave a stale mark.
+    pub(crate) fn note_kept_links(&mut self) {
         if !self.clips.iter().any(|c| c.snippet.is_some()) {
             return;
         }

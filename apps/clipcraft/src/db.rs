@@ -2128,6 +2128,89 @@ mod tests {
         );
     }
 
+    /// A round trip through an older build (0.14.0, or 0.15.0 from before the link): it knows
+    /// every schema step this build wrote, so it opens the file; it reads a linked item as plain
+    /// text (its `Clip` has no such key), and its first save writes those rows back without the
+    /// key, because they differ from what it read. So the link, and the kept mark with it, can be
+    /// lost on the way, but never changed into another one, and nothing else is: every item, its
+    /// text and its place stay, an item without a link is not even rewritten, and this build
+    /// reads the file again as plain items.
+    #[test]
+    fn an_older_build_opens_a_database_with_links_and_loses_only_the_links() {
+        use clipcraft_model::SnippetRef;
+        let path = fresh_db("snippet-link-older-build");
+        let mut db = HistoryDb::open(&path).unwrap();
+        let mut clips = Vec::new();
+        for (id, text, link) in [
+            (3, "gate 4521", SnippetRef::new(43, true)),
+            (2, "Hi Zoë", SnippetRef::new(42, false)),
+            (1, "plain", None),
+        ] {
+            let mut c = rich_clip(id, text, "x");
+            c.rich = None;
+            c.snippet = link;
+            clips.push(c);
+        }
+        db.sync(&clips, 10).unwrap();
+        drop(db);
+        let before = rows(&path);
+
+        // The older build: the same steps, so it opens; it holds no links.
+        let mut old = HistoryDb::open_with(&path, MIGRATIONS).expect("an older build opens it");
+        assert_eq!(old.schema_version().unwrap(), SCHEMA_VERSION);
+        let (mut held, next) = old.load().unwrap();
+        for c in &mut held {
+            c.snippet = None;
+        }
+        assert_eq!(old.sync(&held, next).unwrap(), 2, "the two linked rows");
+        drop(old);
+        let after = rows(&path);
+        assert_eq!(after.len(), before.len(), "no row is deleted");
+        for (b, a) in before.iter().zip(&after) {
+            assert_eq!(
+                (a.0, a.1, &a.3),
+                (b.0, b.1, &b.3),
+                "id, place and text stay"
+            );
+        }
+        assert_eq!(
+            after[0].2, before[0].2,
+            "an item without a link is untouched"
+        );
+        assert!(after.iter().all(|r| !r.2.contains("snippet")));
+
+        // This build again: plain items, and nothing more to write.
+        let mut db = HistoryDb::open(&path).unwrap();
+        let (back, next) = db.load().unwrap();
+        assert_eq!(back.len(), 3);
+        assert!(back.iter().all(|c| c.snippet.is_none()));
+        assert_eq!(db.sync(&back, next).unwrap(), 0);
+    }
+
+    /// A damaged link never stops a row, or the history, loading: the item comes back as plain
+    /// text, and the next save writes it as one.
+    #[test]
+    fn a_damaged_snippet_link_keeps_the_item() {
+        let path = db_at_0_11("snippet-link-damaged");
+        let good = rows(&path)[1].2.clone();
+        let damaged = format!(
+            r#"{},"snippet":{{"id":0,"kept":true}}}}"#,
+            &good[..good.len() - 1]
+        );
+        Connection::open(&path)
+            .unwrap()
+            .execute("UPDATE clips SET data = ?1 WHERE id = 6", [&damaged])
+            .unwrap();
+        let mut db = HistoryDb::open(&path).unwrap();
+        let (clips, next_id) = db.load().unwrap();
+        assert_eq!(clips.len(), 3, "every item loads");
+        let c = clips.iter().find(|c| c.id == 6).unwrap();
+        assert_eq!(c.text(), Some("old note"));
+        assert!(c.snippet.is_none());
+        assert_eq!(db.sync(&clips, next_id).unwrap(), 1);
+        assert_eq!(rows(&path)[1].2, good);
+    }
+
     /// A database from before the link loads with no links and is not rewritten.
     #[test]
     fn an_older_database_has_no_snippet_links() {

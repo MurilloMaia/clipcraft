@@ -218,6 +218,8 @@ impl Store {
 
     /// Delete a snippet and hand it back, so it can be restored.
     pub fn take_snippet(&mut self, id: u64) -> Option<DeletedSnippet> {
+        // Its history items keep the kept mark of where it is now (#373).
+        self.note_kept_links();
         let (folder_index, index) = self.folders.iter().enumerate().find_map(|(fi, f)| {
             f.snippets
                 .iter()
