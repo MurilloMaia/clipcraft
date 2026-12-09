@@ -22,6 +22,16 @@ build-provenance attestation for every file.
   an `auto` folder inside the backup folder, so Restore reads them (and says which parts a backup
   leaves out). Only the oldest automatic backups beyond the number you chose are removed. A
   failure is shown in Settings and tried again later.
+- **AI tools: answer several changes at once, and trust a tool for a while (#359).** When an AI
+  tool asks to change several snippets (or import files) together, the question is one list:
+  a row per change with what it does in a line, *Details* for the full before and after, *Allow*
+  and *Deny* on each row, and *Allow all* or *Deny all* (Deny all has the focus; Esc denies;
+  nothing can be allowed in the first second). Allowing them all is one Undo. Up to 30 questions
+  can wait together. Ticking *Also allow this tool's changes for 10 minutes*
+  lets that tool's snippet changes and imports through without a question until then; it shows
+  in Settings → AI tools with its end time and *Revoke*, ends when ClipCraft quits or you
+  remove the tool, never covers deleting history items, and every change is still logged and
+  can be undone.
 
 ### Changed
 - **Lower idle CPU.** While the clipboard has not changed, the watcher no longer reads it, decodes a

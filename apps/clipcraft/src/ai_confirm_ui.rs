@@ -20,6 +20,16 @@
 //!   comes forward on its own (`handle_control`).
 //!
 //! Allowing is undoable for a few seconds like any change a tool makes (the toast's Undo).
+//!
+//! **Several questions from one tool (#359)** show as one list: a row per change (the snippet and
+//! what changes in a line, "Details" for the field-by-field view), "Deny" and "Allow" on each
+//! row, and "Deny all" (focused, Esc) and "Allow all (N)" below, with the same wait before
+//! anything can be allowed. Only one tool's questions are in a list, and only kinds that
+//! `AskKind::joins_batch`. Allow all answers the questions the person saw (the list as drawn),
+//! and a change that joins the list starts the wait again. "Also allow this tool's snippet
+//! changes for 10 minutes" (unticked) trusts the tool for a while
+//! (`ConfirmQueue::trust`): it is shown in Settings → AI tools with its end and can be ended
+//! there.
 
 use crate::ai_bridge::{AskKind, Draft};
 use crate::app::ShelfApp;
@@ -127,70 +137,255 @@ fn foot(kind: AskKind, secs: u64) -> String {
     }
 }
 
+/// What a row of the list says in a line (#359): the change, in a few words. Each kind of
+/// question says its own (#362's deletions will add theirs here).
+pub(crate) fn row_summary(draft: &Draft) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for line in &draft.lines {
+        parts.push(match line.what {
+            "Folder" => tf("folder → {}", &[&line.after]),
+            "Title" => tf("title → {}", &[&line.after]),
+            "Text" => tf(
+                "text: {} → {} lines",
+                &[&line.before.lines().count(), &line.after.lines().count()],
+            ),
+            "Description" => t("description changed").to_string(),
+            _ => t("language changed").to_string(),
+        });
+    }
+    if draft.kind == AskKind::Import {
+        let n = draft
+            .facts
+            .iter()
+            .find(|f| f.what == "Snippets to add")
+            .map_or("?", |f| f.text.as_str());
+        parts.push(tf("adds {} snippets", &[&n]));
+    }
+    parts.join(", ")
+}
+
+/// A waiting question as the dialog draws it.
+struct Row {
+    id: u64,
+    draft: Draft,
+    until: Instant,
+}
+
+/// One row of the list: the snippet, what changes in a line, "Deny", "Allow" and "Details" (the
+/// field-by-field view of the single dialog). Safest first in the Tab order. `armed`: "Allow"
+/// works only then.
+fn batch_row(ui: &mut egui::Ui, row: &Row, armed: bool) -> Option<bool> {
+    let pal = th::pal(ui.ctx());
+    let mut answer = None;
+    let open_id = egui::Id::unique("ai-row-open").with(row.id);
+    let mut open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
+    let name = if row.draft.folder.is_empty() {
+        row.draft.title.clone()
+    } else {
+        format!("{} › {}", row.draft.folder, row.draft.title)
+    };
+    ui.push_id(egui::Id::unique("ai-row").with(row.id), |ui| {
+        egui::Frame::new()
+            .stroke(Stroke::new(1.0, pal.border_subtle))
+            .corner_radius(CornerRadius::same(th::control_radius()))
+            .inner_margin(Margin::same(8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&name)
+                            .font(th::font_at(ui.ctx(), Step::Body, Weight::SemiBold))
+                            .color(pal.text_primary),
+                    )
+                    .wrap(),
+                );
+                help_line(ui, &row_summary(&row.draft));
+                ui.horizontal(|ui| {
+                    let deny = w::name_control(
+                        w::button(ui, Kind::Secondary, "Deny"),
+                        Some(&tf("Deny “{}”", &[&name])),
+                    );
+                    let allow = w::name_control(
+                        w::button(ui, Kind::Secondary, "Allow"),
+                        Some(&tf("Allow “{}”", &[&name])),
+                    );
+                    let more = w::name_control(
+                        w::button(
+                            ui,
+                            Kind::Ghost,
+                            if open { "Hide details" } else { "Details" },
+                        ),
+                        Some(&tf("Details of “{}”", &[&name])),
+                    );
+                    if deny.clicked() {
+                        answer = Some(false);
+                    }
+                    if allow.clicked() && armed {
+                        answer = Some(true);
+                    }
+                    if more.clicked() {
+                        open = !open;
+                        ui.data_mut(|d| d.insert_temp(open_id, open));
+                    }
+                });
+                if open {
+                    for line in &row.draft.lines {
+                        change(ui, line);
+                    }
+                    for f in &row.draft.facts {
+                        fact(ui, f);
+                    }
+                }
+            });
+    });
+    answer
+}
+
 impl ShelfApp {
     /// Is the question open? (Lists and the window's shortcuts leave their keys to it.)
     pub(crate) fn ai_confirm_open(&self) -> bool {
         self.dialogs.ai_confirm.is_some()
     }
 
-    /// Draw the first waiting question, and send the person's answer to the tool that waits for
-    /// it. Called every frame.
+    /// Draw the waiting question, or the list of one tool's (#359), and send the person's
+    /// answer to the tool that waits for it. Called every frame.
     pub(crate) fn ai_confirm_dialog(&mut self, ctx: &egui::Context) {
-        let first = {
+        let (rows, others) = {
             let mut s = self.real_store().lock_or_recover();
             s.ai_confirm.expire(Instant::now());
-            s.ai_confirm
-                .first()
-                .map(|(c, n)| (c.id, c.draft.clone(), c.until, n))
+            // The person trusted a tool in the last answer: what of it still waits goes through.
+            s.settle_trusted(crate::store::now_secs());
+            let rows: Vec<Row> = s
+                .ai_confirm
+                .group()
+                .into_iter()
+                .map(|c| Row {
+                    id: c.id,
+                    draft: c.draft.clone(),
+                    until: c.until,
+                })
+                .collect();
+            let total = s.ai_confirm.first().map_or(0, |(_, n)| n);
+            (rows, total.saturating_sub(s.ai_confirm.group().len()))
         };
-        let Some((id, draft, until, waiting)) = first else {
+        let Some(first) = rows.first() else {
             if self.dialogs.ai_confirm.take().is_some() {
                 crate::views::forget_focus(ctx, egui::Id::unique("ai-confirm"));
+                self.dialogs.ai_confirm_shape = None;
+                self.dialogs.ai_confirm_rows = 0;
             }
             return;
         };
+        let batch = rows.len() > 1;
+        let draft = first.draft.clone();
         let modal_id = egui::Id::unique("ai-confirm");
-        if self.dialogs.ai_confirm != Some(id) {
-            // Another question: Deny gets the focus again.
+        let now = ctx.input(|i| i.time);
+        let shape = if batch {
+            (true, draft.client_id.clone())
+        } else {
+            (false, first.id.to_string())
+        };
+        let heading_text = if batch {
+            tf("{} wants to make {} changes", &[&draft.client, &rows.len()])
+        } else {
+            heading(&draft)
+        };
+        if self.dialogs.ai_confirm_shape.as_ref() != Some(&shape) {
+            // Another question, or the list of another tool: Deny gets the focus again.
             crate::views::forget_focus(ctx, modal_id);
-            self.dialogs.ai_confirm = Some(id);
-            self.dialogs.ai_confirm_since = ctx.input(|i| i.time);
-            crate::widgets::announce(ctx, heading(&draft));
+            self.dialogs.ai_confirm_shape = Some(shape);
+            self.dialogs.ai_confirm_since = now;
+            self.dialogs.ai_confirm_trust = false;
+            crate::widgets::announce(ctx, heading_text.clone());
+        } else if rows.len() > self.dialogs.ai_confirm_rows {
+            // A change joined the list: what Allow all would allow is not what was read a moment
+            // ago, so it works again only after the first moment.
+            self.dialogs.ai_confirm_since = now;
+            crate::widgets::announce(ctx, heading_text.clone());
         }
-        let armed = ctx.input(|i| i.time) - self.dialogs.ai_confirm_since >= ARM_SECS;
-        let left = until.saturating_duration_since(Instant::now());
+        self.dialogs.ai_confirm = Some(first.id);
+        self.dialogs.ai_confirm_rows = rows.len();
+        let armed = now - self.dialogs.ai_confirm_since >= ARM_SECS;
+        let left = rows
+            .iter()
+            .map(|r| r.until)
+            .min()
+            .unwrap_or_else(Instant::now)
+            .saturating_duration_since(Instant::now());
         ctx.request_repaint_after(Duration::from_millis(250));
-        let mut answer: Option<bool> = None;
+        let mut answer: Option<(Vec<u64>, bool)> = None;
+        let ids: Vec<u64> = rows.iter().map(|r| r.id).collect();
+        let mut trust = self.dialogs.ai_confirm_trust;
         let resp = th::dialog(ctx, modal_id).show(ctx, |ui| {
             ui.set_width(tok::DIALOG_W_FORM - 40.0);
             ui.spacing_mut().item_spacing.y = 8.0;
-            th::dialog_title(ui, &heading(&draft));
-            crate::settings_ui::dialog_body(ui, &lead(&draft));
+            th::dialog_title(ui, &heading_text);
+            if batch {
+                crate::settings_ui::dialog_body(
+                    ui,
+                    t("Allow them all, deny them all, or answer one at a time. Open a change to see exactly what it would do."),
+                );
+            } else {
+                crate::settings_ui::dialog_body(ui, &lead(&draft));
+            }
             egui::ScrollArea::vertical()
-                .max_height(300.0)
+                .max_height(if batch { 340.0 } else { 300.0 })
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
-                    for line in &draft.lines {
-                        change(ui, line);
-                    }
-                    for f in &draft.facts {
-                        fact(ui, f);
+                    if batch {
+                        for row in &rows {
+                            if let Some(allow) = batch_row(ui, row, armed) {
+                                answer = Some((vec![row.id], allow));
+                            }
+                        }
+                    } else {
+                        for line in &draft.lines {
+                            change(ui, line);
+                        }
+                        for f in &draft.facts {
+                            fact(ui, f);
+                        }
                     }
                 });
-            if waiting > 1 {
-                help_line(ui, &tf("{} more questions are waiting.", &[&(waiting - 1)]));
+            if others > 0 {
+                help_line(ui, &tf("{} more questions are waiting.", &[&others]));
             }
-            help_line(ui, &foot(draft.kind, left.as_secs().saturating_add(1)));
+            if draft.kind.trustable() {
+                w::checkbox(
+                    ui,
+                    &mut trust,
+                    "Also allow this tool's changes for 10 minutes",
+                    Some("Snippet changes and imports, never deletions. Every change is still logged and can be undone. It ends when ClipCraft quits or you remove the tool, and you can end it in Settings."),
+                );
+            }
+            let secs = left.as_secs().saturating_add(1);
+            help_line(
+                ui,
+                &if batch {
+                    tf(
+                        "No answer in {} s counts as Deny for each change. After you allow them all, one Undo takes them all back for a few seconds.",
+                        &[&secs],
+                    )
+                } else {
+                    foot(draft.kind, secs)
+                },
+            );
             // The buttons keep their ids whatever is above them (a line that says more questions
             // wait comes and goes), so the focus stays on Deny.
             let b = ui
                 .push_id("ai-confirm-buttons", |ui| {
-                    let (allow, kind) = match draft.kind {
-                        AskKind::Change => ("Allow change", Kind::Primary),
-                        AskKind::Import => ("Allow import", Kind::Primary),
-                        AskKind::Delete => ("Delete items", Kind::DangerFill),
-                    };
-                    w::dialog_buttons(ui, "Deny", allow, kind, None)
+                    if batch {
+                        let allow_all = tf("Allow all ({})", &[&rows.len()]);
+                        w::dialog_buttons(ui, "Deny all", &allow_all, Kind::Primary, None)
+                    } else {
+                        let (allow, kind) = match draft.kind {
+                            AskKind::Change => ("Allow change", Kind::Primary),
+                            AskKind::Import => ("Allow import", Kind::Primary),
+                            AskKind::Delete => ("Delete items", Kind::DangerFill),
+                        };
+                        w::dialog_buttons(ui, "Deny", allow, kind, None)
+                    }
                 })
                 .inner;
             let deny = b.cancel.hint("", "esc");
@@ -202,20 +397,29 @@ impl ShelfApp {
                 deny.request_focus();
             }
             if deny.clicked() {
-                answer = Some(false);
+                answer = Some((ids.clone(), false));
             }
             if b.confirm.clicked() && armed {
-                answer = Some(true);
+                answer = Some((ids.clone(), true));
             }
         });
+        self.dialogs.ai_confirm_trust = trust;
         if resp.should_close() && answer.is_none() {
-            answer = Some(false);
+            answer = Some((ids.clone(), false));
         }
-        if let Some(allow) = answer {
-            self.real_store()
-                .lock_or_recover()
-                .ai_confirm
-                .answer(id, allow);
+        if let Some((answered, allow)) = answer {
+            {
+                let mut s = self.real_store().lock_or_recover();
+                if allow && trust && draft.kind.trustable() {
+                    s.ai_confirm
+                        .trust(&draft.client_id, crate::store::now_secs());
+                }
+                if batch {
+                    s.ai_confirm.answer_group(&answered, allow);
+                } else {
+                    s.ai_confirm.answer(first.id, allow);
+                }
+            }
             crate::views::forget_focus(ctx, modal_id);
             self.dialogs.ai_confirm = None;
             ctx.request_repaint();
@@ -411,5 +615,195 @@ mod tests {
         frame(&ctx, &mut app, t + 0.1, vec![key(egui::Key::Enter)], draw);
         frame(&ctx, &mut app, t + 0.2, vec![], draw);
         assert!(second.join().unwrap().is_err());
+    }
+
+    // ---- several questions from one tool, as one list (#359)
+
+    fn row_draft(title: &str) -> Draft {
+        Draft {
+            client_id: "c1".into(),
+            title: title.into(),
+            ..draft()
+        }
+    }
+
+    type Waiter = std::thread::JoinHandle<Result<(), ErrorBody>>;
+
+    /// The app with `titles.len()` questions of one tool waiting.
+    fn asked_many(titles: &[&str]) -> (egui::Context, ShelfApp, Vec<Waiter>) {
+        let ctx = crate::theme::a11y_check::context();
+        let app = app(&ctx, Tab::Snippets);
+        let store: Arc<Mutex<crate::store::Store>> = Arc::clone(app.real_store());
+        store.lock_or_recover().ai_confirm.wait = Duration::from_secs(20);
+        let mut waiters = Vec::new();
+        for (n, title) in titles.iter().enumerate() {
+            let (st, d) = (Arc::clone(&store), row_draft(title));
+            waiters.push(std::thread::spawn(move || ask_person(&st, d, || {})));
+            for _ in 0..400 {
+                if store
+                    .lock_or_recover()
+                    .ai_confirm
+                    .first()
+                    .is_some_and(|(_, waiting)| waiting > n)
+                {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        (ctx, app, waiters)
+    }
+
+    #[test]
+    fn several_questions_of_one_tool_are_one_list_that_says_how_many_and_what() {
+        let (ctx, mut app, waiters) = asked_many(&["Parse CSV", "Read JSON", "Write file"]);
+        let (_, nodes) = open(&ctx, &mut app);
+        let said = spoken(&nodes);
+        for text in [
+            "Claude Desktop wants to make 3 changes",
+            "Support › Parse CSV",
+            "Support › Write file",
+            "Deny all",
+            "Allow all (3)",
+        ] {
+            assert!(said.contains(text), "{text} in {said}");
+        }
+        assert!(
+            said.contains("text: 1 → 1 lines"),
+            "each row says what changes: {said}"
+        );
+        app.real_store()
+            .lock_or_recover()
+            .ai_confirm
+            .answer_all(false);
+        for w in waiters {
+            assert!(w.join().unwrap().is_err());
+        }
+    }
+
+    #[test]
+    fn in_a_list_enter_and_escape_deny_all_because_deny_all_has_the_focus() {
+        for key_name in [egui::Key::Enter, egui::Key::Escape] {
+            let (ctx, mut app, waiters) = asked_many(&["a", "b", "c"]);
+            let (t, _) = open(&ctx, &mut app);
+            frame(&ctx, &mut app, t + 0.1, vec![key(key_name)], draw);
+            frame(&ctx, &mut app, t + 0.2, vec![], draw);
+            for w in waiters {
+                let e = w.join().unwrap().unwrap_err();
+                assert!(e.message.contains("said no"), "{}", e.message);
+            }
+            assert!(!app.ai_confirm_open());
+        }
+    }
+
+    #[test]
+    fn nothing_allows_a_list_in_the_first_moment_and_then_allow_all_does_by_keyboard() {
+        let (ctx, mut app, waiters) = asked_many(&["a", "b", "c"]);
+        let (t, nodes) = open(&ctx, &mut app);
+        let all = named(&nodes, "Allow all (3)");
+        let row = named(&nodes, "Allow “Support › a”");
+        frame(&ctx, &mut app, t + 0.05, vec![click(all)], draw);
+        frame(&ctx, &mut app, t + 0.06, vec![click(row)], draw);
+        frame(&ctx, &mut app, t + 0.1, vec![key(egui::Key::Tab)], draw);
+        frame(&ctx, &mut app, t + 0.2, vec![], draw);
+        assert!(app.ai_confirm_open(), "nothing was answered yet");
+        assert_eq!(
+            app.real_store()
+                .lock_or_recover()
+                .ai_confirm
+                .first()
+                .map(|(_, n)| n),
+            Some(3)
+        );
+        // Armed: Tab from Deny all reaches Allow all, and Enter allows them all.
+        let t = t + ARM_SECS + 0.5;
+        frame(&ctx, &mut app, t, vec![], draw);
+        frame(&ctx, &mut app, t + 0.1, vec![key(egui::Key::Tab)], draw);
+        frame(&ctx, &mut app, t + 0.2, vec![key(egui::Key::Enter)], draw);
+        frame(&ctx, &mut app, t + 0.3, vec![], draw);
+        for w in waiters {
+            assert!(w.join().unwrap().is_ok());
+        }
+        assert!(!app.ai_confirm_open());
+    }
+
+    #[test]
+    fn rows_can_be_answered_one_by_one_and_the_last_one_falls_back_to_the_single_dialog() {
+        let (ctx, mut app, mut waiters) = asked_many(&["a", "b"]);
+        let (t, nodes) = open(&ctx, &mut app);
+        let t = t + ARM_SECS + 0.5;
+        frame(&ctx, &mut app, t, vec![], draw);
+        // Deny the first row on its own; the second is asked alone then.
+        let deny = named(&nodes, "Deny “Support › a”");
+        frame(&ctx, &mut app, t + 0.1, vec![click(deny)], draw);
+        frame(&ctx, &mut app, t + 0.2, vec![], draw);
+        assert!(waiters.remove(0).join().unwrap().is_err());
+        let (t, nodes) = {
+            let mut t = t + 0.3;
+            let mut nodes = Vec::new();
+            for _ in 0..4 {
+                t += 0.1;
+                nodes = frame(&ctx, &mut app, t, vec![], draw);
+            }
+            (t, nodes)
+        };
+        assert!(
+            has(&nodes, "Allow change"),
+            "one question: the single dialog"
+        );
+        let t = t + ARM_SECS;
+        frame(
+            &ctx,
+            &mut app,
+            t,
+            vec![click(named(&nodes, "Allow change"))],
+            draw,
+        );
+        frame(&ctx, &mut app, t + 0.1, vec![], draw);
+        assert!(waiters.remove(0).join().unwrap().is_ok());
+    }
+
+    #[test]
+    fn the_trust_box_starts_unticked_and_only_an_allow_with_it_ticked_trusts() {
+        let (ctx, mut app, waiters) = asked_many(&["a", "b"]);
+        let (t, nodes) = open(&ctx, &mut app);
+        assert!(has(&nodes, "Also allow this tool's changes for 10 minutes"));
+        // Denying with the box ticked trusts nobody.
+        app.dialogs.ai_confirm_trust = true;
+        frame(&ctx, &mut app, t + 0.1, vec![key(egui::Key::Enter)], draw);
+        frame(&ctx, &mut app, t + 0.2, vec![], draw);
+        for w in waiters {
+            assert!(w.join().unwrap().is_err());
+        }
+        let now = crate::store::now_secs();
+        assert_eq!(
+            app.real_store()
+                .lock_or_recover()
+                .ai_confirm
+                .trust_left("c1", now),
+            None
+        );
+    }
+
+    #[test]
+    fn a_row_that_joins_the_list_starts_the_wait_again() {
+        let (ctx, mut app, waiters) = asked_many(&["a", "b"]);
+        let (t, _) = open(&ctx, &mut app);
+        let t = t + ARM_SECS + 0.5;
+        frame(&ctx, &mut app, t, vec![], draw);
+        let before = app.dialogs.ai_confirm_since;
+        let store = Arc::clone(app.real_store());
+        let late = std::thread::spawn(move || ask_person(&store, row_draft("late"), || {}));
+        std::thread::sleep(Duration::from_millis(100));
+        frame(&ctx, &mut app, t + 0.1, vec![], draw);
+        assert!(app.dialogs.ai_confirm_since > before, "armed again later");
+        app.real_store()
+            .lock_or_recover()
+            .ai_confirm
+            .answer_all(false);
+        for w in waiters {
+            let _ = w.join().unwrap();
+        }
+        let _ = late.join().unwrap();
     }
 }

@@ -178,10 +178,10 @@ pub(crate) fn start_watchdog(finish: Arc<Finish>) {
 /// The error the CLIPCRAFT_BANNER check pictures show.
 const SAMPLE_ERROR: &str = "sample error";
 
-/// What `CLIPCRAFT_AI_TOOLS=on|empty` sets up (see docs/dev/testing.md).
+/// What `CLIPCRAFT_AI_TOOLS=on|empty|trust` sets up (see docs/dev/testing.md).
 fn sample_ai_tools(s: &mut Store, mode: &str) {
     use clipcraft_model::ai_tools::{Grant, Scope, activity::Entry};
-    if mode != "on" && mode != "empty" {
+    if !matches!(mode, "on" | "empty" | "trust") {
         return;
     }
     let now = crate::store::now_secs();
@@ -207,6 +207,16 @@ fn sample_ai_tools(s: &mut Store, mode: &str) {
         &[(Scope::SnippetsRead, Grant::Until(now + 40 * 60))],
         ts,
     );
+    if mode == "trust" {
+        // "Claude Desktop" may save snippets, and the person allowed its changes for ten minutes
+        // (#359).
+        if let Some(c) = ai.clients.iter_mut().find(|c| c.id == "c1") {
+            c.set_grant(Scope::SnippetsWrite, Grant::Always);
+        }
+        s.ai_confirm.trust("c1", now);
+        // No waiting request and no activity, so that the card is on the first screen.
+        return;
+    }
     let _ = s.request_ai_pairing(
         "Claude Code",
         &[
@@ -271,10 +281,47 @@ fn sample_ai_snippets(s: &mut Store) {
 
 /// What `CLIPCRAFT_AI_CONFIRM` sets up (#316, #319): the question an AI tool puts to the person.
 /// `1` (or anything else) is a change of a snippet, with a text that changes and a move to
-/// another folder; `import` is the snippets of a file; `delete` is history items.
+/// another folder; `import` is the snippets of a file; `delete` is history items; `batch` is
+/// four changes from one tool as one list.
 fn sample_ai_confirm(s: &mut Store, what: &str) {
     use crate::ai_bridge::{AskKind, ChangeLine, Draft, Fact};
     let draft = match what.trim() {
+        // Several changes from one tool, as one list (#359).
+        "batch" => {
+            let rows = [
+                ("Parse CSV", "python/io", "Text", 3, 4),
+                ("Read JSON", "python/io", "Folder", 0, 0),
+                ("Write file", "python/io", "Folder", 0, 0),
+                ("Retry helper", "python/net", "Text", 12, 14),
+            ];
+            for (title, folder, what, before, after) in rows {
+                let lines = if what == "Folder" {
+                    vec![ChangeLine {
+                        what: "Folder",
+                        before: "Python".into(),
+                        after: folder.replace('/', " › "),
+                        block: false,
+                    }]
+                } else {
+                    let text = |n: usize| (1..=n).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
+                    vec![ChangeLine {
+                        what: "Text",
+                        before: text(before),
+                        after: text(after),
+                        block: true,
+                    }]
+                };
+                s.ai_confirm.sample(Draft {
+                    client: "Claude Desktop".into(),
+                    client_id: "c1".into(),
+                    title: title.into(),
+                    folder: "Python".into(),
+                    lines,
+                    ..Draft::default()
+                });
+            }
+            return;
+        }
         "import" => Draft {
             kind: AskKind::Import,
             client: "Claude Desktop".into(),

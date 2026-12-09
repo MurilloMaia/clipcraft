@@ -34,8 +34,8 @@ pub(crate) use clipboard::{
 pub(crate) use files::{apply_delete, apply_import, deleted_reply, prepare_delete, prepare_import};
 pub(crate) use writes::{
     AiChange, AskKind, ChangeLine, ConfirmQueue, Draft, Fact, Who, apply as apply_write,
-    ask_person, check_not_held as check_held, prepare as prepare_write, refuse as refuse_write,
-    run_without_window as run_write, test_confirm, who_of,
+    ask_person, ask_window, check_not_held as check_held, prepare as prepare_write,
+    refuse as refuse_write, run_without_window as run_write, test_confirm, who_of,
 };
 
 use crate::store::{Store, local_datetime, now_secs};

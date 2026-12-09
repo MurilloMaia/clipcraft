@@ -104,6 +104,13 @@ pub(crate) struct Dialogs {
     /// When it showed that question (egui's clock): "Allow change" works only after
     /// `ai_confirm_ui::ARM_SECS`.
     pub(crate) ai_confirm_since: f64,
+    /// What the question dialog is showing, so a different one starts again (Deny focused, the
+    /// time to wait): one question, or the list of one tool's (#359), and the tool.
+    pub(crate) ai_confirm_shape: Option<(bool, String)>,
+    /// How many questions the list showed last frame: more than that starts the wait again.
+    pub(crate) ai_confirm_rows: usize,
+    /// "Allow this tool's changes for 10 minutes" is ticked (#359).
+    pub(crate) ai_confirm_trust: bool,
 }
 
 impl ShelfApp {
