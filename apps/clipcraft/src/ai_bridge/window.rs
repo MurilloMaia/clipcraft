@@ -231,17 +231,10 @@ pub(crate) fn write_export(
     }))
 }
 
-/// The Save window, and the export written to the file the person chose. Cancelled: nothing is
-/// written and the answer says so.
-pub(crate) fn export_with_window(
-    store: &Mutex<Store>,
-    p: &ExportParams,
-    picker: &dyn FilePicker,
-) -> Result<Reply, ErrorBody> {
-    match picker.save(&suggested_name(now_secs())) {
-        Some(path) => write_export(store, p, &path),
-        None => Ok(Reply::FileWindow(WindowAnswer::cancelled())),
-    }
+/// The Save window: the file the person chose, or None when they cancelled. Nothing is written
+/// yet: the caller first makes sure the tool still waits ([`write_export`]).
+pub(crate) fn pick_export(picker: &dyn FilePicker) -> Option<PathBuf> {
+    picker.save(&suggested_name(now_secs()))
 }
 
 // ---------------------------------------------------------------------------- import

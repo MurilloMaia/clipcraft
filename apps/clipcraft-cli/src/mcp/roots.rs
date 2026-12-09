@@ -510,6 +510,19 @@ fn file_uri_path(uri: &str, windows_style: bool) -> Option<PathBuf> {
 /// One root, checked: the folder as the file system names it, or why it is not used.
 fn client_root(uri: &str, data: &Path, home: Option<&Path>) -> Result<PathBuf, RootRefusal> {
     let path = file_uri_path(uri, cfg!(windows)).ok_or(RootRefusal::NotLocal)?;
+    // Only a whole path on a drive of this computer: on Windows `//server/share` (or
+    // `\\.\device`) is reached by looking it up, which makes the system connect to that server,
+    // so it is refused before anything is asked of the file system; `C:dir` is no whole path.
+    if !path.is_absolute()
+        || path.components().any(|c| {
+            matches!(c, Component::Prefix(pre) if !matches!(
+                pre.kind(),
+                std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)
+            ))
+        })
+    {
+        return Err(RootRefusal::NotLocal);
+    }
     // A root is a place, not a way to somewhere else.
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err(RootRefusal::NotAFolder);
@@ -518,10 +531,11 @@ fn client_root(uri: &str, data: &Path, home: Option<&Path>) -> Result<PathBuf, R
     if !real.is_dir() {
         return Err(RootRefusal::NotAFolder);
     }
-    // The top of a drive, the home folder, and any folder that holds it: a whole account is no
-    // project folder.
+    // The top of a drive (or of a disk mounted in a folder), the home folder, and any folder
+    // that holds it: a whole account or a whole disk is no project folder.
     let home = home.map(resolved);
     if real.parent().is_none()
+        || is_mount_point(&real)
         || home
             .as_ref()
             .is_some_and(|h| *h == real || h.starts_with(&real))
@@ -531,7 +545,37 @@ fn client_root(uri: &str, data: &Path, home: Option<&Path>) -> Result<PathBuf, R
     if overlap(&real, data) {
         return Err(RootRefusal::OverlapsData);
     }
+    // A hidden folder, or one inside a hidden folder (`.vscode`, `.config/app`, `.ssh`): the rule
+    // of the flags that no file is written in a hidden folder below the root must not be undone
+    // by a root that is one. A new `.json` file there can be a program's settings.
+    if real
+        .components()
+        .any(|c| matches!(c, Component::Normal(n) if n.to_string_lossy().starts_with('.')))
+    {
+        return Err(RootRefusal::Hidden);
+    }
     Ok(real)
+}
+
+/// Is `dir` the top of a disk mounted in a folder (`/Volumes/USB`, `/mnt/disk`)? On Unix, by the
+/// device of the folder and of the one above it; elsewhere a drive is a letter, seen above.
+fn is_mount_point(dir: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let Some(parent) = dir.parent() else {
+            return true;
+        };
+        match (std::fs::metadata(dir), std::fs::metadata(parent)) {
+            (Ok(d), Ok(p)) => d.dev() != p.dev(),
+            _ => false,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        false
+    }
 }
 
 /// The roots a client listed (`roots/list`, as the URIs it gave), checked as a root of the flags
@@ -842,6 +886,60 @@ mod tests {
             std::os::unix::fs::symlink(&w.home, &via).unwrap();
             let o = from_client(&[uri(&via)], &w.data, Some(&w.home));
             assert_eq!(o.refused, Some(RootRefusal::TooBroad));
+            // The top of a disk mounted in a folder (`/dev` is one on macOS and Linux), with or
+            // without a known home.
+            for home in [Some(w.home.as_path()), None] {
+                let o = from_client(&["file:///dev".into()], &w.data, home);
+                assert_eq!(o.refused, Some(RootRefusal::TooBroad));
+            }
+        }
+        let _ = std::fs::remove_dir_all(&w.base);
+    }
+
+    /// A hidden folder as a root, or a root inside one, would undo the rule that nothing is
+    /// written in a hidden folder below a root (`.vscode/tasks.json` and the like).
+    #[test]
+    fn a_hidden_folder_or_one_inside_it_is_no_root() {
+        let w = world("client-hidden");
+        let vscode = w.project.join(".vscode");
+        let inside = w.home.join(".config").join("app");
+        for d in [&vscode, &inside] {
+            std::fs::create_dir_all(d).unwrap();
+            let o = from_client(&[uri(d)], &w.data, Some(&w.home));
+            assert_eq!(
+                (o.roots, o.refused),
+                (None, Some(RootRefusal::Hidden)),
+                "{d:?}"
+            );
+        }
+        // A link with a plain name to a hidden folder is the hidden folder.
+        #[cfg(unix)]
+        {
+            let link = w.home.join("plain");
+            std::os::unix::fs::symlink(&vscode, &link).unwrap();
+            let o = from_client(&[uri(&link)], &w.data, Some(&w.home));
+            assert_eq!(o.refused, Some(RootRefusal::Hidden));
+        }
+        let _ = std::fs::remove_dir_all(&w.base);
+    }
+
+    /// On Windows a network or device path is refused before the system is asked about it (that
+    /// would connect to the server), and a drive with no folder after it is no whole path.
+    #[cfg(windows)]
+    #[test]
+    fn a_network_or_device_root_is_not_local_on_windows() {
+        let w = world("client-unc");
+        for u in [
+            "file:////server/share",
+            "file://///server/share",
+            "file:///%5C%5Cserver%5Cshare",
+            "file:///%5C%5C.%5Cpipe%5Cx",
+            "file:///%5C%5C%3F%5CUNC%5Cserver%5Cshare",
+            "file:///C:",
+            "file:///C:relative",
+        ] {
+            let o = from_client(&[u.to_string()], &w.data, Some(&w.home));
+            assert_eq!(o.refused, Some(RootRefusal::NotLocal), "{u}");
         }
         let _ = std::fs::remove_dir_all(&w.base);
     }

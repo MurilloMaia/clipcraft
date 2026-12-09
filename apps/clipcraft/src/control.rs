@@ -747,7 +747,8 @@ impl crate::app::ShelfApp {
     /// the answer is saved or cancelled. Import: the file they chose is read and left for the
     /// connection's thread, which asks the question and adds. The window thread waits for the
     /// person, as the manual export and import do. A person who took longer than the tool waited
-    /// is not acted on: nothing is written or read.
+    /// is not acted on (the tool was told it failed): nothing is written or read, and the person
+    /// is told so.
     fn run_file_window(
         &mut self,
         ctx: &egui::Context,
@@ -773,28 +774,36 @@ impl crate::app::ShelfApp {
             ));
         }
         self.show_full(ctx);
-        let too_late = || {
+        // The tool was told it failed when its wait ran out: what the person chose after that is
+        // not used, and they are told why nothing happened.
+        let too_late = |app: &mut Self| {
+            app.toasts.info(
+                ctx,
+                crate::i18n::t(
+                    "An AI tool stopped waiting for the file window, so nothing was saved or read.",
+                ),
+            );
             win::busy(
                 "The file window was left open longer than this tool waited, so nothing was done.",
             )
         };
         match command {
-            Command::SnippetsExportAsk(p) => {
-                let store = Arc::clone(self.real_store());
-                let reply = win::with_picker(|picker| win::export_with_window(&store, p, picker))?;
-                if matches!(reply, Reply::FileWindow(a) if a.saved) && Instant::now() > expires {
-                    // Written already: the person did choose it. Only the tool's wait is over.
-                    return Err(too_late());
-                }
-                Ok(reply)
-            }
+            Command::SnippetsExportAsk(p) => match win::with_picker(win::pick_export) {
+                None => Ok(Reply::FileWindow(
+                    clipcraft_bridge::files::WindowAnswer::cancelled(),
+                )),
+                Some(_) if Instant::now() > expires => Err(too_late(self)),
+                Some(path) => win::write_export(self.real_store(), p, &path),
+            },
             Command::SnippetsImportAsk(_) => {
-                let picked = win::with_picker(win::pick_import)?;
-                match picked {
+                let picked = win::with_picker(win::pick_import);
+                if Instant::now() > expires && !matches!(picked, Ok(None)) {
+                    return Err(too_late(self));
+                }
+                match picked? {
                     None => Ok(Reply::FileWindow(
                         clipcraft_bridge::files::WindowAnswer::cancelled(),
                     )),
-                    Some(_) if Instant::now() > expires => Err(too_late()),
                     Some(file) => {
                         *window.picked.lock_or_recover() = Some(file);
                         Ok(Reply::FileWindow(clipcraft_bridge::files::WindowAnswer {
@@ -2115,15 +2124,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A person who took longer than the tool waited is not acted on for an import, and an export
-    /// is told so.
+    /// A person who took longer than the tool waited is not acted on (the tool was told it
+    /// failed): an import reads nothing, an export writes nothing, and the person is told.
     #[test]
-    fn a_window_left_open_past_the_tools_wait_reads_nothing() {
+    fn a_window_left_open_past_the_tools_wait_reads_and_writes_nothing() {
         let (mut app, _tx, ctx) = app_with_link();
         let dir = scratch("late");
         let file = dir.join("s.json");
         std::fs::write(&file, "[]").unwrap();
-        pick(None, Some(&file));
+        let target = dir.join("new.json");
+        pick(Some(&target), Some(&file));
         let w = ask_window();
         let late = Instant::now() - Duration::from_secs(1);
         let e = app
@@ -2131,6 +2141,17 @@ mod tests {
             .unwrap_err();
         assert_eq!(e.code, ErrorCode::Busy);
         assert!(w.picked.lock_or_recover().is_none());
+        assert!(app.toasts.current.is_some(), "the person is told");
+        app.toasts.current = None;
+        let e = app
+            .run_file_window(&ctx, &export_ask(), &ask_window(), late)
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Busy);
+        assert!(
+            !target.exists(),
+            "nothing is written after the tool gave up"
+        );
+        assert!(app.toasts.current.is_some(), "the person is told");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

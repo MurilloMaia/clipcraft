@@ -187,6 +187,8 @@ pub enum RootRefusal {
     NotAFolder,
     /// It is ClipCraft's data folder, inside it, or a folder that holds it.
     OverlapsData,
+    /// It is a hidden folder (its name starts with a dot) or inside one.
+    Hidden,
 }
 
 /// What the MCP process tells the app about a tool's files (`ai_file_mode`, #358): for the

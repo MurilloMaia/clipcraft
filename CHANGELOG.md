@@ -19,7 +19,7 @@ build-provenance attestation for every file.
 - **Connecting an AI tool needs no folders.** `clipcraft-cli mcp` now starts with no options. The two
   file tools find their file in this order: the folders given by `--automation-read-root` and
   `--automation-write-root` (unchanged), the folders the tool's own app works in (its MCP roots; never
-  your home folder, a folder that holds it, a whole drive or ClipCraft's data folder), or the system's
+  your home folder, a folder that holds it, a whole drive, a hidden folder or ClipCraft's data folder), or the system's
   Save or Open window, where you choose the file and the tool is never told where. Settings → AI tools
   has a new "Connect an AI tool" guide with the command for Claude Code and the `mcpServers` block, each
   with a Copy button and this computer's path to `clipcraft-cli`, and shows how each paired tool finds

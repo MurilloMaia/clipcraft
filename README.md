@@ -352,7 +352,7 @@ While the tool waits for your approval it lists only `status`, and lists everyth
 files in its folders". They find the file in this order: (1) the folders you gave with `--automation-read-root`
 and `--automation-write-root` (see Advanced); (2) the folders the tool's own app works in, when it
 offers them (the project open in Claude Code or VS Code, for example; never your home folder, a folder
-that holds it, or a whole drive, and never ClipCraft's data folder); (3) otherwise ClipCraft shows
+that holds it, a whole drive, a hidden folder, or ClipCraft's data folder); (3) otherwise ClipCraft shows
 **the system's Save or Open window**, you choose the file, and the tool is told only that it was
 saved or that you cancelled, never where. Settings → AI tools shows which of the three each tool uses.
 No window opens during a practice tour or while another ClipCraft dialog is open, and one at a time per tool.

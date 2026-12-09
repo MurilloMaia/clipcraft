@@ -188,14 +188,43 @@ pub(crate) fn cli_path_for(exe: Option<&std::path::Path>, windows: bool) -> Stri
     }
 }
 
-/// This computer's path to `clipcraft-cli`.
-fn cli_path() -> String {
-    cli_path_for(std::env::current_exe().ok().as_deref(), cfg!(windows))
+/// An AppImage runs from a folder that is made anew at each start and gone when it quits, so
+/// the program beside the running one is no path to keep in a tool's settings. The program is
+/// taken out of the AppImage first, next to it (`squashfs-root`, as the README says): its path
+/// there, and the line that takes it out.
+pub(crate) fn appimage_cli(appimage: &std::path::Path) -> (String, String) {
+    let dir = appimage
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let path = dir
+        .join("squashfs-root/usr/bin/clipcraft-cli")
+        .display()
+        .to_string();
+    let extract = format!(
+        "cd {} && {} --appimage-extract usr/bin/clipcraft-cli",
+        quoted(&dir.display().to_string(), false),
+        quoted(&appimage.display().to_string(), false)
+    );
+    (path, extract)
 }
 
-/// `path` as one word of a command line: in double quotes when it has a space or a character a
-/// shell would read. On Windows a path is only wrapped (it has no `"`, and a backslash is a
-/// plain character there); elsewhere `\`, `"`, `$` and the backtick are escaped.
+/// This computer's path to `clipcraft-cli`, and, for an AppImage, the line that takes it out of
+/// the AppImage first.
+fn cli_path() -> (String, Option<String>) {
+    if let Some(appimage) = crate::update_install::own_appimage() {
+        let (path, extract) = appimage_cli(&appimage);
+        return (path, Some(extract));
+    }
+    (
+        cli_path_for(std::env::current_exe().ok().as_deref(), cfg!(windows)),
+        None,
+    )
+}
+
+/// `path` as one word of a command line: quoted when it has a space or a character a shell
+/// would read. On Windows a path is only wrapped in double quotes (it has no `"`, and a
+/// backslash is a plain character there); elsewhere it goes in single quotes, inside which no
+/// shell reads anything (not `$`, a backtick or the `!` of history), and a `'` is `'\''`.
 pub(crate) fn quoted(path: &str, windows: bool) -> String {
     let plain = path
         .chars()
@@ -206,15 +235,7 @@ pub(crate) fn quoted(path: &str, windows: bool) -> String {
     if windows {
         return format!("\"{path}\"");
     }
-    let mut out = String::from("\"");
-    for c in path.chars() {
-        if matches!(c, '\\' | '"' | '$' | '`') {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out.push('"');
-    out
+    format!("'{}'", path.replace('\'', "'\\''"))
 }
 
 /// The line that adds ClipCraft to Claude Code.
@@ -256,6 +277,7 @@ pub(crate) fn file_mode_lines(note: Option<FileModeNote>) -> Vec<String> {
             RootRefusal::OverlapsData => {
                 t("it is ClipCraft's own data folder, or inside it, or holds it")
             }
+            RootRefusal::Hidden => t("it is a hidden folder, or inside one"),
         };
         lines.push(tf("A folder it offered was not used: {}", &[&why]));
     }
@@ -344,7 +366,7 @@ impl ShelfApp {
     /// "Connect an AI tool": the command for Claude Code and the block for the tools that read an
     /// `mcpServers` file, with this computer's path to `clipcraft-cli` and a Copy button each.
     fn ai_guide(&mut self, ui: &mut egui::Ui) {
-        let cli = cli_path();
+        let (cli, extract) = cli_path();
         let practising = self.practising();
         group(ui, "Connect an AI tool");
         note(
@@ -352,6 +374,16 @@ impl ShelfApp {
             "Add ClipCraft to your AI tool with one of these. No folders or other settings are needed. When the tool asks to connect, it appears below and you approve it here.",
         );
         ui.add_space(4.0);
+        if let Some(extract) = extract {
+            plain(
+                ui,
+                &tf(
+                    "This copy of ClipCraft is an AppImage. First take the program out of it, in a terminal: {}",
+                    &[&extract],
+                ),
+            );
+            ui.add_space(4.0);
+        }
         let command = claude_command(&cli, cfg!(windows));
         let json = servers_json(&cli);
         for (title, hint, text, button) in [
@@ -685,6 +717,13 @@ mod tests {
             cli_path_for(Some(Path::new("/x/clipcraft.exe")), true).ends_with("clipcraft-cli.exe")
         );
         assert_eq!(cli_path_for(None, false), "clipcraft-cli");
+        // An AppImage: the program taken out beside it, never the folder it runs from.
+        let (path, extract) = appimage_cli(Path::new("/home/me/Apps/ClipCraft 1.AppImage"));
+        assert_eq!(path, "/home/me/Apps/squashfs-root/usr/bin/clipcraft-cli");
+        assert_eq!(
+            extract,
+            "cd /home/me/Apps && '/home/me/Apps/ClipCraft 1.AppImage' --appimage-extract usr/bin/clipcraft-cli"
+        );
         assert_eq!(
             claude_command(
                 "/Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli",
@@ -692,13 +731,15 @@ mod tests {
             ),
             "claude mcp add clipcraft -- /Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli mcp"
         );
-        // A path with a space is one word; a quote in it cannot end the word.
+        // A path with a space is one word; a quote in it cannot end the word, and nothing in it
+        // is read by the shell.
         assert_eq!(
             claude_command("/Users/a b/clipcraft-cli", false),
-            "claude mcp add clipcraft -- \"/Users/a b/clipcraft-cli\" mcp"
+            "claude mcp add clipcraft -- '/Users/a b/clipcraft-cli' mcp"
         );
-        assert_eq!(quoted("a\"b c", false), "\"a\\\"b c\"");
-        assert_eq!(quoted("a$b", false), "\"a\\$b\"");
+        assert_eq!(quoted("a\"b c", false), "'a\"b c'");
+        assert_eq!(quoted("a$b!`c`", false), "'a$b!`c`'");
+        assert_eq!(quoted("it's", false), "'it'\\''s'");
         // On Windows a backslash is a plain character, and a space needs the quotes.
         assert_eq!(
             claude_command("C:\\Program Files\\ClipCraft\\clipcraft-cli.exe", true),
@@ -733,6 +774,7 @@ mod tests {
             (FileMode::Window, Some(RootRefusal::OverlapsData), 2),
             (FileMode::Window, Some(RootRefusal::NotLocal), 2),
             (FileMode::Window, Some(RootRefusal::NotAFolder), 2),
+            (FileMode::Window, Some(RootRefusal::Hidden), 2),
         ] {
             let lines = file_mode_lines(Some(FileModeNote { mode, refused }));
             assert_eq!(lines.len(), n, "{mode:?} {refused:?}");
