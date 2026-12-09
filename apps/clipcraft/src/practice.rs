@@ -2280,7 +2280,12 @@ pub(crate) mod tests {
             1,
             "reached only through `pick` and the paste queue, which pretends in practice mode",
         ),
-        ("app.rs", "use_snippet_id", 1, "reached only through `pick`"),
+        (
+            "app.rs",
+            "use_snippet_id_keeping",
+            1,
+            "reached only through `pick`",
+        ),
         ("app.rs", "use_snippet", 1, "reached only through `pick`"),
         (
             "about_ui.rs",
