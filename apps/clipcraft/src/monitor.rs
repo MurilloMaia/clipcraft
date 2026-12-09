@@ -202,6 +202,9 @@ impl Watcher {
                     if files_hash(&list) != last_seen {
                         let marks = crate::platform::clipboard_marks();
                         let mut s = self.store.lock_or_recover();
+                        if claimed_meanwhile(&s, files_hash(&list)) {
+                            return complete.then_some(s.last_seen);
+                        }
                         if note_files_copy(&mut s, &list, &marks, front, before, paused, first) {
                             ctx.request_repaint();
                         }
@@ -226,8 +229,7 @@ impl Watcher {
                         None
                     };
                     let mut s = self.store.lock_or_recover();
-                    if note_text_copy_rich(&mut s, text, rich, &marks, front, before, paused, first)
-                    {
+                    if record_text(&mut s, text, rich, &marks, front, before, paused, first) {
                         ctx.request_repaint();
                     }
                     return complete.then_some(s.last_seen);
@@ -242,6 +244,9 @@ impl Watcher {
             if h != last_seen {
                 let marks = crate::platform::clipboard_marks();
                 let mut s = self.store.lock_or_recover();
+                if claimed_meanwhile(&s, h) {
+                    return complete.then_some(s.last_seen);
+                }
                 if note_image_copy(&mut s, img, h, &marks, front, before, paused) {
                     ctx.request_repaint();
                 }
@@ -301,6 +306,39 @@ impl Gate {
     ) {
         self.done = generation.filter(|_| complete).map(|g| (g, inputs, now));
     }
+}
+
+/// Whether ClipCraft itself put this copy on the clipboard after the pass took its `last_seen`
+/// (#374). The pass reads `last_seen` once at its start, with the store unlocked afterwards. A
+/// snippet, an item or a secret the window pastes in the middle of the pass marks its own hash
+/// as seen before it lands, so the pass, comparing with the value it took earlier, would take
+/// ClipCraft's own copy for a new one and save it (a pasted snippet then turned up in the
+/// history as plain text). With the store locked, the current mark decides.
+fn claimed_meanwhile(s: &Store, h: u64) -> bool {
+    s.last_seen == h
+}
+
+/// The watcher's text path once the store is locked: ClipCraft's own copy that landed during
+/// the pass is left alone ([`claimed_meanwhile`]); anything else goes to
+/// [`note_text_copy_rich`].
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the watcher's one call: the copy, what came with it and what is known about the moment"
+)]
+fn record_text(
+    s: &mut Store,
+    text: String,
+    rich: Option<clipcraft_model::Rich>,
+    marks: &crate::platform::Marks,
+    front: Option<&AppRef>,
+    before: Option<&AppRef>,
+    paused: bool,
+    first: bool,
+) -> bool {
+    if claimed_meanwhile(s, hash_text(&text)) {
+        return false;
+    }
+    note_text_copy_rich(s, text, rich, marks, front, before, paused, first)
 }
 
 /// New text on the clipboard, with the store locked: remember it as seen, note what happened
@@ -939,6 +977,44 @@ mod rich_copy_tests {
 
     fn rich() -> Option<Rich> {
         Rich::new(Some("<b>styled</b> words".into()), None)
+    }
+
+    /// #374: a snippet the window pastes while a watcher pass is under way is marked as seen
+    /// before it lands; the pass, which took `last_seen` before that, must not save it as a new
+    /// copy. A copy from another app in the same moment is still saved.
+    #[test]
+    fn our_own_paste_during_a_pass_is_not_saved() {
+        let mut s = Store::empty(None);
+        let none = crate::platform::Marks::default();
+        // The pass starts: it takes `last_seen` (nothing yet) and lets the store go.
+        let seen_at_start = s.last_seen;
+        // The window pastes a filled-in snippet in the meantime (`set_clipboard_text_rich`).
+        s.last_seen = hash_text("Hi Zoë");
+        // The pass reads the clipboard: new to it, so it goes on with the store locked.
+        assert_ne!(hash_text("Hi Zoë"), seen_at_start);
+        assert!(!record_text(
+            &mut s,
+            "Hi Zoë".into(),
+            None,
+            &none,
+            None,
+            None,
+            false,
+            false
+        ));
+        assert!(s.clips.is_empty(), "ClipCraft's own paste is not a copy");
+        // A real copy from another app is saved as before.
+        assert!(record_text(
+            &mut s,
+            "copied elsewhere".into(),
+            None,
+            &none,
+            None,
+            None,
+            false,
+            false
+        ));
+        assert_eq!(s.clips[0].text(), Some("copied elsewhere"));
     }
 
     /// The watcher's path (#220): a copy with formatting is kept beside its text; one its app
