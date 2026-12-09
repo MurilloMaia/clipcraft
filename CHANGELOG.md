@@ -31,7 +31,8 @@ build-provenance attestation for every file.
   `snippet_get` and the write tools now has the form the tools take (`"python/io"`, not the
   screen's `"python › io"`), and a new `folder` list (`["python", "io"]`) is unambiguous for a
   folder name that has a `/` in it. A tool still cannot make such a folder: a `/` in a path
-  always starts the next level. `history_search` and `history_get` always send `source_app`, as
+  always starts the next level, and a path that could mean such a folder (or two folders whose
+  names differ only in case) is refused with a request for the `folder_id`. `history_search` and `history_get` always send `source_app`, as
   `null` with a `source_app_reason` (`unknown` or `unnamed`) when the app has no name. A client
   that split `folder_path` on ` › ` should read `folder` instead.
 - **Lower idle CPU.** While the clipboard has not changed, the watcher no longer reads it, decodes a

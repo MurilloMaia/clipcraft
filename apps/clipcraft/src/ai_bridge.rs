@@ -677,6 +677,72 @@ fn folder_ref(s: &Store, id: u64) -> (String, Vec<String>) {
     (names.join("/"), names)
 }
 
+/// A folder name as a tool sees it and compares it: as replies show it (hidden characters out,
+/// runs of spaces made one), case aside.
+fn folder_key(name: &str) -> String {
+    clean(name, TITLE_CHARS).to_lowercase()
+}
+
+/// The one folder among `candidates` called `name` (#363): the only one whose name matches with
+/// case aside, else the only one of those that matches case and all. `Err` when two cannot be
+/// told apart, so a path never picks one of them silently.
+fn pick_folder<'a>(
+    candidates: impl Iterator<Item = &'a clipcraft_model::Folder>,
+    name: &str,
+) -> Result<Option<&'a clipcraft_model::Folder>, ErrorBody> {
+    let key = folder_key(name);
+    let same: Vec<&clipcraft_model::Folder> =
+        candidates.filter(|f| folder_key(&f.name) == key).collect();
+    if same.len() <= 1 {
+        return Ok(same.first().copied());
+    }
+    let exact = clean(name, TITLE_CHARS);
+    let mut cased = same.iter().filter(|f| clean(&f.name, TITLE_CHARS) == exact);
+    match (cased.next(), cased.next()) {
+        (Some(f), None) => Ok(Some(*f)),
+        _ => Err(ambiguous_folder()),
+    }
+}
+
+fn ambiguous_folder() -> ErrorBody {
+    ErrorBody::new(
+        ErrorCode::BadRequest,
+        "that path fits more than one folder (a name with a \"/\" in it, two names that differ \
+         only in case, or a name that is also a folder id): give the folder's `folder_id`",
+    )
+}
+
+/// Can `spec`, read as a path, not say which folder it means (#363)? It does when a folder's
+/// own name holds a "/" or "›" and its path, split at those, is the same as `spec` split at them:
+/// `"Ops/Prod"` is then both the folder "Ops/Prod" and "Prod" in "Ops", or a new "Ops". A
+/// numeric `spec` that is one folder's id and another folder's name is the same.
+fn path_is_ambiguous(s: &Store, spec: &str) -> bool {
+    let levels = |names: &[String]| -> Vec<String> {
+        names
+            .iter()
+            .flat_map(|n| n.split(['/', '›']))
+            .map(folder_key)
+            .collect()
+    };
+    let wanted = levels(&[spec.to_string()]);
+    let slashed = s.folders.iter().filter(|f| !f.loose).any(|f| {
+        let (_, names) = folder_ref(s, f.id);
+        names.iter().any(|n| n.contains(['/', '›'])) && levels(&names) == wanted
+    });
+    let by_id = spec.trim().parse::<u64>().ok().and_then(|id| {
+        s.folders
+            .iter()
+            .find(|f| f.id == id && !f.loose)
+            .map(|f| f.id)
+    });
+    let id_and_name = by_id.is_some_and(|id| {
+        s.folders.iter().any(|f| {
+            f.parent.is_none() && !f.loose && f.id != id && folder_key(&f.name) == folder_key(spec)
+        })
+    });
+    slashed || id_and_name
+}
+
 fn has_hidden(text: &str) -> bool {
     text.chars().any(is_hidden)
 }
@@ -723,38 +789,45 @@ fn clean(text: &str, max: usize) -> String {
 }
 
 /// The ids of the folder `spec` names and of its sub-folders: `spec` is a folder's id, or its
-/// name, "Folder" or "Folder/Sub-folder" (case does not matter; "›" works for "/").
-fn folder_ids(s: &Store, spec: &str) -> Option<Vec<u64>> {
+/// name, "Folder" or "Folder/Sub-folder" (case does not matter; "›" works for "/"). `Ok(None)`:
+/// no such folder; `Err`: a path that fits more than one (#363).
+fn folder_ids(s: &Store, spec: &str) -> Result<Option<Vec<u64>>, ErrorBody> {
+    if path_is_ambiguous(s, spec) {
+        return Err(ambiguous_folder());
+    }
     let folders = &s.folders;
     let by_id = spec
         .trim()
         .parse::<u64>()
         .ok()
         .filter(|id| folders.iter().any(|f| f.id == *id));
-    let id = by_id.or_else(|| {
-        let parts: Vec<String> = spec
-            .split(['/', '›'])
-            .map(|p| p.trim().to_lowercase())
-            .collect();
-        let named = |f: &clipcraft_model::Folder, n: &str| f.name.trim().to_lowercase() == n;
-        match parts.as_slice() {
-            [one] => folders
-                .iter()
-                .find(|f| f.parent.is_none() && !f.loose && named(f, one))
+    let id = match by_id {
+        Some(id) => Some(id),
+        None => {
+            let parts: Vec<&str> = spec.split(['/', '›']).collect();
+            match parts.as_slice() {
+                [one] => pick_folder(
+                    folders.iter().filter(|f| f.parent.is_none() && !f.loose),
+                    one,
+                )?
                 .map(|f| f.id),
-            [top, sub] => {
-                let top = folders
-                    .iter()
-                    .find(|f| f.parent.is_none() && !f.loose && named(f, top))?;
-                folders
-                    .iter()
-                    .find(|f| f.parent == Some(top.id) && named(f, sub))
-                    .map(|f| f.id)
+                [top, sub] => {
+                    match pick_folder(
+                        folders.iter().filter(|f| f.parent.is_none() && !f.loose),
+                        top,
+                    )? {
+                        Some(t) => {
+                            pick_folder(folders.iter().filter(|f| f.parent == Some(t.id)), sub)?
+                                .map(|f| f.id)
+                        }
+                        None => None,
+                    }
+                }
+                _ => None,
             }
-            _ => None,
         }
-    })?;
-    Some(clipcraft_snippets::folder_tree::with_children(folders, id))
+    };
+    Ok(id.map(|id| clipcraft_snippets::folder_tree::with_children(folders, id)))
 }
 
 /// A text snippet that may be shown to an AI tool: in a folder that is switched on, and not a
@@ -783,7 +856,7 @@ fn cursor_offset(cursor: Option<&str>) -> Result<usize, ErrorBody> {
 pub(crate) fn list(s: &Store, p: &ListParams) -> Result<Reply, ErrorBody> {
     let in_folders = match p.folder.as_deref().map(str::trim).filter(|f| !f.is_empty()) {
         None => None,
-        Some(spec) => Some(folder_ids(s, spec).ok_or_else(|| not_found("folder"))?),
+        Some(spec) => Some(folder_ids(s, spec)?.ok_or_else(|| not_found("folder"))?),
     };
     let query = p
         .query
