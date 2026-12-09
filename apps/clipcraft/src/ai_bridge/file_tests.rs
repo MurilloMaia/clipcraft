@@ -1137,3 +1137,23 @@ fn the_scope_names_of_the_two_sides_agree_for_the_new_scopes() {
     assert_eq!(Wire::ALL.len(), Scope::ALL.len());
     let _ = store_with(&write_grants());
 }
+
+/// A file that is not a snippets file is refused without a word of what is in it: the JSON
+/// parser quotes values (`invalid type: string "…"`), and the file may be one the person picked
+/// in the Open window, which the tool never saw (adversarial review of 0.14.0). The line is told.
+#[test]
+fn a_file_that_cannot_be_read_is_refused_without_quoting_it() {
+    let rig = Rig::new(&import_grants());
+    for text in [
+        r#"[{"name": "Folder", "snippets": "private-words-7731"}]"#,
+        "{\n\"snippets\": [{\"name\": 42, \"snippets\": [{\"title\": \"private-words-7731\", \"content\": 9}]}]}",
+        "[\"private-words-7731\" oops",
+    ] {
+        let e = rig.error(import("f.json", text, true));
+        assert_eq!(e.code, ErrorCode::BadRequest, "{e:?}");
+        assert!(!e.message.contains("private-words"), "{}", e.message);
+        assert!(!e.message.contains('"'), "{}", e.message);
+    }
+    let e = rig.error(import("f.json", "{\n\n\"snippets\": [1,]}", true));
+    assert!(e.message.contains("line 3"), "{}", e.message);
+}

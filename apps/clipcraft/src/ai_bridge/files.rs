@@ -286,18 +286,30 @@ struct ImportPlan {
     report: ImportReport,
 }
 
+/// Why a file could not be read, for the tool. The JSON parser's own words can quote a value of
+/// the file (`invalid type: string "…"`), and the file may be one the person picked in the Open
+/// window, which the tool never saw: so only the line is told, never what is on it.
+fn unreadable_file(e: &clipcraft_import::snippets_file::ImportError) -> String {
+    match e {
+        clipcraft_import::snippets_file::ImportError::Json(j) => format!(
+            "that file is not a ClipCraft or Clipy snippets file (line {})",
+            j.line()
+        ),
+        clipcraft_import::snippets_file::ImportError::Read(_) => {
+            "that file could not be read".to_string()
+        }
+        _ => "that file is not a ClipCraft or Clipy snippets file, or has no snippets".to_string(),
+    }
+}
+
 /// The text snippets of `text`, checked, and what adding them would do (nothing is changed).
 fn plan_import(s: &mut Store, p: &ImportParams) -> Result<ImportPlan, ErrorBody> {
     check_not_held(s)?;
     if p.text.len() > MAX_FILE_BYTES {
         return Err(too_large("the file"));
     }
-    let mut file = clipcraft_import::snippets_file::parse_snippets(&p.text).map_err(|e| {
-        ErrorBody::new(
-            ErrorCode::BadRequest,
-            format!("that file is not one ClipCraft can read snippets from ({e})"),
-        )
-    })?;
+    let mut file = clipcraft_import::snippets_file::parse_snippets(&p.text)
+        .map_err(|e| ErrorBody::new(ErrorCode::BadRequest, unreadable_file(&e)))?;
     // What an AI tool never adds: pictures (no tool is given the pixels either), and so anything
     // that is not text.
     let mut unusable = 0usize;
