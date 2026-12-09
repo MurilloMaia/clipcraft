@@ -259,6 +259,17 @@ jobs:
           # 1 GB a job, could be read by no other pull request and pushed main's caches out of
           # the repository's 10 GB.
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Windows only: link the test binaries with the lld that ships with Rust instead of MSVC's
+      # link.exe, which is slow on large binaries (#347). It is set here, after the cache
+      # action, and not in the job's `env`, because rust-cache hashes every CARGO_* variable
+      # into its key: set earlier, it would give this job a key that no run on main has
+      # saved, and a pull request would build every dependency from scratch. This is the CI
+      # test build only: release.yml and package.yml build the installers with the default
+      # linker, and so does a local build.
+      - name: Link with rust-lld (Windows)
+        if: needs.changes.outputs.code == 'true' && runner.os == 'Windows'
+        shell: bash
+        run: echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld" >> "$GITHUB_ENV"
       - name: Linux libraries
         if: needs.changes.outputs.code == 'true' && runner.os == 'Linux'
         # With what the X server step at the end needs, so apt runs once.
