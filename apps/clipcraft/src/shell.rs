@@ -366,7 +366,7 @@ pub fn nav_entries(m: &NavModel) -> Vec<NavEntry> {
                     if f.made_by_ai {
                         c.second = Some(match c.second.take() {
                             Some(keys) => format!("{} · {keys}", t("AI")),
-                            None => t("Made by AI").to_string(),
+                            None => crate::i18n::tc("folder", "Made by AI").to_string(),
                         });
                     }
                     let c = c.say(&snippets(f.count)).say(&shortcut(&f.hotkey));

@@ -148,11 +148,7 @@ impl Store {
         if self.recognize_secret(new_text).is_some() {
             return Err(EditError::SavedSecret);
         }
-        let found = if self.settings.detect_sensitive {
-            crate::store::detect_sensitive(new_text)
-        } else {
-            None
-        };
+        let found = self.sensitive_for(new_text);
         let was_private = self.clips[pos].sensitive.is_some();
         if found.is_some()
             && !was_private

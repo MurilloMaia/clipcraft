@@ -287,9 +287,8 @@ fn left_out(s: &mut Store, text: &str) -> bool {
         || !s.settings.save_text
         || s.ignored_by_pattern(text)
         || (s.find_secret(text).is_none()
-            && s.settings.detect_sensitive
             && s.settings.sensitive_action == clipcraft_model::SensitiveAction::Ignore
-            && crate::store::detect_sensitive(text).is_some())
+            && s.sensitive_for(text).is_some())
 }
 
 /// The history item `text` is now: its own, or the entry of the saved secret it is the value of.
@@ -309,6 +308,9 @@ fn item_of(s: &Store, text: &str) -> Option<u64> {
 /// as a result. "Pause saving" is respected: a paused ClipCraft keeps nothing new. Whether the
 /// text was there before does not change the answer (see [`left_out`]).
 pub(crate) fn keep_text(s: &mut Store, text: &str, keep: KeepCopy) -> bool {
+    // The tool's own text, on the clipboard whatever `keep` says (#360): never withheld for
+    // being a kept snippet's text, or the answer would confirm a guess at one.
+    s.tool_texts.note(text);
     match keep {
         KeepCopy::None => false,
         KeepCopy::History => {
@@ -353,6 +355,8 @@ pub(crate) fn keep_all(s: &mut Store, texts: &[String]) -> Result<Vec<u64>, Erro
     for text in texts {
         // A text the capture rules leave out is not queued, even if the history holds it
         // already: otherwise the answer would say whether a hidden item has that text.
+        // The tool's own text (#360): never withheld for being a kept snippet's text.
+        s.tool_texts.note(text);
         if left_out(s, text) {
             continue;
         }
@@ -384,6 +388,8 @@ pub(crate) fn pin(s: &mut Store, id: u64, pinned: bool, title: Option<&str>) -> 
     {
         c.name = Some(t.trim().to_string());
         changed = true;
+        // A title the tool chose is its own text (#360): see `keep_text`.
+        s.tool_texts.note(t);
     }
     if changed {
         s.touch();

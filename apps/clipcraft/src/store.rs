@@ -257,9 +257,16 @@ pub struct Store {
     history_open: bool,
     /// Asks history.db's full-text index (#234); None without a history database.
     pub(crate) text_index: Option<Arc<crate::text_index::TextIndex>>,
-    /// Compiled "ignore text matching" patterns, and the settings text they were built from.
-    ignore_rx: Vec<regex::Regex>,
+    /// Compiled "ignore text matching" patterns (the matcher the sensitive-text rules share,
+    /// #360), and the settings text they were built from.
+    ignore_rx: clipcraft_text::rules::Matcher,
     ignore_rx_src: String,
+    /// The sensitive-text rules, compiled, and the settings text they were built from.
+    rules_cache: Option<(String, std::sync::Arc<crate::rules::RuleSet>)>,
+    /// The texts AI tools put on the clipboard or in the history themselves in this run (#360),
+    /// so that what a tool is told about them never depends on the folders kept away from AI
+    /// tools (`ai_bridge::withheld`). In memory only.
+    pub(crate) tool_texts: crate::ai_bridge::withheld::ToolTexts,
     /// Data files that are there but couldn't be read at start (permission denied, an I/O
     /// error), with the system's words: this session uses the defaults in their place and never
     /// writes them, so the next save can't replace what is in them.
@@ -341,8 +348,10 @@ impl Store {
             disk: Arc::default(),
             text_index: None,
             history_open: false,
-            ignore_rx: Vec::new(),
+            ignore_rx: clipcraft_text::rules::Matcher::new(&[]),
             ignore_rx_src: String::new(),
+            rules_cache: None,
+            tool_texts: Default::default(),
             unreadable: Vec::new(),
             snippets_in_files: true,
             snippet_aside: Vec::new(),
@@ -1566,11 +1575,7 @@ impl Store {
             return true;
         }
         let hash = hash_text(&text);
-        let sensitive = if self.settings.detect_sensitive {
-            detect_sensitive(&text)
-        } else {
-            None
-        };
+        let sensitive = self.sensitive_for(&text);
         if sensitive.is_some() && self.settings.sensitive_action == SensitiveAction::Ignore {
             return false;
         }
@@ -1920,8 +1925,7 @@ impl Store {
         }
         let sensitive = match files {
             Some(_) => None,
-            None if self.settings.detect_sensitive => detect_sensitive(text),
-            None => None,
+            None => self.sensitive_for(text),
         };
         if sensitive.is_some() && self.settings.sensitive_action == SensitiveAction::Ignore {
             return ImportVerdict::LooksSecret;
@@ -2222,21 +2226,49 @@ impl Store {
         changed
     }
 
-    /// Does the text match one of the "ignore text matching" patterns in Settings?
+    /// Does the text match one of the "ignore text matching" patterns in Settings? The same
+    /// matcher as the sensitive-text rules (#360), asked about the whole text, as before.
     pub fn ignored_by_pattern(&mut self, text: &str) -> bool {
         let src = self.settings.ignore_patterns.join("\n");
         if src != self.ignore_rx_src {
-            self.ignore_rx = self
+            let sources: Vec<clipcraft_text::rules::Source> = self
                 .settings
                 .ignore_patterns
                 .iter()
-                .filter(|p| !p.trim().is_empty())
-                .filter_map(|p| regex::Regex::new(p.trim()).ok())
+                .map(clipcraft_text::rules::Source::new)
                 .collect();
+            self.ignore_rx = clipcraft_text::rules::Matcher::new(&sources);
             self.ignore_rx_src = src;
         }
-        let t = text.trim();
-        self.ignore_rx.iter().any(|r| r.is_match(t))
+        self.ignore_rx
+            .is_match(text.trim(), clipcraft_text::rules::Scope::Anywhere)
+    }
+
+    /// The sensitive-text rules in force, compiled once for as long as the list stays as it is.
+    pub(crate) fn rules(&mut self) -> std::sync::Arc<crate::rules::RuleSet> {
+        let key = serde_json::to_string(&self.settings.sensitive_rules).unwrap_or_default();
+        match &self.rules_cache {
+            Some((k, set)) if *k == key => set.clone(),
+            _ => {
+                let set = std::sync::Arc::new(crate::rules::RuleSet::new(&self.settings));
+                self.rules_cache = Some((key, set.clone()));
+                set
+            }
+        }
+    }
+
+    /// What makes a copy of `text` sensitive, if anything (#360): the built-in checks the list
+    /// leaves on, then the rules whose action is Sensitive (decision D2). Nothing at all while
+    /// "Spot sensitive text automatically" is off. A rule whose action is "AI only" never
+    /// shows here: it only keeps a text from AI tools.
+    pub(crate) fn sensitive_for(&mut self, text: &str) -> Option<Sensitive> {
+        if !self.settings.detect_sensitive {
+            return None;
+        }
+        let rules = self.rules();
+        detect_sensitive(text)
+            .filter(|found| rules.builtin_allows(*found))
+            .or_else(|| rules.for_copy(text).map(Sensitive::Rule))
     }
 
     pub fn note_recent_app(&mut self, app: &AppRef) {

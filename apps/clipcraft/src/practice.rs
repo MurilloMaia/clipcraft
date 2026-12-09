@@ -561,7 +561,8 @@ impl ShelfApp {
         self.settings.app_picker = None;
         self.settings.exclude_sel = None;
         self.settings.exclude_new.clear();
-        self.settings.pattern_new.clear();
+        self.settings.rules_sensitive = Default::default();
+        self.settings.rules_ignore = Default::default();
         self.settings.login_error = None;
         self.recorder.key = None;
     }

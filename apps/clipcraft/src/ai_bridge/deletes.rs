@@ -66,7 +66,9 @@ impl Targets {
 
 /// May `who` delete snippet `id`? It may see it (`offered`), and either made it or may read.
 fn deletable(s: &Store, who: &Who, id: u64) -> bool {
-    offered(s, id).is_some_and(|(_, sn)| who.made(sn) || who.reads_snippets(s))
+    // A snippet a rule hides (its title or description matches one, #360) does not exist for a tool.
+    let gate = super::withheld::Gate::new(s);
+    offered(s, &gate, id).is_some_and(|(_, sn)| who.made(sn) || who.reads_snippets(s))
 }
 
 /// Does everything in folder `id` go? The folder is switched on and one the tool may see

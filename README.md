@@ -128,6 +128,10 @@ ClipCraft holds everything you copy, so it is built to keep that to itself.
   the window and the pop-up out of screen sharing and recordings (and your own screenshots) on
   macOS and Windows. It is off by default. Linux has no way to do this, so it is shown there as
   unavailable.
+- **Rules for sensitive text.** Settings → Privacy & secrets lists what ClipCraft treats as
+  sensitive: the built-in card, password and key checks, a short catalogue (CPF, CNPJ, IBAN, a card
+  number in a text, a phone number) and rules of your own. Each rule either makes a copy temporary
+  like a password or only keeps the text from AI tools.
 - **Folders kept from AI tools.** Mark a snippet folder "Don't share with AI tools" and, for
   any tool, it and its snippets do not exist, not even their names.
 - **AI tools only if you invite them.** Settings → AI tools is off until you turn it

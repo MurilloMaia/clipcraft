@@ -1,6 +1,6 @@
 # Sensitive-text rules and keeping snippets away from AI tools (#360)
 
-Status: **decided** (2026-12-08); ready to build for 0.14.0. **Revision 4**, after an independent review: the owner accepted every recommendation (§10).
+Status: **decided** (2026-12-08); Part A and Part B built for 0.14.0 (see "As built" at the end). **Revision 4**, after an independent review: the owner accepted every recommendation (§10).
 
 - Revision 2 moved the rules into **Settings → Privacy & secrets**, each an object with a name, a
   description and a pattern.
@@ -286,7 +286,13 @@ Settled by the owner on 2026-12-08, as recommended after the review:
 - **D3. History over MCP: withhold, not redact.** A history item that matches is withheld whole.
   A snippet shows a fixed marker in place of its whole text (§8). Never partial redaction.
  
-- **D4. "Don't save text like this" stays separate in 0.14.0.** It runs before the rules, so a
+- **D4 (amended by the owner, 2026-12-08). One component, two lists, in 0.14.0; one list in 0.15.0.**
+  Part B builds the rule list and its editor as a generic component, and a shared matcher; Settings →
+  Exclusions → "Don't save text like this" uses both, with its fixed action "Don't save" and its
+  presets as catalogue rows. The data stays separate in 0.14.0 (`ignore_patterns` and
+  `sensitive_rules`), so there is no migration. In 0.15.0 (#367) "Don't save" becomes a third rule
+  action and the lists merge, with `ignore_patterns` migrated compatibly. Original wording of the
+  0.14.0 part: "Don't save text like this" stays separate in 0.14.0. It runs before the rules, so a
   copy that its "Long numbers (10 digits or more)" preset catches is not saved, and no rule sees
   it. Settings says so next to that preset. Merging the two lists comes later.
 - **D5. Folder kept away from AI tools: yes, folder only, shipped first** (§5). A per-snippet
@@ -329,3 +335,47 @@ Settled by the owner on 2026-12-08, as recommended after the review:
 - Text read from pictures (OCR): never shared today, unchanged.
 - Exports and backups the person makes themselves.
 - Telling the person when a copy becomes temporary: #364.
+
+## 13. As built (Part B, #360)
+
+The code wins where it differs from the text above. What differs, or was decided while building:
+
+- **Where the code is.** The matcher, the catalogue with its checks (CPF, CNPJ, IBAN, Luhn card,
+  phone), the pattern checks and the sample texts are `clipcraft_text::rules` (no new crate: the
+  spec's own suggestion, and it needs no new fuzz crate; the `rules` fuzz target is in
+  `crates/clipcraft-text/fuzz/`). The rule object and its lenient reading are
+  `clipcraft_model::rules` (`Settings.sensitive_rules`). The app glue is `apps/clipcraft/src/rules.rs`
+  (`RuleSet`); the one list component is `settings_ui/rules_list.rs` with two adapters
+  (`sensitive_rules.rs` for Privacy & secrets, `IgnoreList` in `exclude.rs`); what an AI tool gets
+  is decided in `ai_bridge/withheld.rs` (`Gate`).
+- **Shared matcher.** One `Matcher` serves both lists: every pattern compiled once, a `RegexSet`
+  over them, one size limit (`SIZE_LIMIT`, the regex crate's default of 10 MiB, kept so a pattern
+  that compiled before still does), one 4096-byte window for a copy (`Scope::Copy`). "Don't save"
+  still asks about the whole trimmed text (`Scope::Anywhere`), as it always did, so no existing
+  pattern changes meaning.
+- **Rule action.** `RuleAction` has `Sensitive` and `AiOnly`; #367 adds `DontSave`. An older build
+  reads such a rule as an entry it cannot read and writes it back unchanged.
+- **Built-in switches.** A built-in rule's switch only affects a copy: an AI tool's read runs the
+  three built-in checks whatever the list says, as `flagged` always did.
+- **A rule whose pattern stops compiling** is kept as stored, shown with the reason and not in
+  force; its `enabled` is not changed.
+- **Snippet text over MCP (§8).** `Gate::snippet` answers `Open`, `Withheld(names)` or `Hidden`:
+  a rule or built-in check matching the text withholds it (marker `[not shared: CPF]`, `withheld`
+  in `snippet_get`, placeholders empty, `snippet_render` refused as `denied`); a rule matching the
+  title or description makes the snippet not exist for a tool, as a history item that is withheld.
+  Withheld and hidden snippets are not searched, not exported (they count in `withheld`), not
+  grouped as duplicates, and an import compares nothing with them: the plan and the added snippets
+  are the same as if they were not there (a copy of a withheld snippet is added, not skipped).
+  `snippet_update` asks the person about a withheld snippet even when nothing would change.
+- **`{clipboard}` and history items** are also withheld when the text equals (or, with its
+  placeholders filled in with no answers, is what a paste leaves of) a snippet in a folder kept
+  away from AI tools. A paste that needed answers for `{ask:…}` cannot be matched this way.
+  A text a tool gave ClipCraft itself in this run (`clipboard_copy` with a text, `queue_load` with
+  texts, a `history_pin` title; kept by hash in memory, the last 65,536) is never withheld for this reason: otherwise a
+  tool could copy a guess and see whether it vanished, an oracle on the kept folders (D7).
+- **`status`** carries `rules` (the catalogue rules that are on, in English) and `own_rules` (a
+  number); the tool's `never_available` lists them.
+- **Not done:** text read from pictures (OCR) still goes through the built-in checks only; "Test a
+  text" is a closed disclosure that names the first rule (built-in checks first); a rule-made
+  sensitive item shows the generic label "Sensitive text" (the rule's place in the list, not its
+  name, is what `Sensitive::Rule` holds).

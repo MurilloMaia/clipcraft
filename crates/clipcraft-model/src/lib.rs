@@ -28,6 +28,7 @@ pub mod fuzz_api;
 pub mod hash;
 mod lang;
 pub mod rich;
+pub mod rules;
 mod settings;
 mod settings_file;
 mod snippet;

@@ -67,6 +67,7 @@ German *das Snippet*, *das Secret* (plural *die Snippets*, *die Secrets*).
 | reset | restablecer | zurücksetzen | réinitialiser | Maccy |
 | restore (from a backup; never the word for reset, #260) | restaurar | wiederherstellen | restaurer | ClipCraft |
 | AI tools (the Settings section) | herramientas de IA | KI-Werkzeuge | outils d’IA | ClipCraft |
+| rule (a sensitive-text rule) / catalogue / AI only | regla / catálogo / solo IA | Regel / Katalog / nur KI | règle / catalogue / IA seulement | ClipCraft |
 | temporary (an item that removes itself) | temporal | temporär | temporaire | ClipCraft |
 
 When a macOS or Windows setting is named (System Settings, Accessibility, Privacy), use the

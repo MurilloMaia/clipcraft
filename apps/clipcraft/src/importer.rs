@@ -194,15 +194,22 @@ fn same_snippet(a: &Snippet, b: &Snippet) -> bool {
 /// keys in every app): each one is refused, left empty because something already uses it, or
 /// offered in `Imported::offered` for `turn_on_shortcuts` once the person says yes.
 pub fn merge_folders(store: &mut Store, file: SnippetsFile, into: Option<u64>) -> Imported {
-    merge_folders_as(store, file, into, false)
+    merge_folders_as(store, file, into, false, &|_| false)
 }
 
 /// [`merge_folders`], for what an AI tool adds (#360): the folders the person keeps away from AI
 /// tools are not there, so a folder of the file is never merged into one (it is made new, as it
 /// would be if the folder did not exist), and a snippet is never counted as a copy of one in
-/// them. The plan and the result then say nothing about those folders.
-pub fn merge_folders_for_ai(store: &mut Store, file: SnippetsFile) -> Imported {
-    merge_folders_as(store, file, None, true)
+/// them. The plan and the result then say nothing about those folders. A snippet for which
+/// `hidden` says so (its text is one a rule keeps from tools) is not there for the duplicate
+/// check either: an incoming copy is added, not skipped, so that what is added never depends on
+/// that text (decision D7).
+pub fn merge_folders_for_ai(
+    store: &mut Store,
+    file: SnippetsFile,
+    hidden: &dyn Fn(&Snippet) -> bool,
+) -> Imported {
+    merge_folders_as(store, file, None, true, hidden)
 }
 
 fn merge_folders_as(
@@ -210,6 +217,7 @@ fn merge_folders_as(
     file: SnippetsFile,
     into: Option<u64>,
     for_ai: bool,
+    hidden: &dyn Fn(&Snippet) -> bool,
 ) -> Imported {
     let SnippetsFile {
         folders,
@@ -273,7 +281,7 @@ fn merge_folders_as(
             if store.folders[ti]
                 .snippets
                 .iter()
-                .any(|x| same_snippet(x, &sn))
+                .any(|x| !hidden(x) && same_snippet(x, &sn))
             {
                 out.skipped += 1;
                 continue;

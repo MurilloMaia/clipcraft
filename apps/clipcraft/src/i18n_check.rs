@@ -34,6 +34,10 @@ const KEEP: &[&str] = &[
     "SNIPPETS",
     "secrets",
     "snippets",
+    // Names of identifiers, the same in every language (#360)
+    "CPF",
+    "CNPJ",
+    "IBAN",
     // Key names
     "esc",
     "Esc",

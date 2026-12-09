@@ -1175,6 +1175,10 @@ pub(crate) struct UpdatePlan {
     target: Option<Target>,
     /// The tool made this snippet and nobody has edited it since: no question.
     own: bool,
+    /// The snippet's text is one a rule keeps from AI tools (#360): the person is asked about
+    /// any request that names it, even one that changes nothing, so a tool cannot learn from the
+    /// silence that its guess at the text was right.
+    always_ask: bool,
     draft: Draft,
 }
 
@@ -1221,9 +1225,13 @@ fn plan_update(s: &Store, who: &Who, p: &SnippetUpdate) -> Result<UpdatePlan, Er
     // A tool that may not read snippets learns nothing of the ones it did not make: the same
     // answer as for no such snippet (else a change that changes nothing, done with no question,
     // would tell it a snippet's folder, or confirm a guess of its title).
-    let (folder, sn) = offered(s, p.id)
+    let gate = super::withheld::Gate::new(s);
+    let (folder, sn) = offered(s, &gate, p.id)
         .filter(|(_, sn)| who.made(sn) || who.reads_snippets(s))
         .ok_or_else(|| not_found("snippet"))?;
+    // A snippet whose text a rule keeps back is always asked about, even when nothing would
+    // change: a change that changes nothing and asks no one would confirm a guess at the text.
+    let withheld = matches!(gate.snippet(sn), super::withheld::Verdict::Withheld(_));
     let mut lines = Vec::new();
     let mut plan = UpdatePlan {
         id: sn.id,
@@ -1233,6 +1241,7 @@ fn plan_update(s: &Store, who: &Who, p: &SnippetUpdate) -> Result<UpdatePlan, Er
         lang: None,
         target: None,
         own: who.made(sn) && sn.origin.as_ref().is_some_and(|o| !o.edited),
+        always_ask: withheld,
         draft: Draft {
             client: clean(&who.name, TITLE_CHARS),
             client_id: who.id.clone(),
@@ -1410,7 +1419,21 @@ pub(crate) fn prepare(
         Command::SnippetFromHistory(p) => plan_history(&s, &who, p, now).map(|_| None),
         Command::SnippetUpdate(p) => {
             let plan = plan_update(&s, &who, p)?;
-            Ok((!plan.own && !plan.is_empty()).then_some(plan.draft))
+            let asks = !plan.own && (!plan.is_empty() || plan.always_ask);
+            let mut draft = plan.draft;
+            if asks && draft.lines.is_empty() {
+                // Nothing differs, and the person is asked all the same (the text is one a rule
+                // keeps from AI tools): the question says what the tool sent.
+                if let Some((_, sn)) = s.snippet(plan.id) {
+                    draft.lines.push(ChangeLine {
+                        what: "Text",
+                        before: shown(&sn.content),
+                        after: shown_whole(&sn.content),
+                        block: true,
+                    });
+                }
+            }
+            Ok(asks.then_some(draft))
         }
         _ => Err(ErrorBody::new(ErrorCode::Unsupported, "not a write")),
     }
@@ -1443,6 +1466,12 @@ pub(crate) fn apply(
         Command::SnippetUpdate(p) => {
             let plan = plan_update(&s, who, p)?;
             if plan.is_empty() {
+                if plan.always_ask && !plan.own && !asked {
+                    // The person is asked about a snippet like this even when nothing differs.
+                    return Err(refuse(
+                        "The snippet changed while ClipCraft was checking the request, so it was not changed. Ask again.",
+                    ));
+                }
                 // Nothing differs: it is as asked already.
                 let folder_id = s.snippet(plan.id).map_or(0, |(f, _)| f.id);
                 let reply = Reply::Saved(Saved {

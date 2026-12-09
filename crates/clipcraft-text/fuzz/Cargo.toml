@@ -32,3 +32,10 @@ path = "fuzz_targets/smart.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "rules"
+path = "fuzz_targets/rules.rs"
+test = false
+doc = false
+bench = false

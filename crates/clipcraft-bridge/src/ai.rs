@@ -185,6 +185,10 @@ pub struct SnippetBody {
     /// The text holds control, hidden or direction characters (an agent should not trust it
     /// more for looking tidy).
     pub has_hidden_characters: bool,
+    /// The rules that kept the text back (#360): then `content` is a marker, not the text, and
+    /// `asks` is empty. Names only, never what matched.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub withheld: Vec<String>,
 }
 
 /// A snippet filled in.

@@ -18,7 +18,11 @@ ClipCraft watches the clipboard about twice a second. When new text appears it r
    - One word (no spaces), 8 to 64 characters long.
    - Mixes at least 3 of 4 kinds of character: lowercase, UPPERCASE, digits, symbols. At least one must be a digit or a symbol.
    - Ignored if it looks like a web link, a file path, an e-mail address or a piece of code (`()`, `::`, `->`, `{`, `;`…).
-4. **Marked by the app it came from**
+4. **Your own rules (Settings → Privacy & secrets → Sensitive text)**
+   - The three checks above are the *built-in* rules; you can switch each off. **Add a rule…** opens a short catalogue: a Brazilian CPF or CNPJ, an IBAN, a card number inside a longer text, a phone number (each checked by its check digits, so a lookalike is not found). **Create your own rule…** takes a name and a pattern (a regular expression). The form refuses a pattern that does not compile or matches the empty text, and warns when it matches most ordinary texts.
+   - A rule does one of two things. **Sensitive**: the copy becomes temporary (or not recorded, or hidden), like a password, but only when the copy is one short line (at most 20 characters besides the match). **AI only**: the copy stays in your history as it is, and no AI tool gets it. Turning "Spot sensitive text automatically" off stops the first kind; the second keeps working. A rule you turn on later does not change what you copied before; AI tools just stop getting it. "Test a text" shows which rule a pasted text matches; it saves nothing.
+   - "Don't save text like this" (Settings → Exclusions) is drawn by the same list and runs first: a copy it catches is never saved, so no rule sees it.
+5. **Marked by the app it came from**
    - Password managers tag what they copy as *confidential*. Settings → Privacy & secrets → Confidential copies decides what happens to that: keep it as temporary, don't save it, or save it normally.
    - A confidential *picture* can't be temporary, so it is saved only with "save it normally"; otherwise it is left out and never written to `images/`.
    - Copies tagged *short-lived* (such as auto-generated one-time codes) are never saved.

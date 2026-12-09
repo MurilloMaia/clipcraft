@@ -264,6 +264,7 @@ pub(crate) mod ops {
     pub(crate) fn status(store: &Mutex<Store>, for_tool: bool) -> Reply {
         let s = store.lock_or_recover();
         let shown = || s.clips.iter().filter(|c| c.sensitive.is_none());
+        let rules = crate::rules::RuleSet::new(&s.settings);
         Reply::Status(Status {
             version: env!("CARGO_PKG_VERSION").to_string(),
             saving: !s.paused,
@@ -293,6 +294,8 @@ pub(crate) mod ops {
                 })
                 .count() as u64,
             time_zone: clipcraft_model::dates::local_zone_name(),
+            rules: rules.catalog_names(),
+            own_rules: u32::try_from(rules.custom_count()).unwrap_or(u32::MAX),
         })
     }
 

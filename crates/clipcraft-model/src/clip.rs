@@ -13,6 +13,10 @@ pub enum Sensitive {
     Password,
     SecretKey,
     Manual,
+    /// Made sensitive by a rule of Settings → Privacy & secrets (#360): the rule's place in the
+    /// list of this run (`Store::rule_name`). A sensitive item is never written to disk, so the
+    /// number never outlives the run.
+    Rule(u16),
 }
 
 impl Sensitive {
@@ -22,6 +26,7 @@ impl Sensitive {
             Sensitive::Password => clipcraft_i18n::t("Password"),
             Sensitive::SecretKey => clipcraft_i18n::t("Secret key"),
             Sensitive::Manual => clipcraft_i18n::tc("item", "Temporary"),
+            Sensitive::Rule(_) => clipcraft_i18n::t("Sensitive text"),
         }
     }
 }

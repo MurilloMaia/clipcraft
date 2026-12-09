@@ -16,6 +16,18 @@ build-provenance attestation for every file.
 ## [Unreleased]
 
 ### Added
+- **Sensitive-text rules (#360).** Settings → Privacy & secrets → *Sensitive text* is now a list of
+  rules: the built-in card, password and secret-key checks (each can be switched off), a short
+  catalogue (CPF, CNPJ, IBAN, a card number inside a text, a phone number, each checked by its check
+  digits) and rules of your own (a name and a pattern, with checks and a warning when a pattern
+  matches most ordinary texts). A rule either makes a copy sensitive like a password, or is *AI only*:
+  the copy stays in your history and no AI tool gets it. *Test a text* shows which rule matches.
+  *Don't save text like this* in Exclusions uses the same list and matcher. For AI tools every enabled
+  rule also applies to snippets: a snippet whose text matches is listed by title with a marker, not
+  searched, rendered, exported or compared, and changing it always asks you; history items that match
+  are withheld as before. `status` names the catalogue rules that are on and counts yours.
+  `settings.json` gets `sensitive_rules` (older files read as before). Going back to ClipCraft 0.13.x
+  writes `settings.json` without it, so the rules, and the protection, would be gone.
 - **AI tools: `snippet_delete` (#362).** An AI tool can ask to delete snippets by id, or a folder with
   its snippets and sub-folders. It always asks you, even for a snippet the tool made itself, and
   "allow this tool's changes for 10 minutes" never covers it. The question names each snippet (title,

@@ -13,5 +13,8 @@ workspace = true
 
 [dependencies]
 jiff = "1.0.3"
+# The patterns of the sensitive-text rules and of "Don't save text like this" (`rules`): a regular
+# expression with no backtracking, so a match takes time in proportion to the text.
+regex = "1.13.1"
 serde.workspace = true
 serde_json.workspace = true

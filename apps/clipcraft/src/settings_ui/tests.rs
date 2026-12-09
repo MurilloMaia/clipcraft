@@ -31,6 +31,10 @@ fn old_settings_file_loads_with_every_choice_kept() {
         assert_eq!(again.get(k), Some(v), "setting {k} changed");
     }
     // The new fields get their defaults.
+    assert!(
+        st.sensitive_rules.is_default(),
+        "a 0.13 file has no rules: the built-in checks only"
+    );
     assert_eq!(st.max_age_days_last, 30);
     assert!(st.check_updates && st.update_last_check == 0 && st.update_known.is_none());
 
@@ -48,15 +52,15 @@ fn old_settings_file_loads_with_every_choice_kept() {
     assert_eq!(st.open_mode, store::OpenMode::Window);
     assert_eq!(st.hotkey_history, "CmdOrCtrl+Alt+V");
     assert!(st.code_auto_detect && st.code_format_on_convert && st.code_indent == 2);
-    let found = ignore_presets(&st.ignore_patterns);
+    let kinds: Vec<IgnoreKind> = st.ignore_patterns.iter().map(|p| ignore_kind(p)).collect();
     assert_eq!(
-        found,
-        IgnorePresets {
-            six: true,
-            long: true,
-            words: vec!["password".into()],
-            other: vec![2]
-        }
+        kinds,
+        vec![
+            IgnoreKind::Preset("six"),
+            IgnoreKind::Word("password".into()),
+            IgnoreKind::Pattern,
+            IgnoreKind::Preset("long"),
+        ]
     );
 }
 
