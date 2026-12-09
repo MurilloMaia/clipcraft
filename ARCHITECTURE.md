@@ -165,7 +165,8 @@ subfolders hold only tests. `color`, `link`, `selection` and `transform` are not
 | `transform_ui.rs`, `ask_ui.rs` | "Paste as ▸" (#224), and the sheet that asks for a snippet's `{ask:Label}` fields (#225). |
 | `popup.rs` | The quick pop-up (`PopupState`): the same window turned into a small borderless list. |
 | `snippets_ui.rs`, `secrets_ui.rs` | The Snippets and Secrets screens and their dialogs (`SnippetsState`, `SecretsState`). |
-| `settings_ui.rs`, `about_ui.rs` | The 13 Settings sections (`SettingsState`, `Section::ALL`); About includes the update check UI. Backup & import is `data_ui.rs`, Help is `help_ui.rs`. |
+| `settings_ui/` | The Settings screen, one module per section under a parent `mod.rs` (`SettingsState`, `Section::ALL`, `settings_tab`, which picks the section). Sections: `general`, `appearance` (also the theme cards and title-bar helpers), `popup`, `menu`, `types`, `exclude` (apps and ignore patterns), `shortcuts`, `privacy`, `advanced`. Shared: `controls` (form lines, drop-downs, number and text fields), `language` (the language drop-down), `lowering` (the "Lower the history limit?" question). `tests.rs` holds the cross-section tests (older settings files, controls through the accessibility tree); the other tests sit beside their code. |
+| `about_ui.rs` | The About section, with the update check UI. Backup & import is `data_ui.rs`, Help is `help_ui.rs`, AI tools `ai_tools_ui.rs`. |
 | `ai_tools_ui.rs`, `ai_confirm_ui.rs` | Settings → AI tools (#314): the switch, the pairing requests, each paired tool's grants, the activity log; and the question a tool's change or deletion puts to the person. |
 | `onboarding.rs` | The welcome sheet, "ClipCraft is still running", and "Restore factory settings". |
 | `app_picker.rs` | "Choose apps" for the Exclude list (scans installed apps on a short-lived thread). |
@@ -392,7 +393,7 @@ only what that screen remembers between frames; the data itself stays in the `St
 | `history` | `HistoryState` (`history_ui.rs`) | Search text, filter, selection, the ids in view, hidden items shown for now, the copy flash. |
 | `snippets` | `SnippetsState` (`snippets_ui.rs`) | Folder and snippet chosen, "all folders", search text, the delete confirmations. |
 | `secrets` | `SecretsState` (`secrets_ui.rs`) | Selection, names by id, search text, the value shown and since when, the open dialog. |
-| `settings` | `SettingsState` (`settings_ui.rs`) | The section shown, texts being typed, the app picker, About's disk size. |
+| `settings` | `SettingsState` (`settings_ui/mod.rs`) | The section shown, texts being typed, the app picker, About's disk size. |
 | `popup` | `PopupState` (`popup.rs`) | The pop-up while open, the window's place before it, the folder to open on. |
 | `toasts` | `ToastState` (`toast.rs`) | The message showing, the "Undo" offered, the start-up and save-error notes said once. |
 | `dialogs` | `Dialogs` (`views.rs`) | Clear history, set aside, welcome, factory reset, "still running". |
@@ -554,7 +555,7 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   tree, and shows every sub-folder as a folder of its own, but it can't read the `snippets`
   folder.)
 - **`Settings`.** Fields use `#[serde(default)]`, so older files still load and older builds can
-  read newer files. Tests in `store.rs` and `settings_ui.rs` load settings files from earlier
+  read newer files. Tests in `store.rs` and `settings_ui/` load settings files from earlier
   versions. A field whose value a later version may change shape reads leniently
   (`theme::lenient_color_theme`, `tours::lenient_state`), so one value this build can't read
   costs only that field, never the whole file. In `tours`, a single tour's record this build
@@ -978,12 +979,12 @@ an MCP session from pairing to every tool).
 
 | You want to… | Look at |
 | --- | --- |
-| Add a setting | The `Settings` struct in `crates/clipcraft-model/src/settings.rs` (with `#[serde(default)]`; `store::Settings` re-exports it), its row in the matching section of `settings_ui.rs`, a line in each `crates/clipcraft-i18n/locales/*.yml`, and a load test for older files. |
+| Add a setting | The `Settings` struct in `crates/clipcraft-model/src/settings.rs` (with `#[serde(default)]`; `store::Settings` re-exports it), its row in the matching section module of `settings_ui/`, a line in each `crates/clipcraft-i18n/locales/*.yml`, and a load test for older files. |
 | Change what gets saved from the clipboard | `monitor.rs` (when) and `Store::add_text_marked` / `add_image` in `store.rs` (what). |
 | Change sensitive-text detection | `store::detect_sensitive` and its tests. |
 | Change how something looks | The token in `theme.rs` (and `tokens.py`), or the component in `widgets.rs`. Then render before and after with `--screenshot`. |
 | Add or change visible text | Write it in English inside `t("…")` or an app widget, and add the translations to `crates/clipcraft-i18n/locales/*.yml`. `cargo test` tells you what's missing. |
-| Work on a screen | Its module (`history_ui.rs`, `snippets_ui.rs`, `secrets_ui.rs`, `settings_ui.rs`, `popup.rs`, `detail.rs`) and its state struct there; shared chrome is in `shell.rs`. See "State and screens". |
+| Work on a screen | Its module (`history_ui.rs`, `snippets_ui.rs`, `secrets_ui.rs`, `settings_ui/`, `popup.rs`, `detail.rs`) and its state struct there; shared chrome is in `shell.rs`. See "State and screens". |
 | Fix something on one OS | The `#[cfg(target_os = …)]` blocks in `platform.rs`, `shortcuts.rs` or `tray.rs`. Type-check Windows from macOS as described in [CONTRIBUTING.md](CONTRIBUTING.md#the-checks). |
 | Add a screenshot hook | `screenshot.rs` (read it with `crate::hooks::var` or `is_set`, which work only in `--screenshot` runs), and document it in [docs/dev/testing.md](docs/dev/testing.md). |
 | Add or change a tour | "Adding a tour" under "In-app tours": `tour_catalogue.rs`, the widget's `.tour_anchor(…)`, `observe(TourEvent::…)` in the action, `CATALOGUE_REV`, the tests and the four translations. |

@@ -382,26 +382,39 @@ fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
+/// `rust_files(dir)`, sorted, each named by its path below `dir`, so a file in a module folder
+/// reads `tour_catalogue/keeping.rs`, not a `keeping.rs` that isn't there.
+pub(crate) fn sources_below(dir: &std::path::Path) -> Vec<(String, std::path::PathBuf)> {
+    let mut found = Vec::new();
+    rust_files(dir, &mut found);
+    let mut files: Vec<_> = found
+        .into_iter()
+        .map(|path| {
+            let name = path.strip_prefix(dir).unwrap_or(&path);
+            (name.to_string_lossy().replace('\\', "/"), path)
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+/// The app's own source files (`src/` and its module folders, such as `settings_ui/` and
+/// `tour_catalogue/`) without the test modules, named by their path below `src/`. Every scan of
+/// the app's source (this check, practice mode's guard list, the hook check, the tours' anchors
+/// and events) reads this list, so a module split into a folder stays covered.
+pub(crate) fn app_files() -> Vec<(String, std::path::PathBuf)> {
+    sources_below(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"))
+}
+
 /// The source files the checks read, as (file name, code with comments and tests blanked):
 /// every file but this check. The `clipcraft-i18n` crate is read too, because its
 /// language names (`t("Match system")`) are interface text. The crates the app uses
 /// (`crates/*/src`) are read as well: their labels are the keys the app looks up.
 fn every_source() -> Vec<(String, String)> {
     let app = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut dirs = vec![app.join("src")];
+    let mut files = app_files();
     for entry in std::fs::read_dir(app.join("../../crates")).unwrap() {
-        dirs.push(entry.unwrap().path().join("src"));
-    }
-    let mut files = Vec::new();
-    for dir in &dirs {
-        let mut found = Vec::new();
-        rust_files(dir, &mut found);
-        // Named by the path below `src/`, so a file in a module folder reads
-        // `tour_catalogue/keeping.rs`, not a `keeping.rs` that isn't there.
-        files.extend(found.into_iter().map(|path| {
-            let name = path.strip_prefix(dir).unwrap_or(&path);
-            (name.to_string_lossy().replace('\\', "/"), path)
-        }));
+        files.extend(sources_below(&entry.unwrap().path().join("src")));
     }
     files.sort();
     files

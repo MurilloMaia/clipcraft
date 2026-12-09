@@ -2085,14 +2085,9 @@ pub(crate) mod tests {
 
     /// The app's non-test code, one function at a time: (file, name, body without comments).
     pub(crate) fn functions() -> Vec<(String, String, String)> {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut out = Vec::new();
-        for e in std::fs::read_dir(&dir).unwrap() {
-            let p = e.unwrap().path();
-            if p.extension().and_then(|x| x.to_str()) != Some("rs") {
-                continue;
-            }
-            let file = p.file_name().unwrap().to_string_lossy().to_string();
+        // Module folders (`settings_ui/`) count too, each file named by its path below `src/`.
+        for (file, p) in crate::i18n::coverage::app_files() {
             // Without comments and `#[cfg(test)]` items.
             let code = crate::i18n::coverage::code_only(&std::fs::read_to_string(&p).unwrap());
             out.extend(
@@ -2147,11 +2142,11 @@ pub(crate) mod tests {
         ("snippets_ui.rs", "import_snippets", 1),
         ("snippets_ui.rs", "export_snippets", 1),
         // Export history…
-        ("settings_ui.rs", "privacy", 1),
+        ("settings_ui/privacy.rs", "privacy", 1),
         // Start ClipCraft when I log in.
-        ("settings_ui.rs", "general", 1),
+        ("settings_ui/general.rs", "general", 1),
         // Read-only in practice mode.
-        ("settings_ui.rs", "settings_tab", 0),
+        ("settings_ui/mod.rs", "settings_tab", 0),
         ("app_picker.rs", "app_picker_ui", 0),
         // Each press, resolved by `handle_global_hotkeys`.
         ("hotkeys.rs", "on_global_hotkey", 0),
@@ -2378,7 +2373,7 @@ pub(crate) mod tests {
             "the fingerprint key in the real data folder; a practice store has none",
         ),
         (
-            "settings_ui.rs",
+            "settings_ui/privacy.rs",
             "export_history",
             1,
             "only from Export history… in `privacy`, after its file dialog",
