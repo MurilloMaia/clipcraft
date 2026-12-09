@@ -45,6 +45,7 @@ LIBSQLITE3_SYS_USE_PKG_CONFIG=1 SQLITE3_LIB_DIR=$(mktemp -d) \
 ```
 
 - A change that touches Linux-only code also gets the Linux check in Docker ([CONTRIBUTING.md](CONTRIBUTING.md#linux-check-in-docker)). `cargo deny --locked check` covers licences and advisories; a change to a parser of outside input also runs its fuzz target.
+- Optional, for several worktrees or agents at once: build with `RUSTC_WRAPPER=sccache` so they share compiled dependencies, and run at most 2 or 3 builds at a time ([CONTRIBUTING.md](CONTRIBUTING.md#faster-local-builds-with-sccache-optional)).
 - `cargo test write_i18n_template -- --ignored` refreshes `crates/clipcraft-i18n/i18n/template.yml` after you add an English string; the i18n tests fail when it is stale or when a language lacks a key.
 - Website: `site/build.sh _site` then `python3 site/check.py _site`.
 - A visible UI change is rendered before and after with `--screenshot` ([docs/dev/testing.md](docs/dev/testing.md) lists the `CLIPCRAFT_*` hooks); look at the PNGs and put them in the PR description, not in the repository.
