@@ -29,6 +29,11 @@ build-provenance attestation for every file.
   system's change counter is the same (one full read at least every 30 s, and at once when a
   setting it depends on changes). Linux reads as before. (#346)
 
+### Fixed
+- **The tray menu shows snippet folders as a tree.** A sub-folder was listed beside its parent as
+  "Folder › Sub-folder". Now each folder is a menu named by its own name, holding its snippets
+  and then its sub-folders as menus, in the order of the Snippets sidebar. (#365)
+
 ## [0.13.1] - 2026-12-08
 
 0.13.0 was tagged but never published: its release build stopped on a wrong check of the Linux

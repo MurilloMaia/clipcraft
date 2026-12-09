@@ -2,6 +2,7 @@
 //! recent history, the snippet folders and the app's commands.
 
 use crate::feedback::Look;
+use crate::folder_tree;
 use crate::store::{self, ClipData, Store, TrayIconMark};
 use crate::sync::LockExt;
 use eframe::egui;
@@ -355,6 +356,41 @@ fn clip_line(store: &Store, c: &store::Clip, n: Option<usize>, shortcut: Option<
     }
 }
 
+/// A snippet's line: its title (`&` doubled), and the id `snip:<id>` that pastes it.
+fn snippet_line(sn: &store::Snippet) -> Line {
+    item(
+        &format!("snip:{}", sn.id),
+        &sn.title.replace('&', "&&"),
+        None,
+    )
+}
+
+/// How many menus deep a folder goes: the Snippets sidebar's depth (a top-level folder and one
+/// level of sub-folders, `folder_tree`), kept as a limit here so a tree read from a damaged file
+/// can never make the menu endless. A folder below it is not listed.
+const MAX_FOLDER_DEPTH: usize = 2;
+
+/// A folder as a menu of its own: its snippets first, then its enabled sub-folders as menus
+/// (a disabled folder, with everything under it, is left out); "Empty" when it has neither.
+fn folder_line(folders: &[store::Folder], f: &store::Folder, depth: usize) -> Line {
+    let mut lines: Vec<Line> = f.snippets.iter().map(snippet_line).collect();
+    if depth + 1 < MAX_FOLDER_DEPTH {
+        lines.extend(
+            folder_tree::children(folders, f.id)
+                .into_iter()
+                .filter(|c| c.enabled && !c.loose)
+                .map(|c| folder_line(folders, c, depth + 1)),
+        );
+    }
+    if lines.is_empty() {
+        lines.push(Line::Note(crate::i18n::t("Empty").to_string()));
+    }
+    Line::Sub {
+        text: f.name.replace('&', "&&"),
+        lines,
+    }
+}
+
 /// The menu (spec §6.10, `09-01` … `09-04`): a "Pinned" header above the pinned items; the history header ("History", or "History
 /// (paused)") with the numbered items and their number keys, the rest in groups "11 – 20"; the
 /// snippet folders; the Secrets submenu; "Pause saving" ("Resume saving", without a tick, while
@@ -378,37 +414,14 @@ pub(crate) fn menu_lines(store: &Store, newer: Option<&str>, os: crate::theme::O
             return;
         }
         out.push(Line::Header(t("Snippets").to_string()));
-        // Snippets that are in no folder come first, straight in the menu. A sub-folder is a
-        // menu of its own named "Folder › Sub-folder" (one level of menus, so the tray menu
-        // stays the same depth on every system).
+        // Snippets that are in no folder come first, straight in the menu. Then each top-level
+        // folder is a menu named by its own name, holding its snippets and then its sub-folders
+        // as menus, in the order the Snippets sidebar lists them (#365).
         for f in folders.iter().filter(|f| f.loose) {
-            out.extend(f.snippets.iter().map(|sn| {
-                item(
-                    &format!("snip:{}", sn.id),
-                    &sn.title.replace('&', "&&"),
-                    None,
-                )
-            }));
+            out.extend(f.snippets.iter().map(snippet_line));
         }
-        for f in folders.into_iter().filter(|f| !f.loose) {
-            let mut lines: Vec<Line> = f
-                .snippets
-                .iter()
-                .map(|sn| {
-                    item(
-                        &format!("snip:{}", sn.id),
-                        &sn.title.replace('&', "&&"),
-                        None,
-                    )
-                })
-                .collect();
-            if lines.is_empty() {
-                lines.push(Line::Note(t("Empty").to_string()));
-            }
-            out.push(Line::Sub {
-                text: store.folder_path(f.id).replace('&', "&&"),
-                lines,
-            });
+        for f in folders.iter().filter(|f| !f.loose && f.parent.is_none()) {
+            out.push(folder_line(&store.folders, f, 0));
         }
         out.push(Line::Separator);
     };
@@ -895,6 +908,136 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    fn tree_folder(
+        id: u64,
+        name: &str,
+        parent: Option<u64>,
+        titles: &[(u64, &str)],
+    ) -> store::Folder {
+        store::Folder {
+            id,
+            name: name.into(),
+            enabled: true,
+            parent,
+            snippets: titles
+                .iter()
+                .map(|(i, t)| store::Snippet {
+                    id: *i,
+                    title: (*t).into(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    /// The Snippets part of the menu: from its header to the separator after it.
+    fn snippet_lines(folders: Vec<store::Folder>) -> Vec<Line> {
+        crate::i18n::set_language(crate::i18n::Language::English);
+        let mut s = Store::empty(None);
+        s.settings.tray_show_snippets = true;
+        s.settings.snippets_above_history = true;
+        s.folders = folders;
+        let lines = menu_lines(&s, None, Os::Mac);
+        let start = header_at(&lines, "Snippets").expect("a Snippets header") + 1;
+        let end = lines[start..]
+            .iter()
+            .position(|l| matches!(l, Line::Separator))
+            .map_or(lines.len(), |n| start + n);
+        lines[start..end].to_vec()
+    }
+
+    fn item_ids(lines: &[Line]) -> Vec<String> {
+        lines
+            .iter()
+            .filter_map(|l| match l {
+                Line::Item { id, .. } => Some(id.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Snippet folders are a tree of menus named by their own names (#365): loose snippets
+    /// straight in the menu first, then each folder's snippets before its sub-folders, with the
+    /// ids `snip:<id>` unchanged, an empty sub-folder saying "Empty", and a disabled parent
+    /// taking everything under it away.
+    #[test]
+    fn snippet_folders_are_a_tree_of_menus() {
+        let mut loose = tree_folder(1, "No folder", None, &[(10, "loose & free")]);
+        loose.loose = true;
+        let python = tree_folder(2, "python", None, &[(20, "main")]);
+        let io = tree_folder(3, "io", Some(2), &[(30, "read"), (31, "write")]);
+        let data = tree_folder(4, "data", Some(2), &[]);
+        let off = tree_folder(5, "off", None, &[(50, "hidden")]);
+        let mut off_child = tree_folder(6, "inside", Some(5), &[(60, "also hidden")]);
+        off_child.enabled = true;
+        let mut off = off;
+        off.enabled = false;
+        let top = snippet_lines(vec![loose, python, io, data, off, off_child]);
+
+        assert_eq!(item_ids(&top), ["snip:10"], "loose snippets come first");
+        assert!(matches!(&top[0], Line::Item { text, .. } if text == "loose && free"));
+        let subs: Vec<&Line> = top
+            .iter()
+            .filter(|l| matches!(l, Line::Sub { .. }))
+            .collect();
+        assert_eq!(
+            subs.len(),
+            1,
+            "one top-level folder; the disabled one and its child are out"
+        );
+        let Line::Sub { text, lines } = subs[0] else {
+            panic!("not a folder menu")
+        };
+        assert_eq!(text, "python", "named by its own name, not a path");
+        assert_eq!(item_ids(lines), ["snip:20"]);
+        assert!(
+            matches!(lines[0], Line::Item { .. }),
+            "its snippets come before its sub-folders"
+        );
+        let names: Vec<&str> = lines
+            .iter()
+            .filter_map(|l| match l {
+                Line::Sub { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(names, ["io", "data"], "sub-folders in the sidebar's order");
+        let Line::Sub {
+            lines: io_lines, ..
+        } = &lines[1]
+        else {
+            panic!("not a folder menu")
+        };
+        assert_eq!(item_ids(io_lines), ["snip:30", "snip:31"]);
+        let Line::Sub {
+            lines: data_lines, ..
+        } = &lines[2]
+        else {
+            panic!("not a folder menu")
+        };
+        assert!(
+            matches!(data_lines.as_slice(), [Line::Note(n)] if n == "Empty"),
+            "an empty sub-folder says so"
+        );
+    }
+
+    /// A top-level folder that holds only sub-folders is a menu of those, not "Empty"; a
+    /// disabled sub-folder is left out of an enabled parent; `&` in a folder name is doubled.
+    #[test]
+    fn a_folder_of_only_sub_folders_and_a_disabled_sub_folder() {
+        let a = tree_folder(1, "R&D", None, &[]);
+        let b = tree_folder(2, "kept", Some(1), &[(20, "x")]);
+        let mut c = tree_folder(3, "dropped", Some(1), &[(30, "y")]);
+        c.enabled = false;
+        let top = snippet_lines(vec![a, b, c]);
+        let [Line::Sub { text, lines }] = top.as_slice() else {
+            panic!("{top:?}")
+        };
+        assert_eq!(text, "R&&D");
+        assert!(matches!(lines.as_slice(), [Line::Sub { text, .. }] if text == "kept"));
     }
 
     #[test]
