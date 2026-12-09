@@ -233,6 +233,9 @@ pub struct Store {
     pub last_copy: LastCopy,
     /// The newest copy the tray icon may react to (#232); not saved.
     pub copy_feedback: crate::feedback::Last,
+    /// Copies that became temporary by themselves and haven't been announced yet (#364); the
+    /// window takes them (`temp_notice::drain`). Never the text. Not saved.
+    pub temp_events: Vec<crate::temp_notice::TempEvent>,
     /// Clients asking to pair with AI tools, waiting for an answer in Settings (#314); not saved.
     pub ai_pairing: clipcraft_model::ai_tools::PairingQueue,
     /// Changes of snippets an AI tool asked for and the person has not answered yet (#316); not
@@ -328,6 +331,7 @@ impl Store {
             ignore_next: false,
             last_copy: LastCopy::default(),
             copy_feedback: crate::feedback::Last::default(),
+            temp_events: Vec::new(),
             ai_pairing: clipcraft_model::ai_tools::PairingQueue::default(),
             ai_confirm: crate::ai_bridge::ConfirmQueue::default(),
             auto_run: crate::auto_backup::Run::default(),
@@ -1652,10 +1656,27 @@ impl Store {
                 ocr_failed: None,
             },
         );
+        // Said to the person (#364) unless the system marked the copy confidential: a password
+        // manager's copy is on purpose.
+        if let (Some(kind), Some(at), false) = (sensitive, expires_at, confidential) {
+            self.note_temporary(id, kind, at);
+        }
         self.trim();
         self.enforce_rich_budget();
         self.touch();
         true
+    }
+
+    /// Note that item `id` became temporary by itself (#364), for the window to say. Capped, so
+    /// a script copying secrets all day cannot grow it.
+    fn note_temporary(&mut self, id: u64, kind: Sensitive, expires_at: u64) {
+        if self.temp_events.len() < crate::temp_notice::MAX_PENDING {
+            self.temp_events.push(crate::temp_notice::TempEvent {
+                id,
+                kind,
+                expires_at,
+            });
+        }
     }
 
     /// Keep `text` as a temporary item (hidden, gone after the temporary time) whatever
@@ -4913,6 +4934,39 @@ pub(crate) mod tests {
         assert_eq!(back.max_history, 77);
         let kept = Settings::from_file(br#"{"popup_last_pos": [10.5, 2.0]}"#).unwrap();
         assert_eq!(kept.popup_last_pos, Some((10.5, 2.0)));
+    }
+
+    /// #364: the notice defaults to the system's, an older file reads as the default, a choice
+    /// this build doesn't know (a later version's) reads as the default too and doesn't set the
+    /// file aside, and the default is left out of the file so an older build sees nothing new.
+    #[test]
+    fn the_temporary_notice_setting_reads_leniently_and_defaults_to_the_system() {
+        use clipcraft_model::TemporaryNotice as N;
+        assert_eq!(Settings::default().temporary_notice, N::System);
+        let old = Settings::from_file(br#"{"max_history": 77}"#).unwrap();
+        assert_eq!(old.temporary_notice, N::System, "a file from before it");
+        for (stored, want) in [("Off", N::Off), ("InApp", N::InApp), ("System", N::System)] {
+            let file = format!(r#"{{"temporary_notice":"{stored}","max_history":9}}"#);
+            let st = Settings::from_file(file.as_bytes()).unwrap();
+            assert_eq!((st.temporary_notice, st.max_history), (want, 9));
+        }
+        for odd in [r#""Banner""#, "7", "null", r#"{"a":1}"#] {
+            let file = format!(r#"{{"temporary_notice":{odd},"max_history":9}}"#);
+            let st = Settings::from_file(file.as_bytes()).expect("not set aside");
+            assert_eq!((st.temporary_notice, st.max_history), (N::System, 9));
+        }
+        let text = |n: N| {
+            let st = Settings {
+                temporary_notice: n,
+                ..Settings::default()
+            };
+            String::from_utf8(serde_json::to_vec(&st).unwrap()).unwrap()
+        };
+        assert!(
+            !text(N::System).contains("temporary_notice"),
+            "left out at its default"
+        );
+        assert!(text(N::Off).contains(r#""temporary_notice":"Off""#));
     }
 
     #[test]

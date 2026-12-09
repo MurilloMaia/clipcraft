@@ -94,6 +94,8 @@ mod store;
 mod sync;
 #[cfg(test)]
 mod synthetic;
+mod temp_notice;
+mod temp_notice_ui;
 mod text_index;
 mod theme;
 mod toast;
@@ -104,6 +106,7 @@ mod tours;
 mod transfer;
 mod transform_ui;
 mod tray;
+mod tray_clock;
 mod undo;
 mod update;
 mod update_install;
