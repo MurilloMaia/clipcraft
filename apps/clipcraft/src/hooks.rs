@@ -106,8 +106,10 @@ mod tests {
 
     fn sources() -> Vec<(String, String)> {
         let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
-        let mut files: Vec<_> = std::fs::read_dir(dir)
-            .unwrap()
+        // `settings_ui/` is one module per Settings section.
+        let mut files: Vec<_> = [dir.to_path_buf(), dir.join("settings_ui")]
+            .iter()
+            .flat_map(|d| std::fs::read_dir(d).unwrap())
             .map(|e| e.unwrap().path())
             .filter(|p| p.extension().is_some_and(|e| e == "rs"))
             .collect();

@@ -4476,11 +4476,15 @@ pub(crate) mod tests {
     /// register anchors and the app reports events.
     fn app_sources() -> Vec<(String, String)> {
         let mut out = Vec::new();
-        for e in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
+        // `settings_ui/` is one module per Settings section; its `tests.rs` is all test code.
+        let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
+        let dirs = [src.to_string(), format!("{src}/settings_ui")];
+        for e in dirs.iter().flat_map(|d| std::fs::read_dir(d).unwrap()) {
             let p = e.unwrap().path();
             let name = p.file_name().unwrap().to_string_lossy().to_string();
             if !name.ends_with(".rs")
-                || ["tours.rs", "tour_catalogue.rs", "tour_ui.rs"].contains(&name.as_str())
+                || ["tours.rs", "tour_catalogue.rs", "tour_ui.rs", "tests.rs"]
+                    .contains(&name.as_str())
             {
                 continue;
             }

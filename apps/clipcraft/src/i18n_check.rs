@@ -368,25 +368,40 @@ fn has_letters(s: &str) -> bool {
 /// (`crates/*/src`) are read as well: their labels are the keys the app looks up.
 fn every_source() -> Vec<(String, String)> {
     let app = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut dirs = vec![app.join("src")];
-    for entry in std::fs::read_dir(app.join("../../crates")).unwrap() {
-        dirs.push(entry.unwrap().path().join("src"));
+    let src = app.join("src");
+    // `settings_ui/` is one module per Settings section, named by its path under `src`; its
+    // `tests.rs` is all test code.
+    let mut files: Vec<(String, std::path::PathBuf)> = Vec::new();
+    for dir in [src.clone(), src.join("settings_ui")] {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_file()
+                && path.extension().is_some_and(|e| e == "rs")
+                && path.file_name().is_some_and(|n| n != "tests.rs")
+            {
+                let name = path
+                    .strip_prefix(&src)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                files.push((name, path));
+            }
+        }
     }
-    let mut files: Vec<_> = dirs
-        .iter()
-        .flat_map(|dir| std::fs::read_dir(dir).unwrap())
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == "rs"))
-        .collect();
-    files.sort();
+    let mut crate_files = Vec::new();
+    for entry in std::fs::read_dir(app.join("../../crates")).unwrap() {
+        let dir = entry.unwrap().path().join("src");
+        crate_files.extend(std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()));
+    }
+    files.extend(
+        crate_files
+            .into_iter()
+            .filter(|p| p.extension().is_some_and(|e| e == "rs"))
+            .map(|p| (p.file_name().unwrap().to_string_lossy().to_string(), p)),
+    );
+    files.sort_by(|a, b| a.1.cmp(&b.1));
     files
         .into_iter()
-        .map(|path| {
-            (
-                path.file_name().unwrap().to_string_lossy().to_string(),
-                path,
-            )
-        })
         .filter(|(name, _)| name != "i18n_check.rs")
         .map(|(name, path)| (name, code_only(&std::fs::read_to_string(&path).unwrap())))
         .collect()
