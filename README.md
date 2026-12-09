@@ -320,43 +320,50 @@ output, for an assistant in a chat app or a code editor. It speaks only the curr
 running: with ClipCraft closed, every call answers "Open ClipCraft". Nothing is shared until you
 turn on Settings → AI tools and approve the tool there.
 
-1. Find the program. It comes with every download, next to the app (the table under
-   [From a script](#from-a-script) says where it is on each system), and building from source makes
-   it too: `cargo build --release -p clipcraft-cli` gives `target/release/clipcraft-cli`.
-2. Make two empty folders of your own, one for reading and one for writing files. They are required
-   (`--automation-read-root` and `--automation-write-root`): the two tools that touch files
-   (`snippets_import` reads in the first, `snippets_export` writes in the second) can reach nothing
-   outside them, and only with the grant "Use files in its folders". Each must be an
-   existing folder that is not ClipCraft's data folder, inside it, or one that holds it.
-3. Add the server to the tool's MCP settings, with the full path of the program (the example is
-   the macOS app's; use yours). For tools that read an `mcpServers` file (Claude Desktop, Cursor and
-   others):
+Add `clipcraft-cli mcp` to your tool, then approve it in ClipCraft. That is all: no folders to make and
+no options to give.
+
+1. **Add the command.** Settings → AI tools → **Connect an AI tool** shows it ready to copy, with the
+   path of the program on this computer (it comes with every download, next to the app; building from
+   source makes it too: `cargo build --release -p clipcraft-cli`). For Claude Code:
+   `claude mcp add clipcraft -- /Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli mcp` (the
+   path is the macOS app's; use yours). For tools that read an `mcpServers` file (Claude Desktop,
+   Cursor and others):
 
    ```json
    {
      "mcpServers": {
        "clipcraft": {
          "command": "/Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli",
-         "args": [
-           "mcp",
-           "--automation-read-root", "/Users/you/clipcraft-mcp/read",
-           "--automation-write-root", "/Users/you/clipcraft-mcp/write"
-         ]
+         "args": ["mcp"]
        }
      }
    }
    ```
-
-   For Claude Code: `claude mcp add clipcraft --
-   /Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli mcp --automation-read-root
-   /Users/you/clipcraft-mcp/read --automation-write-root /Users/you/clipcraft-mcp/write`.
-4. Turn on **Settings → AI tools → Allow AI tools**. The first time the tool uses ClipCraft it asks to
-   connect and ClipCraft opens that page: choose what it may do (status and pause and read snippets,
-   which start on one hour, and read history, which starts on Never; each can be Never, an hour, a
-   day, a week or Always) and **Approve**. The other grants are set afterwards, on the same page,
-   in the tool's own entry. The tool then keeps a token of its own
+2. **Approve the tool.** Turn on **Settings → AI tools → Allow AI tools**. The first time the tool uses
+   ClipCraft it asks to connect and ClipCraft opens that page: choose what it may do (status and
+   pause and read snippets, which start on one hour, and read history, which starts on Never; each can
+   be Never, an hour, a day, a week or Always) and **Approve**. The other grants are set afterwards, on
+   the same page, in the tool's own entry. The tool then keeps a token of its own
    (`mcp-clients.json` in the data folder, for your account only); ClipCraft keeps only a hash of
    it. **Remove** in Settings ends the pairing at once.
+
+While the tool waits for your approval it lists only `status`, and lists everything once you approve.
+
+**Files.** Only two tools use a file, `snippets_export` and `snippets_import`, and only with the grant "Use
+files in its folders". They find the file in this order: (1) the folders you gave with `--automation-read-root`
+and `--automation-write-root` (see Advanced); (2) the folders the tool's own app works in, when it
+offers them (the project open in Claude Code or VS Code, for example; never your home folder, a folder
+that holds it, a whole drive, a hidden folder, or ClipCraft's data folder); (3) otherwise ClipCraft shows
+**the system's Save or Open window**, you choose the file, and the tool is told only that it was
+saved or that you cancelled, never where. Settings → AI tools shows which of the three each tool uses.
+No window opens during a practice tour or while another ClipCraft dialog is open, and one at a time per tool.
+
+**Advanced: folders by option.** To keep the file tools inside two folders of your own, add both
+`--automation-read-root <folder>` and `--automation-write-root <folder>` (existing folders, neither
+overlapping ClipCraft's data folder), for example
+`claude mcp add clipcraft -- /path/to/clipcraft-cli mcp --automation-read-root ~/clipcraft-mcp/read --automation-write-root ~/clipcraft-mcp/write`.
+Older settings that pass both keep working exactly as before.
 
 The tools: `status` (saving or paused, counts, and what this tool may do), `snippets_list`
 (by folder or text, a page of up to 50), `snippet_get`, `snippet_render` (fills `{ask:Label}`
@@ -381,13 +388,13 @@ pinned itself) and `history_delete` (up to 20 items it could read: ClipCraft sho
 first, deletes only if you allow it, and Undo brings them back for a few seconds).
 
 **Files and tidy-up.** With "Use files in its folders" (it starts on Never) a tool has
-`snippets_export` (it also needs "Read snippets"; your text snippets go to a new `.json` file in the
-write folder, never over a file that is there, and never the history, secrets, shortcuts or
-pictures) and `snippets_import` (it also needs "Save snippets"; a ClipCraft export, the snippets of
-a backup or Clipy's XML from the read folder, 1 MiB at most: the tool gets a plan first, and adding
+`snippets_export` (it also needs "Read snippets"; your text snippets go to a new `.json` file, never
+over a file you did not choose to replace in the system's Save window, and never the history, secrets,
+shortcuts or pictures) and `snippets_import` (it also needs "Save snippets"; a ClipCraft export, the snippets of
+a backup or Clipy's XML, 1 MiB at most: the tool gets a plan first, and adding
 asks you in ClipCraft, writes a safety backup, marks the snippets as made by AI and can be undone).
-A path with `..`, a link that leads out of the two folders and anything in ClipCraft's data folder
-are refused. `cleanup_plan` (with "Read snippets") only suggests: copies of a snippet, empty
+With folders (options or the tool's app), a path with `..`, a link that leads out of them and anything in
+ClipCraft's data folder are refused. `cleanup_plan` (with "Read snippets") only suggests: copies of a snippet, empty
 folders, snippets never used. No tool deletes a snippet or a folder.
 
 **What "Read history" shares.** It is its own switch for each tool (Always, Never or a limited

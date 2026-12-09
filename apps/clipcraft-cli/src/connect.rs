@@ -30,6 +30,10 @@ const WAIT_SECS: u64 = 10;
 /// tool did not make): the app waits 30 s for the answer.
 pub const ASKING_WAIT_SECS: u64 = 45;
 
+/// How long a call waits when the person chooses a file in a window ClipCraft shows (#358): the
+/// app waits 150 s for the window, then up to 30 s for the question that follows an import.
+pub const FILE_WINDOW_WAIT_SECS: u64 = 200;
+
 #[cfg(unix)]
 pub fn connect(data_dir: &Path) -> Result<Stream, ConnectError> {
     connect_waiting(data_dir, WAIT_SECS)
