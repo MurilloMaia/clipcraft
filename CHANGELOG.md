@@ -24,6 +24,17 @@ build-provenance attestation for every file.
   selection, and put your clipboard back after; the watcher saves neither copy. With nothing
   selected, in an excluded app, in a password field or for a confidential copy, `{selection}` is
   empty and a short message says why. AI tools never get it. It is in the editor's Insert chips.
+- **A pasted snippet goes into the history, marked as a snippet (#373).** Settings → History has
+  *Keep pasted snippets in the history*, on by default. A snippet you paste or copy adds an item
+  with its filled-in text, shown with the snippet's icon, the word *Snippet* and its name. Using
+  that item (Enter, a click, the number keys) acts as the snippet **as it is now**: its current
+  text, its `{ask:…}` fields asked again, `{date}` and the like filled in again. If the snippet is
+  deleted, the item is plain text that pastes what it held, and says the snippet no longer exists.
+  Several snippets pasted together add one item each. The item is kept like a copy of the same
+  text (nothing while saving is paused, nothing a *Don't save* rule matches, a hidden item for a
+  sensitive text), and it never reaches an AI tool when its snippet is in a folder kept from AI
+  tools, also after the snippet is deleted. `history.db` stores the link as one more field, so
+  older builds open it and read the item as plain text.
 - **A gallery of AI apps in Settings → AI tools (#370).** *Connect an AI tool* is now a gallery:
   pick Claude Code, Claude Desktop, Cline, Codex, Copilot CLI, Devin Desktop (formerly Windsurf),
   Gemini CLI, Goose, Grok Build (formerly Cursor), LM Studio, OpenCode, VS Code or Zed, or *Another
@@ -48,7 +59,29 @@ build-provenance attestation for every file.
   which rules, yours and the catalogue's, find a text you paste, and where. Nothing typed there is
   saved. It all works from the keyboard.
 
+- **Change any shortcut that works in the window or from any app (#366).** Settings → Shortcuts
+  now lists every shortcut that can be changed, with up to three keys each: the tab keys, Settings,
+  Help, pause saving, clear history, quit (not on a Mac, where ⌘Q is the system's), the Settings
+  sections, the pop-up's History / Snippets key and preview key, and the six that work from any
+  app. Click a key and press the new one, or choose *Type the keys…*. If the keys are already
+  used, it says by what and where, and you choose: swap, take it, other keys or cancel; a key the
+  system or a common app uses (such as Ctrl+Shift+V, which pastes in most Linux terminals, or
+  Ctrl+Alt+arrows on GNOME) is allowed after a warning. *Restore default* works per shortcut and
+  for all, and *Undo* takes back the last change. Everything on the page works from the keyboard
+  and is named for a screen reader. The changes are kept per system and travel with backups. The
+  shortcuts of other screens (History, Snippets, Secrets, the rest of the pop-up) are listed below
+  the page and can't be changed yet.
+
 ### Changed
+- **Shift+Enter in the pop-up pastes as plain text (#366)**, as it does in History. Before, it was an
+  ordinary Enter.
+- **Shift+Space picks and unpicks items on every system (#366).** On Windows and Linux it was
+  Ctrl+Space in the window, which input methods use to switch. The pop-up's preview panel moved off
+  Ctrl+Space (⌃Space on a Mac) to ⇧⌘Y (Ctrl+Shift+Y).
+- **The window's own shortcuts match their keys exactly (#366).** ⌥⌘P pauses, but ⇧⌥⌘P no longer
+  does; the same for the tab keys, Settings, Help, clear history, quit and the Settings sections.
+  The Settings sections have a second key on Windows and Linux, Ctrl+Page Up and Ctrl+Page Down. The
+  pop-up's Tab key no longer also answers to Shift+Tab, which now moves back between controls.
 - **The monochrome menu-bar mark is now a solid clipboard**, drawn larger: the clip sits in a notch
   at the top, and the selected row (a check and a dash) and two text lines are cut out. Before, it
   was a solid tile with the clipboard cut out; that tile stays in Settings → Menu bar as

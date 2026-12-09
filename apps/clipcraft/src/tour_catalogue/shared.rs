@@ -28,6 +28,25 @@ pub(super) fn opens_popup(c: &Ctx) -> bool {
     !c.opens_window
 }
 
+/// The keycaps of an action's first key, as the keymap has it now (empty: it has no key).
+pub(super) fn caps_for(id: &str) -> Vec<String> {
+    let km = crate::keymap::current();
+    km.bound(id)
+        .first()
+        .map(|b| b.chord.caps(km.os()))
+        .unwrap_or_default()
+}
+
+/// A "Try it" line that names a key: `with_key` when the action has one (the keycaps follow),
+/// `without` when the person removed it.
+pub(super) fn try_text(id: &str, with_key: &'static str, without: &'static str) -> &'static str {
+    if crate::keymap::shown(id).is_some() {
+        with_key
+    } else {
+        without
+    }
+}
+
 /// The keycaps for a fixed shortcut, in this system's words (`theme::sc`): "⇧", "⌘", "N" on a
 /// Mac, "Ctrl", "Shift", "N" elsewhere.
 pub(super) fn caps(mods: &str, key: &str) -> Vec<String> {

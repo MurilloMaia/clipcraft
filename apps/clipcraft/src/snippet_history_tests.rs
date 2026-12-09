@@ -1,0 +1,391 @@
+//! A pasted snippet goes into the history, marked as a snippet, and using that item acts as the
+//! snippet as it is now (#373). Whole-window tests: the app's own clipboard stand-in, the real
+//! store, the real paste paths.
+
+use crate::app::tests::test_app;
+use crate::app::{How, Pick, ShelfApp};
+use crate::store::Store;
+use crate::sync::LockExt;
+use clipcraft_model::rules::{RuleAction, RuleEntry, SensitiveRule};
+use eframe::egui;
+
+fn setup(contents: &[&str]) -> (egui::Context, ShelfApp, Vec<u64>) {
+    let ctx = crate::theme::a11y_check::context();
+    let app = test_app(&ctx);
+    let ids = {
+        let mut s = app.store.lock_or_recover();
+        s.clips.clear();
+        contents
+            .iter()
+            .enumerate()
+            .map(|(i, c)| s.add_text_snippet(None, &format!("Name {i}"), c))
+            .collect()
+    };
+    (ctx, app, ids)
+}
+
+fn items(app: &ShelfApp) -> Vec<(String, Option<u64>)> {
+    app.store
+        .lock_or_recover()
+        .clips
+        .iter()
+        .map(|c| {
+            (
+                c.text().unwrap_or_default().to_string(),
+                c.snippet.map(clipcraft_model::SnippetRef::id),
+            )
+        })
+        .collect()
+}
+
+fn ask(app: &mut ShelfApp, field: usize, text: &str) {
+    app.dialogs.ask.as_mut().unwrap().values[field] = text.to_string();
+}
+
+#[test]
+fn a_pasted_snippet_is_one_history_item_with_its_link() {
+    let (ctx, mut app, ids) = setup(&["Best regards, Ana"]);
+    app.use_snippet_id(&ctx, ids[0], false);
+    assert_eq!(
+        items(&app),
+        vec![("Best regards, Ana".to_string(), Some(ids[0]))]
+    );
+    let s = app.store.lock_or_recover();
+    assert!(s.clips[0].source.is_none(), "not from any app");
+    assert_eq!(s.snippet(ids[0]).unwrap().1.content, "Best regards, Ana");
+}
+
+#[test]
+fn the_setting_off_keeps_nothing() {
+    let (ctx, mut app, ids) = setup(&["Best regards, Ana", "{ask:Name}"]);
+    app.store.lock_or_recover().settings.keep_pasted_snippets = false;
+    app.use_snippet_id(&ctx, ids[0], false);
+    app.use_snippets_joined(&ctx, &ids[..1], How::CopyOnly);
+    assert!(items(&app).is_empty());
+    assert_eq!(
+        app.clipboard.last_text.as_deref(),
+        Some("Best regards, Ana"),
+        "the paste itself is as ever"
+    );
+    // And off is the only thing that stops it: the default is on.
+    assert!(clipcraft_model::Settings::default().keep_pasted_snippets);
+    let old: clipcraft_model::Settings = serde_json::from_str("{}").unwrap();
+    assert!(old.keep_pasted_snippets, "an older settings file keeps");
+}
+
+#[test]
+fn the_same_snippet_pasted_twice_moves_its_item_instead_of_adding_one() {
+    let (ctx, mut app, ids) = setup(&["Best regards, Ana"]);
+    for _ in 0..2 {
+        app.use_snippet_id(&ctx, ids[0], false);
+    }
+    assert_eq!(items(&app).len(), 1);
+    assert_eq!(app.store.lock_or_recover().clips[0].copies, 2);
+}
+
+#[test]
+fn fields_are_asked_first_and_the_item_holds_the_answers() {
+    let (ctx, mut app, ids) = setup(&["Hi {ask:Name}"]);
+    app.use_snippet_id(&ctx, ids[0], false);
+    assert!(app.ask_open());
+    assert!(items(&app).is_empty(), "nothing is kept before the answers");
+    ask(&mut app, 0, "Zoë");
+    app.ask_finish(&ctx);
+    assert_eq!(items(&app), vec![("Hi Zoë".to_string(), Some(ids[0]))]);
+    assert_eq!(
+        app.store
+            .lock_or_recover()
+            .snippet(ids[0])
+            .unwrap()
+            .1
+            .content,
+        "Hi {ask:Name}",
+        "the snippet keeps its field"
+    );
+}
+
+#[test]
+fn using_the_item_asks_the_fields_again() {
+    let (ctx, mut app, ids) = setup(&["Hi {ask:Name}"]);
+    app.use_snippet_id(&ctx, ids[0], false);
+    ask(&mut app, 0, "Zoë");
+    app.ask_finish(&ctx);
+    let item = app.store.lock_or_recover().clips[0].id;
+    let writes = app.clipboard.writes;
+
+    app.pick(&ctx, Pick::Clip(item), How::CopyOnly);
+    assert!(app.ask_open(), "the item acts as the snippet");
+    assert_eq!(app.dialogs.ask.as_ref().unwrap().labels, ["Name"]);
+    assert_eq!(app.clipboard.writes, writes, "nothing is copied yet");
+    ask(&mut app, 0, "Ana");
+    app.ask_finish(&ctx);
+    assert_eq!(app.clipboard.last_text.as_deref(), Some("Hi Ana"));
+    // The old item stays; the new answers are an item of their own, on top, with the link.
+    assert_eq!(
+        items(&app),
+        vec![
+            ("Hi Ana".to_string(), Some(ids[0])),
+            ("Hi Zoë".to_string(), Some(ids[0]))
+        ]
+    );
+}
+
+#[test]
+fn an_edited_snippet_is_what_the_item_pastes() {
+    let (ctx, mut app, ids) = setup(&["Old text {date}"]);
+    app.use_snippet_id(&ctx, ids[0], false);
+    let item = app.store.lock_or_recover().clips[0].id;
+    {
+        let mut s = app.store.lock_or_recover();
+        s.snippet_mut(ids[0]).unwrap().content = "New text".into();
+    }
+    app.pick(&ctx, Pick::Clip(item), How::CopyOnly);
+    assert_eq!(app.clipboard.last_text.as_deref(), Some("New text"));
+    // The placeholders are filled now, not when the item was made.
+    let old = items(&app).pop().unwrap().0;
+    assert!(
+        old.starts_with("Old text 20") && !old.contains('{'),
+        "{old}"
+    );
+    // The "as plain text" forms are about the stored text.
+    app.pick_as(
+        &ctx,
+        Pick::Clip(item),
+        How::CopyOnly,
+        crate::app::Format::Plain,
+    );
+    assert_eq!(app.clipboard.last_text.as_deref(), Some(old.as_str()));
+}
+
+#[test]
+fn a_deleted_snippet_leaves_plain_text_that_says_so() {
+    let (ctx, mut app, ids) = setup(&["Hi {ask:Name}", "other"]);
+    app.use_snippet_id(&ctx, ids[0], false);
+    ask(&mut app, 0, "Zoë");
+    app.ask_finish(&ctx);
+    let item = app.store.lock_or_recover().clips[0].id;
+    let names = |app: &ShelfApp| {
+        let mut n = std::collections::HashMap::new();
+        n.extend(app.store.lock_or_recover().linked_snippet_titles());
+        n
+    };
+    {
+        let n = names(&app);
+        let s = app.store.lock_or_recover();
+        let c = &s.clips[0];
+        assert_eq!(crate::views::snippet_title(c, &n), Some("Name 0"));
+        let st = s.settings.clone();
+        let row = crate::views::row_text(c, &st, false, &n);
+        assert_eq!(row.title, "Name 0", "called by the snippet's name");
+        assert_eq!(row.tail, " · Hi Zoë");
+    }
+    app.store.lock_or_recover().remove_snippet(ids[0]);
+
+    let n = names(&app);
+    {
+        let s = app.store.lock_or_recover();
+        let c = &s.clips[0];
+        assert!(s.linked_snippet(c).is_none());
+        assert_eq!(crate::views::snippet_title(c, &n), None, "the mark is gone");
+        let st = s.settings.clone();
+        assert_eq!(crate::views::row_text(c, &st, false, &n).title, "Hi Zoë");
+    }
+    app.pick(&ctx, Pick::Clip(item), How::CopyOnly);
+    assert!(!app.ask_open(), "plain text asks nothing");
+    assert_eq!(app.clipboard.last_text.as_deref(), Some("Hi Zoë"));
+    assert_eq!(
+        items(&app).len(),
+        1,
+        "using plain text does not make a snippet item"
+    );
+}
+
+#[test]
+fn several_snippets_pasted_together_make_one_item_each() {
+    let (ctx, mut app, ids) = setup(&["one", "two", "{ask:X}!"]);
+    app.use_snippets_joined(&ctx, &ids, How::CopyOnly);
+    ask(&mut app, 0, "three");
+    app.ask_finish(&ctx);
+    assert_eq!(app.clipboard.last_text.as_deref(), Some("one\ntwo\nthree!"));
+    // The list reads in the order of the paste.
+    assert_eq!(
+        items(&app),
+        vec![
+            ("one".to_string(), Some(ids[0])),
+            ("two".to_string(), Some(ids[1])),
+            ("three!".to_string(), Some(ids[2])),
+        ]
+    );
+}
+
+#[test]
+fn a_picture_snippet_follows_what_the_history_does_for_pictures() {
+    let (ctx, mut app, _) = setup(&[]);
+    let id = {
+        let mut s = app.store.lock_or_recover();
+        let id = s.new_id();
+        s.put_image(id, std::sync::Arc::new((2, 2, vec![9u8; 16])));
+        s.add_text_snippet(None, "Seed", "seed");
+        s.folders[0].snippets.push(clipcraft_model::Snippet {
+            id,
+            title: "Logo".into(),
+            image: Some((2, 2)),
+            ..Default::default()
+        });
+        id
+    };
+    app.store.lock_or_recover().settings.save_images = false;
+    app.use_snippet_id(&ctx, id, false);
+    assert!(app.store.lock_or_recover().clips.is_empty(), "pictures off");
+    app.store.lock_or_recover().settings.save_images = true;
+    app.use_snippet_id(&ctx, id, false);
+    app.use_snippet_id(&ctx, id, false);
+    let s = app.store.lock_or_recover();
+    assert_eq!(s.clips.len(), 1, "the same picture is one item");
+    assert_eq!(
+        s.clips[0].snippet.map(clipcraft_model::SnippetRef::id),
+        Some(id)
+    );
+}
+
+// ---- What a copy of the same text would get ----
+
+fn store_with_snippet(text: &str) -> (Store, u64) {
+    let mut s = Store::empty(None);
+    let id = s.add_text_snippet(None, "Name", text);
+    (s, id)
+}
+
+#[test]
+fn the_rules_hold_a_pasted_snippet_as_they_hold_a_copy() {
+    const CPF: &str = "529.982.247-25";
+    let rule = |a| vec![RuleEntry::Rule(SensitiveRule::catalog("cpf", a))];
+    // "Don't save": nothing is kept.
+    let (mut s, id) = store_with_snippet(CPF);
+    s.settings.sensitive_rules.0 = rule(RuleAction::DontSave);
+    assert!(!s.record_snippet_paste(id, CPF.into()));
+    assert!(s.clips.is_empty());
+    // "Sensitive": the hidden or temporary item a copy makes, and no link.
+    let (mut s, id) = store_with_snippet(CPF);
+    s.settings.sensitive_rules.0 = rule(RuleAction::Sensitive);
+    assert!(s.record_snippet_paste(id, CPF.into()));
+    assert!(s.clips[0].sensitive.is_some() && s.clips[0].snippet.is_none());
+    // "AI only": kept, and kept from tools by the rule, as for a copy.
+    let (mut s, id) = store_with_snippet(CPF);
+    s.settings.sensitive_rules.0 = rule(RuleAction::AiOnly);
+    assert!(s.record_snippet_paste(id, CPF.into()));
+    assert!(s.clips[0].snippet.is_some() && s.clips[0].sensitive.is_none());
+    assert!(crate::ai_bridge::history_shareable(&s, s.clips[0].id).is_none());
+}
+
+#[test]
+fn what_a_copy_would_not_keep_a_paste_does_not_keep() {
+    let key = format!("{}_{}", "ghp", "a".repeat(24));
+    let (mut s, id) = store_with_snippet("x");
+    // Sensitive by its shape: hidden, no link.
+    assert!(s.record_snippet_paste(id, key.clone()));
+    assert!(s.clips[0].sensitive.is_some() && s.clips[0].snippet.is_none());
+    // Paused, "Text" off, blank, a saved secret's value, an unknown snippet.
+    let (mut s, id) = store_with_snippet("x");
+    s.paused = true;
+    assert!(!s.record_snippet_paste(id, "plain".into()));
+    s.paused = false;
+    s.settings.save_text = false;
+    assert!(!s.record_snippet_paste(id, "plain".into()));
+    s.settings.save_text = true;
+    assert!(!s.record_snippet_paste(id, "  \n".into()));
+    assert!(!s.record_snippet_paste(id + 1000, "plain".into()));
+    s.add_secret("Key", "hunter-two-words").unwrap();
+    assert!(!s.record_snippet_paste(id, "hunter-two-words".into()));
+    assert!(
+        s.clips.iter().all(|c| c.text().is_none()),
+        "no text item, and no link, was made"
+    );
+}
+
+#[test]
+fn an_item_from_a_kept_folder_stays_kept_from_tools_after_the_snippet_is_deleted() {
+    let (mut s, id) = store_with_snippet("gate code {ask:Code} then ring");
+    s.folders[0].share_with_ai = false;
+    assert!(s.record_snippet_paste(id, "gate code 4521 then ring".into()));
+    let item = s.clips[0].id;
+    assert!(s.clips[0].snippet.unwrap().kept());
+    assert!(crate::ai_bridge::history_shareable(&s, item).is_none());
+    // The person shares the folder: the item follows the snippet.
+    s.folders[0].share_with_ai = true;
+    s.touch();
+    assert!(!s.clips[0].snippet.unwrap().kept());
+    assert!(crate::ai_bridge::history_shareable(&s, item).is_some());
+    // Kept again, then the snippet is deleted: the plain-text item is still kept.
+    s.folders[0].share_with_ai = false;
+    s.touch();
+    s.remove_snippet(id);
+    assert!(s.linked_snippet(&s.clips[0].clone()).is_none());
+    assert!(crate::ai_bridge::history_shareable(&s, item).is_none());
+    assert_eq!(s.clips[0].text(), Some("gate code 4521 then ring"));
+}
+
+/// "Paste and delete" (⇧⏎, #326) on a snippet's item pastes the snippet as it is now and leaves
+/// no item for it: not the old one, and no new one for that paste, also when the fields are
+/// asked first and when every paste would add an item.
+#[test]
+fn paste_and_delete_on_a_snippets_item_leaves_none() {
+    let (ctx, mut app, ids) = setup(&["Best regards, Ana", "Hi {ask:Name}"]);
+    {
+        let mut s = app.store.lock_or_recover();
+        s.settings.shift_paste_deletes = true;
+        s.settings.save_duplicates = true;
+        s.settings.replace_duplicate = false;
+    }
+    app.use_snippet_id(&ctx, ids[0], false);
+    let item = app.store.lock_or_recover().clips[0].id;
+    assert!(app.modified_use(&ctx, item, false, true));
+    assert_eq!(
+        app.clipboard.last_text.as_deref(),
+        Some("Best regards, Ana")
+    );
+    assert!(items(&app).is_empty(), "{:?}", items(&app));
+
+    app.use_snippet_id(&ctx, ids[1], false);
+    ask(&mut app, 0, "Zoë");
+    app.ask_finish(&ctx);
+    let item = app.store.lock_or_recover().clips[0].id;
+    assert!(app.modified_use(&ctx, item, false, true));
+    assert!(app.ask_open(), "the fields are asked again");
+    ask(&mut app, 0, "Ana");
+    app.ask_finish(&ctx);
+    assert_eq!(app.clipboard.last_text.as_deref(), Some("Hi Ana"));
+    assert!(items(&app).is_empty(), "{:?}", items(&app));
+    // And the next ordinary paste is kept again.
+    app.use_snippet_id(&ctx, ids[0], false);
+    assert_eq!(items(&app).len(), 1);
+}
+
+/// A kept mark is never stale at a deletion: a snippet moved into a kept folder with no other
+/// change, then deleted (either way a snippet goes), leaves its item kept from AI tools (#373).
+#[test]
+fn a_snippet_moved_into_a_kept_folder_then_deleted_leaves_a_kept_item() {
+    for take in [false, true] {
+        let (mut s, id) = store_with_snippet("gate {ask:Code}");
+        assert!(s.record_snippet_paste(id, "gate 4521".into()));
+        let item = s.clips[0].id;
+        assert!(!s.clips[0].snippet.unwrap().kept());
+        let mut private = s.folders[0].clone();
+        private.id = s.new_id();
+        private.snippets.clear();
+        private.share_with_ai = false;
+        private.loose = false;
+        private.name = "Private".into();
+        // Moved by hand, with no `touch`, then deleted.
+        private.snippets.push(s.folders[0].snippets.remove(0));
+        s.folders.push(private);
+        if take {
+            assert!(s.take_snippet(id).is_some());
+        } else {
+            s.remove_snippet(id);
+        }
+        assert!(s.linked_snippet(&s.clips[0].clone()).is_none());
+        assert!(s.clips[0].snippet.unwrap().kept(), "take: {take}");
+        assert!(crate::ai_bridge::history_shareable(&s, item).is_none());
+    }
+}

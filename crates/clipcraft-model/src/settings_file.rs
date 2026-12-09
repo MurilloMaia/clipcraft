@@ -225,6 +225,10 @@ pub struct Settings {
     /// "Paste with formatting" (More actions, ⇧⌘A) always do what they say. Added after 0.11:
     /// older settings files get true.
     pub paste_formatting: bool,
+    /// A snippet that is pasted or copied is kept in the history, marked as a snippet (#373):
+    /// using that item acts as the snippet as it is now. Settings → History. Added after 0.14:
+    /// older settings files get true.
+    pub keep_pasted_snippets: bool,
     // Updates (#74; added in 0.5, older settings files get the defaults)
     /// Ask GitHub once a day whether a newer version is out.
     pub check_updates: bool,
@@ -265,6 +269,15 @@ pub struct Settings {
         skip_serializing_if = "is_default_notice"
     )]
     pub temporary_notice: TemporaryNotice,
+    /// Settings → Shortcuts (#366, added in 0.15): the person's changes to the in-app shortcuts,
+    /// per system. Left out of the file until the first change, so a file from a person who
+    /// never remaps is what 0.14 writes; an older build ignores the key and loads the rest.
+    /// Read leniently: a value that is not an object reads as no changes.
+    #[serde(
+        deserialize_with = "crate::keymap_file::lenient",
+        skip_serializing_if = "crate::keymap_file::KeymapFile::is_empty"
+    )]
+    pub keymap: crate::keymap_file::KeymapFile,
 }
 
 fn is_default_notice(n: &TemporaryNotice) -> bool {
@@ -524,6 +537,7 @@ impl Default for Settings {
             smart_path: true,
             keep_formatting: true,
             paste_formatting: true,
+            keep_pasted_snippets: true,
             check_updates: true,
             update_last_check: 0,
             update_known: None,
@@ -531,6 +545,7 @@ impl Default for Settings {
             ai_tools: crate::ai_tools::AiTools::default(),
             auto_backup: crate::auto_backup::AutoBackup::default(),
             temporary_notice: TemporaryNotice::default(),
+            keymap: crate::keymap_file::KeymapFile::default(),
         }
     }
 }

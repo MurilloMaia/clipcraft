@@ -1128,3 +1128,166 @@ fn clipboard_holding_the_tools_own_text_renders_the_same_in_both_worlds() {
         }
     }
 }
+
+/// A snippet pasted from a kept folder leaves a history item (#373) that a tool must not be able
+/// to tell from a world with no such snippet: not in a search, not counted, not by its id, not
+/// after the folder is kept later, not after the snippet is deleted (the item is plain text
+/// then). The control: the same paste from a shared folder is in the history for a tool.
+#[test]
+fn an_item_pasted_from_a_kept_snippet_is_not_there_for_a_tool() {
+    const FILLED: &str = "gate code 4521 then ring twice";
+    let (a, b, _) = guess_worlds("a different kept text");
+    // World A: the person pasted the kept snippet "Gate" with the answer 4521.
+    let item = {
+        let mut s = a.store.lock_or_recover();
+        s.folders.push(kept(folder(
+            910,
+            "Kept",
+            None,
+            vec![snippet(
+                911,
+                "Gate code",
+                "gate code {ask:Code} then ring twice",
+            )],
+        )));
+        assert!(s.record_snippet_paste(911, FILLED.to_string()));
+        s.clips[0].id
+    };
+    let ask_both = |q: &str| {
+        let (fa, fb) = (
+            found(&a.call(find_in_history(q))),
+            found(&b.call(find_in_history(q))),
+        );
+        assert_eq!(fa, fb, "{q}");
+        fa.0
+    };
+    // The search, in every spelling of what it holds; and the item by its id.
+    for q in ["gate code", "4521", "ring twice", "Gate", "Kept"] {
+        assert_eq!(ask_both(q), 0, "{q}");
+    }
+    let get = |rig: &Rig, id| rig.call(Command::HistoryGet { id, max_chars: 100 });
+    let (ga, gb) = (get(&a, item), get(&b, 999_999));
+    assert_eq!(
+        format!("{:?}", ga.outcome),
+        format!("{:?}", gb.outcome),
+        "an item that is not offered is one that does not exist"
+    );
+    // The snippet is deleted: plain text for the person, still not there for a tool.
+    a.store.lock_or_recover().remove_snippet(911);
+    assert_eq!(ask_both("4521"), 0);
+    assert!(a.store.lock_or_recover().clips.iter().any(|c| c.id == item));
+    // A copy of that text by a tool does not bring the person's item into view either.
+    assert_eq!(ask_both("gate code"), 0);
+    // The control: a snippet in a shared folder is an item for a tool, as a copy would be.
+    {
+        let mut s = a.store.lock_or_recover();
+        s.folders.push(folder(
+            920,
+            "Shared",
+            None,
+            vec![snippet(921, "Parking", "parking level {ask:N}")],
+        ));
+        assert!(s.record_snippet_paste(921, "parking level 3".to_string()));
+    }
+    let r = found(&a.call(find_in_history("parking")));
+    assert_eq!(r.0, 1);
+    // The folder becomes kept after the paste: the item follows it at once...
+    {
+        let mut s = a.store.lock_or_recover();
+        s.folders.last_mut().unwrap().share_with_ai = false;
+        s.touch();
+    }
+    assert_eq!(found(&a.call(find_in_history("parking"))).0, 0);
+    // ... and it stays kept when the snippet is deleted.
+    a.store.lock_or_recover().remove_snippet(921);
+    assert_eq!(found(&a.call(find_in_history("parking"))).0, 0);
+}
+
+/// Re-check of #373: the kept mark of a pasted snippet's item follows the snippet when it moves
+/// into a kept folder and is deleted at once (no other change between), and a tool that guesses
+/// the filled-in text and copies it into the history sees its own item only, as in a world with
+/// no such snippet. World A: the person pasted a snippet that then went into a kept folder and
+/// was deleted; world B: none of that. The control: a snippet moved out of a kept folder, then
+/// deleted, leaves an item a tool may see, as a copy of that text would be.
+#[test]
+fn a_pasted_snippet_moved_into_a_kept_folder_and_deleted_stays_out_of_view() {
+    use clipcraft_bridge::clipboard::KeepCopy;
+    const FILLED: &str = "door code 7788 at the back";
+    let (a, b, _) = guess_worlds("an unrelated kept text");
+    let item = {
+        let mut s = a.store.lock_or_recover();
+        s.folders.push(folder(
+            930,
+            "Shared",
+            None,
+            vec![snippet(931, "Door", "door code {ask:Code} at the back")],
+        ));
+        s.folders.push(kept(folder(940, "Private", None, vec![])));
+        assert!(s.record_snippet_paste(931, FILLED.to_string()));
+        assert!(!s.clips[0].snippet.unwrap().kept());
+        // Moved into the kept folder and deleted, with no `touch` between the two.
+        let from = s.folders.iter_mut().find(|f| f.id == 930).unwrap();
+        let sn = from.snippets.remove(0);
+        s.folders
+            .iter_mut()
+            .find(|f| f.id == 940)
+            .unwrap()
+            .snippets
+            .push(sn);
+        s.remove_snippet(931);
+        s.clips[0].id
+    };
+    assert!(a.store.lock_or_recover().clips[0].snippet.unwrap().kept());
+    for q in ["door code", "7788", "back"] {
+        assert_eq!(same_search(&a, &b, q), 0, "{q}");
+    }
+    let (ga, gb) = (
+        a.call(Command::HistoryGet {
+            id: item,
+            max_chars: 100,
+        }),
+        b.call(Command::HistoryGet {
+            id: 999_999,
+            max_chars: 100,
+        }),
+    );
+    assert_eq!(format!("{:?}", ga.outcome), format!("{:?}", gb.outcome));
+    // A tool's guess, copied and kept nowhere, then into the history: its own item only.
+    same_copy(&a, &b, FILLED, KeepCopy::None);
+    assert_eq!(same_search(&a, &b, "door code"), 0);
+    same_copy(&a, &b, FILLED, KeepCopy::History);
+    assert_eq!(same_search(&a, &b, "door code"), 1);
+    assert!(
+        history::shareable(&a.store.lock_or_recover(), item).is_none(),
+        "the person's item is still kept"
+    );
+
+    // The control: out of a kept folder, then deleted, the item is shared like a copy.
+    let other = {
+        let mut s = a.store.lock_or_recover();
+        s.folders
+            .iter_mut()
+            .find(|f| f.id == 940)
+            .unwrap()
+            .snippets
+            .push(snippet(941, "Locker", "locker {ask:N}"));
+        assert!(s.record_snippet_paste(941, "locker 12".to_string()));
+        assert!(s.clips[0].snippet.unwrap().kept());
+        let from = s.folders.iter_mut().find(|f| f.id == 940).unwrap();
+        let sn = from.snippets.remove(0);
+        s.folders
+            .iter_mut()
+            .find(|f| f.id == 930)
+            .unwrap()
+            .snippets
+            .push(sn);
+        s.remove_snippet(941);
+        s.clips[0].id
+    };
+    let s = a.store.lock_or_recover();
+    assert!(!s.clips[0].snippet.unwrap().kept());
+    assert_eq!(
+        history::shareable(&s, other).map(|t| t.0),
+        Some("locker 12")
+    );
+}

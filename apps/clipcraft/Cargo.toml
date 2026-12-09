@@ -17,6 +17,7 @@ clipcraft-bridge.workspace = true
 clipcraft-color.workspace = true
 clipcraft-i18n.workspace = true
 clipcraft-import.workspace = true
+clipcraft-keymap.workspace = true
 clipcraft-model.workspace = true
 clipcraft-search.workspace = true
 clipcraft-selection.workspace = true

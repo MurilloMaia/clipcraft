@@ -262,6 +262,7 @@ pub fn history_search(data: &[u8]) {
         rich: None,
         ocr_text: None,
         ocr_failed: None,
+        snippet: None,
     };
     let mut hidden = clip(3, "sensitive hunter2 password");
     hidden.sensitive = Some(Sensitive::Password);

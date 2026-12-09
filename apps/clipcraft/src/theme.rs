@@ -1722,13 +1722,22 @@ pub fn placed_badges(ctx: &egui::Context) -> Vec<Rect> {
 /// `.hint("⌘", "P")` on any widget response: shows its shortcut while ⌘ is held.
 pub trait Hint {
     fn hint(self, mods: &str, key: &str) -> Self;
+    /// The same, with the shortcut as the keymap shows it (None: the action has no key, so no
+    /// badge).
+    fn hint_label(self, label: Option<String>) -> Self;
 }
 
 impl Hint for Response {
     fn hint(self, mods: &str, key: &str) -> Self {
+        self.hint_label(Some(sc(mods, key)))
+    }
+
+    fn hint_label(self, label: Option<String>) -> Self {
         // Not for a widget scrolled or pushed out of view (its badge would float over other things).
-        if self.interact_rect.is_positive() {
-            paint_hint_on(&self.ctx, self.layer_id.order, self.rect, &sc(mods, key));
+        if let Some(label) = label
+            && self.interact_rect.is_positive()
+        {
+            paint_hint_on(&self.ctx, self.layer_id.order, self.rect, &label);
         }
         self
     }

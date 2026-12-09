@@ -385,9 +385,13 @@ impl System for Silent {
 /// What goes on once `{selection}` is known.
 pub(crate) enum Then {
     One {
+        /// The snippet, for the history item that points to it (#373).
+        id: u64,
         content: String,
         paste: bool,
         answers: Option<Vec<(String, String)>>,
+        /// The paste may be kept in the history (#373).
+        keep: bool,
     },
     Joined {
         ids: Vec<u64>,
@@ -574,10 +578,20 @@ impl ShelfApp {
         };
         match job.then {
             Then::One {
+                id,
                 content,
                 paste,
                 answers,
-            } => self.use_snippet_filled(ctx, &content, paste, answers.as_deref(), text.as_deref()),
+                keep,
+            } => self.use_snippet_filled(
+                ctx,
+                id,
+                &content,
+                paste,
+                answers.as_deref(),
+                keep,
+                text.as_deref(),
+            ),
             Then::Joined {
                 ids,
                 how,
@@ -1106,6 +1120,55 @@ mod tests {
         app.use_snippet_id(&ctx, id, false);
         settle(&mut app, &ctx);
         assert_eq!(app.clipboard.last_text.as_deref(), Some("<copied>"));
+    }
+
+    /// #373 with #375: the history keeps the paste with the selection it was filled with, and
+    /// using that item later acts as the snippet, so the selection is read again then.
+    #[test]
+    fn a_kept_paste_holds_its_text_and_using_it_reads_the_selection_again() {
+        let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let r = reads.clone();
+        let (ctx, mut app, id) = app_with("<{selection}>", move || {
+            let n = r.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let text = if n == 0 { "first" } else { "second" };
+            Box::new(Fixed(SelectionRead::Text(text.into())))
+        });
+        app.store.lock_or_recover().clips.clear();
+        app.use_snippet_id(&ctx, id, false);
+        settle(&mut app, &ctx);
+        let item = {
+            let s = app.store.lock_or_recover();
+            assert_eq!(s.clips.len(), 1, "one item for the paste");
+            assert_eq!(s.clips[0].text(), Some("<first>"));
+            assert_eq!(
+                s.clips[0].snippet.map(clipcraft_model::SnippetRef::id),
+                Some(id)
+            );
+            s.clips[0].id
+        };
+        app.pick(&ctx, crate::app::Pick::Clip(item), How::CopyOnly);
+        settle(&mut app, &ctx);
+        assert_eq!(app.clipboard.last_text.as_deref(), Some("<second>"));
+        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 2);
+        // As with `{ask:...}` answers, the new filling is an item of its own, on top.
+        let s = app.store.lock_or_recover();
+        let texts: Vec<_> = s.clips.iter().map(|c| c.text()).collect();
+        assert_eq!(texts, vec![Some("<second>"), Some("<first>")]);
+    }
+
+    /// A system whose reading is always the same.
+    struct Fixed(SelectionRead);
+
+    impl System for Fixed {
+        fn read(&mut self, _: Option<&FrontTarget>) -> SelectionRead {
+            std::mem::replace(&mut self.0, SelectionRead::Nothing)
+        }
+        fn copy_selection(&mut self, _: &Mutex<Store>) -> Copied {
+            Copied {
+                found: Found::Empty(Gap::Nothing),
+                restored: true,
+            }
+        }
     }
 
     #[test]

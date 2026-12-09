@@ -98,6 +98,7 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 - `CLIPCRAFT_FILES=1` adds a copied file and a copy of three files (#221), newest first; `CLIPCRAFT_SELECT=files` selects the first.
 - `CLIPCRAFT_SHIFT_DELETES=1` turns on Settings → Shortcuts "Hold ⇧ Shift to paste it and then delete it" (#326), so the key lists and Settings → Shortcuts say "Paste and delete" for ⇧⏎.
 - `CLIPCRAFT_RICH=1` adds a text that kept HTML and RTF and one that kept HTML only (#220), newest first; `CLIPCRAFT_SELECT=rich` selects the first.
+- `CLIPCRAFT_SNIPPET_ITEMS=1` adds two items pasted from the first two sample snippets and one whose snippet no longer exists (#373), newest first; `CLIPCRAFT_SELECT=snippet` selects the first of the pasted ones and `CLIPCRAFT_SELECT=snippet-gone` the plain one.
 - `CLIPCRAFT_SELECT=text|image|temp|secret|color|link` opens History on the first item of that
   kind.
 - `CLIPCRAFT_PICK=3,1,2` opens Snippets with those rows of the list (counted from 1) picked, in
@@ -156,6 +157,13 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 - `CLIPCRAFT_OPEN_DIALOG=rules-search|rules-tags|rules-try` open the catalogue of the Text rules list (#369) with the words "tax brazil" ("fiscal brasil" in Portuguese) typed (the first row selected), with the tags Brazil and Tax ID chosen, or in "Try a text" with a made-up text that two rules find.
 - `CLIPCRAFT_OPEN_DIALOG=rules-catalogue|rules-form|rules-test` open the catalogue, the form for a new rule (filled with a pattern that matches too much, to show the warning) or "Test a text" (opened, with a text in it) of the Text rules list (#360). The `ignore-catalogue|ignore-form|ignore-test` names from when Exclusions had a list of its own still work and open the same list (the test text is a 6-digit code).
 - `CLIPCRAFT_SETTINGS_SCROLL=<points>` starts the Settings page that many points down, to picture a part below the first screen.
+- `CLIPCRAFT_KEYMAP=changed|listening|blocked|clash|advice|restore` shows Settings → Shortcuts
+  (`CLIPCRAFT_START_TAB=settings:shortcuts`) with a few shortcuts changed (Open history, Pause, Go
+  to tab 1 and Clear history without a key; #366). `listening` also has the box under Pause
+  recording; `blocked` has it refusing ⌘V (Ctrl+V); `clash` has the question for giving Pause's
+  keys to Open settings; `advice` the warning for a key the system uses (⌘H, Alt+Space or Alt+F2,
+  by system); `restore` the question *Restore defaults…* asks. Nothing is written. Add
+  `CLIPCRAFT_SIZE=900x1100` to see the groups.
 - `CLIPCRAFT_AUTO_BACKUP=on|failed` turns on Settings → Backup & data → Automatic backups
   (#328), for `CLIPCRAFT_START_TAB=settings:data`: `on` is weekly, keep 5, everything ticked, with
   the last one two days ago; `failed` is the same with the last attempt failed. Without the hook

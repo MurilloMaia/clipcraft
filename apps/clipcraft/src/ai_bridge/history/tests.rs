@@ -39,6 +39,7 @@ fn clip(id: u64, data: ClipData, created: u64) -> Clip {
         rich: None,
         ocr_text: None,
         ocr_failed: None,
+        snippet: None,
     }
 }
 

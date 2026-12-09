@@ -80,7 +80,14 @@ static SECRETS_STEPS: [Step; 5] = [
                 t("Your secrets"),
                 t("All your secrets are listed here, by name."),
             )
-            .try_it(t("Try it: click Secrets, or press"), &caps("⌥⌘", "3"))
+            .try_it(
+                try_text(
+                    "window.tab_3",
+                    t("Try it: click Secrets, or press"),
+                    t("Try it: click Secrets."),
+                ),
+                &caps_for("window.tab_3"),
+            )
             .success(t("Here they are."))
         },
         setup: |app, ctx| {
@@ -446,7 +453,14 @@ static DELETE_STEPS: [Step; 4] = [
                 t("Clear everything"),
                 t("Clear history removes many items at once. You can keep pinned ones."),
             )
-            .try_it(t("Try it: press"), &clear_caps())
+            .try_it(
+                try_text(
+                    "window.clear",
+                    t("Try it: press"),
+                    t("Try it: use the Clear history button."),
+                ),
+                &caps_for("window.clear"),
+            )
             .success(match c.cleared {
                 Some(true) => t("Cleared. Your pinned items stayed."),
                 Some(false) => t("Cleared. Here only the sample items went."),
@@ -489,15 +503,6 @@ static DELETE_STEPS: [Step; 4] = [
         ..Step::BLANK
     },
 ];
-
-/// Clear history's keys as keycaps: ⌥⌘⌫ on a Mac, Ctrl+Shift+Delete elsewhere (F03).
-fn clear_caps() -> Vec<String> {
-    if crate::theme::os() == crate::theme::Os::Mac {
-        caps("⌥⌘", "⌫")
-    } else {
-        caps("⇧⌘", "Delete")
-    }
-}
 
 // ------------------------------------------------------------------ detail
 
