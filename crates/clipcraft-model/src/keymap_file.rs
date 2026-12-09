@@ -31,7 +31,9 @@ pub struct KeymapFile(Map<String, Value>);
 impl KeymapFile {
     /// Nothing changed (so the field is left out of the file).
     pub fn is_empty(&self) -> bool {
-        self.0.values().all(|v| v.as_object().is_some_and(Map::is_empty))
+        self.0
+            .values()
+            .all(|v| v.as_object().is_some_and(Map::is_empty))
     }
 
     /// The saved entries of one system (`macos`, `windows`, `linux`), in file order. A system
@@ -54,8 +56,10 @@ impl KeymapFile {
         if entries.is_empty() {
             self.0.remove(name);
         } else {
-            self.0
-                .insert(name.to_string(), Value::Object(entries.into_iter().collect()));
+            self.0.insert(
+                name.to_string(),
+                Value::Object(entries.into_iter().collect()),
+            );
         }
     }
 }
@@ -110,13 +114,19 @@ mod tests {
         );
         file.set_system("macos", vec![]);
         file.set_system("windows", vec![]);
-        assert_eq!(serde_json::to_string(&file).unwrap(), r#"{"later":{"z":1}}"#);
+        assert_eq!(
+            serde_json::to_string(&file).unwrap(),
+            r#"{"later":{"z":1}}"#
+        );
     }
 
     #[test]
     fn a_system_of_another_shape_is_never_overwritten() {
         let mut file = read(r#"{"macos":"later shape"}"#);
         file.set_system("macos", vec![("a".into(), serde_json::json!(["F2"]))]);
-        assert_eq!(serde_json::to_string(&file).unwrap(), r#"{"macos":"later shape"}"#);
+        assert_eq!(
+            serde_json::to_string(&file).unwrap(),
+            r#"{"macos":"later shape"}"#
+        );
     }
 }
