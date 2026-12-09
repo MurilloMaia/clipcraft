@@ -228,6 +228,15 @@ pub struct Settings {
         skip_serializing_if = "crate::ai_tools::AiTools::is_default"
     )]
     pub ai_tools: crate::ai_tools::AiTools,
+    /// Settings → Backup & import → Automatic backups (#328, added in 0.14): off by default.
+    /// Left out of the file while it is the default, so a settings file from before it is
+    /// written back unchanged; an older build ignores the key. A part this build can't read reads
+    /// as its default. Not carried over by a restore.
+    #[serde(
+        deserialize_with = "crate::auto_backup::lenient",
+        skip_serializing_if = "crate::auto_backup::AutoBackup::is_default"
+    )]
+    pub auto_backup: crate::auto_backup::AutoBackup,
 }
 
 fn lenient_tray_icon_style<'de, D>(deserializer: D) -> Result<TrayIconStyle, D::Error>
@@ -450,6 +459,7 @@ impl Default for Settings {
             update_known: None,
             tours: crate::tours::ToursState::default(),
             ai_tools: crate::ai_tools::AiTools::default(),
+            auto_backup: crate::auto_backup::AutoBackup::default(),
         }
     }
 }

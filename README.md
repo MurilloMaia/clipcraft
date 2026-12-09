@@ -512,7 +512,7 @@ system's data directory:
 | `settings.json` | Your settings |
 | `secrets.json` | Secret names, dates and fingerprints only, never the values |
 | `fingerprint.key` | The random key for those fingerprints, readable only by you |
-| `backups/` | Your backups, unless you chose another folder |
+| `backups/` | Your backups, unless you chose another folder; the automatic ones (if you turn them on) are in `backups/auto/` |
 | `control.sock` | While ClipCraft runs, on macOS and Linux: the socket `clipcraft-cli` talks to (on Windows, `control.pipe` names the pipe) |
 | `ai_activity.jsonl` | What AI tools asked for in the last 7 days, if you use Settings → AI tools (never an item's content) |
 | `mcp-clients.json` | The tokens of the AI tools you paired, written by `clipcraft-cli mcp`; ClipCraft itself keeps only their hashes, in `settings.json` |
@@ -526,14 +526,25 @@ development.
 
 ### Backup, restore and import
 
-Settings → **Backup & import** has three parts.
+Settings → **Backup & import** has these parts.
 
 - **Back up.** *Back up now* writes `clipcraft-backup-<date>.json` to the folder shown there
   (by default `backups` in the data folder; *Choose folder…* picks another, such as one your
   cloud drive syncs) and shows when the last one was made. A backup holds your settings, snippets
   with their pictures, the text of your history and the *names* of your secrets. Secret values
-  stay in the system keychain and are never in a file. ClipCraft never deletes a backup and
-  never reuses a name. It does not back up by itself yet.
+  stay in the system keychain and are never in a file. ClipCraft never reuses a name and never
+  deletes a backup you made yourself.
+- **Automatic backups.** Off until you turn them on. Then you choose how often (every day, week
+  or month), how many to keep (the oldest are removed beyond that), and what goes in with three
+  boxes: snippets, settings, history. Secrets never go in, not even their names, and with
+  nothing ticked it can't be turned on. They are the same files as *Back up now*
+  (`clipcraft-auto-<mark>-<date>.json`, in an `auto` folder inside the backup folder; the mark
+  is this computer's), so *Restore from a
+  backup…* reads them and says which parts a backup leaves out. One is made when you turn the
+  switch on and then once a period (once, not once per missed period, if the computer was off);
+  a failure is shown in Settings and tried again an hour later. Only files named
+  `clipcraft-auto-<mark>-<date>.json` with this computer's mark in the `auto` folder are ever
+  removed, so two computers sharing a synced backup folder never remove each other's.
 - **Restore.** *Restore from a backup…* reads the file and shows what it will do: snippets and
   history to add, how many are already here, which settings differ, and which secrets this
   computer doesn't have. A restore only **adds**. Nothing you have is replaced or removed, and

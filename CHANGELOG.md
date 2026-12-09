@@ -15,6 +15,14 @@ build-provenance attestation for every file.
 
 ## [Unreleased]
 
+### Added
+- **Automatic backups (#328).** Settings → Backup & import → *Automatic backups*, off until you
+  turn it on: choose how often (every day, week or month), how many to keep, and what goes in
+  (snippets, settings, history; secrets never). Backups are the same files as *Back up now*, in
+  an `auto` folder inside the backup folder, so Restore reads them (and says which parts a backup
+  leaves out). Only the oldest automatic backups beyond the number you chose are removed. A
+  failure is shown in Settings and tried again later.
+
 ### Changed
 - **Lower idle CPU.** While the clipboard has not changed, the watcher no longer reads it, decodes a
   picture on it or hashes it every half second: on macOS and Windows it skips the read when the

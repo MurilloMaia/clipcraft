@@ -293,10 +293,24 @@ fn save_picture(store: &mut Store, sn: &mut Snippet, png: Option<Vec<u8>>) {
 /// Everything worth keeping, as JSON: settings, snippets, saved history text and secret
 /// names (never secret values, which stay in the system vault).
 pub fn backup_json(store: &Store) -> String {
+    backup_json_parts(store, true, true, true, true)
+}
+
+/// [`backup_json`] with parts left out (#328, the automatic backups): a part left out has no key
+/// at all, which `parse_backup` and every older build read as "this backup has none". The names
+/// of secrets are a part of their own (`secret_names`): an automatic backup leaves them out.
+pub fn backup_json_parts(
+    store: &Store,
+    settings: bool,
+    snippets: bool,
+    history: bool,
+    secret_names: bool,
+) -> String {
+    let history_on = history;
     let history: Vec<serde_json::Value> = store
         .clips_pins_in_order()
         .into_iter()
-        .filter(|c| c.sensitive.is_none())
+        .filter(|c| history_on && c.sensitive.is_none())
         .filter_map(|c| {
             // Text, or copied files by their paths (#221): "files" in place of "text". A build
             // before 0.12 counts such an entry as unusable and skips it.
@@ -334,16 +348,24 @@ pub fn backup_json(store: &Store) -> String {
         })
         .collect();
     let secrets: Vec<&str> = store.secrets.iter().map(|s| s.name.as_str()).collect();
-    serde_json::to_string_pretty(&serde_json::json!({
+    let mut out = serde_json::json!({
         "app": "ClipCraft",
         "version": env!("CARGO_PKG_VERSION"),
-        "settings": store.settings,
+    });
+    if settings {
+        out["settings"] = serde_json::json!(store.settings);
+    }
+    if snippets {
         // With each picture snippet's PNG, so a backup's snippets import whole (#120).
-        "snippets": folders_json(store, &store.folders),
-        "history": history,
-        "secret_names": secrets,
-    }))
-    .unwrap_or_default()
+        out["snippets"] = serde_json::json!(folders_json(store, &store.folders));
+    }
+    if history_on {
+        out["history"] = serde_json::json!(history);
+    }
+    if secret_names {
+        out["secret_names"] = serde_json::json!(secrets);
+    }
+    serde_json::to_string_pretty(&out).unwrap_or_default()
 }
 
 #[cfg(test)]

@@ -2189,6 +2189,12 @@ pub(crate) mod tests {
             "writes a backup file; reached from Settings → Backup & import, which is read-only in practice mode, and from the restore and import dialogs (`data_dialog` stops while practising)",
         ),
         (
+            "auto_backup.rs",
+            "rotate",
+            1,
+            "removes the oldest automatic backups after one was written; only the clipboard watcher starts it (`poll`), through `take_job`, which finds no backup folder in the practice store (it has no data folder), and the switch is read-only in practice mode",
+        ),
+        (
             "data_ui.rs",
             "data_section",
             1,

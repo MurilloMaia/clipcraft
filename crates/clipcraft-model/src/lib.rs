@@ -19,6 +19,7 @@
 
 pub mod ai_tools;
 mod app_ref;
+pub mod auto_backup;
 mod clip;
 pub mod dates;
 pub mod files;

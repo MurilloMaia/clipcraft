@@ -19,6 +19,10 @@ pub struct Backup {
     pub secret_names: Vec<String>,
     /// The ClipCraft version that wrote it.
     pub app_version: Option<String>,
+    /// Whether the file has a `snippets` / `history` list at all (#328): an automatic backup can
+    /// leave a part out, and Restore says which. (A list that is there but empty counts as there.)
+    pub has_snippets: bool,
+    pub has_history: bool,
 }
 
 /// Read a backup. Fails for anything that isn't one: a list of folders (a snippets export), a
@@ -42,6 +46,8 @@ pub fn parse_backup(text: &str) -> Result<Backup, ImportError> {
     let mut out = Backup {
         app_version: o.get("version").and_then(Value::as_str).map(str::to_string),
         settings: o.remove("settings").filter(Value::is_object),
+        has_snippets: o.get("snippets").is_some_and(Value::is_array),
+        has_history: o.get("history").is_some_and(Value::is_array),
         ..Default::default()
     };
     if let Some(Value::Array(list)) = o.remove("snippets") {

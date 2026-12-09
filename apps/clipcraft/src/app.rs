@@ -1830,6 +1830,7 @@ impl eframe::App for ShelfApp {
         }
         if self.screenshot.is_none() {
             self.note_save_error(ctx);
+            self.note_auto_backup_error(ctx);
         }
 
         self.expire_reveals(ctx);

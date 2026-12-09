@@ -112,6 +112,8 @@ impl Watcher {
                 hashes,
             )
         };
+        // Automatic backups (#328): a pass is the app's tick; this only looks at the clock.
+        crate::auto_backup::poll(&self.store, ctx);
         if !expired.is_empty() {
             // Clear the system clipboard if it still holds an expired secret.
             if let Ok(t) = self.cb.get_text()
