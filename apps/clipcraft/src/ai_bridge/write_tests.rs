@@ -1338,7 +1338,9 @@ fn a_deletion_is_never_part_of_a_list() {
 #[test]
 fn a_whole_list_can_wait_and_runs_out_together() {
     let rig = Rig::new(&write_grants());
-    rig.store.lock_or_recover().ai_confirm.wait = Duration::from_millis(400);
+    // Long enough that every question is still waiting once the last one is queued, even on a
+    // slow CI runner (at 400 ms the first ones ran out while the rest were being queued).
+    rig.store.lock_or_recover().ai_confirm.wait = Duration::from_secs(5);
     let hs: Vec<_> = (0..writes::MAX_WAITING_PER_TOOL)
         .map(|n| {
             ask_in_thread(
