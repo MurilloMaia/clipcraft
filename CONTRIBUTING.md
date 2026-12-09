@@ -167,6 +167,43 @@ docker run --rm -v "$PWD":/src:ro -v clipcraft-linux-target:/target -e CARGO_TAR
 The named volume `clipcraft-linux-target` keeps the build between runs. Add
 `-v "$PWD/shots":/out` and save the screenshot to `/out/linux.png` to look at it.
 
+### Faster local builds with sccache (optional)
+
+[sccache](https://github.com/mozilla/sccache) (Apache-2.0) is a compiler cache: it keeps what
+`rustc` produced for each crate on disk and hands it back when the same crate is compiled again
+with the same inputs. Every git worktree has its own `target/` folder, so without it each
+worktree compiles all the dependencies from scratch; with it, the second worktree's first build
+reuses the first one's. It also makes a build after `cargo clean` much shorter. It is optional:
+a build without it works as before, and CI does not use it (see [#347](https://github.com/MurilloMaia/clipcraft/issues/347)).
+
+```bash
+brew install sccache        # or: cargo install sccache --locked
+
+# For one shell:
+export RUSTC_WRAPPER=sccache SCCACHE_CACHE_SIZE=40G
+
+# Or for every build, in ~/.cargo/config.toml:
+#   [build]
+#   rustc-wrapper = "sccache"
+```
+
+- **Where the cache lives:** on disk, in your user cache folder (on macOS
+  `~/Library/Caches/Mozilla.sccache`; `sccache --show-stats` prints the path as "Cache
+  location"). The default size limit is 10 GiB; `SCCACHE_CACHE_SIZE` (for example `40G`)
+  changes it, and `SCCACHE_DIR` moves it. The oldest entries are dropped when the limit is
+  reached. Delete the folder (after `sccache --stop-server`) to start over.
+- **Is it working?** `sccache --show-stats` after a build: "Cache hits (Rust)" should grow on
+  the second build of the same dependencies. `sccache --zero-stats` resets the counters. The
+  first build is slower, because it also fills the cache.
+- **What it does not cache:** the workspace crates themselves (cargo builds them incrementally)
+  and the linking of binaries, so your own edits still compile as usual; only dependencies
+  and unchanged crates are shared.
+- **Do not share one `CARGO_TARGET_DIR`** between worktrees as a substitute: concurrent builds
+  would wait on its lock and overwrite each other's binaries. sccache is what shares the work.
+- **Parallel builds:** a cache does not make twelve builds at once fast. With several agents or
+  worktrees, run at most 2 or 3 builds or test runs at a time, or limit each with
+  `CARGO_BUILD_JOBS` (for example `CARGO_BUILD_JOBS=4`).
+
 ## Screenshots
 
 `--screenshot` draws any screen, dialog or state into a PNG with sample data and exits:

@@ -44,9 +44,12 @@ installers in `site/release.toml`, so the website's download links move to it.
   deleted, the item is plain text that pastes what it held, and says the snippet no longer exists.
   Several snippets pasted together add one item each. The item is kept like a copy of the same
   text (nothing while saving is paused, nothing a *Don't save* rule matches, a hidden item for a
-  sensitive text), and it never reaches an AI tool when its snippet is in a folder kept from AI
-  tools, also after the snippet is deleted. `history.db` stores the link as one more field, so
-  older builds open it and read the item as plain text.
+  sensitive text). A snippet that takes in the clipboard (`{clipboard}`) is kept only when that
+  clipboard text is an ordinary item of the history itself, so a password from a password manager,
+  a copy from an excluded app or a secret's value is never saved by being pasted inside a snippet.
+  The item never reaches an AI tool when its snippet is in a folder kept from AI tools or is kept
+  from them by a text rule, also after the snippet is deleted. `history.db` stores the link as one
+  more field, so older builds open it and read the item as plain text.
 - **A gallery of AI apps in Settings → AI tools (#370).** *Connect an AI tool* is now a gallery:
   pick Claude Code, Claude Desktop, Cline, Codex, Copilot CLI, Devin Desktop (formerly Windsurf),
   Gemini CLI, Goose, Grok Build (formerly Cursor), LM Studio, OpenCode, VS Code or Zed, or *Another
