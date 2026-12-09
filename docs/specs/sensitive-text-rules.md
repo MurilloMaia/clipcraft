@@ -398,10 +398,13 @@ The code wins where it differs from the text above. What differs, or was decided
   text came from, never by the text: `{clipboard}` holding a text a tool gave ClipCraft in this
   run (`clipboard_copy` with a text, `queue_load` with texts, a `history_pin` title; kept by hash
   in memory, the last 65,536) is filled in; a history item a tool's copy made, and a pin title a
-  tool chose, are the tool's own. The person's own history item with a kept text stays withheld
-  whatever a tool copies: a tool's copy that would land on it (the same text) makes an item of
-  its own instead, as it would in a world with no kept folder and no such item (adversarial
-  review of 0.14.0).
+  tool chose, are the tool's own. A tool's copy (`clipboard_copy` with `keep: history` or
+  `temporary`, `queue_load` with texts) lands only on an item an AI tool's copy made
+  (found by its text among those items, whatever the history's order): never on the person's
+  item, a hidden or a temporary one, kept text or not. Otherwise it makes an item of its own (a
+  temporary one for `temporary`), as in a world with no kept folder and no such item. The
+  person's own history item with a kept text stays withheld whatever a tool copies (adversarial
+  review of 0.14.0 and its re-check).
 - **`status`** carries `rules` (the catalogue rules that are on, in English) and `own_rules` (a
   number); the tool's `never_available` lists them.
 - **Not done:** text read from pictures (OCR) still goes through the built-in checks only; "Test a

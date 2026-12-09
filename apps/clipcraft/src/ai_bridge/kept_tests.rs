@@ -994,3 +994,84 @@ fn a_tools_copy_of_a_kept_text_never_brings_the_persons_item_into_view() {
     assert_eq!(fa, fb);
     assert_eq!(fa.0, 1);
 }
+
+/// The two worlds of the guess tests: A has a kept folder holding `text` and the person's own
+/// history item with it, B has neither.
+fn guess_worlds(text: &str) -> (Rig, Rig, u64) {
+    let mut grants = all_grants();
+    grants.push((Scope::ClipboardWrite, Grant::Always));
+    let (a, _) = history_rig(&grants);
+    let (b, _) = history_rig(&grants);
+    let person_item = {
+        let mut s = a.store.lock_or_recover();
+        s.folders.push(kept(folder(
+            900,
+            "Home",
+            None,
+            vec![snippet(901, "Gate", text)],
+        )));
+        assert!(s.add_text(text.to_string()));
+        s.clips[0].id
+    };
+    (a, b, person_item)
+}
+
+fn same_copy(a: &Rig, b: &Rig, text: &str, keep: clipcraft_bridge::clipboard::KeepCopy) {
+    let (ra, rb) = (
+        a.call(copy_guess(text, keep)),
+        b.call(copy_guess(text, keep)),
+    );
+    assert_eq!(format!("{:?}", ra.outcome), format!("{:?}", rb.outcome));
+}
+
+fn same_search(a: &Rig, b: &Rig, q: &str) -> u64 {
+    let (fa, fb) = (
+        found(&a.call(find_in_history(q))),
+        found(&b.call(find_in_history(q))),
+    );
+    assert_eq!(fa, fb, "the two worlds answer differently");
+    fa.0
+}
+
+/// A temporary copy first, then a copy kept in the history (re-check of the 0.14.0 fixes): in
+/// world B the temporary copy makes a hidden item; in world A it must not be swallowed by the
+/// person's item. A tool's copy lands only on an item that tool made, so both worlds end with
+/// the same tool item, hidden in both.
+#[test]
+fn a_temporary_copy_then_a_kept_copy_answers_the_same_in_both_worlds() {
+    use clipcraft_bridge::clipboard::KeepCopy;
+    const GUESS: &str = "gate code 4521 then ring twice";
+    let (a, b, person_item) = guess_worlds(GUESS);
+    same_copy(&a, &b, GUESS, KeepCopy::Temporary);
+    same_copy(&a, &b, GUESS, KeepCopy::History);
+    same_search(&a, &b, "gate code");
+    // The person's own item was not touched by either copy.
+    let s = a.store.lock_or_recover();
+    let c = s.clips.iter().find(|c| c.id == person_item).unwrap();
+    assert!(c.sensitive.is_none() && c.expires_at.is_none() && c.copies <= 1);
+}
+
+/// With "sort by last used" the person's item can move ahead of the tool's own item; a second
+/// copy of the tool's must still land on the tool's item, as in the world with no such item, and
+/// not make another one.
+#[test]
+fn a_second_copy_lands_on_the_tools_own_item_under_sort_by_last_used() {
+    use clipcraft_bridge::clipboard::KeepCopy;
+    const GUESS: &str = "gate code 4521 then ring twice";
+    let (a, b, person_item) = guess_worlds(GUESS);
+    for rig in [&a, &b] {
+        rig.store.lock_or_recover().settings.sort_by = clipcraft_model::SortBy::LastUsed;
+    }
+    same_copy(&a, &b, GUESS, KeepCopy::History);
+    assert_eq!(same_search(&a, &b, "gate code"), 1);
+    a.store.lock_or_recover().mark_used(person_item);
+    assert_eq!(
+        a.store.lock_or_recover().clips[0].id,
+        person_item,
+        "the person's item is first now"
+    );
+    same_copy(&a, &b, GUESS, KeepCopy::History);
+    assert_eq!(same_search(&a, &b, "gate code"), 1);
+    same_copy(&a, &b, GUESS, KeepCopy::Temporary);
+    assert_eq!(same_search(&a, &b, "gate code"), 1);
+}

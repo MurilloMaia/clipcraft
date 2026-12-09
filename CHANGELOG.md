@@ -97,6 +97,11 @@ build-provenance attestation for every file.
   can be undone.
 
 ### Changed
+- **An AI tool's copy is an item of its own.** When a tool puts a text on the clipboard and keeps it
+  in the history (`clipboard_copy`, `queue_load`), it no longer lands on an item of yours with the
+  same text (which moved it to the top): it lands only on an item a tool's copy made, or makes one.
+  So what a tool is told never depends on your own items, hidden ones and folders kept away from AI
+  tools included.
 - **MCP: folders and sources in clearer replies (#363).** `folder_path` in `snippets_list`,
   `snippet_get` and the write tools now has the form the tools take (`"python/io"`, not the
   screen's `"python › io"`), and a new `folder` list (`["python", "io"]`) is unambiguous for a
