@@ -51,6 +51,10 @@ build-provenance attestation for every file.
   setting that chose one now shows the ClipCraft mark.
 
 ### Fixed
+- **A pasted snippet could turn up in the history as plain text (#374).** When ClipCraft pasted a
+  snippet (or an item or a secret) at the moment the clipboard watcher was reading, the watcher
+  took ClipCraft's own copy for a new one and saved the filled-in text. It now checks again
+  before saving.
 - **The Claude Code line adds ClipCraft for you, not for one folder (#370).** The command shown
   in *Connect an AI tool* now has `--scope user`; without it Claude Code added ClipCraft to the
   project in the current folder only.
