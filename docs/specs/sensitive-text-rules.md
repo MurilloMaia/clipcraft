@@ -383,16 +383,25 @@ The code wins where it differs from the text above. What differs, or was decided
   a rule or built-in check matching the text withholds it (marker `[not shared: CPF]`, `withheld`
   in `snippet_get`, placeholders empty, `snippet_render` refused as `denied`); a rule matching the
   title or description makes the snippet not exist for a tool, as a history item that is withheld.
+  A Don't save rule set in the list withholds a snippet's text too, one migrated from the old
+  list does not (§14).
   Withheld and hidden snippets are not searched, not exported (they count in `withheld`), not
   grouped as duplicates, and an import compares nothing with them: the plan and the added snippets
   are the same as if they were not there (a copy of a withheld snippet is added, not skipped).
-  `snippet_update` asks the person about a withheld snippet even when nothing would change.
+  `snippet_update` asks the person about a withheld snippet even when nothing would change, and
+  "allow this tool's changes for a while" (#359) never covers that question (`Draft::always_ask`).
 - **`{clipboard}` and history items** are also withheld when the text equals (or, with its
   placeholders filled in with no answers, is what a paste leaves of) a snippet in a folder kept
   away from AI tools. A paste that needed answers for `{ask:…}` cannot be matched this way.
-  A text a tool gave ClipCraft itself in this run (`clipboard_copy` with a text, `queue_load` with
-  texts, a `history_pin` title; kept by hash in memory, the last 65,536) is never withheld for this reason: otherwise a
-  tool could copy a guess and see whether it vanished, an oracle on the kept folders (D7).
+  What a tool put there itself is never withheld for this reason, or a tool could copy a guess
+  and see whether it vanished, an oracle on the kept folders (D7). That is decided by where the
+  text came from, never by the text: `{clipboard}` holding a text a tool gave ClipCraft in this
+  run (`clipboard_copy` with a text, `queue_load` with texts, a `history_pin` title; kept by hash
+  in memory, the last 65,536) is filled in; a history item a tool's copy made, and a pin title a
+  tool chose, are the tool's own. The person's own history item with a kept text stays withheld
+  whatever a tool copies: a tool's copy that would land on it (the same text) makes an item of
+  its own instead, as it would in a world with no kept folder and no such item (adversarial
+  review of 0.14.0).
 - **`status`** carries `rules` (the catalogue rules that are on, in English) and `own_rules` (a
   number); the tool's `never_available` lists them.
 - **Not done:** text read from pictures (OCR) still goes through the built-in checks only; "Test a
@@ -417,10 +426,18 @@ The code wins where it differs from the text above. What differs, or was decided
   is never saved; no other rule sees it.
 - **The master switch** stops Sensitive only, as before. It does not touch Don't save (which was
   independent of it) or AI only; the note under the switch says so when it is off.
-- **A Don't save rule is not told to a tool.** `status` counts and names neither a Don't save
-  preset (not in `rules`) nor a Don't save pattern (not in `own_rules`); a snippet is not
-  withheld for matching one (only history items are, as the patterns always were). `Gate`
-  asks `RuleSet::dont_save` first at read time, whatever the master switch says (D7).
+- **Don't save never shares more than AI only** (adversarial review of 0.14.0). A Don't save
+  rule the person set in this list (a catalogue preset or a rule of their own) also withholds a
+  snippet whose whole text it matches, with the marker and the rule's name like the other actions
+  (`RuleSet::dont_save_snippet_names`, asked by `Gate::snippet`); `status` names such a preset in
+  `rules` and counts such a rule of the person's own in `own_rules`. A rule made from the old
+  `ignore_patterns` list carries `migrated: true` (`SensitiveRules::add_dont_save`, at reading a
+  file and at a restore) and keeps doing only what that list did: a copy is never saved and a
+  matching history item is withheld, but a snippet shared in 0.13.1 stays shared and the rule is
+  not told to a tool. Editing the rule or choosing its action clears `migrated`; the action's label
+  ("…and AI tools don't get a snippet with it") and the group's note say so. `Gate` asks
+  `RuleSet::dont_save` first at read time for a history item, whatever the master switch says
+  (D7).
 - **A rule with no name.** A custom rule the migration made has an empty `name`; the list shows
   `Contains "word"` for a word (`(?i)` and the escaped word) and the pattern otherwise, and an
   edit pre-fills the name with that. To an AI tool it is "Your rule" if it ever got another

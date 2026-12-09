@@ -34,8 +34,10 @@ build-provenance attestation for every file.
   text like this* in Exclusions moved into it with nothing lost: every pattern and preset you had
   (6-digit codes, long numbers, words, your own patterns) is now a Don't save rule that blocks exactly
   the same copies, and the two presets are in the catalogue. Exclusions keeps the apps and *Skip one
-  copy*. AI tools still do not get a history item a Don't save rule matches, and `status` does not
-  list them. Going back to ClipCraft 0.13.x: it still does not save what your Don't save rules say
+  copy*. AI tools still do not get a history item a Don't save rule matches. A Don't save rule you
+  add or set in the list also keeps a snippet whose text it matches from AI tools, as AI only does
+  (and `status` names or counts it); a rule brought over from the old list keeps your snippets shared
+  as before until you edit it or choose its action. Going back to ClipCraft 0.13.x: it still does not save what your Don't save rules say
   (`settings.json` keeps the old `ignore_patterns` list, made from them), but it drops the Sensitive
   and AI only rules and the catalogue when it saves, so add those again after you update.
 - **AI tools: `snippet_delete` (#362).** An AI tool can ask to delete snippets by id, or a folder with
@@ -123,6 +125,15 @@ build-provenance attestation for every file.
   setting it depends on changes). Linux reads as before. (#346)
 
 ### Fixed
+- **A folder kept away from AI tools stays kept when it is merged.** Restoring a backup or importing
+  your own snippets file merges a folder into one of the same name you already have; when the file's
+  folder was kept away from AI tools and yours was not, yours is now kept away too (its snippets
+  never become shared by the merge), and the preview and the result say so.
+- **AI tools cannot keep guessing a Secret through snippet writes.** `snippet_update` and
+  `snippet_create` refuse a text that is the value of one of your Secrets, which told a tool its
+  guess was right. After three such refusals ClipCraft takes no more snippet changes from that tool
+  until it restarts, says so in a message (with the tool's name, never the value), and the
+  refusals are in the activity log.
 - `tools/list` no longer waits up to 25 seconds for you to approve a new tool, which made
   `claude mcp list` report a timeout: until you approve it answers at once with `status` alone, and the
   tool is told to list again when you do. (#358)

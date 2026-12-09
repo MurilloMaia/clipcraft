@@ -107,6 +107,12 @@ pub(crate) struct RuleSet {
     /// The "Don't save" rules: asked first, about the whole text (#367).
     dont_save: Matcher,
     dont_active: Vec<Active>,
+    /// Those of them the person set in this list (not `migrated` from the old list): they also
+    /// keep a matching snippet's text from AI tools, by these names.
+    dont_snippets: Matcher,
+    dont_snippet_names: Vec<String>,
+    /// How many of `dont_snippet_names` are the person's own rules (counted in `own_rules`).
+    dont_own: usize,
     builtin: [bool; 3],
     custom: usize,
 }
@@ -118,6 +124,9 @@ impl RuleSet {
         let mut active = Vec::new();
         let mut dont_sources = Vec::new();
         let mut dont_active = Vec::new();
+        let mut snippet_sources = Vec::new();
+        let mut dont_snippet_names = Vec::new();
+        let mut dont_own = 0;
         let mut custom = 0;
         for e in &rules.0 {
             let RuleEntry::Rule(r) = e else { continue };
@@ -168,6 +177,11 @@ impl RuleSet {
                 own,
             };
             if action == RuleAction::DontSave {
+                if !r.migrated {
+                    snippet_sources.push(source.clone());
+                    dont_snippet_names.push(entry.english.clone());
+                    dont_own += usize::from(own);
+                }
                 dont_sources.push(source);
                 dont_active.push(entry);
             } else {
@@ -180,6 +194,9 @@ impl RuleSet {
             active,
             dont_save: Matcher::new(&dont_sources),
             dont_active,
+            dont_snippets: Matcher::new(&snippet_sources),
+            dont_snippet_names,
+            dont_own,
             builtin: [CARD, PASSWORD, SECRET_KEY].map(|id| rules.builtin_on(id)),
             custom,
         }
@@ -188,6 +205,21 @@ impl RuleSet {
     /// Does a "Don't save" rule match `text`? The whole text, trimmed, as the old list asked.
     pub(crate) fn dont_save(&self, text: &str) -> bool {
         self.dont_save.is_match(text.trim(), Scope::Anywhere)
+    }
+
+    /// The names of the "Don't save" rules the person set in this list (not those `migrated`
+    /// from the old list) that match a snippet's text: such a text is kept from AI tools too,
+    /// so the strongest action never shares more than "AI only" (adversarial review of 0.14.0).
+    /// Asked as [`RuleSet::dont_save`] asks, about the whole text.
+    pub(crate) fn dont_save_snippet_names(&self, text: &str) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for i in self.dont_snippets.matching(text.trim(), Scope::Anywhere) {
+            let n = self.dont_snippet_names[i].as_str();
+            if !out.contains(&n) {
+                out.push(n);
+            }
+        }
+        out
     }
 
     /// Does the list leave this built-in finding on for a copy?
@@ -235,17 +267,28 @@ impl RuleSet {
     }
 
     /// The catalogue rules in force, by name: what `status` tells an AI tool is kept from it.
+    /// With them, the "Don't save" catalogue rules that also keep a snippet's text from AI tools
+    /// (not one `migrated` from the old list).
     pub(crate) fn catalog_names(&self) -> Vec<String> {
-        self.active
+        let mut out: Vec<String> = self
+            .active
             .iter()
             .filter(|a| !a.own)
             .map(|a| a.english.clone())
-            .collect()
+            .collect();
+        for n in &self.dont_snippet_names {
+            let own = self.dont_active.iter().any(|a| a.own && a.english == *n);
+            if !own && !out.contains(n) {
+                out.push(n.clone());
+            }
+        }
+        out
     }
 
-    /// How many of the person's own rules are on (their names and patterns are never told).
+    /// How many of the person's own rules are on (their names and patterns are never told),
+    /// with the "Don't save" ones that also keep a snippet's text from AI tools.
     pub(crate) fn custom_count(&self) -> usize {
-        self.custom
+        self.custom + self.dont_own
     }
 }
 

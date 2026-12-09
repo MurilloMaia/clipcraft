@@ -399,6 +399,74 @@ fn the_value_of_a_saved_secret_is_never_kept_as_a_snippet() {
     assert_eq!(rig.snippet(101).unwrap().1.content, "made by the tool");
 }
 
+/// A tool that guesses at a saved secret through `snippet_update` and `snippet_create` (the
+/// refusal confirms a guess) is stopped after [`writes::SECRET_GUESSES`] such refusals: every
+/// snippet write of that tool is then refused with one generic sentence for the rest of the run,
+/// a harmless one too, and the window is told once, by the tool's name (adversarial review of
+/// 0.14.0). Another tool is not affected.
+#[test]
+fn a_tool_that_keeps_guessing_a_saved_secret_gets_no_more_snippet_writes() {
+    let rig = Rig::new(&write_grants());
+    rig.store
+        .lock_or_recover()
+        .add_secret("Door PIN", "4521")
+        .unwrap();
+    let mut confirmed = 0;
+    let mut stopped_at = None;
+    for (n, guess) in (4000..4600u32)
+        .chain(std::iter::repeat_n(4521, 10))
+        .enumerate()
+    {
+        // Updates for the search (creates have a rate of their own), then both for the hit.
+        let command = if guess != 4521 || n % 2 == 0 {
+            Command::SnippetUpdate(SnippetUpdate {
+                content: Some(guess.to_string()),
+                ..update(101)
+            })
+        } else {
+            create("pin", &guess.to_string(), None)
+        };
+        match rig.call(command).outcome {
+            Ok(_) => {}
+            Err(e) if e.message.contains("value of a secret") => confirmed += 1,
+            Err(e) => {
+                assert!(e.message.contains("not taking snippet changes"), "{e:?}");
+                assert!(
+                    !e.message.contains("4521") && !e.message.contains("secret"),
+                    "{e:?}"
+                );
+                stopped_at = Some(n);
+                break;
+            }
+        }
+    }
+    assert!(stopped_at.is_some(), "never stopped");
+    assert!(
+        confirmed <= writes::SECRET_GUESSES,
+        "{confirmed} guesses confirmed"
+    );
+    // From now on even a harmless write is refused, the same way.
+    let e = rig.error(create("hello", "hello there", None));
+    assert_eq!(e.code, ErrorCode::Denied);
+    assert!(
+        e.message.contains("not taking snippet changes"),
+        "{}",
+        e.message
+    );
+    // The person is told once, by name, never the value.
+    let told = rig.store.lock_or_recover().ai_confirm.take_stopped();
+    assert_eq!(told.len(), 1);
+    assert!(!told[0].contains("4521"));
+    assert!(
+        rig.store
+            .lock_or_recover()
+            .ai_confirm
+            .take_stopped()
+            .is_empty()
+    );
+    assert!(!rig.store.lock_or_recover().ai_confirm.writes_stopped("c2"));
+}
+
 #[test]
 fn a_tool_cannot_make_snippets_without_end() {
     let rig = Rig::new(&write_grants());
@@ -1369,6 +1437,60 @@ fn trust_covers_changes_and_imports_but_never_a_deletion() {
     );
     rig.store.lock_or_recover().ai_confirm.answer_all(false);
     assert!(other.join().unwrap().is_err() && del.join().unwrap().is_err());
+}
+
+/// A snippet whose text a rule keeps from AI tools is asked about every time (spec §8): the
+/// trust a tool was given for a while does not cover a change to it, not even one that changes
+/// nothing (adversarial review of 0.14.0). Another snippet of the person's is still covered.
+#[test]
+fn trust_never_covers_a_change_to_a_snippet_a_rule_withholds() {
+    use clipcraft_model::rules::{RuleAction, RuleEntry, SensitiveRule};
+    let rig = Rig::new(&write_grants());
+    long_wait(&rig);
+    {
+        let mut s = rig.store.lock_or_recover();
+        s.settings.sensitive_rules.0 = vec![RuleEntry::Rule(SensitiveRule::catalog(
+            "cpf",
+            RuleAction::AiOnly,
+        ))];
+        s.folders[0].snippets[0].content = "CPF 529.982.247-25".into();
+        s.ai_confirm.trust("c1", now_secs());
+    }
+    let creds = creds("c1", TOKEN);
+    let caller = clipcraft_bridge::auth::Caller {
+        client: &clipcraft_bridge::protocol::ClientInfo::new("t", None),
+        credentials: Some(&creds),
+        transport: clipcraft_bridge::auth::Transport::LocalSocket,
+    };
+    // The same text it has: nothing would change, and the person is still asked.
+    let same = Command::SnippetUpdate(SnippetUpdate {
+        content: Some("CPF 529.982.247-25".into()),
+        ..update(100)
+    });
+    let draft = writes::prepare(&rig.store, &caller, &same)
+        .unwrap()
+        .expect("asked");
+    assert!(draft.always_ask);
+    let asked = ask_in_thread(&rig.store, draft);
+    assert_eq!(
+        rig.store.lock_or_recover().ai_confirm.waiting_for_tests(),
+        1,
+        "trust skipped the question"
+    );
+    rig.store.lock_or_recover().ai_confirm.answer_all(false);
+    assert!(asked.join().unwrap().is_err());
+    // A snippet no rule withholds: the trust covers it, as before.
+    rig.store.lock_or_recover().folders[0].snippets[0].content = "plain words".into();
+    let change = Command::SnippetUpdate(SnippetUpdate {
+        title: Some("Renamed".into()),
+        ..update(100)
+    });
+    let draft = writes::prepare(&rig.store, &caller, &change)
+        .unwrap()
+        .expect("asked");
+    assert!(!draft.always_ask);
+    let r = writes::ask_window(&rig.store, draft, || {}).unwrap();
+    assert!(r.trusted, "{r:?}");
 }
 
 #[test]

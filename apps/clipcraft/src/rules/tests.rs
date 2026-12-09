@@ -369,3 +369,23 @@ fn a_switched_off_dont_save_rule_stops_nothing() {
     assert!(s.settings.ignore_patterns.is_empty());
     assert!(s.add_text("skip me".into()));
 }
+
+/// A Don't save rule the person set in the list keeps a snippet's text from AI tools, so `status`
+/// tells it as it tells the other actions; one migrated from the old list is not told.
+#[test]
+fn a_dont_save_rule_set_in_the_list_is_told_and_a_migrated_one_is_not() {
+    let preset = RuleEntry::Rule(SensitiveRule::catalog("six_digits", RuleAction::DontSave));
+    let own = custom("u-1", "Codes", r"^ACME-\d+$", RuleAction::DontSave);
+    let set = RuleSet::new(&with(vec![preset, own]));
+    assert_eq!(set.catalog_names().len(), 1);
+    assert_eq!(set.custom_count(), 1);
+    assert_eq!(set.dont_save_snippet_names("ACME-12"), vec!["Codes"]);
+    let mut s = Settings::default();
+    s.add_dont_save_pattern(r"^\d{6}$");
+    s.add_dont_save_pattern(r"^ACME-\d+$");
+    let set = RuleSet::new(&s);
+    assert_eq!(set.catalog_names(), Vec::<String>::new());
+    assert_eq!(set.custom_count(), 0);
+    assert!(set.dont_save_snippet_names("ACME-12").is_empty());
+    assert!(set.dont_save("ACME-12"), "still never saved");
+}

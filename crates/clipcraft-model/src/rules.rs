@@ -72,6 +72,14 @@ pub struct SensitiveRule {
     /// A custom rule's regular expression.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub pattern: String,
+    /// A "Don't save" rule made from an entry of the old `ignore_patterns` list
+    /// ([`SensitiveRules::add_dont_save`]), not set by the person in this list: it does what the
+    /// old list did and no more (a copy is never saved, a matching history item is not given to
+    /// an AI tool), so a snippet that was shared before stays shared. Cleared when the person
+    /// edits the rule or chooses its action; then "Don't save" also keeps a matching snippet's
+    /// text from AI tools (adversarial review of 0.14.0).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub migrated: bool,
     /// Fields a later version added to this rule: kept, and written back.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -83,6 +91,10 @@ fn yes() -> bool {
 
 fn is_true(b: &bool) -> bool {
     *b
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl SensitiveRule {
@@ -124,6 +136,7 @@ impl SensitiveRule {
             name: String::new(),
             description: String::new(),
             pattern: String::new(),
+            migrated: false,
             extra: Map::new(),
         }
     }
@@ -284,7 +297,8 @@ impl SensitiveRules {
     /// Make an old `ignore_patterns` entry a rule, unless a "Don't save" rule has it already: a
     /// preset becomes its catalogue rule, any other pattern a rule of the person's own with no
     /// name (the list shows the pattern). Nothing is lost: the same texts are never saved. An
-    /// empty entry did nothing and is not kept. Returns whether a rule was added.
+    /// empty entry did nothing and is not kept. The rule is marked `migrated`: it does what the
+    /// old entry did, and no more. Returns whether a rule was added.
     pub fn add_dont_save(&mut self, pattern: &str) -> bool {
         let p = pattern.trim();
         if p.is_empty() || self.has_dont_save(p) {
@@ -298,7 +312,10 @@ impl SensitiveRules {
             }
             _ => SensitiveRule::custom(self.next_custom_id(), "", "", p, RuleAction::DontSave),
         };
-        self.0.push(RuleEntry::Rule(rule));
+        self.0.push(RuleEntry::Rule(SensitiveRule {
+            migrated: true,
+            ..rule
+        }));
         true
     }
 }
@@ -344,6 +361,29 @@ mod tests {
 
     fn written(r: &SensitiveRules) -> String {
         serde_json::to_string(r).expect("writes")
+    }
+
+    /// A rule the migration made says so in the file, and keeps saying so after a round trip;
+    /// one the person added says nothing.
+    #[test]
+    fn a_migrated_rule_is_marked_and_the_mark_is_kept() {
+        let mut rules = SensitiveRules::default();
+        assert!(rules.add_dont_save(r"^\d{6}$"));
+        assert!(rules.add_dont_save("(?i)internal"));
+        rules.0.push(RuleEntry::Rule(SensitiveRule::catalog(
+            "long_numbers",
+            RuleAction::DontSave,
+        )));
+        let text = written(&rules);
+        assert_eq!(text.matches(r#""migrated":true"#).count(), 2, "{text}");
+        let again = read(&text);
+        assert_eq!(again, rules);
+        let marks: Vec<bool> = again
+            .0
+            .iter()
+            .map(|e| matches!(e, RuleEntry::Rule(r) if r.migrated))
+            .collect();
+        assert_eq!(marks, [true, true, false]);
     }
 
     #[test]

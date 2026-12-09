@@ -32,6 +32,10 @@ pub struct Imported {
     pub offered: Vec<OfferedShortcut>,
     /// How many of `offered` were turned on.
     pub turned_on: usize,
+    /// Folders that were here and shared with AI tools, now kept away from them because a folder
+    /// of the file that the person kept away was merged into them (the person's own import or
+    /// restore; never an AI tool's).
+    pub kept_now: usize,
 }
 
 impl Imported {
@@ -111,7 +115,19 @@ pub fn imported_message(r: &Imported, folder: Option<&str>) -> String {
             "{} shortcuts were already in use and were left empty.",
         ));
     }
+    if r.kept_now > 0 {
+        parts.push(kept_now_message(r.kept_now));
+    }
     parts.join(" ")
+}
+
+/// The sentence about the folders a merge kept away from AI tools ([`Imported::kept_now`]).
+fn kept_now_message(n: usize) -> String {
+    clipcraft_i18n::tn(
+        n,
+        "{} folder you already had is now kept away from AI tools, as it was in the file.",
+        "{} folders you already had are now kept away from AI tools, as they were in the file.",
+    )
 }
 
 #[cfg(test)]

@@ -304,6 +304,37 @@ fn item_of(s: &Store, text: &str) -> Option<u64> {
     })
 }
 
+/// Keep a tool's `text` in the history as a copy (the capture rules are checked already), and
+/// give the item it is now. Where it came from decides what a tool is told about it (#360, D7):
+/// an item the copy makes is the tool's; and when the person's own item with that text is one a
+/// kept snippet holds (withheld from tools), the copy does not land on it but makes an item of
+/// its own, as it would in a world with no kept folder and no such item. Otherwise the person's
+/// item would show up the moment a tool copied a guess at a kept text.
+fn land(s: &mut Store, text: &str) -> Option<u64> {
+    let hash = crate::store::hash_text(text);
+    let persons = s
+        .clips
+        .iter()
+        .find(|c| c.hash == hash && c.text().is_some())
+        .map(|c| c.id)
+        .filter(|id| !s.tool_texts.made_item(*id));
+    let fresh = if persons.is_some() && super::withheld::Gate::new(s).is_kept(text) {
+        s.add_text_apart(text.to_string())
+    } else {
+        let before = item_of(s, text);
+        s.add_text_marked(text.to_string(), false);
+        let now = item_of(s, text);
+        now.filter(|id| before != Some(*id))
+    };
+    if let Some(id) = fresh {
+        s.tool_texts.note_item(id);
+        let live: std::collections::HashSet<u64> = s.clips.iter().map(|c| c.id).collect();
+        s.tool_texts.forget_gone(|id| live.contains(&id));
+        return Some(id);
+    }
+    item_of(s, text)
+}
+
 /// Keep what a copy put on the clipboard in the history, as `keep` says; true when it is there
 /// as a result. "Pause saving" is respected: a paused ClipCraft keeps nothing new. Whether the
 /// text was there before does not change the answer (see [`left_out`]).
@@ -317,8 +348,7 @@ pub(crate) fn keep_text(s: &mut Store, text: &str, keep: KeepCopy) -> bool {
             if s.paused || left_out(s, text) {
                 return false;
             }
-            s.add_text_marked(text.to_string(), false);
-            item_of(s, text).is_some()
+            land(s, text).is_some()
         }
         KeepCopy::Temporary => {
             // As for a copied password: the clipboard is wiped after the temporary time,
@@ -360,8 +390,7 @@ pub(crate) fn keep_all(s: &mut Store, texts: &[String]) -> Result<Vec<u64>, Erro
         if left_out(s, text) {
             continue;
         }
-        s.add_text_marked(text.clone(), false);
-        if let Some(id) = item_of(s, text)
+        if let Some(id) = land(s, text)
             && !ids.contains(&id)
         {
             ids.push(id);
@@ -390,6 +419,7 @@ pub(crate) fn pin(s: &mut Store, id: u64, pinned: bool, title: Option<&str>) -> 
         changed = true;
         // A title the tool chose is its own text (#360): see `keep_text`.
         s.tool_texts.note(t);
+        s.tool_texts.note_title(id, t.trim());
     }
     if changed {
         s.touch();

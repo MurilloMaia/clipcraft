@@ -12,7 +12,8 @@
 //!   `clipcraft-auto-<this install's mark>-<date>.json` is ever a candidate, so manual backups,
 //!   the "before restore" copies, another computer's automatic backups (a synced backup folder)
 //!   and anything else the person put in a folder are never touched, and the backup just written
-//!   is never removed.
+//!   is never removed. A `.part` file of this install's left by a backup that never finished
+//!   (ClipCraft quit while writing it) goes too, once it is an hour old.
 //! * A failure is kept (and shown in Settings, once as a message), logged without any content,
 //!   and tried again an hour later. The last time is only set by a backup that was saved.
 
@@ -88,12 +89,19 @@ fn auto_stem<'a>(name: &'a str, id: &str) -> Option<&'a str> {
     ok.then_some(stem)
 }
 
+/// A `.part` file older than this is what a backup left when ClipCraft quit or the computer
+/// stopped while it was being written: rotation removes it. A backup writes its file in seconds.
+const STALE_PART_SECS: u64 = 3600;
+
 /// Remove the oldest of this install's (`id`) automatic backups in `dir` beyond `keep` (at
-/// least 1). `protect` (the backup just written) is never removed and counts as kept. Returns
-/// how many were removed, or the first error (the others are still tried).
+/// least 1). `protect` (the backup just written) is never removed and counts as kept. A `.part`
+/// file of this install's (an automatic backup's name and `.part`) that is older than an hour
+/// is removed too: one being written now is younger. Returns how many backups were removed, or
+/// the first error (the others are still tried).
 pub fn rotate(dir: &Path, id: &str, keep: usize, protect: Option<&Path>) -> std::io::Result<usize> {
     let keep = keep.max(1);
     let mut found: Vec<(String, PathBuf)> = Vec::new();
+    let mut stale: Vec<PathBuf> = Vec::new();
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         // A symlink or a folder is not ours, whatever it is called.
@@ -101,8 +109,20 @@ pub fn rotate(dir: &Path, id: &str, keep: usize, protect: Option<&Path>) -> std:
             continue;
         }
         let name = entry.file_name();
-        if let Some(stem) = name.to_str().and_then(|n| auto_stem(n, id)) {
+        let Some(name) = name.to_str() else { continue };
+        if let Some(stem) = auto_stem(name, id) {
             found.push((stem.to_string(), entry.path()));
+        } else if name
+            .strip_suffix(".part")
+            .is_some_and(|n| auto_stem(n, id).is_some())
+            && entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age.as_secs() >= STALE_PART_SECS)
+        {
+            stale.push(entry.path());
         }
     }
     // The dates sort as text; the stem (without `.json`) puts "…-1030" before "…-1030-2".
@@ -123,6 +143,11 @@ pub fn rotate(dir: &Path, id: &str, keep: usize, protect: Option<&Path>) -> std:
             Err(e) => {
                 first_error.get_or_insert(e);
             }
+        }
+    }
+    for path in &stale {
+        if let Err(e) = std::fs::remove_file(path) {
+            first_error.get_or_insert(e);
         }
     }
     match first_error {
@@ -364,6 +389,42 @@ mod tests {
         assert_eq!(rotate(&d, ID, 3, None).unwrap(), 0);
         assert_eq!(rotate(&d, ID, 0, None).unwrap(), 2);
         assert!(names(&d).contains(&"clipcraft-auto-0a1b2c3d-2026-12-07-09-00.json".to_string()));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A `.part` file a backup left behind (ClipCraft quit while writing it) is removed by the
+    /// next rotation once it is an hour old, if it is this install's; one being written now,
+    /// another install's and any other file are left alone (adversarial review of 0.14.0).
+    #[test]
+    fn rotation_removes_this_installs_stale_part_files_only() {
+        let d = dir("stale-part");
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 3600);
+        let stale = "clipcraft-auto-0a1b2c3d-2026-12-01-09-00.json.part";
+        let fresh = "clipcraft-auto-0a1b2c3d-2026-12-02-09-00.json.part";
+        let others = [
+            "clipcraft-auto-ffff0000-2026-12-01-09-00.json.part",
+            "clipcraft-backup-2026-12-01-09-00.json.part",
+            "notes.json.part",
+        ];
+        for name in [stale, fresh].iter().chain(others.iter()) {
+            put(&d, name);
+        }
+        for name in [stale].iter().chain(others.iter()) {
+            std::fs::File::options()
+                .write(true)
+                .open(d.join(name))
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        }
+        put(&d, "clipcraft-auto-0a1b2c3d-2026-12-03-09-00.json");
+        assert_eq!(rotate(&d, ID, 3, None).unwrap(), 0, "no backup to remove");
+        let left = names(&d);
+        assert!(!left.contains(&stale.to_string()), "{left:?}");
+        assert!(left.contains(&fresh.to_string()), "{left:?}");
+        for o in others {
+            assert!(left.contains(&o.to_string()), "{o}");
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 

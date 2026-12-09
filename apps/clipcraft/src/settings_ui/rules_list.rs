@@ -254,11 +254,21 @@ pub(super) fn check_draft(list: &dyn RuleList, d: &Draft, editing: Option<usize>
                 t("This pattern matches the empty text, so it would match every text.").to_string(),
             );
         }
-        Err(PatternError::Invalid(why)) => {
-            p.pattern = Some(tf("This is not a valid pattern: {}", &[&last_line(&why)]));
-        }
+        Err(e @ PatternError::Invalid(_)) => p.pattern = Some(pattern_problem(&e)),
     }
     p
+}
+
+/// What is wrong with a pattern, in the person's language: a sentence of ours, with the regex
+/// crate's own words (English, technical) kept after it for an invalid one.
+pub(super) fn pattern_problem(e: &PatternError) -> String {
+    match e {
+        PatternError::Empty => t("The pattern is empty.").to_string(),
+        PatternError::MatchesEmpty => {
+            t("This pattern matches the empty text, so it would match every text.").to_string()
+        }
+        PatternError::Invalid(why) => tf("This is not a valid pattern: {}", &[&last_line(why)]),
+    }
 }
 
 /// The regex crate's message is several lines with a drawing of the place; its last line says
@@ -665,7 +675,7 @@ fn form_page(
     let problems = check_draft(list, &dlg.draft, editing);
     let d = &mut dlg.draft;
     if shape.names {
-        field_label(ui, "Name");
+        field_label(ui, t("Name"));
         let r = text_field(
             ui,
             &mut d.name,
@@ -679,7 +689,7 @@ fn form_page(
         if let Some(p) = &problems.name {
             w::status(ui, StatusKind::Danger, p);
         }
-        field_label(ui, "Description (optional)");
+        field_label(ui, t("Description (optional)"));
         let r = text_field(
             ui,
             &mut d.description,
@@ -693,9 +703,9 @@ fn form_page(
     field_label(
         ui,
         if shape.plain && d.plain {
-            "The text to look for"
+            t("The text to look for")
         } else {
-            "Pattern"
+            t("Pattern")
         },
     );
     let mono = !(shape.plain && d.plain);
@@ -734,7 +744,7 @@ fn form_page(
         );
     }
     if shape.actions.len() > 1 {
-        field_label(ui, "What it does");
+        field_label(ui, t("What it does"));
         for (n, label) in shape.actions.iter().enumerate() {
             if w::radio(ui, d.action == n, label, None).clicked() {
                 d.action = n;
@@ -783,7 +793,7 @@ fn field_label(ui: &mut egui::Ui, text: &str) {
     let pal = th::pal(ui.ctx());
     ui.add_space(2.0);
     ui.label(
-        RichText::new(t(text))
+        RichText::new(text)
             .font(th::font_at(ui.ctx(), Step::Label, Weight::Medium))
             .color(pal.text_primary),
     );

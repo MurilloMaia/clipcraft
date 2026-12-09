@@ -231,6 +231,7 @@ fn merge_folders_as(
     let mut placed: std::collections::HashMap<u64, u64> = std::collections::HashMap::new();
     for mut f in folders {
         let (file_id, file_parent, was_loose) = (f.id, f.parent.take(), f.loose);
+        let file_kept = !f.share_with_ai;
         f.loose = false;
         let parent = file_parent.and_then(|p| placed.get(&p).copied());
         let target = into
@@ -272,6 +273,21 @@ fn merge_folders_as(
                 id
             }
         };
+        // The person's own merge (a restore, their own import): a folder of the file they kept
+        // away from AI tools keeps its snippets away from them in the folder it lands in, so
+        // that folder is kept away too, and the result says so. Never for an AI tool's import:
+        // a mark a tool's file carries is not taken.
+        if !for_ai
+            && file_kept
+            && !clipcraft_snippets::folder_tree::kept_from_ai(&store.folders, target)
+            && let Some(t) = store
+                .folders
+                .iter_mut()
+                .find(|x| x.id == target && !x.loose)
+        {
+            t.share_with_ai = false;
+            out.kept_now += 1;
+        }
         placed.insert(file_id, target);
         for mut sn in snippets {
             // Duplicates inside the file itself are skipped too.
@@ -411,6 +427,57 @@ pub fn backup_json_parts(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder the person kept away from AI tools, merged by name into a folder of theirs that
+    /// is shared (restoring a backup, their own import), makes that folder kept away too: its
+    /// snippets never become shared by the merge, and the result says so. An AI tool's import
+    /// never takes the mark (adversarial review of 0.14.0).
+    #[test]
+    fn a_kept_folder_merged_into_a_shared_one_keeps_it_away_from_ai_tools() {
+        use clipcraft_snippets::folder_tree::kept_from_ai;
+        crate::i18n::set_language(crate::i18n::Language::English);
+        let file_text = r#"[{"id": 9, "name": "home", "enabled": true, "share_with_ai": false,
+            "snippets": [{"id": 1, "title": "Gate", "content": "gate code 4521"}]},
+            {"id": 10, "name": "Work", "enabled": true,
+            "snippets": [{"id": 2, "title": "Hi", "content": "hello"}]}]"#;
+        let mine = || {
+            let mut s = Store::empty(None);
+            for (id, name) in [(70, "Home"), (71, "Work")] {
+                s.folders.push(Folder {
+                    id,
+                    name: name.into(),
+                    enabled: true,
+                    ..Folder::default()
+                });
+            }
+            s
+        };
+        let mut s = mine();
+        let r = merge_folders(&mut s, parse_snippets(file_text).unwrap(), None);
+        assert_eq!((r.new_folders, r.snippets, r.kept_now), (0, 2, 1));
+        assert!(kept_from_ai(&s.folders, 70), "Home is kept away now");
+        assert!(!kept_from_ai(&s.folders, 71), "Work stays shared");
+        assert!(
+            imported_message(&r, None).ends_with(
+                "1 folder you already had is now kept away from AI tools, as it was in the file."
+            ),
+            "{}",
+            imported_message(&r, None)
+        );
+        // Merged again: already kept, nothing more to say.
+        let r = merge_folders(&mut s, parse_snippets(file_text).unwrap(), None);
+        assert_eq!(r.kept_now, 0);
+        // Into a folder the person chose: the same.
+        let mut s = mine();
+        let r = merge_folders(&mut s, parse_snippets(file_text).unwrap(), Some(71));
+        assert_eq!(r.kept_now, 1);
+        assert!(kept_from_ai(&s.folders, 71));
+        // An AI tool's import: the mark of its file is not taken, and nothing is made kept.
+        let mut s = mine();
+        let r = merge_folders_for_ai(&mut s, parse_snippets(file_text).unwrap(), &|_| false);
+        assert_eq!(r.kept_now, 0);
+        assert!(!kept_from_ai(&s.folders, 70) && !kept_from_ai(&s.folders, 71));
+    }
 
     /// Security review: a shared snippets file must not take over keys in every app. Its
     /// shortcuts are never set by the import itself; ones that are plain keys or that the

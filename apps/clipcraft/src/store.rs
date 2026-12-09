@@ -1623,6 +1623,41 @@ impl Store {
                 return true;
             }
         }
+        self.insert_text_clip(text, hash, sensitive, confidential, rich, now);
+        true
+    }
+
+    /// Add copied text as an item of its own even when an item with the same text is there
+    /// already: an AI tool's copy that must not land on the person's own item (#360, see
+    /// `ai_bridge::clipboard::keep_text`). Otherwise the rules of [`Store::add_text_marked`]; the
+    /// new item's id, or None when such a copy would not be kept or is a saved secret's value.
+    pub(crate) fn add_text_apart(&mut self, text: String) -> Option<u64> {
+        if text.trim().is_empty()
+            || !self.settings.save_text
+            || self.ignored_by_pattern(&text)
+            || self.find_secret(&text).is_some()
+        {
+            return None;
+        }
+        let sensitive = self.sensitive_for(&text);
+        if sensitive.is_some() && self.settings.sensitive_action == SensitiveAction::Ignore {
+            return None;
+        }
+        let hash = hash_text(&text);
+        Some(self.insert_text_clip(text, hash, sensitive, false, None, now_secs()))
+    }
+
+    /// The new item of [`Store::add_text_rich`]: put first, temporary if it is sensitive and the
+    /// settings say so. Its id.
+    fn insert_text_clip(
+        &mut self,
+        text: String,
+        hash: u64,
+        sensitive: Option<Sensitive>,
+        confidential: bool,
+        rich: Option<Rich>,
+        now: u64,
+    ) -> u64 {
         let ttl = self.settings.sensitive_ttl_secs as u64;
         let expires_at = match (sensitive, self.settings.sensitive_action) {
             _ if confidential && self.settings.confidential == ConfidentialAction::Temporary => {
@@ -1669,7 +1704,7 @@ impl Store {
         self.trim();
         self.enforce_rich_budget();
         self.touch();
-        true
+        id
     }
 
     /// Note that item `id` became temporary by itself (#364), for the window to say. Capped, so

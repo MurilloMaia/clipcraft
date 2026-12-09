@@ -101,3 +101,59 @@ fn text_of_a_kept_folders_snippet_is_blocked_as_saved_and_as_pasted() {
     assert!(g.history_blocked("  dinner at 8, order {ask:Dish}\n"));
     assert!(!g.history_blocked("dinner at 9"));
 }
+
+/// The strongest action never shares more (adversarial review of 0.14.0): a snippet whose text a
+/// "Don't save" rule matches is withheld as it is for "AI only" and "Sensitive", for a catalogue
+/// rule and one of the person's own. A rule made from the old `ignore_patterns` list
+/// (`migrated`) keeps doing only what that list did, so a snippet shared in 0.13.1 stays shared,
+/// until the person chooses its action again.
+#[test]
+fn a_dont_save_rule_withholds_a_snippet_unless_it_came_from_the_old_list() {
+    let cpf_text = sn("Ana", "", "CPF 529.982.247-25");
+    for a in [
+        RuleAction::AiOnly,
+        RuleAction::Sensitive,
+        RuleAction::DontSave,
+    ] {
+        let g = Gate::new(&store(vec![RuleEntry::Rule(SensitiveRule::catalog(
+            "cpf", a,
+        ))]));
+        assert_eq!(
+            g.snippet(&cpf_text),
+            Verdict::Withheld(vec!["CPF".into()]),
+            "{a:?}"
+        );
+    }
+    let code = sn("Door", "", "482913");
+    let own = SensitiveRule::custom("u-1".into(), "Codes", "", r"^\d{6}$", RuleAction::DontSave);
+    let g = Gate::new(&store(vec![RuleEntry::Rule(own)]));
+    assert_eq!(g.snippet(&code), Verdict::Withheld(vec!["Codes".into()]));
+    let preset = SensitiveRule::catalog("six_digits", RuleAction::DontSave);
+    let g = Gate::new(&store(vec![RuleEntry::Rule(preset)]));
+    assert!(matches!(g.snippet(&code), Verdict::Withheld(_)));
+    // From the old list: the copy is still never saved and the history item still withheld,
+    // and the snippet is shared as before.
+    let mut s = store(Vec::new());
+    s.settings.add_dont_save_pattern(r"^\d{6}$");
+    s.settings.add_dont_save_pattern("(?i)internal");
+    let g = Gate::new(&s);
+    assert!(g.history_blocked("482913"));
+    assert_eq!(g.snippet(&code), Verdict::Open);
+    assert_eq!(
+        g.snippet(&sn("Memo", "", "an INTERNAL memo")),
+        Verdict::Open
+    );
+    // Chosen again by the person: now it withholds the snippet too.
+    for e in &mut s.settings.sensitive_rules.0 {
+        if let RuleEntry::Rule(r) = e {
+            assert!(r.migrated);
+            r.migrated = false;
+        }
+    }
+    let g = Gate::new(&s);
+    assert!(matches!(g.snippet(&code), Verdict::Withheld(_)));
+    assert!(matches!(
+        g.snippet(&sn("Memo", "", "an INTERNAL memo")),
+        Verdict::Withheld(_)
+    ));
+}
