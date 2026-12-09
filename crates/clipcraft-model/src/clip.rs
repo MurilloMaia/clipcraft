@@ -111,6 +111,81 @@ pub struct Clip {
     /// have none, and a row without any is written as it always was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ocr_failed: Option<OcrFailure>,
+    /// The snippet this item was pasted from (#373): its id, kept beside the filled-in text
+    /// (which stays the content for the list, the search and a plain paste). Using the item acts
+    /// as the snippet as it is *now*; if the snippet is gone, the item is plain text. Added after
+    /// 0.14: older rows have none, a row without one is written as it always was, and an older
+    /// build ignores the key (so the schema version stays as it was). Never on a hidden item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snippet: Option<SnippetRef>,
+}
+
+/// The link from a history item to the snippet it was pasted from (#373). Packed in eight
+/// bytes (the id below 2^63, and the `kept` mark in the top bit) so that an item without one
+/// costs nothing and `Clip` stays the size the lists were laid out for. Written as
+/// `{"id":42}` or `{"id":42,"kept":true}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "SnippetRefRepr", into = "SnippetRefRepr")]
+pub struct SnippetRef(std::num::NonZeroU64);
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SnippetRefRepr {
+    id: u64,
+    #[serde(default, skip_serializing_if = "is_false")]
+    kept: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+const KEPT_BIT: u64 = 1 << 63;
+
+impl SnippetRef {
+    /// A link to snippet `id`. `None` for an id that cannot be one (0, or 2^63 and over: ids
+    /// count up from 1).
+    pub fn new(id: u64, kept: bool) -> Option<Self> {
+        if id == 0 || id & KEPT_BIT != 0 {
+            return None;
+        }
+        std::num::NonZeroU64::new(id | if kept { KEPT_BIT } else { 0 }).map(Self)
+    }
+    /// The snippet's id (ids are never reused, so a missing snippet is a deleted one).
+    pub fn id(self) -> u64 {
+        self.0.get() & !KEPT_BIT
+    }
+    /// The snippet is, or last was, in a folder kept from AI tools: the item is kept from them
+    /// too, also after the snippet is deleted and the item is plain text. Kept up to date while
+    /// the snippet exists (`Store::note_kept_links`).
+    pub fn kept(self) -> bool {
+        self.0.get() & KEPT_BIT != 0
+    }
+}
+
+impl From<SnippetRef> for SnippetRefRepr {
+    fn from(r: SnippetRef) -> Self {
+        Self {
+            id: r.id(),
+            kept: r.kept(),
+        }
+    }
+}
+
+/// A snippet link whose id is 0 or 2^63 and over: the item loads without a link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotASnippetId;
+
+impl std::fmt::Display for NotASnippetId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("not a snippet id")
+    }
+}
+
+impl TryFrom<SnippetRefRepr> for SnippetRef {
+    type Error = NotASnippetId;
+    fn try_from(r: SnippetRefRepr) -> Result<Self, NotASnippetId> {
+        Self::new(r.id, r.kept).ok_or(NotASnippetId)
+    }
 }
 
 /// A picture the recogniser could not read (#325).

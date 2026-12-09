@@ -1015,6 +1015,7 @@ impl ShelfApp {
         let st = {
             let s = self.store.lock_or_recover();
             self.secrets.names = s.secrets.iter().map(|x| (x.id, x.name.clone())).collect();
+            self.secrets.names.extend(s.linked_snippet_titles());
             s.settings.clone()
         };
         let entries = self.popup_entries();
@@ -1688,7 +1689,24 @@ impl ShelfApp {
                         Some(exp) => crate::views::time_left(exp.saturating_sub(store::now_secs())),
                         None => crate::views::short_ago(c.created),
                     };
+                    // Pasted from a snippet that still exists (#373): its icon and the word.
+                    let from_snippet =
+                        crate::views::snippet_title(c, &self.secrets.names).is_some();
+                    let tile = match tile {
+                        TileFill::Icon(..) | TileFill::Swatch(_)
+                            if from_snippet && c.text().is_some() =>
+                        {
+                            TileFill::Icon(Icon::Snippet, TileKind::Neutral)
+                        }
+                        other => other,
+                    };
+                    let spoken = if from_snippet {
+                        crate::i18n::tf("{}, snippet", &[&spoken])
+                    } else {
+                        spoken
+                    };
                     let badge = match (c.lang, c.sensitive) {
+                        _ if from_snippet => Some(crate::i18n::t("Snippet")),
                         (Some(l), None) => Some(l.tag()),
                         _ => None,
                     };

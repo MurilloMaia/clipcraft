@@ -1198,7 +1198,14 @@ impl ShelfApp {
             How::Paste => true,
         };
         match item {
-            Pick::Clip(id) => self.use_clip_as(ctx, id, paste, fmt),
+            Pick::Clip(id) => match self.snippet_to_use(id, fmt) {
+                // An item pasted from a snippet acts as the snippet as it is now (#373).
+                Some(sid) => {
+                    self.history.flash = Some((id, ctx.input(|i| i.time)));
+                    self.use_snippet_id(ctx, sid, paste);
+                }
+                None => self.use_clip_as(ctx, id, paste, fmt),
+            },
             Pick::Snippet(id) => self.use_snippet_id(ctx, id, paste),
             Pick::Secret(id) => self.use_secret(ctx, id, paste),
         }
@@ -1216,6 +1223,19 @@ impl ShelfApp {
             }
             self.restore_full_layout(ctx);
         }
+    }
+
+    /// The snippet that history item `id` stands for, when using the item should use the
+    /// snippet instead (#373): the item points to a snippet that still exists, and the person
+    /// asked for the item's own form (not "as plain text" and the like, which are about the
+    /// stored text).
+    fn snippet_to_use(&self, id: u64, fmt: Format) -> Option<u64> {
+        if fmt != Format::Default {
+            return None;
+        }
+        let s = self.store.lock_or_recover();
+        let c = s.clips.iter().find(|c| c.id == id)?;
+        s.linked_snippet(c).map(|sn| sn.id)
     }
 
     /// Use a snippet by id: text (with placeholders filled) or a picture.
@@ -1247,12 +1267,13 @@ impl ShelfApp {
         match image {
             Some((true, img)) => {
                 if self.set_clipboard_image(&img) {
+                    self.store.lock_or_recover().record_snippet_image(id, &img);
                     self.after_use(ctx, paste, 0);
                 } else {
                     self.toasts.clipboard_error(ctx);
                 }
             }
-            Some((false, _)) => self.use_snippet(ctx, &content, paste, None),
+            Some((false, _)) => self.use_snippet(ctx, id, &content, paste, None),
             None => self.toasts.error(
                 ctx,
                 crate::i18n::t("That picture is missing from ClipCraft's files."),
@@ -1462,8 +1483,7 @@ impl ShelfApp {
 
     /// Use several snippets at once, joined in the order given with Settings' separator (#248).
     /// Each snippet fills its own placeholders (date, clipboard) like a single paste does.
-    /// Pictures are left out and the toast says so. The joined text goes to the clipboard
-    /// marked as seen, so it is never saved as a History item, as for one snippet.
+    /// Pictures are left out and the toast says so.     /// marked as seen, so it is never saved as a History item, as for one snippet.
     pub(crate) fn use_snippets_joined(&mut self, ctx: &egui::Context, ids: &[u64], how: How) {
         self.use_snippets_joined_as(ctx, ids, how, None, None);
     }
@@ -1497,7 +1517,7 @@ impl ShelfApp {
             .as_mut()
             .and_then(|c| c.get_text().ok());
         let now = store::local_datetime(store::now_secs());
-        let (parts, skipped, sep, cursor_on) = {
+        let (parts, skipped, sep, cursor_on, used) = {
             let mut s = self.store.lock_or_recover();
             let sep = s.settings.join_separator;
             let cursor_on = s.settings.snippet_cursor;
@@ -1533,6 +1553,7 @@ impl ShelfApp {
                 answers: answers.unwrap_or(&[]),
             };
             let (mut parts, mut skipped) = (Vec::new(), 0usize);
+            let mut used: Vec<u64> = Vec::new();
             for id in ids {
                 let Some((_, sn)) = s.snippet(*id) else {
                     continue;
@@ -1545,6 +1566,7 @@ impl ShelfApp {
                     &sn.content,
                     &env(current.as_deref()),
                 ));
+                used.push(*id);
                 for f in &mut s.folders {
                     if let Some(sn) = f.snippets.iter_mut().find(|x| x.id == *id) {
                         sn.uses += 1;
@@ -1552,7 +1574,7 @@ impl ShelfApp {
                 }
             }
             s.dirty = true;
-            (parts, skipped, sep, cursor_on)
+            (parts, skipped, sep, cursor_on, used)
         };
         if parts.is_empty() {
             self.toasts.info(
@@ -1581,6 +1603,15 @@ impl ShelfApp {
             s.touch();
         }
         if self.set_clipboard_text(&text, false) {
+            // One history item per snippet, each with its own filled-in text and its link, so
+            // that using it later acts as that snippet (a joined item could not point to one).
+            // Last first, so the list reads in the order they were pasted. (#373)
+            {
+                let mut s = self.store.lock_or_recover();
+                for (id, t) in used.iter().zip(&texts).rev() {
+                    s.record_snippet_paste(*id, t.clone());
+                }
+            }
             self.after_use(ctx, paste, back);
             if skipped > 0 {
                 self.toasts.info(
@@ -1607,6 +1638,7 @@ impl ShelfApp {
     pub(crate) fn use_snippet(
         &mut self,
         ctx: &egui::Context,
+        id: u64,
         content: &str,
         paste: bool,
         answers: Option<&[(String, String)]>,
@@ -1617,6 +1649,7 @@ impl ShelfApp {
                 self.dialogs.ask = Some(crate::ask_ui::AskSheet::new(
                     labels,
                     crate::ask_ui::AskJob::One {
+                        id,
                         content: content.to_string(),
                     },
                     paste,
@@ -1643,6 +1676,12 @@ impl ShelfApp {
             0
         };
         if self.set_clipboard_text(&out.text, false) {
+            // On purpose, after the clipboard is set (which marks its text as seen, so the
+            // watcher never saves ClipCraft's own copy, #374): the history keeps the paste as
+            // an item that points to the snippet (#373).
+            self.store
+                .lock_or_recover()
+                .record_snippet_paste(id, out.text);
             self.after_use(ctx, paste, back);
         } else {
             self.toasts.clipboard_error(ctx);

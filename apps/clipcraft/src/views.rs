@@ -605,6 +605,20 @@ pub fn paste_permission_hints(ui: &mut egui::Ui, who: &str) {
     }
 }
 
+/// The snippet a history item was pasted from, by its title (#373), while that snippet still
+/// exists (`names` holds the titles of the snippets history items point to, with the secrets'
+/// names: ids are never shared between kinds). An empty title is still a snippet. `None` for an
+/// item that points to none, one whose snippet is gone (it is plain text then) and a hidden one.
+pub fn snippet_title<'a>(
+    c: &Clip,
+    names: &'a std::collections::HashMap<u64, String>,
+) -> Option<&'a str> {
+    if c.sensitive.is_some() {
+        return None;
+    }
+    names.get(&c.snippet?.id()).map(String::as_str)
+}
+
 pub fn clip_title(
     c: &Clip,
     st: &store::Settings,
@@ -687,6 +701,14 @@ pub fn row_text(
         }
         return out;
     }
+    // A snippet's item: its name, then the start of the text, quietly.
+    if snippet_title(c, names).is_some_and(|n| !n.trim().is_empty()) {
+        let line = first_line(text, 120);
+        if !line.is_empty() {
+            out.tail = format!(" · {line}");
+        }
+        return out;
+    }
     if let Some((host, path)) = clipcraft_text::link::row_parts(text) {
         out.title = host;
         if !path.is_empty() {
@@ -720,6 +742,13 @@ fn title_up_to(
 ) -> String {
     if let Some(title) = c.pin_title() {
         return title.chars().take(n).collect();
+    }
+    // An item pasted from a snippet is called by the snippet's name (#373).
+    if let Some(name) = snippet_title(c, names)
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+    {
+        return name.chars().take(n).collect();
     }
     match &c.data {
         ClipData::Image { .. } | ClipData::Files { .. } => c.display_name().unwrap_or_default(),

@@ -852,6 +852,7 @@ impl ShelfApp {
         let (clips, settings, paused, version, index) = {
             let s = self.store.lock_or_recover();
             self.secrets.names = s.secrets.iter().map(|x| (x.id, x.name.clone())).collect();
+            self.secrets.names.extend(s.linked_snippet_titles());
             let sort = s.settings.sort_by;
             let kept = self
                 .history
@@ -1345,11 +1346,20 @@ impl ShelfApp {
             Tile::Icon(i, k) => (i, k),
             _ => (Icon::Palette, TileKind::Neutral),
         };
+        // Pasted from a snippet that still exists (#373): its icon and the word, then its name
+        // as the title; never colour alone.
+        let from_snippet = crate::views::snippet_title(c, &self.secrets.names).is_some();
+        let (icon, tile_kind) = if from_snippet && c.text().is_some() {
+            (Icon::Snippet, TileKind::Neutral)
+        } else {
+            (icon, tile_kind)
+        };
         let time = match c.expires_at {
             Some(exp) => crate::views::time_left(exp.saturating_sub(now_secs())),
             None => crate::views::short_ago(c.created),
         };
         let badge = match (c.lang, c.sensitive) {
+            _ if from_snippet => Some(crate::i18n::t("Snippet")),
             (Some(lang), None) => Some(lang.tag()),
             // Kept formatting (#220); a code language's tag has the place before it.
             (None, None) if c.is_formatted() => Some(crate::i18n::t("Formatted")),
@@ -1364,6 +1374,11 @@ impl ShelfApp {
         };
         let spoken = if sample {
             crate::i18n::tf("{}, sample", &[&spoken])
+        } else {
+            spoken
+        };
+        let spoken = if from_snippet {
+            crate::i18n::tf("{}, snippet", &[&spoken])
         } else {
             spoken
         };

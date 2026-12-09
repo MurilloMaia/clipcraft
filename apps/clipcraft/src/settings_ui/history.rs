@@ -93,6 +93,15 @@ impl ShelfApp {
             });
         });
 
+        checkbox(
+            ui,
+            &mut st.keep_pasted_snippets,
+            "Keep pasted snippets in the history",
+            Some(
+                "A snippet you paste or copy is added to the history, marked as a snippet. Using that item pastes the snippet as it is now, and asks its fields again. It is kept like a copy of the same text: never while saving is paused, and never if a rule says so.",
+            ),
+        );
+
         group(ui, "Automatic deletion");
         checkbox(
             ui,

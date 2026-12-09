@@ -1115,3 +1115,77 @@ fn clipboard_holding_the_tools_own_text_renders_the_same_in_both_worlds() {
         }
     }
 }
+
+/// A snippet pasted from a kept folder leaves a history item (#373) that a tool must not be able
+/// to tell from a world with no such snippet: not in a search, not counted, not by its id, not
+/// after the folder is kept later, not after the snippet is deleted (the item is plain text
+/// then). The control: the same paste from a shared folder is in the history for a tool.
+#[test]
+fn an_item_pasted_from_a_kept_snippet_is_not_there_for_a_tool() {
+    const FILLED: &str = "gate code 4521 then ring twice";
+    let (a, b, _) = guess_worlds("a different kept text");
+    // World A: the person pasted the kept snippet "Gate" with the answer 4521.
+    let item = {
+        let mut s = a.store.lock_or_recover();
+        s.folders.push(kept(folder(
+            910,
+            "Kept",
+            None,
+            vec![snippet(
+                911,
+                "Gate code",
+                "gate code {ask:Code} then ring twice",
+            )],
+        )));
+        assert!(s.record_snippet_paste(911, FILLED.to_string()));
+        s.clips[0].id
+    };
+    let ask_both = |q: &str| {
+        let (fa, fb) = (
+            found(&a.call(find_in_history(q))),
+            found(&b.call(find_in_history(q))),
+        );
+        assert_eq!(fa, fb, "{q}");
+        fa.0
+    };
+    // The search, in every spelling of what it holds; and the item by its id.
+    for q in ["gate code", "4521", "ring twice", "Gate", "Kept"] {
+        assert_eq!(ask_both(q), 0, "{q}");
+    }
+    let get = |rig: &Rig, id| rig.call(Command::HistoryGet { id, max_chars: 100 });
+    let (ga, gb) = (get(&a, item), get(&b, 999_999));
+    assert_eq!(
+        format!("{:?}", ga.outcome),
+        format!("{:?}", gb.outcome),
+        "an item that is not offered is one that does not exist"
+    );
+    // The snippet is deleted: plain text for the person, still not there for a tool.
+    a.store.lock_or_recover().remove_snippet(911);
+    assert_eq!(ask_both("4521"), 0);
+    assert!(a.store.lock_or_recover().clips.iter().any(|c| c.id == item));
+    // A copy of that text by a tool does not bring the person's item into view either.
+    assert_eq!(ask_both("gate code"), 0);
+    // The control: a snippet in a shared folder is an item for a tool, as a copy would be.
+    {
+        let mut s = a.store.lock_or_recover();
+        s.folders.push(folder(
+            920,
+            "Shared",
+            None,
+            vec![snippet(921, "Parking", "parking level {ask:N}")],
+        ));
+        assert!(s.record_snippet_paste(921, "parking level 3".to_string()));
+    }
+    let r = found(&a.call(find_in_history("parking")));
+    assert_eq!(r.0, 1);
+    // The folder becomes kept after the paste: the item follows it at once...
+    {
+        let mut s = a.store.lock_or_recover();
+        s.folders.last_mut().unwrap().share_with_ai = false;
+        s.touch();
+    }
+    assert_eq!(found(&a.call(find_in_history("parking"))).0, 0);
+    // ... and it stays kept when the snippet is deleted.
+    a.store.lock_or_recover().remove_snippet(921);
+    assert_eq!(found(&a.call(find_in_history("parking"))).0, 0);
+}

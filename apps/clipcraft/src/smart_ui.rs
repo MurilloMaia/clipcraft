@@ -402,6 +402,7 @@ mod tests {
             rich: None,
             ocr_text: None,
             ocr_failed: None,
+            snippet: None,
         }
     }
 

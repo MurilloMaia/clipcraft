@@ -220,6 +220,10 @@ pub struct Settings {
     /// "Paste with formatting" (More actions, ⇧⌘A) always do what they say. Added after 0.11:
     /// older settings files get true.
     pub paste_formatting: bool,
+    /// A snippet that is pasted or copied is kept in the history, marked as a snippet (#373):
+    /// using that item acts as the snippet as it is now. Settings → History. Added after 0.14:
+    /// older settings files get true.
+    pub keep_pasted_snippets: bool,
     // Updates (#74; added in 0.5, older settings files get the defaults)
     /// Ask GitHub once a day whether a newer version is out.
     pub check_updates: bool,
@@ -518,6 +522,7 @@ impl Default for Settings {
             smart_path: true,
             keep_formatting: true,
             paste_formatting: true,
+            keep_pasted_snippets: true,
             check_updates: true,
             update_last_check: 0,
             update_known: None,

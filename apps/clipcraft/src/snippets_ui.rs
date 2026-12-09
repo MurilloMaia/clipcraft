@@ -3439,7 +3439,8 @@ mod tests {
     }
 
     /// Enter pastes the picks joined in pick order with Settings' separator; ⌘Enter only copies;
-    /// each snippet fills its own placeholders; nothing joined becomes a History item.
+    /// each snippet fills its own placeholders; the joined text is not a History item, each
+    /// snippet is one (#373).
     #[test]
     fn enter_pastes_the_picks_joined_in_pick_order() {
         use clipcraft_selection::JoinSeparator as J;
@@ -3473,8 +3474,14 @@ mod tests {
         let s = app.store.lock_or_recover();
         assert_eq!(
             s.clips.len(),
-            clips,
-            "the joined text is not a History item"
+            clips + 3,
+            "the joined text is not a History item: each snippet is one, once however often it is pasted"
+        );
+        assert!(
+            s.clips
+                .iter()
+                .all(|c| c.text() != Some("charlie\nalpha\ndelta")),
+            "no joined item"
         );
         drop(s);
         // Enter pastes (here: copies, as in a check picture); each use counts for each snippet

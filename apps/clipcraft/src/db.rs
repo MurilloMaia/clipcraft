@@ -1327,6 +1327,7 @@ mod tests {
             rich: None,
             ocr_text: None,
             ocr_failed: None,
+            snippet: None,
         };
         let path = fresh_db("schema-v2-pins");
         {
@@ -1448,6 +1449,7 @@ mod tests {
                 rich: None,
                 ocr_text: None,
                 ocr_failed: None,
+                snippet: None,
             },
         );
         // The new item, and the hand-written text row in today's form (its JSON has no defaults).
@@ -1925,6 +1927,7 @@ mod tests {
             rich: clipcraft_model::Rich::new(Some(html.into()), None),
             ocr_text: None,
             ocr_failed: None,
+            snippet: None,
         }
     }
 
@@ -2063,6 +2066,78 @@ mod tests {
             good,
             "written as any item without formatting"
         );
+    }
+
+    // ---- The link of an item pasted from a snippet (#373) ----
+
+    /// The link is one more key of the row's JSON and no schema step, so a 0.14.0 build (or a
+    /// 0.15.0 one from before the link) opens the file as it always did and reads the item as
+    /// plain text; an item without a link is written exactly as before; an older file loads with
+    /// no links; and a key this build does not know loads too.
+    #[test]
+    fn a_snippet_link_is_one_more_key_and_no_new_schema() {
+        use clipcraft_model::SnippetRef;
+        // The newest step is the one 0.14.0 shipped: what an older build refuses is only a step
+        // it does not know.
+        assert_eq!(SCHEMA_VERSION, 8);
+        let path = fresh_db("snippet-link");
+        let mut db = HistoryDb::open(&path).unwrap();
+        let mut linked = rich_clip(2, "Hi Zoë", "x");
+        linked.rich = None;
+        linked.snippet = SnippetRef::new(42, false);
+        let mut kept = rich_clip(3, "gate 4521", "x");
+        kept.rich = None;
+        kept.snippet = SnippetRef::new(43, true);
+        let mut plain = rich_clip(1, "plain", "x");
+        plain.rich = None;
+        let clips = vec![kept, linked, plain];
+        db.sync(&clips, 10).unwrap();
+        drop(db);
+        let rows = rows(&path);
+        assert!(!rows[0].2.contains("snippet"), "{}", rows[0].2);
+        assert!(
+            rows[1].2.ends_with(r#","snippet":{"id":42}}"#),
+            "{}",
+            rows[1].2
+        );
+        assert!(
+            rows[2].2.ends_with(r#","snippet":{"id":43,"kept":true}}"#),
+            "{}",
+            rows[2].2
+        );
+        // What an older build reads: the same row without the key.
+        let stripped = rows[1].2.replace(r#","snippet":{"id":42}"#, "");
+        let c: Clip = serde_json::from_str(&stripped).unwrap();
+        assert!(c.snippet.is_none() && c.text() == Some("Hi Zoë"));
+        // And an unknown key (a later build's) does not stop an item loading.
+        let later = rows[1].2.replace(r#""snippet""#, r#""future":1,"snippet""#);
+        let c: Clip = serde_json::from_str(&later).unwrap();
+        assert_eq!(c.snippet.map(clipcraft_model::SnippetRef::id), Some(42));
+
+        let mut db = HistoryDb::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), 8);
+        let (back, next) = db.load().unwrap();
+        let link = |id: u64| back.iter().find(|c| c.id == id).unwrap().snippet;
+        assert_eq!(link(2), SnippetRef::new(42, false));
+        assert_eq!(link(3), SnippetRef::new(43, true));
+        assert_eq!(link(1), None);
+        assert_eq!(
+            db.sync(&back, next).unwrap(),
+            0,
+            "read back, nothing to write"
+        );
+    }
+
+    /// A database from before the link loads with no links and is not rewritten.
+    #[test]
+    fn an_older_database_has_no_snippet_links() {
+        let path = db_at_0_11("snippet-link-old");
+        let before = rows(&path);
+        let mut db = HistoryDb::open(&path).unwrap();
+        let (clips, next_id) = db.load().unwrap();
+        assert!(clips.iter().all(|c| c.snippet.is_none()));
+        assert_eq!(db.sync(&clips, next_id).unwrap(), 0);
+        assert_eq!(rows(&path), before);
     }
 
     /// Formatting is part of the row, so everything that removes a row removes it too: a deleted
