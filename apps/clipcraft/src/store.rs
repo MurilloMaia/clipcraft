@@ -1418,6 +1418,7 @@ impl Store {
         // Where it is now decides whether its history items stay kept from AI tools (#373),
         // also if that changed without a `touch` since.
         self.note_kept_links();
+        self.keep_links_of_a_withheld_snippet(id);
         let mut had_image = false;
         for f in &mut self.folders {
             if let Some(pos) = f.snippets.iter().position(|s| s.id == id) {
@@ -1764,6 +1765,27 @@ impl Store {
         match c.snippet {
             None => false,
             Some(r) => self.snippet_kept(r.id()).unwrap_or(r.kept()),
+        }
+    }
+
+    /// Snippet `id` is about to be deleted: if a rule keeps it back from AI tools now (hidden
+    /// by its title or description, or its text withheld), its history items keep the `kept`
+    /// mark, as those of a snippet in a kept folder do. While the snippet exists the rules are
+    /// asked at read time (`ai_bridge::withheld::Gate::new`); afterwards only the mark is left.
+    /// Undo puts the snippet back, and the next `touch` sets the mark by its folder again.
+    fn keep_links_of_a_withheld_snippet(&mut self, id: u64) {
+        let links = |c: &Clip| c.snippet.is_some_and(|r| r.id() == id && !r.kept());
+        if !self.clips.iter().any(links) {
+            return;
+        }
+        let kept_back = self.snippet(id).is_some_and(|(_, sn)| {
+            crate::ai_bridge::withheld::kept_back_by_a_rule(&self.settings, sn)
+        });
+        if !kept_back {
+            return;
+        }
+        for c in self.clips.iter_mut().filter(|c| links(c)) {
+            c.snippet = SnippetRef::new(id, true);
         }
     }
 

@@ -660,3 +660,61 @@ fn a_tools_own_text_is_answered_the_same_whether_or_not_a_kept_snippet_holds_it(
     assert_eq!(filled(kept_text), filled(other));
     assert!(filled(other));
 }
+
+// ------------------------------------------------------------------ a pasted hidden snippet (#373)
+
+fn history_hits(rig: &Rig, q: &str) -> u64 {
+    let search = HistorySearch {
+        query: Some(q.into()),
+        mode: Some(clipcraft_bridge::history::HistoryMode::Exact),
+        since: None,
+        until: None,
+        source_app: None,
+        pinned: None,
+        limit: 20,
+        cursor: None,
+    };
+    match rig.call(Command::HistorySearch(search)).outcome {
+        Ok(Reply::HistoryPage(p)) => p.total,
+        other => panic!("not a page: {other:?}"),
+    }
+}
+
+/// #373 with #360: a snippet a rule hides by its title does not exist for a tool, so the
+/// history item its paste leaves must not exist for it either. The text of 202 matches no
+/// rule itself; before the fix one paste made it readable through `history_search` and
+/// `history_get`. World A: the person pasted the hidden snippet; world B: there is no such
+/// snippet and nothing was pasted. The control: the plain snippet's paste is an item for a tool.
+#[test]
+fn an_item_pasted_from_a_snippet_hidden_by_its_title_is_not_there_for_a_tool() {
+    let (a, b) = hidden_title_worlds();
+    let item = {
+        let mut s = a.store.lock_or_recover();
+        assert!(s.record_snippet_paste(202, "title holds the number".into()));
+        s.clips[0].id
+    };
+    for q in ["title holds", "number"] {
+        assert_eq!(history_hits(&a, q), history_hits(&b, q), "{q}");
+        assert_eq!(history_hits(&a, q), 0, "{q}");
+    }
+    let get = |rig: &Rig, id| {
+        let r = rig.call(Command::HistoryGet { id, max_chars: 100 });
+        format!("{:?}", r.outcome)
+    };
+    assert_eq!(get(&a, item), get(&b, 999_999));
+    // The snippet is deleted: its item is plain text for the person, and still not for a tool.
+    assert!(a.store.lock_or_recover().take_snippet(202).is_some());
+    assert!(a.store.lock_or_recover().clips.iter().any(|c| c.id == item));
+    assert_eq!(history_hits(&a, "title holds"), 0);
+    assert_eq!(get(&a, item), get(&b, 999_999));
+    // The control: a paste of a snippet no rule touches is in the history for a tool, before
+    // and after that snippet is deleted.
+    assert!(
+        a.store
+            .lock_or_recover()
+            .record_snippet_paste(201, "Hello Ana. Clip: none".into())
+    );
+    assert_eq!(history_hits(&a, "Hello Ana"), 1);
+    assert!(a.store.lock_or_recover().take_snippet(201).is_some());
+    assert_eq!(history_hits(&a, "Hello Ana"), 1);
+}
