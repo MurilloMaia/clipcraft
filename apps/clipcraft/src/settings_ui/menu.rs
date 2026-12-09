@@ -200,9 +200,7 @@ pub(crate) fn tray_icon_mark_name(mark: TrayIconMark) -> &'static str {
     match mark {
         TrayIconMark::AppIcon => "ClipCraft icon",
         TrayIconMark::AppMark => "ClipCraft icon (monochrome)",
-        TrayIconMark::ClipboardLines => "Lined clipboard",
-        TrayIconMark::ClipboardPlain => "Detailed clipboard",
-        TrayIconMark::ClipboardCheck => "Checked clipboard",
+        TrayIconMark::AppMarkTile => "ClipCraft tile (monochrome)",
         TrayIconMark::Stack => "Page stack",
         TrayIconMark::Bookmark => "Bookmark",
         TrayIconMark::PaperClip => "Paper clip",
