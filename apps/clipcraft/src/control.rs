@@ -265,6 +265,8 @@ pub(crate) mod ops {
         let s = store.lock_or_recover();
         let shown = || s.clips.iter().filter(|c| c.sensitive.is_none());
         let rules = crate::rules::RuleSet::new(&s.settings);
+        // A snippet hidden from a tool by its title or description is not counted for it (D7).
+        let gate = for_tool.then(|| crate::ai_bridge::withheld::Gate::new(&s));
         Reply::Status(Status {
             version: env!("CARGO_PKG_VERSION").to_string(),
             saving: !s.paused,
@@ -280,7 +282,16 @@ pub(crate) mod ops {
                 .filter(|f| {
                     !for_tool || !clipcraft_snippets::folder_tree::kept_from_ai(&s.folders, f.id)
                 })
-                .map(|f| f.snippets.len() as u64)
+                .map(|f| {
+                    f.snippets
+                        .iter()
+                        .filter(|sn| {
+                            gate.as_ref().is_none_or(|g| {
+                                g.snippet(sn) != crate::ai_bridge::withheld::Verdict::Hidden
+                            })
+                        })
+                        .count() as u64
+                })
                 .sum(),
             // A kept folder that holds no snippet, only sub-folders, is not counted: its
             // sub-folders are. So the folder a tool's deletion leaves kept away around kept
@@ -290,7 +301,19 @@ pub(crate) mod ops {
                 .iter()
                 .filter(|f| clipcraft_snippets::folder_tree::kept_from_ai(&s.folders, f.id))
                 .filter(|f| {
-                    !f.snippets.is_empty() || !s.folders.iter().any(|c| c.parent == Some(f.id))
+                    // A kept folder that holds only snippets hidden by their title is what a
+                    // tool's deletion of the folder around a hidden snippet leaves (D7): for
+                    // the tool the folder went, so it is not counted, as one with only
+                    // sub-folders is not.
+                    let only_hidden = gate.as_ref().is_some_and(|g| {
+                        !f.snippets.is_empty()
+                            && f.snippets.iter().all(|sn| {
+                                g.snippet(sn) == crate::ai_bridge::withheld::Verdict::Hidden
+                            })
+                    });
+                    !only_hidden
+                        && (!f.snippets.is_empty()
+                            || !s.folders.iter().any(|c| c.parent == Some(f.id)))
                 })
                 .count() as u64,
             time_zone: clipcraft_model::dates::local_zone_name(),

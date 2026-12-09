@@ -363,7 +363,10 @@ fn the_cleanup_plan_never_groups_by_withheld_text_and_export_leaves_it_out_with_
         other => panic!("{other:?}"),
     };
     assert_eq!(exported.snippets, 1, "only the plain one");
-    assert_eq!(exported.withheld, 3, "200, 203 and the hidden 202");
+    assert_eq!(
+        exported.withheld, 2,
+        "200 and 203; the hidden 202 does not exist for a tool and is not counted"
+    );
     assert!(!exported.json.contains(CPF));
 }
 
@@ -392,6 +395,95 @@ fn status_names_the_catalogue_rules_and_only_counts_the_persons_own() {
         !format!("{status:?}").contains("PROJ")
             && !format!("{status:?}").contains("Secret project")
     );
+}
+
+/// Two worlds that differ only in the snippets hidden by their title (a CPF in it): in A "People"
+/// also holds 202, and the folder "Solo" holds only 210; in B neither snippet exists.
+fn hidden_title_worlds() -> (Rig, Rig) {
+    let (a, b) = (rig(), rig());
+    for (rig, with) in [(&a, true), (&b, false)] {
+        let mut s = rig.store.lock_or_recover();
+        s.folders.push(Folder {
+            id: 51,
+            name: "Solo".into(),
+            enabled: true,
+            snippets: if with {
+                vec![sn(210, CPF, "also hidden")]
+            } else {
+                Vec::new()
+            },
+            ..Folder::default()
+        });
+        if !with {
+            s.folders
+                .iter_mut()
+                .find(|f| f.id == 50)
+                .unwrap()
+                .snippets
+                .retain(|sn| sn.id != 202);
+        }
+    }
+    (a, b)
+}
+
+fn tool_answers(rig: &Rig) -> String {
+    let status = rig.call(Command::Status).outcome;
+    let export = match rig
+        .call(Command::SnippetsExport(ExportParams { folder: None }))
+        .outcome
+    {
+        Ok(Reply::Exported(e)) => format!("{} {} {}", e.snippets, e.folders, e.withheld),
+        other => format!("{other:?}"),
+    };
+    let empty = rig
+        .call(Command::CleanupPlan(CleanupParams {
+            what: CleanupWhat::EmptyFolders,
+            days: None,
+        }))
+        .outcome;
+    format!("{status:?}\n{export}\n{empty:?}")
+}
+
+#[test]
+fn a_snippet_hidden_by_its_title_is_in_no_count_or_plan() {
+    let (a, b) = hidden_title_worlds();
+    assert_eq!(tool_answers(&a), tool_answers(&b));
+    // And "Solo", which holds only a hidden snippet, is an empty folder for the tool.
+    assert!(tool_answers(&a).contains("Solo"));
+}
+
+#[test]
+fn deleting_a_folder_with_a_snippet_hidden_by_its_title_is_answered_as_without_it() {
+    let who = || super::writes::Who {
+        id: "c1".into(),
+        name: "Tool 1".into(),
+        paired_at: 1_000,
+    };
+    for folder in ["Solo", "People"] {
+        let (a, b) = hidden_title_worlds();
+        let run = |rig: &Rig| {
+            let p = clipcraft_bridge::write::SnippetDelete {
+                ids: Vec::new(),
+                folder: Some(folder.into()),
+            };
+            super::deletes::prepare(&rig.store, &who(), &p).and_then(|(_, approved)| {
+                super::deletes::apply(&rig.store, &who(), &approved, true)
+            })
+        };
+        let (ra, rb) = (run(&a), run(&b));
+        assert_eq!(
+            format!("{:?}", ra.as_ref().map(|r| &r.0)),
+            format!("{:?}", rb.as_ref().map(|r| &r.0)),
+            "{folder}"
+        );
+        // What the tool sees afterwards is the same too: the folder is gone for it.
+        assert_eq!(tool_answers(&a), tool_answers(&b), "{folder}");
+        // For the person the hidden snippet is still there.
+        assert!(
+            a.snippet(if folder == "Solo" { 210 } else { 202 })
+                .is_some()
+        );
+    }
 }
 
 /// The creds and the token are the rig's; keep the import used.
