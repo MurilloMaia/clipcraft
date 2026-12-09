@@ -2675,7 +2675,13 @@ pub(crate) mod tests {
         let fns = functions();
         let mut bad = scan(&fns, GUARDED, ALLOWED);
         // The ones "reached only through `pick`" are called from nowhere else.
-        let only_pick = ["use_clip_as", "use_secret", "use_snippet_id", "use_snippet"];
+        let only_pick = [
+            "use_clip_as",
+            "use_secret",
+            "use_snippet_id",
+            "use_snippet_id_keeping",
+            "use_snippet",
+        ];
         for (file, name, body) in &fns {
             // (The sheet that asks for a snippet's fields is opened by a pick and finishes it.)
             let inside = file == "app.rs"
