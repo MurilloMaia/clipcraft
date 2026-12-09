@@ -222,6 +222,12 @@ impl RuleSet {
         out
     }
 
+    /// Does one of those rules (see [`RuleSet::dont_save_snippet_names`]) match `text`? What a
+    /// snippet's title and description are asked, as the other rules are asked there.
+    pub(crate) fn dont_save_snippet_matches(&self, text: &str) -> bool {
+        self.dont_snippets.is_match(text.trim(), Scope::Anywhere)
+    }
+
     /// Does the list leave this built-in finding on for a copy?
     pub(crate) fn builtin_allows(&self, found: Sensitive) -> bool {
         match found {

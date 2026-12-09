@@ -383,8 +383,8 @@ The code wins where it differs from the text above. What differs, or was decided
   a rule or built-in check matching the text withholds it (marker `[not shared: CPF]`, `withheld`
   in `snippet_get`, placeholders empty, `snippet_render` refused as `denied`); a rule matching the
   title or description makes the snippet not exist for a tool, as a history item that is withheld.
-  A Don't save rule set in the list withholds a snippet's text too, one migrated from the old
-  list does not (§14).
+  A Don't save rule set in the list withholds a snippet's text and hides it by its title or
+  description too, as AI only does; one migrated from the old list does neither (§14).
   Withheld and hidden snippets are not searched, not exported (they count in `withheld`), not
   grouped as duplicates, and an import compares nothing with them: the plan and the added snippets
   are the same as if they were not there (a copy of a withheld snippet is added, not skipped).
@@ -441,8 +441,11 @@ The code wins where it differs from the text above. What differs, or was decided
   independent of it) or AI only; the note under the switch says so when it is off.
 - **Don't save never shares more than AI only** (adversarial review of 0.14.0). A Don't save
   rule the person set in this list (a catalogue preset or a rule of their own) also withholds a
-  snippet whose whole text it matches, with the marker and the rule's name like the other actions
-  (`RuleSet::dont_save_snippet_names`, asked by `Gate::snippet`); `status` names such a preset in
+  snippet whose text it matches, with the marker and the rule's name like the other actions
+  (`RuleSet::dont_save_snippet_names`, asked by `Gate::snippet`), and hides a snippet whose title
+  or description it matches, exactly as an AI only rule does there
+  (`RuleSet::dont_save_snippet_matches`; the snippet does not exist for a tool). It is asked as
+  for a copy, about the whole trimmed field; `status` names such a preset in
   `rules` and counts such a rule of the person's own in `own_rules`. A rule made from the old
   `ignore_patterns` list carries `migrated: true` (`SensitiveRules::add_dont_save`, at reading a
   file and at a restore) and keeps doing only what that list did: a copy is never saved and a
