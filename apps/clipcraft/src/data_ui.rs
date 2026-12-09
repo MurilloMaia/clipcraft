@@ -445,7 +445,7 @@ impl ShelfApp {
         let (error, dir) = {
             let s = self.store.lock_or_recover();
             (
-                s.auto_run.error.clone(),
+                s.auto_run.error,
                 crate::auto_backup::auto_dir(&s, &st.backup_folder),
             )
         };
@@ -456,8 +456,8 @@ impl ShelfApp {
             tf("Last automatic backup: {}", &[&store::shown_date(last)])
         };
         line(ui, &line_text, true);
-        if let Some(e) = &error {
-            w::status(ui, StatusKind::Danger, e);
+        if let Some(e) = error {
+            w::status(ui, StatusKind::Danger, e.message());
         }
         if let Some(d) = &dir
             && w::button_icon(
