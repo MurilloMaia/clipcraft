@@ -1019,8 +1019,9 @@ impl ShelfApp {
                 // (`ignore-*`): the catalogue, the form for a rule with a pattern that matches
                 // too much, and "Test a text" opened with a text in it.
                 Some(
-                    d @ ("rules-catalogue" | "rules-form" | "rules-test" | "ignore-catalogue"
-                    | "ignore-form" | "ignore-test"),
+                    d @ ("rules-catalogue" | "rules-search" | "rules-tags" | "rules-try"
+                    | "rules-form" | "rules-test" | "ignore-catalogue" | "ignore-form"
+                    | "ignore-test"),
                 ) => {
                     self.tab = Tab::Settings;
                     self.open_rules_demo(d);

@@ -27,6 +27,7 @@ mod menu;
 mod pasting;
 mod popup;
 mod privacy;
+mod rules_dialog;
 mod rules_list;
 mod sensitive_rules;
 mod shortcuts;

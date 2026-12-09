@@ -73,6 +73,11 @@ pub fn var(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
+/// Is this a `--screenshot` run (the hooks are open)?
+pub fn active() -> bool {
+    SCREENSHOT.load(Ordering::Relaxed)
+}
+
 /// Is hook `name` set (to anything)? Always false outside `--screenshot` runs.
 pub fn is_set(name: &str) -> bool {
     SCREENSHOT.load(Ordering::Relaxed) && std::env::var_os(name).is_some()

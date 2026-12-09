@@ -262,6 +262,28 @@ pub fn system_language() -> Language {
     Language::of_locale(&locale).unwrap_or(Language::English)
 }
 
+/// The country part of a system locale, upper case: "BR" for "pt-BR" and "pt_BR.UTF-8", "US" for
+/// "en-US", none for "pt" or "C". A script subtag ("zh-Hant-TW") is skipped.
+pub fn country_of_locale(locale: &str) -> Option<String> {
+    locale
+        .split(['.', '@'])
+        .next()
+        .unwrap_or("")
+        .split(['-', '_'])
+        .skip(1)
+        .find(|part| part.len() == 2 && part.chars().all(|c| c.is_ascii_alphabetic()))
+        .map(str::to_ascii_uppercase)
+}
+
+/// The computer's country (from `AppleLocale`, `LC_ALL`/`LANG` or `GetUserDefaultLocaleName`,
+/// whichever the system has), read once.
+pub fn system_country() -> Option<String> {
+    static COUNTRY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    COUNTRY
+        .get_or_init(|| sys_locale::get_locale().and_then(|l| country_of_locale(&l)))
+        .clone()
+}
+
 pub fn set_language(choice: Language) {
     let lang = match choice {
         Language::System => system_language(),
@@ -359,6 +381,18 @@ mod tests {
             assert!(zero.starts_with("0 ") && zero != tn(1, "{} line", "{} lines"));
         }
         set_language(Language::English);
+    }
+
+    #[test]
+    fn a_locale_names_its_country() {
+        assert_eq!(country_of_locale("pt-BR").as_deref(), Some("BR"));
+        assert_eq!(country_of_locale("pt_BR.UTF-8").as_deref(), Some("BR"));
+        assert_eq!(country_of_locale("en-US").as_deref(), Some("US"));
+        assert_eq!(country_of_locale("de_DE@euro").as_deref(), Some("DE"));
+        assert_eq!(country_of_locale("zh-Hant-TW").as_deref(), Some("TW"));
+        assert_eq!(country_of_locale("pt"), None);
+        assert_eq!(country_of_locale("C"), None);
+        assert_eq!(country_of_locale(""), None);
     }
 
     /// The settings file stores the variant's name: files written before the other languages

@@ -334,6 +334,36 @@ pub fn chip_with(
     count: Option<usize>,
     on: bool,
 ) -> Response {
+    chip_impl(ui, None, icon, text, count, on)
+}
+
+/// A chip of a row of toggles that is one Tab stop (roving focus): it has a fixed `id`, and only
+/// the chip with `tab_stop` takes the focus from Tab (the arrow keys move it between the
+/// others; the caller does that). Chosen chips show a check mark. The text is translated.
+pub fn chip_toggle(ui: &mut Ui, id: Id, tab_stop: bool, text: &str, on: bool) -> Response {
+    let sense = if tab_stop {
+        Sense::click()
+    } else {
+        Sense::CLICK
+    };
+    chip_impl(
+        ui,
+        Some((id, sense)),
+        on.then_some(Icon::Check),
+        text,
+        None,
+        on,
+    )
+}
+
+fn chip_impl(
+    ui: &mut Ui,
+    fixed: Option<(Id, Sense)>,
+    icon: Option<Icon>,
+    text: &str,
+    count: Option<usize>,
+    on: bool,
+) -> Response {
     let text = crate::i18n::t(text);
     let pal = th::pal(ui.ctx());
     let label = match count {
@@ -344,10 +374,14 @@ pub fn chip_with(
     let c = count.map(|n| galley(ui, &n.to_string(), font(ui, Step::Caption, Weight::Regular)));
     let icon_w = if icon.is_some() { 20.0 } else { 0.0 };
     let cw = c.as_ref().map_or(0.0, |c| c.size().x + 6.0);
-    let (target, resp) = ui.allocate_exact_size(
-        vec2(8.0 + icon_w + g.size().x + cw + 8.0, tok::CONTROL_H),
-        Sense::click(),
-    );
+    let size = vec2(8.0 + icon_w + g.size().x + cw + 8.0, tok::CONTROL_H);
+    let (target, resp) = match fixed {
+        None => ui.allocate_exact_size(size, Sense::click()),
+        Some((id, sense)) => {
+            let (target, _) = ui.allocate_exact_size(size, Sense::hover());
+            (target, ui.interact(target, id, sense))
+        }
+    };
     let rect = Rect::from_center_size(target.center(), vec2(target.width(), tok::CHIP_H));
     let t = touch(ui, &resp);
     let p = painter(ui, t);

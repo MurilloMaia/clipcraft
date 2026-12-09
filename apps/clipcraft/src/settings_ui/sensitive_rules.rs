@@ -6,7 +6,10 @@
 //! version wrote that this build can't read (shown as "Not available in this version", never
 //! changed, and removed only when the person says so).
 
-use super::rules_list::{self, CatalogEntry, Choice, Draft, Row, RuleList, Shape};
+use super::rules_dialog;
+use super::rules_list::{
+    self, CatalogEntry, Choice, Draft, Row, RuleList, Shape, TagInfo, TryRow, TrySection,
+};
 use crate::i18n::{t, tf};
 use crate::rules::{self, Hit, Verdict};
 use crate::store::{self, SensitiveAction};
@@ -218,6 +221,53 @@ fn place(tags: &[engine::Tag]) -> engine::Tag {
         .unwrap_or(engine::Tag::Global)
 }
 
+/// The person's country as a place tag, which decides the order of the catalogue and nothing
+/// else: the system's country, else the app's language (pt to Brazil, es to Spain, de to
+/// Germany, fr to France; English alone gives none). A check picture takes it from
+/// `CLIPCRAFT_COUNTRY=<code>|none` (default: Brazil for the Portuguese interface, none
+/// otherwise), so that two machines draw the same picture.
+pub(super) fn home_place() -> Option<engine::Tag> {
+    use crate::i18n::Language;
+    let by_language = || match crate::i18n::current_language() {
+        Language::Portuguese => Some(engine::Tag::Brazil),
+        Language::Spanish => Some(engine::Tag::Spain),
+        Language::German => Some(engine::Tag::Germany),
+        Language::French => Some(engine::Tag::France),
+        _ => None,
+    };
+    if crate::hooks::active() {
+        return match crate::hooks::var("CLIPCRAFT_COUNTRY") {
+            Some(v) => engine::Tag::of_country(&v),
+            None => (crate::i18n::current_language() == Language::Portuguese)
+                .then_some(engine::Tag::Brazil),
+        };
+    }
+    crate::i18n::system_country()
+        .and_then(|c| engine::Tag::of_country(&c))
+        .or_else(by_language)
+}
+
+/// Where an entry's place stands in the catalogue: the person's country, then Global, then the
+/// other countries A to Z in the language shown.
+pub(super) fn place_order(place: engine::Tag, home: Option<engine::Tag>) -> (u8, String) {
+    if Some(place) == home {
+        (0, String::new())
+    } else if place == engine::Tag::Global {
+        (1, String::new())
+    } else {
+        (2, crate::i18n::fold(tag_title(place)))
+    }
+}
+
+fn tag_infos(tags: &[engine::Tag]) -> Vec<TagInfo> {
+    tags.iter()
+        .map(|t| TagInfo {
+            id: t.id(),
+            name: tag_title(*t).to_string(),
+        })
+        .collect()
+}
+
 /// A rule's English name (from `rules`) in the language shown. The person's own are as typed.
 pub(super) fn shown_name(hit: &Hit) -> String {
     if hit.own {
@@ -306,6 +356,39 @@ impl SensitiveList<'_> {
                 SensitiveAction::Keep => t("kept hidden"),
             }
             .to_string(),
+        }
+    }
+
+    /// A row for a catalogue entry or preset, in use or not.
+    fn catalog_row(
+        &self,
+        id: &'static str,
+        tags: &'static [engine::Tag],
+        examples: (&'static str, &'static str),
+        added: bool,
+    ) -> TryRow {
+        let action = match (engine::entry(id), engine::preset(id)) {
+            (Some(e), _) => rules::default_action(e),
+            _ => RuleAction::DontSave,
+        };
+        let (name, description) = catalog_texts(id);
+        TryRow {
+            key: id.to_string(),
+            add_key: (!added).then_some(id),
+            section: if added {
+                TrySection::Yours
+            } else {
+                TrySection::Catalogue
+            },
+            name: name.to_string(),
+            does: self.words(action),
+            description: description.to_string(),
+            tags: tag_infos(tags),
+            broad: tags.contains(&engine::Tag::Broad),
+            examples: Some(examples),
+            excerpt: None,
+            added,
+            off: false,
         }
     }
 
@@ -505,29 +588,173 @@ impl RuleList for SensitiveList<'_> {
     }
 
     fn catalogue(&self) -> Vec<CatalogEntry> {
-        let entries = engine::CATALOG
-            .iter()
-            .map(|e| (e.id, e.tags, e.example_match, e.example_miss));
-        let presets = engine::PRESETS
-            .iter()
-            .map(|p| (p.id, p.tags, p.example_match, p.example_miss));
+        let home = home_place();
+        let entries = engine::CATALOG.iter().map(|e| {
+            (
+                e.id,
+                e.tags,
+                e.example_match,
+                e.example_miss,
+                rules::default_action(e),
+            )
+        });
+        let presets = engine::PRESETS.iter().map(|p| {
+            (
+                p.id,
+                p.tags,
+                p.example_match,
+                p.example_miss,
+                RuleAction::DontSave,
+            )
+        });
         // By place, in the catalogue's order inside each (the sort is stable).
         let mut all: Vec<_> = entries.chain(presets).collect();
-        all.sort_by_key(|(_, tags, ..)| place(tags));
+        all.sort_by_cached_key(|(_, tags, ..)| place_order(place(tags), home));
         all.into_iter()
-            .map(|(id, tags, example_match, example_miss)| {
+            .map(|(id, tags, example_match, example_miss, action)| {
                 let (name, description) = catalog_texts(id);
                 CatalogEntry {
                     key: id,
-                    group: tag_title(place(tags)).to_string(),
                     name: name.to_string(),
                     description: description.to_string(),
                     example_match,
                     example_miss,
                     added: self.st.sensitive_rules.find(id).is_some(),
+                    tags: tag_infos(tags),
+                    does: self.words(action),
+                    broad: tags.contains(&engine::Tag::Broad),
                 }
             })
             .collect()
+    }
+
+    /// The chips: the person's country, Global, the other countries A to Z, then the kinds.
+    fn tags(&self) -> Vec<TagInfo> {
+        let home = home_place();
+        let mut places: Vec<engine::Tag> = engine::Tag::ALL
+            .iter()
+            .copied()
+            .filter(|t| t.family() == engine::Family::Where)
+            .collect();
+        places.sort_by_cached_key(|t| place_order(*t, home));
+        let kinds = engine::Tag::ALL
+            .iter()
+            .copied()
+            .filter(|t| t.family() == engine::Family::Kind);
+        tag_infos(&places.into_iter().chain(kinds).collect::<Vec<_>>())
+    }
+
+    fn try_rows(&self, text: &str) -> Vec<TryRow> {
+        let text = text.replace(['\r', '\n'], " ");
+        if text.trim().is_empty() {
+            return Vec::new();
+        }
+        let mut rows: Vec<TryRow> = Vec::new();
+        // The built-in check that takes the whole text, if it applies.
+        if let Some(found) = crate::store::detect_sensitive(&text) {
+            let id = match found {
+                clipcraft_model::Sensitive::Card => rules::CARD,
+                clipcraft_model::Sensitive::Password => rules::PASSWORD,
+                _ => rules::SECRET_KEY,
+            };
+            let (name, detail) = builtin_texts(id);
+            rows.push(TryRow {
+                key: format!("builtin:{id}"),
+                add_key: None,
+                section: TrySection::Yours,
+                name: name.to_string(),
+                does: self.words(RuleAction::Sensitive),
+                description: detail.to_string(),
+                tags: Vec::new(),
+                broad: false,
+                examples: None,
+                excerpt: None,
+                added: false,
+                off: !self.st.sensitive_rules.builtin_on(id),
+            });
+        }
+        // Every rule in the list (switched off ones too), then the entries not added yet.
+        let mut sources: Vec<engine::Source> = Vec::new();
+        let mut shells: Vec<TryRow> = Vec::new();
+        for e in &self.st.sensitive_rules.0 {
+            let RuleEntry::Rule(r) = e else { continue };
+            let (source, row) = match r.kind {
+                RuleKind::Catalog => match (engine::entry(&r.id), engine::preset(&r.id)) {
+                    (Some(c), _) => (
+                        engine::Source::checked(c.pattern, c.check),
+                        self.catalog_row(c.id, c.tags, (c.example_match, c.example_miss), true),
+                    ),
+                    (None, Some(p)) => (
+                        engine::Source::new(p.pattern),
+                        self.catalog_row(p.id, p.tags, (p.example_match, p.example_miss), true),
+                    ),
+                    (None, None) => continue,
+                },
+                RuleKind::Custom => {
+                    let action = r.action.unwrap_or(RuleAction::Sensitive);
+                    if action != RuleAction::DontSave && engine::check_pattern(&r.pattern).is_err()
+                    {
+                        continue;
+                    }
+                    (
+                        engine::Source::new(r.pattern.trim()),
+                        TryRow {
+                            key: format!("rule:{}", r.id),
+                            add_key: None,
+                            section: TrySection::Yours,
+                            name: own_title(r),
+                            does: self.words(action),
+                            description: r.description.clone(),
+                            tags: Vec::new(),
+                            broad: false,
+                            examples: None,
+                            excerpt: None,
+                            added: false,
+                            off: false,
+                        },
+                    )
+                }
+                RuleKind::Builtin => continue,
+            };
+            let mut row = row;
+            row.off = !r.enabled;
+            if let (Some(a), false) = (r.action, row.add_key.is_some()) {
+                row.does = self.words(a);
+            }
+            sources.push(source);
+            shells.push(row);
+        }
+        for e in engine::CATALOG {
+            if self.st.sensitive_rules.find(e.id).is_none() {
+                sources.push(engine::Source::checked(e.pattern, e.check));
+                shells.push(self.catalog_row(
+                    e.id,
+                    e.tags,
+                    (e.example_match, e.example_miss),
+                    false,
+                ));
+            }
+        }
+        for p in engine::PRESETS {
+            if self.st.sensitive_rules.find(p.id).is_none() {
+                sources.push(engine::Source::new(p.pattern));
+                shells.push(self.catalog_row(
+                    p.id,
+                    p.tags,
+                    (p.example_match, p.example_miss),
+                    false,
+                ));
+            }
+        }
+        let matcher = engine::Matcher::new(&sources);
+        let mut shells: Vec<Option<TryRow>> = shells.into_iter().map(Some).collect();
+        for f in matcher.found(&text) {
+            if let Some(mut row) = shells.get_mut(f.source).and_then(Option::take) {
+                row.excerpt = Some(rules_dialog::excerpt(&text, f.start, f.end, f.count));
+                rows.push(row);
+            }
+        }
+        rows
     }
 
     fn add(&mut self, key: &str) {
@@ -1058,20 +1285,201 @@ mod tests {
         set_language(Language::English);
     }
 
-    /// The catalogue is listed by place, and every section says which.
+    /// The catalogue is ordered by place: the person's country, then Global, then the other
+    /// countries A to Z, each in the catalogue's own order; every entry has its tags.
     #[test]
-    fn the_catalogue_is_listed_by_place() {
+    fn the_catalogue_is_ordered_by_the_persons_country_then_global_then_the_rest() {
+        use engine::Tag;
+        let places = |home| -> Vec<Tag> {
+            let mut p: Vec<Tag> = Tag::ALL
+                .iter()
+                .copied()
+                .filter(|t| t.family() == engine::Family::Where)
+                .collect();
+            p.sort_by_cached_key(|t| place_order(*t, home));
+            p
+        };
+        let brazil = places(Some(Tag::Brazil));
+        assert_eq!(&brazil[..2], [Tag::Brazil, Tag::Global]);
+        let rest: Vec<&str> = brazil[2..].iter().map(|t| tag_title(*t)).collect();
+        let mut sorted = rest.clone();
+        sorted.sort_unstable();
+        assert_eq!(rest, sorted, "A to Z");
+        assert_eq!(places(None)[0], Tag::Global);
+        assert_eq!(places(Some(Tag::Global))[0], Tag::Global);
         let mut st = store::Settings::default();
         let list = SensitiveList { st: &mut st };
-        let groups: Vec<String> = list.catalogue().into_iter().map(|e| e.group).collect();
-        let mut seen: Vec<&String> = Vec::new();
-        for g in &groups {
-            if seen.last() != Some(&g) {
-                assert!(!seen.contains(&g), "{g} comes back after another section");
-                seen.push(g);
-            }
+        let all = list.catalogue();
+        assert_eq!(all.len(), engine::CATALOG.len() + engine::PRESETS.len());
+        assert!(all.iter().all(|e| !e.tags.is_empty() && !e.does.is_empty()));
+        assert_eq!(
+            all.iter().filter(|e| e.broad).count(),
+            3,
+            "email, plate and CEP"
+        );
+        let chips = list.tags();
+        assert_eq!(chips.len(), 19);
+        assert_eq!(chips[chips.len() - 1].id, "broad");
+    }
+
+    /// "Try a text" says which rules find a text and where, in the list and in the catalogue.
+    #[test]
+    fn try_a_text_lists_the_rules_in_use_then_the_catalogue_with_where() {
+        let mut st = store::Settings::default();
+        let mut list = SensitiveList { st: &mut st };
+        list.add("cpf");
+        let text = "Invoice for 529.982.247-25, call +55 11 91234-5678";
+        let rows = list.try_rows(text);
+        let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["CPF", "Phone number"]);
+        assert_eq!(rows[0].section, TrySection::Yours);
+        assert!(rows[0].added && rows[0].add_key.is_none());
+        assert_eq!(rows[1].section, TrySection::Catalogue);
+        assert_eq!(rows[1].add_key, Some("phone"));
+        let x = rows[0].excerpt.as_ref().unwrap();
+        assert_eq!(
+            (x.before.as_str(), x.found.as_str()),
+            ("Invoice for ", "529.982.247-25")
+        );
+        assert!(list.try_rows("nothing at all").is_empty());
+        assert!(list.try_rows("   ").is_empty());
+        // A rule that is switched off still shows, as off.
+        list.switch(3, false);
+        assert!(list.try_rows(text).iter().any(|r| r.off));
+        // Several lines are tried as one.
+        assert_eq!(list.try_rows("a\n529.982.247-25").len(), 1);
+    }
+
+    // ---------------------------------------------------------------- the keyboard
+
+    use crate::settings_ui::rules_dialog::{Catalogue, Mode, page};
+    use eframe::egui;
+
+    fn frame(
+        ctx: &egui::Context,
+        cat: &mut Catalogue,
+        st: &mut store::Settings,
+        events: Vec<egui::Event>,
+    ) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 900.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let out = ctx.run_ui(input, |ui| {
+            let mut list = SensitiveList { st };
+            page(ui, cat, &mut list, egui::Id::NULL.with("test-dialog"));
+        });
+        out.drop_without_applying_deltas();
+    }
+
+    fn key(k: egui::Key) -> Vec<egui::Event> {
+        vec![egui::Event::Key {
+            key: k,
+            physical_key: Some(k),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]
+    }
+
+    /// Type words, Enter adds the first result; the arrows move the selection and Enter adds that
+    /// one; Enter on an added row does nothing; all without leaving the field.
+    #[test]
+    fn typing_arrows_and_enter_add_rules_from_the_field() {
+        let ctx = egui::Context::default();
+        let mut cat = Catalogue::default();
+        let mut st = store::Settings::default();
+        // The field takes the focus when the dialog opens.
+        for _ in 0..3 {
+            frame(&ctx, &mut cat, &mut st, vec![]);
         }
-        assert_eq!(groups[0], "Global");
-        assert!(groups.iter().any(|g| g == "Brazil"));
+        frame(
+            &ctx,
+            &mut cat,
+            &mut st,
+            vec![egui::Event::Text("cpf".into())],
+        );
+        assert_eq!(cat.selected.as_deref(), Some("cpf"), "the first result");
+        frame(&ctx, &mut cat, &mut st, key(egui::Key::Enter));
+        assert!(st.sensitive_rules.find("cpf").is_some(), "Enter adds it");
+        frame(&ctx, &mut cat, &mut st, key(egui::Key::Enter));
+        assert_eq!(
+            st.sensitive_rules.0.len(),
+            1,
+            "on an added row it does nothing"
+        );
+        // Several results: the arrows move, Enter adds the selected one.
+        frame(
+            &ctx,
+            &mut cat,
+            &mut st,
+            vec![egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: Some(egui::Key::A),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::COMMAND,
+            }],
+        );
+        frame(
+            &ctx,
+            &mut cat,
+            &mut st,
+            vec![egui::Event::Text("tax".into())],
+        );
+        let first = cat.selected.clone().expect("a first result");
+        frame(&ctx, &mut cat, &mut st, key(egui::Key::ArrowDown));
+        let second = cat.selected.clone().expect("moved");
+        assert_ne!(first, second);
+        frame(&ctx, &mut cat, &mut st, key(egui::Key::ArrowUp));
+        assert_eq!(cat.selected.as_deref(), Some(first.as_str()));
+        frame(&ctx, &mut cat, &mut st, key(egui::Key::ArrowDown));
+        frame(&ctx, &mut cat, &mut st, key(egui::Key::Enter));
+        assert!(st.sensitive_rules.find(&second).is_some(), "{second}");
+        assert_eq!(cat.mode, Mode::Browse);
+    }
+
+    /// The chips are one Tab stop: Tab from the field lands on one, the arrows move along the
+    /// line, Space turns a tag on or off, and a chosen tag narrows the list to entries with it.
+    #[test]
+    fn the_tag_chips_are_one_tab_stop_with_arrows_and_space() {
+        let ctx = egui::Context::default();
+        let mut cat = Catalogue::default();
+        let mut st = store::Settings::default();
+        for _ in 0..3 {
+            frame(&ctx, &mut cat, &mut st, vec![]);
+        }
+        let chips = SensitiveList { st: &mut st }.tags();
+        frame(&ctx, &mut cat, &mut st, key(egui::Key::Tab));
+        frame(&ctx, &mut cat, &mut st, vec![]);
+        frame(&ctx, &mut cat, &mut st, key(egui::Key::Space));
+        assert_eq!(
+            cat.tags,
+            [chips[0].id],
+            "Tab lands on the first chip; Space chooses it"
+        );
+        frame(&ctx, &mut cat, &mut st, key(egui::Key::ArrowRight));
+        frame(&ctx, &mut cat, &mut st, vec![]);
+        frame(&ctx, &mut cat, &mut st, vec![]);
+        frame(&ctx, &mut cat, &mut st, key(egui::Key::Space));
+        assert_eq!(
+            cat.tags,
+            [chips[0].id, chips[1].id],
+            "the arrow moved along the line"
+        );
+        frame(&ctx, &mut cat, &mut st, key(egui::Key::End));
+        frame(&ctx, &mut cat, &mut st, vec![]);
+        frame(&ctx, &mut cat, &mut st, key(egui::Key::Space));
+        assert_eq!(
+            cat.tags.last(),
+            Some(&chips[chips.len() - 1].id),
+            "End goes to the last"
+        );
+        frame(&ctx, &mut cat, &mut st, key(egui::Key::Space));
+        assert_eq!(cat.tags.len(), 2, "Space again turns it off");
     }
 }

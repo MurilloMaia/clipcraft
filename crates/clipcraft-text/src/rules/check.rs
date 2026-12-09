@@ -604,7 +604,7 @@ fn rfc(s: &str) -> bool {
     };
     if !c[letters..letters + 6].iter().all(char::is_ascii_digit)
         || !plausible_date(&c[letters + 2..letters + 6])
-        || !c[letters + 6..].iter().all(|x| x.is_ascii_alphanumeric())
+        || !c[letters + 6..].iter().all(char::is_ascii_alphanumeric)
     {
         return false;
     }

@@ -24,7 +24,11 @@ build-provenance attestation for every file.
   Insurance number), Germany (Steuer-ID), France (NIR) and an email address. The PIX code and the
   boleto line start as *Sensitive*; the rest start as *AI only*. The email address, the Mercosul
   plate and the CEP have no check digits and catch a lot of ordinary text: they are marked as broad
-  and never start as *Sensitive*. Rules you already added keep their ids and their settings.
+  and never start as *Sensitive*. Rules you already added keep their ids and their settings. Every
+  rule has tags (a country or *Global*, and kinds such as *Tax ID* or *Payments*): the dialog filters
+  by them, searches their names too, lists your country first, and has *Try a text*, which shows
+  which rules, yours and the catalogue's, find a text you paste, and where. Nothing typed there is
+  saved. It all works from the keyboard.
 
 ## [0.14.0] - 2026-12-09
 

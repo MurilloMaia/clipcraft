@@ -214,10 +214,19 @@ Sensitive text
 - **The master switch** turns off the actions "sensitive" and "don't record", as it does today.
   Rules set to **"AI only" keep working** with it off. The note under the switch says so, so
   nothing stops silently (D1).
-- **The catalogue dialog** ("Add a rule…") has the entries grouped as in §6. Each entry shows its
-  name, description and two examples, with an Add button. "Create your own rule…" sits at the
-  bottom. A rule already in use shows "Added". Adding does not close the dialog. Search filters
-  by name and description in the language the app shows.
+- **The catalogue dialog** ("Add a rule…", #369) has two modes, *Browse* and *Try a text*, and one
+  field that does the job of the mode. *Browse*: the search box (name, description and tag names,
+  no case or accents, every word must be found), one line of tag chips (nothing chosen on open;
+  an entry must have **all** the chosen tags; Clear filters), and the catalogue as a list ordered by
+  the person's country, Global, then the other countries A to Z. A row has the name, its tags, what
+  the rule would do in words, the description, and Add (or Added); a broad entry says "Catches a lot
+  of ordinary text"; the selected row also shows its two examples. *Try a text*: the field takes a
+  text and the list is "Your rules" and "In the catalogue" that find it, each with the part found.
+  Nothing typed there is saved or logged; it is dropped with the dialog. Adding does not close the
+  dialog. "Create your own rule…" sits at the bottom.
+- **Dialog keys.** The focus stays in the field; ↓ ↑ move the selected row, Page Down and Page Up
+  move five, Enter adds the selected rule (nothing on an added row). The chips are one Tab stop:
+  ← → Home End move along them, Space or Enter turn one on or off.
 - **Keyboard and access:**
   - Each row is a checkbox named after its rule.
   - The ⋯ button is named for its rule ("Actions for CPF"), and so are Add and Remove ("Add
