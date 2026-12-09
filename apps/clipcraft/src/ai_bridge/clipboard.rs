@@ -287,9 +287,8 @@ fn left_out(s: &mut Store, text: &str) -> bool {
         || !s.settings.save_text
         || s.ignored_by_pattern(text)
         || (s.find_secret(text).is_none()
-            && s.settings.detect_sensitive
             && s.settings.sensitive_action == clipcraft_model::SensitiveAction::Ignore
-            && crate::store::detect_sensitive(text).is_some())
+            && s.sensitive_for(text).is_some())
 }
 
 /// The history item `text` is now: its own, or the entry of the saved secret it is the value of.

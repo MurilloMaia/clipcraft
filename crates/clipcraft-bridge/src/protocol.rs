@@ -706,6 +706,17 @@ pub struct Status {
     /// are read in. Empty from an app that does not tell it.
     #[serde(default)]
     pub time_zone: String,
+    /// The catalogue rules that are on (#360), by their English names ("CPF"): text they match
+    /// is kept from AI tools. Names only, never what they match.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
+    /// How many rules of the person's own are on: told as a number, never by name or pattern.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub own_rules: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// What a command gave back.
@@ -1218,6 +1229,8 @@ mod tests {
                 pinned: 1,
                 snippets: 40,
                 time_zone: "America/Sao_Paulo".into(),
+                rules: vec!["CPF".into()],
+                own_rules: 2,
             }),
             Reply::Cleared { removed: 9 },
             Reply::Copied {
@@ -1263,6 +1276,7 @@ mod tests {
                 lang: None,
                 asks: vec!["Name".into()],
                 has_hidden_characters: false,
+                withheld: Vec::new(),
             }),
             Reply::Rendered(Rendered {
                 text: "Hi Ana".into(),

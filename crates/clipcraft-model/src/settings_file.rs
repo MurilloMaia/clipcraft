@@ -132,6 +132,15 @@ pub struct Settings {
     // Ignore
     pub exclude_all_except: bool,
     pub ignore_patterns: Vec<String>,
+    /// Settings → Privacy & secrets → Sensitive text (#360, added in 0.14): the rules that make a
+    /// copy sensitive or keep a text from AI tools. Left out of the file while nothing is stored
+    /// (the built-in checks on, nothing else), so a settings file from before it is written back
+    /// unchanged. An older build ignores the key and, saving, drops it (docs/specs/sensitive-text-rules.md §9).
+    #[serde(
+        default,
+        skip_serializing_if = "crate::rules::SensitiveRules::is_default"
+    )]
+    pub sensitive_rules: crate::rules::SensitiveRules,
     pub clear_system_clipboard: bool,
     // Appearance
     pub accent: crate::theme::Accent,
@@ -416,6 +425,7 @@ impl Default for Settings {
             popup_image_height: 40,
             exclude_all_except: false,
             ignore_patterns: Vec::new(),
+            sensitive_rules: Default::default(),
             clear_system_clipboard: false,
             // Slate's calm defaults for new installs (spec §3.4, Q2 and Q3). Every settings file
             // written so far holds these fields, so existing users keep what they had.

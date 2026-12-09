@@ -8,25 +8,14 @@ use crate::i18n::{t, tf};
 use crate::platform;
 use crate::store::{self, AppRef};
 use crate::sync::LockExt;
-use crate::theme::{self as th, Step, Weight, tok};
-use crate::widgets::{self as w, Kind, StatusKind, checkbox};
-use eframe::egui::{self, CornerRadius, Margin, RichText, Stroke};
+use crate::theme::{self as th, tok};
+use crate::widgets::{self as w, Kind, StatusKind};
+use eframe::egui::{self, CornerRadius, Margin, Stroke};
 
 /// "Don't save 6-digit codes": the pattern it stands for in `ignore_patterns`.
 pub(super) const SIX_DIGITS: &str = r"^\d{6}$";
 /// "Don't save long numbers (10 digits or more)".
 pub(super) const LONG_NUMBERS: &str = r"^\d{10,}$";
-
-/// What the plain "Don't save text like this" choices find in the stored patterns.
-#[derive(Debug, Default, PartialEq)]
-pub(super) struct IgnorePresets {
-    pub(super) six: bool,
-    pub(super) long: bool,
-    /// Words from "anything containing" patterns: `(?i)` and an escaped plain word.
-    pub(super) words: Vec<String>,
-    /// Positions of every other pattern (shown under "Advanced pattern").
-    pub(super) other: Vec<usize>,
-}
 
 /// The pattern for "anything containing: word" (any capitals).
 pub(super) fn word_pattern(word: &str) -> String {
@@ -34,7 +23,7 @@ pub(super) fn word_pattern(word: &str) -> String {
 }
 
 /// The word, if `pat` is exactly what `word_pattern` makes ("(?i)password" from the old
-/// Examples menu is one). Anything else is a real pattern and stays under "Advanced pattern".
+/// Examples menu is one). Anything else is a real pattern.
 pub(super) fn pattern_word(pat: &str) -> Option<String> {
     let rest = pat.trim().strip_prefix("(?i)")?;
     let mut word = String::new();
@@ -46,50 +35,33 @@ pub(super) fn pattern_word(pat: &str) -> Option<String> {
     (plain && regex::escape(&word) == rest).then_some(word)
 }
 
-pub(super) fn ignore_presets(pats: &[String]) -> IgnorePresets {
-    let mut out = IgnorePresets::default();
-    for (i, p) in pats.iter().enumerate() {
-        match p.trim() {
-            SIX_DIGITS => out.six = true,
-            LONG_NUMBERS => out.long = true,
-            _ => match pattern_word(p) {
-                Some(w) if !out.words.contains(&w) => out.words.push(w),
-                Some(_) => {}
-                None => out.other.push(i),
-            },
-        }
-    }
-    out
+/// What a stored pattern is, for the list's rows.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum IgnoreKind {
+    /// "6-digit codes" or "Long numbers": a preset of the catalogue.
+    Preset(&'static str),
+    /// "(?i)" and an escaped plain word.
+    Word(String),
+    /// Any other pattern.
+    Pattern,
 }
 
-/// Add or remove one exact preset pattern.
-pub(super) fn set_exact(pats: &mut Vec<String>, pat: &str, on: bool) {
-    let has = pats.iter().any(|p| p.trim() == pat);
-    if on && !has {
+/// The two presets of the catalogue: the key, the pattern, the name and an example each way.
+pub(super) const PRESETS: [(&str, &str); 2] = [("six", SIX_DIGITS), ("long", LONG_NUMBERS)];
+
+pub(super) fn ignore_kind(pat: &str) -> IgnoreKind {
+    match pat.trim() {
+        SIX_DIGITS => IgnoreKind::Preset("six"),
+        LONG_NUMBERS => IgnoreKind::Preset("long"),
+        other => pattern_word(other).map_or(IgnoreKind::Pattern, IgnoreKind::Word),
+    }
+}
+
+/// Add one exact preset pattern, unless it is there.
+pub(super) fn add_exact(pats: &mut Vec<String>, pat: &str) {
+    if !pats.iter().any(|p| p.trim() == pat) {
         pats.push(pat.to_string());
-    } else if !on {
-        pats.retain(|p| p.trim() != pat);
     }
-}
-
-/// Make the "anything containing" patterns exactly these words (the other patterns stay).
-pub(super) fn set_words(pats: &mut Vec<String>, words: &[String]) {
-    if ignore_presets(pats).words == words {
-        return;
-    }
-    pats.retain(|p| pattern_word(p).is_none());
-    pats.extend(words.iter().map(|w| word_pattern(w)));
-}
-
-/// "password, PIN ,, code" → ["password", "PIN", "code"].
-pub(super) fn split_words(text: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for w in text.split(',').map(str::trim).filter(|w| !w.is_empty()) {
-        if !out.iter().any(|o| o == w) {
-            out.push(w.to_string());
-        }
-    }
-    out
 }
 
 impl ShelfApp {
@@ -273,174 +245,192 @@ impl ShelfApp {
 }
 
 impl SettingsState {
-    /// "Don't save text like this": plain choices for the usual cases (#29), and the raw
-    /// patterns (regular expressions) under "Advanced pattern". Every choice reads and writes
+    /// "Don't save text like this": the same list component as Privacy & secrets → Sensitive
+    /// text (`rules_list`), with the one action "Don't save", the two presets as its catalogue and
+    /// the person's words and patterns as its own rules. Every row reads and writes
     /// `ignore_patterns` itself, so settings saved before keep working as they were (#70).
     pub(super) fn ignore_text(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
         anchored(ui, crate::tours::SettingKey::IgnoreText, |ui| {
             group(ui, "Don't save text like this");
             note(ui, "Wherever you copy it from.");
         });
-        let found = ignore_presets(&st.ignore_patterns);
-        let mut six = found.six;
-        if checkbox(
+        let mut list = IgnoreList {
+            patterns: &mut st.ignore_patterns,
+        };
+        super::rules_list::show(ui, &mut self.rules_ignore, &mut list);
+        ui.add_space(8.0);
+        note(
             ui,
-            &mut six,
-            "6-digit codes, like 482913 (one-time codes)",
-            None,
-        )
-        .changed()
-        {
-            set_exact(&mut st.ignore_patterns, SIX_DIGITS, six);
-        }
-        let mut long = found.long;
-        if checkbox(ui, &mut long, "Long numbers (10 digits or more)", None).changed() {
-            set_exact(&mut st.ignore_patterns, LONG_NUMBERS, long);
-        }
-        // "Anything containing: [words]". The words are edited as a draft and written when the
-        // field is left (or Enter), so half-typed words never become patterns.
-        let draft_id = egui::Id::unique("settings-ignore-words-draft");
-        let on_id = egui::Id::unique("settings-ignore-words-on");
-        let saved = found.words.join(", ");
-        let mut on =
-            !found.words.is_empty() || ui.data(|d| d.get_temp::<bool>(on_id)).unwrap_or(false);
-        let mut focus = false;
-        if checkbox(ui, &mut on, "Anything containing:", None).changed() {
-            ui.data_mut(|d| d.insert_temp(on_id, on));
-            if on {
-                // Words from earlier in this session come back.
-                let draft = ui
-                    .data(|d| d.get_temp::<String>(draft_id))
-                    .unwrap_or_default();
-                set_words(&mut st.ignore_patterns, &split_words(&draft));
-                focus = draft.trim().is_empty();
-            } else {
-                ui.data_mut(|d| d.insert_temp(draft_id, saved.clone()));
-                set_words(&mut st.ignore_patterns, &[]);
-            }
-        }
-        nested(ui, on, |ui| {
-            let mut text = ui
-                .data(|d| d.get_temp::<String>(draft_id))
-                .filter(|_| on)
-                .unwrap_or_else(|| saved.clone());
-            let r = text_field(ui, &mut text, t("password, PIN"), 320.0, false, false);
-            if focus {
-                r.request_focus();
-            }
-            if r.has_focus() || r.changed() {
-                ui.data_mut(|d| d.insert_temp(draft_id, text.clone()));
-            }
-            if r.lost_focus() && on {
-                set_words(&mut st.ignore_patterns, &split_words(&text));
-                ui.data_mut(|d| d.remove::<String>(draft_id));
-            }
-            if on {
-                note(
-                    ui,
-                    "Separate words with commas. Capital letters don't matter.",
-                );
-            }
-        });
+            "This runs before the sensitive-text rules in Privacy & secrets: a copy caught here is never saved, so none of those rules sees it.",
+        );
+    }
+}
 
-        row(ui, "Advanced pattern", |ui| {
-            let mut remove = None;
-            for &i in &found.other {
-                let pat = st.ignore_patterns[i].clone();
-                let ok = regex::Regex::new(pat.trim()).is_ok();
-                ui.horizontal(|ui| {
-                    let pal = th::pal(ui.ctx());
-                    ui.label(
-                        RichText::new(&pat)
-                            .font(th::font_at(ui.ctx(), Step::Mono, Weight::Regular))
-                            .color(if ok { pal.text_primary } else { pal.danger }),
-                    );
-                    if w::icon_button(ui, crate::icons::Icon::Minus, "Remove").clicked() {
-                        remove = Some(i);
+/// Exclusions → Don't save text like this, as a list for the shared component: the rows are
+/// `ignore_patterns` in order, with no switch (a pattern is in the list or it is not).
+pub(super) struct IgnoreList<'a> {
+    pub(super) patterns: &'a mut Vec<String>,
+}
+
+fn preset_name(key: &str) -> &'static str {
+    match key {
+        "six" => t("6-digit codes, like 482913 (one-time codes)"),
+        _ => t("Long numbers (10 digits or more)"),
+    }
+}
+
+impl super::rules_list::RuleList for IgnoreList<'_> {
+    fn shape(&self) -> super::rules_list::Shape {
+        super::rules_list::Shape {
+            salt: "ignore-rules",
+            switchable: false,
+            names: false,
+            plain: true,
+            actions: &["Don't save"],
+            form_note: Some("A copy that matches is never saved."),
+            test_hint: "Paste a text to see whether it would be saved. Nothing you paste here is saved.",
+            empty: "Nothing is excluded by its text.",
+        }
+    }
+
+    fn rows(&self) -> Vec<super::rules_list::Row> {
+        self.patterns
+            .iter()
+            .map(|p| {
+                let bad = regex::Regex::new(p.trim())
+                    .err()
+                    .map(|_| t("Not in use: not a valid pattern").to_string());
+                let (name, kind, detail, can_edit) = match ignore_kind(p) {
+                    IgnoreKind::Preset(key) => (
+                        preset_name(key).to_string(),
+                        t("Preset"),
+                        String::new(),
+                        false,
+                    ),
+                    IgnoreKind::Word(w) => (
+                        tf("Contains “{}”", &[&w]),
+                        t("Word"),
+                        t("any capitals").to_string(),
+                        true,
+                    ),
+                    IgnoreKind::Pattern => {
+                        (p.trim().to_string(), t("Pattern"), String::new(), true)
                     }
-                });
-                if !ok {
-                    w::status(ui, StatusKind::Danger, t("not a valid pattern"));
+                };
+                super::rules_list::Row {
+                    name,
+                    kind: kind.to_string(),
+                    action: t("never saved").to_string(),
+                    detail,
+                    on: true,
+                    can_switch: false,
+                    can_edit,
+                    can_remove: true,
+                    choices: Vec::new(),
+                    problem: bad,
+                }
+            })
+            .collect()
+    }
+
+    fn switch(&mut self, _row: usize, _on: bool) {}
+
+    fn remove(&mut self, row: usize) {
+        if row < self.patterns.len() {
+            self.patterns.remove(row);
+        }
+    }
+
+    fn choose(&mut self, _row: usize, _choice: usize) {}
+
+    fn catalogue(&self) -> Vec<super::rules_list::CatalogEntry> {
+        [
+            ("six", "482913", "4829131"),
+            ("long", "1234567890", "123456789"),
+        ]
+        .into_iter()
+        .map(|(key, yes, no)| super::rules_list::CatalogEntry {
+            key: if key == "six" { "six" } else { "long" },
+            group: t("Numbers"),
+            name: preset_name(key).to_string(),
+            description: if key == "six" {
+                t("A text that is only six digits.").to_string()
+            } else {
+                t("A text that is only digits, ten or more.").to_string()
+            },
+            example_match: yes,
+            example_miss: no,
+            added: self.patterns.iter().any(|p| {
+                ignore_kind(p) == IgnoreKind::Preset(if key == "six" { "six" } else { "long" })
+            }),
+        })
+        .collect()
+    }
+
+    fn add(&mut self, key: &str) {
+        if let Some((_, pat)) = PRESETS.iter().find(|(k, _)| *k == key) {
+            add_exact(self.patterns, pat);
+        }
+    }
+
+    fn draft(&self, row: usize) -> Option<super::rules_list::Draft> {
+        let p = self.patterns.get(row)?;
+        match ignore_kind(p) {
+            IgnoreKind::Preset(_) => None,
+            IgnoreKind::Word(w) => Some(super::rules_list::Draft {
+                pattern: w,
+                plain: true,
+                ..Default::default()
+            }),
+            IgnoreKind::Pattern => Some(super::rules_list::Draft {
+                pattern: p.trim().to_string(),
+                ..Default::default()
+            }),
+        }
+    }
+
+    fn name_taken(&self, _name: &str, _editing: Option<usize>) -> bool {
+        false
+    }
+
+    fn save(&mut self, editing: Option<usize>, d: &super::rules_list::Draft) {
+        let pattern = super::rules_list::pattern_of(d, d.plain);
+        match editing.and_then(|i| self.patterns.get_mut(i)) {
+            Some(slot) => *slot = pattern,
+            None => {
+                if !self.patterns.iter().any(|p| p.trim() == pattern) {
+                    self.patterns.push(pattern);
                 }
             }
-            if let Some(i) = remove {
-                st.ignore_patterns.remove(i);
+        }
+    }
+
+    fn test(&self, text: &str) -> String {
+        let sources: Vec<clipcraft_text::rules::Source> = self
+            .patterns
+            .iter()
+            .map(clipcraft_text::rules::Source::new)
+            .collect();
+        let m = clipcraft_text::rules::Matcher::new(&sources);
+        match m.first(text.trim(), clipcraft_text::rules::Scope::Anywhere) {
+            Some(i) => {
+                let name = match ignore_kind(&self.patterns[i]) {
+                    IgnoreKind::Preset(key) => preset_name(key).to_string(),
+                    IgnoreKind::Word(w) => tf("Contains “{}”", &[&w]),
+                    IgnoreKind::Pattern => self.patterns[i].trim().to_string(),
+                };
+                tf("Not saved: it matches {}.", &[&name])
             }
-            let typed = !self.pattern_new.trim().is_empty();
-            let valid = typed && regex::Regex::new(self.pattern_new.trim()).is_ok();
-            ui.horizontal(|ui| {
-                let r = text_field(
-                    ui,
-                    &mut self.pattern_new,
-                    t("a pattern, like ^\\d{6}$"),
-                    240.0,
-                    typed && !valid,
-                    true,
-                );
-                let add = ui
-                    .add_enabled_ui(valid, |ui| w::button(ui, Kind::Secondary, "Add"))
-                    .inner
-                    .clicked()
-                    || (valid && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
-                if add {
-                    st.ignore_patterns.push(self.pattern_new.trim().to_string());
-                    self.pattern_new.clear();
-                }
-            });
-            if typed && !valid {
-                w::status(ui, StatusKind::Danger, t("not a valid pattern"));
-            }
-            note(
-                ui,
-                "For experts: copies that match any of these regular expressions are never saved.",
-            );
-        });
+            None => t("No pattern matches this text: it would be saved.").to_string(),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings_ui::rules_list::RuleList;
     use crate::settings_ui::tests::OLD_SETTINGS;
-
-    #[test]
-    fn ignore_choices_only_touch_their_own_patterns() {
-        let mut pats: Vec<String> =
-            serde_json::from_value::<store::Settings>(serde_json::from_str(OLD_SETTINGS).unwrap())
-                .unwrap()
-                .ignore_patterns;
-        let before = pats.clone();
-        // Writing the same words back changes nothing at all.
-        set_words(&mut pats, &["password".to_string()]);
-        assert_eq!(pats, before);
-        set_exact(&mut pats, SIX_DIGITS, true);
-        assert_eq!(pats, before, "already there: not added twice");
-
-        set_exact(&mut pats, SIX_DIGITS, false);
-        set_exact(&mut pats, LONG_NUMBERS, false);
-        assert_eq!(
-            pats,
-            vec!["(?i)password".to_string(), r"\bACME-\d+".to_string()]
-        );
-        set_words(&mut pats, &split_words("password, PIN code , a.b,"));
-        assert_eq!(
-            ignore_presets(&pats).words,
-            vec!["password", "PIN code", "a.b"]
-        );
-        assert!(
-            pats.contains(&r"\bACME-\d+".to_string()),
-            "the person's own pattern stays"
-        );
-        // The word patterns match the words anywhere, in any capitals, and only literally.
-        let rx: Vec<regex::Regex> = pats.iter().map(|p| regex::Regex::new(p).unwrap()).collect();
-        assert!(rx.iter().any(|r| r.is_match("my PASSWORD is")));
-        assert!(rx.iter().any(|r| r.is_match("pin code: 1")));
-        assert!(!rx.iter().any(|r| r.is_match("axb")), "the dot is a dot");
-        set_words(&mut pats, &[]);
-        assert_eq!(pats, vec![r"\bACME-\d+".to_string()]);
-        set_exact(&mut pats, SIX_DIGITS, true);
-        assert!(ignore_presets(&pats).six);
-    }
 
     #[test]
     fn only_plain_words_count_as_words() {
@@ -450,6 +440,74 @@ mod tests {
         assert_eq!(pattern_word("(?i)pass.*word"), None);
         assert_eq!(pattern_word("password"), None);
         assert_eq!(pattern_word("(?i)"), None);
-        assert_eq!(split_words(" a ,, b, a "), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn a_stored_pattern_is_a_preset_a_word_or_a_pattern() {
+        assert_eq!(ignore_kind(SIX_DIGITS), IgnoreKind::Preset("six"));
+        assert_eq!(
+            ignore_kind(&format!(" {LONG_NUMBERS} ")),
+            IgnoreKind::Preset("long")
+        );
+        assert_eq!(ignore_kind("(?i)PIN"), IgnoreKind::Word("PIN".into()));
+        assert_eq!(ignore_kind(r"\bACME-\d+"), IgnoreKind::Pattern);
+    }
+
+    /// The list edits `ignore_patterns` and nothing else: the rows are the patterns in order,
+    /// the presets add and remove exactly their own, and an edit changes one pattern in place.
+    #[test]
+    fn the_list_reads_and_writes_the_stored_patterns_only() {
+        let mut pats = vec![
+            SIX_DIGITS.to_string(),
+            "(?i)password".to_string(),
+            r"\bACME-\d+".to_string(),
+        ];
+        let before = pats.clone();
+        let mut list = IgnoreList {
+            patterns: &mut pats,
+        };
+        let rows = list.rows();
+        assert_eq!(rows.len(), 3);
+        assert!(
+            rows.iter()
+                .all(|r| r.action == "never saved" && !r.can_switch)
+        );
+        assert!(!rows[0].can_edit && rows[1].can_edit && rows[2].can_edit);
+        list.add("six");
+        assert_eq!(
+            *list.patterns, before,
+            "a preset already there is not added twice"
+        );
+        list.add("long");
+        assert_eq!(list.patterns.last().map(String::as_str), Some(LONG_NUMBERS));
+        assert!(list.catalogue().iter().all(|e| e.added));
+        // An edit changes one pattern; a word is written as a word pattern.
+        let mut d = list.draft(1).expect("a word can be edited");
+        assert_eq!((d.pattern.as_str(), d.plain), ("password", true));
+        d.pattern = "PIN code".into();
+        list.save(Some(1), &d);
+        assert_eq!(list.patterns[1], "(?i)PIN code");
+        list.remove(0);
+        assert_eq!(list.patterns[0], "(?i)PIN code");
+        assert_eq!(
+            list.patterns[1], before[2],
+            "the person's own pattern stays"
+        );
+    }
+
+    #[test]
+    fn what_the_old_presets_wrote_is_still_recognised() {
+        let st: store::Settings =
+            serde_json::from_value(serde_json::from_str(OLD_SETTINGS).unwrap()).unwrap();
+        let kinds: Vec<IgnoreKind> = st.ignore_patterns.iter().map(|p| ignore_kind(p)).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                IgnoreKind::Preset("six"),
+                IgnoreKind::Preset("long"),
+                IgnoreKind::Word("password".into()),
+                IgnoreKind::Pattern
+            ]
+        );
     }
 }

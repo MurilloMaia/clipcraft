@@ -27,6 +27,7 @@
 
 mod files;
 pub(crate) mod window;
+pub(crate) mod withheld;
 mod writes;
 pub(crate) use clipboard::{
     Plan as ClipboardPlan, ToolMarks, keep_all, keep_text, limits as clipboard_limits,
@@ -857,11 +858,17 @@ fn folder_ids(s: &Store, spec: &str) -> Result<Option<Vec<u64>>, ErrorBody> {
     Ok(id.map(|id| clipcraft_snippets::folder_tree::with_children(folders, id)))
 }
 
-/// A text snippet that may be shown to an AI tool: in a folder that is switched on, and not a
-/// picture.
-fn offered(s: &Store, id: u64) -> Option<(&clipcraft_model::Folder, &clipcraft_model::Snippet)> {
+/// A text snippet that exists for an AI tool: in a folder that is switched on, not a picture,
+/// and not hidden by a rule (its title or description matches one, #360). What a tool may see of
+/// its text is a separate question, `withheld::Gate::snippet`.
+fn offered<'a>(
+    s: &'a Store,
+    gate: &withheld::Gate,
+    id: u64,
+) -> Option<(&'a clipcraft_model::Folder, &'a clipcraft_model::Snippet)> {
     s.snippet(id)
         .filter(|(f, sn)| f.enabled && sn.image.is_none())
+        .filter(|(_, sn)| gate.snippet(sn) != withheld::Verdict::Hidden)
 }
 
 fn cursor_offset(cursor: Option<&str>) -> Result<usize, ErrorBody> {
@@ -890,15 +897,27 @@ pub(crate) fn list(s: &Store, p: &ListParams) -> Result<Reply, ErrorBody> {
         .as_deref()
         .filter(|q| !q.trim().is_empty())
         .map(|q| clipcraft_search::Query::new(q, clipcraft_model::SearchMode::Exact));
-    let matching: Vec<(&clipcraft_model::Folder, &clipcraft_model::Snippet)> = s
+    // What a rule keeps back is never searched (no oracle, D7): a query that matches only a
+    // withheld text finds nothing, and a snippet whose title or description a rule matches is
+    // not there at all.
+    let gate = withheld::Gate::new(s);
+    let matching: Vec<(
+        &clipcraft_model::Folder,
+        &clipcraft_model::Snippet,
+        withheld::Verdict,
+    )> = s
         .folders
         .iter()
         .filter(|f| f.enabled && in_folders.as_ref().is_none_or(|ids| ids.contains(&f.id)))
         .flat_map(|f| f.snippets.iter().map(move |sn| (f, sn)))
         .filter(|(_, sn)| sn.image.is_none())
-        .filter(|(_, sn)| {
+        .map(|(f, sn)| (f, sn, gate.snippet(sn)))
+        .filter(|(_, _, v)| *v != withheld::Verdict::Hidden)
+        .filter(|(_, sn, v)| {
             query.as_ref().is_none_or(|q| {
-                q.matches(&sn.title) || q.matches(&sn.description) || q.matches(&sn.content)
+                q.matches(&sn.title)
+                    || q.matches(&sn.description)
+                    || (*v == withheld::Verdict::Open && q.matches(&sn.content))
             })
         })
         .collect();
@@ -908,7 +927,7 @@ pub(crate) fn list(s: &Store, p: &ListParams) -> Result<Reply, ErrorBody> {
         .iter()
         .skip(offset)
         .take(limit)
-        .map(|(f, sn)| SnippetItem {
+        .map(|(f, sn, v)| SnippetItem {
             id: sn.id,
             title: clean(&sn.title, TITLE_CHARS),
             folder_id: f.id,
@@ -917,8 +936,14 @@ pub(crate) fn list(s: &Store, p: &ListParams) -> Result<Reply, ErrorBody> {
             description: clean(&sn.description, DESCRIPTION_CHARS),
             lang: sn.lang.map(|l| l.tag().to_string()),
             uses: sn.uses,
-            placeholders: crate::placeholders::asks(&sn.content),
-            preview: clean(&sn.content, PREVIEW_CHARS),
+            placeholders: match v {
+                withheld::Verdict::Withheld(_) => Vec::new(),
+                _ => crate::placeholders::asks(&sn.content),
+            },
+            preview: match v {
+                withheld::Verdict::Withheld(names) => withheld::marker(names),
+                _ => clean(&sn.content, PREVIEW_CHARS),
+            },
         })
         .collect();
     let next = offset.saturating_add(limit);
@@ -931,17 +956,29 @@ pub(crate) fn list(s: &Store, p: &ListParams) -> Result<Reply, ErrorBody> {
 
 /// `snippet_get`.
 pub(crate) fn get(s: &Store, id: u64) -> Result<Reply, ErrorBody> {
-    let (folder, sn) = offered(s, id).ok_or_else(|| not_found("snippet"))?;
+    let gate = withheld::Gate::new(s);
+    let (folder, sn) = offered(s, &gate, id).ok_or_else(|| not_found("snippet"))?;
+    // A text a rule keeps back is replaced by a marker, and names the rules (#360).
+    let (content, asks, hidden, names) = match gate.snippet(sn) {
+        withheld::Verdict::Withheld(names) => (withheld::marker(&names), Vec::new(), false, names),
+        _ => (
+            sn.content.clone(),
+            crate::placeholders::asks(&sn.content),
+            has_hidden(&sn.content),
+            Vec::new(),
+        ),
+    };
     Ok(Reply::Snippet(SnippetBody {
         id: sn.id,
         title: clean(&sn.title, TITLE_CHARS),
-        content: sn.content.clone(),
+        content,
         description: clean(&sn.description, DESCRIPTION_CHARS),
         folder_path: folder_ref(s, folder.id).0,
         folder: folder_ref(s, folder.id).1,
         lang: sn.lang.map(|l| l.tag().to_string()),
-        asks: crate::placeholders::asks(&sn.content),
-        has_hidden_characters: has_hidden(&sn.content),
+        asks,
+        has_hidden_characters: hidden,
+        withheld: names,
     }))
 }
 
@@ -958,11 +995,26 @@ pub(crate) fn render(
     clip: Clip<'_>,
 ) -> Result<Reply, ErrorBody> {
     let s = store.lock_or_recover();
-    let (_, sn) = offered(&s, id).ok_or_else(|| not_found("snippet"))?;
+    let gate = withheld::Gate::new(&s);
+    let (_, sn) = offered(&s, &gate, id).ok_or_else(|| not_found("snippet"))?;
+    // A snippet whose text a rule keeps back is not filled in: that would hand the text over.
+    if let withheld::Verdict::Withheld(names) = gate.snippet(sn) {
+        return Err(ErrorBody::new(
+            ErrorCode::Denied,
+            format!(
+                "that snippet's text is not shared with AI tools ({})",
+                names.join(", ")
+            ),
+        ));
+    }
+    // The clipboard is filled in only if the history would hand it over too: not a detector's
+    // find, not a saved secret, nothing a pattern of Exclusions or a rule keeps back.
     let clipboard = match clip {
         Clip::On(Some(text))
             if text.chars().count() <= MAX_CLIPBOARD_CHARS
                 && crate::store::detect_sensitive(text).is_none()
+                && !history::flagged(text)
+                && !gate.history_blocked(text)
                 && s.find_secret(text).is_none()
                 && s.shows_text(text) =>
         {
@@ -999,6 +1051,8 @@ pub(crate) mod history;
 mod clipboard_tests;
 #[cfg(test)]
 mod file_tests;
+#[cfg(test)]
+mod rules_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

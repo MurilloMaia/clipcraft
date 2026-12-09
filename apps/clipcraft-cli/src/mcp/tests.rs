@@ -166,6 +166,8 @@ impl App for Fake {
                 pinned: 1,
                 snippets: 2,
                 time_zone: "America/Sao_Paulo".into(),
+                rules: vec!["CPF".into()],
+                own_rules: 1,
             }),
             Command::Pause => Reply::State {
                 saving: false,
@@ -205,6 +207,7 @@ impl App for Fake {
                 lang: None,
                 asks: vec!["Name".into()],
                 has_hidden_characters: false,
+                withheld: Vec::new(),
             }),
             Command::SnippetGet { .. } => {
                 return Err(refused(ErrorCode::NotFound, "there is no such snippet"));

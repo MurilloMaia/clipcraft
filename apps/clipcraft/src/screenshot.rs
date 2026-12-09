@@ -178,6 +178,51 @@ pub(crate) fn start_watchdog(finish: Arc<Finish>) {
 /// The error the CLIPCRAFT_BANNER check pictures show.
 const SAMPLE_ERROR: &str = "sample error";
 
+/// What `CLIPCRAFT_RULES=on|all` sets up (see docs/dev/testing.md).
+fn sample_rules(s: &mut Store, mode: &str) {
+    use clipcraft_model::rules::{RuleAction, RuleEntry, SensitiveRule};
+    if !matches!(mode, "on" | "all") {
+        return;
+    }
+    let r = &mut s.settings.sensitive_rules;
+    r.set_builtin("password", false);
+    r.0.push(RuleEntry::Rule(SensitiveRule::catalog(
+        "cpf",
+        RuleAction::AiOnly,
+    )));
+    r.0.push(RuleEntry::Rule(SensitiveRule::catalog(
+        "iban",
+        RuleAction::AiOnly,
+    )));
+    r.0.push(RuleEntry::Rule(SensitiveRule::custom(
+        "u-1".into(),
+        "Order IDs",
+        "Our order numbers",
+        r"ACME-\d{6}",
+        RuleAction::Sensitive,
+    )));
+    if mode == "all" {
+        r.0.push(RuleEntry::Rule(SensitiveRule::custom(
+            "u-2".into(),
+            "Broken",
+            "",
+            "ACME-(",
+            RuleAction::Sensitive,
+        )));
+        r.0.push(RuleEntry::Unread(
+            serde_json::json!({"id": "ssn", "kind": "smart"}),
+        ));
+    }
+    s.settings.ignore_patterns = vec![
+        r"^\d{6}$".into(),
+        "(?i)password".into(),
+        r"\bINTERNAL-\d+".into(),
+    ];
+    if mode == "all" {
+        s.settings.ignore_patterns.push("(".into());
+    }
+}
+
 /// What `CLIPCRAFT_AI_TOOLS=on|empty|trust` sets up (see docs/dev/testing.md).
 fn sample_ai_tools(s: &mut Store, mode: &str) {
     use clipcraft_model::ai_tools::{Grant, Scope, activity::Entry};
@@ -449,6 +494,13 @@ pub(crate) fn check_store() -> Store {
     // Settings → Shortcuts "Hold ⇧ Shift to paste it and then delete it" on, so ⇧⏎'s help says "Paste and delete" (#326).
     if crate::hooks::is_set("CLIPCRAFT_SHIFT_DELETES") {
         s.settings.shift_paste_deletes = true;
+    }
+    // Settings → Privacy & secrets → Sensitive text and Exclusions → Don't save text like this
+    // (#360): `on` has a catalogue rule, a rule of the person's own and a switched-off built-in
+    // check, and three patterns; `all` adds a rule this build can't read and a pattern that does
+    // not compile. Without the hook the lists show their defaults.
+    if let Some(mode) = crate::hooks::var("CLIPCRAFT_RULES") {
+        sample_rules(&mut s, mode.trim());
     }
     // Settings → AI tools (#314): `on` has two paired clients, a request waiting and some
     // activity; `empty` is on with nobody paired; anything else leaves it off.
@@ -845,6 +897,16 @@ impl ShelfApp {
                     self.open_lowering_demo(ctx, d == "old-items");
                 }
                 Some("still-running") => self.dialogs.close_hint = true,
+                // #360: the list of text rules in Privacy & secrets (`rules-*`) and in Exclusions
+                // (`ignore-*`): the catalogue, the form for a rule with a pattern that matches
+                // too much, and "Test a text" opened with a text in it.
+                Some(
+                    d @ ("rules-catalogue" | "rules-form" | "rules-test" | "ignore-catalogue"
+                    | "ignore-form" | "ignore-test"),
+                ) => {
+                    self.tab = Tab::Settings;
+                    self.open_rules_demo(d);
+                }
                 // A snippet's `{ask:...}` fields (#225).
                 Some("ask") => self.open_ask_demo(),
                 // Backup & data (#217): the preview of a backup and of a Maccy history.

@@ -27,6 +27,8 @@ mod menu;
 mod pasting;
 mod popup;
 mod privacy;
+mod rules_list;
+mod sensitive_rules;
 mod shortcuts;
 mod types;
 
@@ -65,8 +67,10 @@ pub(crate) struct SettingsState {
     pub(crate) exclude_sel: Option<usize>,
     /// The app being typed into the Exclude list.
     pub(crate) exclude_new: String,
-    /// The "Advanced pattern" being typed (ignore text matching it).
-    pub(crate) pattern_new: String,
+    /// The two lists of text rules (#360): Privacy & secrets → Sensitive text, and Exclusions →
+    /// Don't save text like this. One component draws both (`rules_list`).
+    pub(crate) rules_sensitive: rules_list::State,
+    pub(crate) rules_ignore: rules_list::State,
     /// The "Choose apps" window for the Exclude list, when open.
     pub(crate) app_picker: Option<crate::app_picker::AppPicker>,
     /// About page: (when measured, bytes on disk).
@@ -86,7 +90,8 @@ impl Default for SettingsState {
             login_error: None,
             exclude_sel: None,
             exclude_new: String::new(),
-            pattern_new: String::new(),
+            rules_sensitive: Default::default(),
+            rules_ignore: Default::default(),
             app_picker: None,
             about_disk: None,
             ai_drafts: std::collections::HashMap::new(),
@@ -316,94 +321,99 @@ impl ShelfApp {
                 // A tour Help's buttons start, once the section is drawn (starting one enters
                 // or leaves practice mode, which swaps the store this frame reads).
                 let mut start = None;
-                let out = egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        // A 4-point inset keeps every focus ring inside the scroll area's clip (§7.1).
-                        egui::Frame::new()
-                            .inner_margin(Margin {
-                                left: 4,
-                                right: 4 + th::SCROLL_HANDLE_ROOM as i8,
-                                top: 0,
-                                bottom: 24,
-                            })
-                            .show(ui, |ui| {
-                                ui.set_max_width(COL_W.min(ui.available_width()));
-                                ui.spacing_mut().item_spacing.y = 8.0;
-                                let (mut st, before) = {
-                                    let s = self.store.lock_or_recover();
-                                    let st = s.settings.clone();
-                                    let before = serde_json::to_string(&st).unwrap_or_default();
-                                    (st, before)
-                                };
-                                // Read-only in practice mode (docs/specs/tours.md §4.3): every
-                                // section but Help draws disabled, and nothing is written back.
-                                // Help reads and writes tour progress in the real store itself
-                                // (`help_section`), never `st`, and its tour buttons stay on.
-                                let practising = self.practising();
-                                if self.settings.section == Section::Help {
-                                    start = self.help_section(ui, ctx);
-                                }
-                                ui.add_enabled_ui(!practising, |ui| match self.settings.section {
-                                    Section::General => self.general(ui, &mut st),
-                                    Section::History => self.history(ui, &mut st),
-                                    Section::Pasting => self.pasting(ui, &mut st),
-                                    Section::Appearance => appearance(ui, &mut st),
-                                    Section::Popup => {
-                                        if popup_settings(ui, &mut st) {
-                                            self.settings.section = Section::Shortcuts;
-                                        }
-                                    }
-                                    Section::Menu => {
-                                        menu(ui, &mut st, self.window.tray_error.as_deref());
-                                    }
-                                    Section::Types => {
-                                        let ocr = self.store.lock_or_recover().ocr_state();
-                                        types(ui, &mut st, ocr.as_ref());
-                                    }
-                                    Section::Exclude => self.exclude(ui, &mut st),
-                                    Section::Shortcuts => self.shortcuts(ui, &mut st),
-                                    Section::Privacy => self.privacy(ui, &mut st),
-                                    Section::AiTools => self.ai_tools(ui, &mut st),
-                                    Section::Data => self.data_section(ui, &mut st),
-                                    Section::Help => {}
-                                    Section::About => self.about(ui, ctx, &mut st.check_updates),
-                                });
-                                // Room at the end while the shortcut strip covers the bottom (spec §5.3).
-                                crate::shell::pad_for_strip(ui);
-                                if !practising
-                                    && serde_json::to_string(&st).unwrap_or_default() != before
-                                {
-                                    let hotkeys_changed = HotAction::ALL.iter().any(|a| {
-                                        let mut old = self.store.lock_or_recover().settings.clone();
-                                        let mut new = st.clone();
-                                        a.setting(&mut old) != a.setting(&mut new)
-                                    });
-                                    {
-                                        let mut s = self.store.lock_or_recover();
-                                        for e in setting_events(&s.settings, &st) {
-                                            self.tours.observe(e);
-                                        }
-                                        // Text read from pictures goes when its switch does (#227).
-                                        let forget_text = s.settings.ocr_index && !st.ocr_index;
-                                        // The automatic backup's last time and mark are the
-                                        // backup thread's (#328): one that finished while this
-                                        // frame was drawn keeps them.
-                                        st.auto_backup.last = s.settings.auto_backup.last;
-                                        st.auto_backup.id.clone_from(&s.settings.auto_backup.id);
-                                        s.settings = st;
-                                        if forget_text {
-                                            s.clear_ocr_text();
-                                        }
-                                        s.trim();
-                                        s.touch();
-                                    }
-                                    if hotkeys_changed {
-                                        self.apply_hotkeys();
+                let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
+                // Check pictures only: CLIPCRAFT_SETTINGS_SCROLL=<points> starts the page that far down.
+                if let Some(y) = crate::hooks::var("CLIPCRAFT_SETTINGS_SCROLL")
+                    .and_then(|v| v.trim().parse::<f32>().ok())
+                {
+                    area = area.vertical_scroll_offset(y);
+                }
+                let out = area.show(ui, |ui| {
+                    // A 4-point inset keeps every focus ring inside the scroll area's clip (§7.1).
+                    egui::Frame::new()
+                        .inner_margin(Margin {
+                            left: 4,
+                            right: 4 + th::SCROLL_HANDLE_ROOM as i8,
+                            top: 0,
+                            bottom: 24,
+                        })
+                        .show(ui, |ui| {
+                            ui.set_max_width(COL_W.min(ui.available_width()));
+                            ui.spacing_mut().item_spacing.y = 8.0;
+                            let (mut st, before) = {
+                                let s = self.store.lock_or_recover();
+                                let st = s.settings.clone();
+                                let before = serde_json::to_string(&st).unwrap_or_default();
+                                (st, before)
+                            };
+                            // Read-only in practice mode (docs/specs/tours.md §4.3): every
+                            // section but Help draws disabled, and nothing is written back.
+                            // Help reads and writes tour progress in the real store itself
+                            // (`help_section`), never `st`, and its tour buttons stay on.
+                            let practising = self.practising();
+                            if self.settings.section == Section::Help {
+                                start = self.help_section(ui, ctx);
+                            }
+                            ui.add_enabled_ui(!practising, |ui| match self.settings.section {
+                                Section::General => self.general(ui, &mut st),
+                                Section::History => self.history(ui, &mut st),
+                                Section::Pasting => self.pasting(ui, &mut st),
+                                Section::Appearance => appearance(ui, &mut st),
+                                Section::Popup => {
+                                    if popup_settings(ui, &mut st) {
+                                        self.settings.section = Section::Shortcuts;
                                     }
                                 }
+                                Section::Menu => {
+                                    menu(ui, &mut st, self.window.tray_error.as_deref());
+                                }
+                                Section::Types => {
+                                    let ocr = self.store.lock_or_recover().ocr_state();
+                                    types(ui, &mut st, ocr.as_ref());
+                                }
+                                Section::Exclude => self.exclude(ui, &mut st),
+                                Section::Shortcuts => self.shortcuts(ui, &mut st),
+                                Section::Privacy => self.privacy(ui, &mut st),
+                                Section::AiTools => self.ai_tools(ui, &mut st),
+                                Section::Data => self.data_section(ui, &mut st),
+                                Section::Help => {}
+                                Section::About => self.about(ui, ctx, &mut st.check_updates),
                             });
-                    });
+                            // Room at the end while the shortcut strip covers the bottom (spec §5.3).
+                            crate::shell::pad_for_strip(ui);
+                            if !practising
+                                && serde_json::to_string(&st).unwrap_or_default() != before
+                            {
+                                let hotkeys_changed = HotAction::ALL.iter().any(|a| {
+                                    let mut old = self.store.lock_or_recover().settings.clone();
+                                    let mut new = st.clone();
+                                    a.setting(&mut old) != a.setting(&mut new)
+                                });
+                                {
+                                    let mut s = self.store.lock_or_recover();
+                                    for e in setting_events(&s.settings, &st) {
+                                        self.tours.observe(e);
+                                    }
+                                    // Text read from pictures goes when its switch does (#227).
+                                    let forget_text = s.settings.ocr_index && !st.ocr_index;
+                                    // The automatic backup's last time and mark are the
+                                    // backup thread's (#328): one that finished while this
+                                    // frame was drawn keeps them.
+                                    st.auto_backup.last = s.settings.auto_backup.last;
+                                    st.auto_backup.id.clone_from(&s.settings.auto_backup.id);
+                                    s.settings = st;
+                                    if forget_text {
+                                        s.clear_ocr_text();
+                                    }
+                                    s.trim();
+                                    s.touch();
+                                }
+                                if hotkeys_changed {
+                                    self.apply_hotkeys();
+                                }
+                            }
+                        });
+                });
                 th::bottom_fade(ui, &out);
                 if let Some((tour, step)) = start {
                     self.start_tour(ctx, tour, step.as_deref());

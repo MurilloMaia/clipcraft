@@ -29,6 +29,7 @@
 //! budget and says so (`incomplete`) instead of holding the store's lock. Nothing is written to
 //! the history, and nothing here looks at "Pause saving": that stops new copies, not reads.
 
+use super::withheld::Gate;
 use super::{clean, has_hidden};
 use crate::store::{Store, detect_sensitive};
 use crate::sync::LockExt;
@@ -83,7 +84,7 @@ fn head(text: &str, n: usize) -> &str {
 /// bytes in and only at a text that size, so a longer text is looked at a window at a time (the
 /// windows overlap, so a key is not cut in two). A window that is cut in the middle of a word may
 /// be flagged without cause: that withholds an item, which is the safe way to be wrong.
-fn flagged(text: &str) -> bool {
+pub(super) fn flagged(text: &str) -> bool {
     const WINDOW: usize = 4_000;
     const OVERLAP: usize = 500;
     if detect_sensitive(text).is_some() || has_secret_word(text) {
@@ -136,21 +137,9 @@ fn has_secret_word(text: &str) -> bool {
     })
 }
 
-/// The "Ignore text matching" patterns of Settings, compiled once for one call. A copy that
-/// matches one is never saved; like Exclusions, the list may have grown since an item was
-/// saved, so an item that matches one *now* is not shared either.
-fn compile_rules(patterns: &[String]) -> Vec<regex::Regex> {
-    patterns
-        .iter()
-        .map(|p| p.trim())
-        .filter(|p| !p.is_empty())
-        .filter_map(|p| regex::Regex::new(p).ok())
-        .collect()
-}
-
-/// The text of `c`, if an AI tool may be given it (see the module's text). `ignore`: the
-/// patterns of [`compile_rules`].
-fn shared_text<'a>(s: &Store, ignore: &[regex::Regex], c: &'a Clip) -> Option<&'a str> {
+/// The text of `c`, if an AI tool may be given it (see the module's text). `gate`: the patterns
+/// of Exclusions and the sensitive-text rules (#360), compiled for this call.
+fn shared_text<'a>(s: &Store, gate: &Gate, c: &'a Clip) -> Option<&'a str> {
     let text = c.text()?;
     if text.len() > MAX_SHARED_BYTES {
         return None;
@@ -161,7 +150,7 @@ fn shared_text<'a>(s: &Store, ignore: &[regex::Regex], c: &'a Clip) -> Option<&'
     if s.excluded_copy(c.source.as_ref(), None, &[]).is_some() {
         return None;
     }
-    if ignore.iter().any(|r| r.is_match(text.trim())) {
+    if gate.history_blocked(text) {
         return None;
     }
     if flagged(text) || s.find_secret(text).is_some() {
@@ -169,13 +158,13 @@ fn shared_text<'a>(s: &Store, ignore: &[regex::Regex], c: &'a Clip) -> Option<&'
     }
     // What a preview shows is looked at on its own too: a start that reads as a password is
     // not shown because the rest of a long text hides it from the detector.
-    if flagged(head(text, PREVIEW_CHARS)) {
+    if flagged(head(text, PREVIEW_CHARS)) || gate.history_blocked(head(text, PREVIEW_CHARS)) {
         return None;
     }
     // A pinned item's title is returned and searched too, so it is held to the same rule: a
     // title that is a key, a card number or a saved secret withholds the whole item.
     if c.pin_title()
-        .is_some_and(|t| flagged(t) || s.find_secret(t).is_some())
+        .is_some_and(|t| flagged(t) || s.find_secret(t).is_some() || gate.history_blocked(t))
     {
         return None;
     }
@@ -187,8 +176,8 @@ fn shared_text<'a>(s: &Store, ignore: &[regex::Regex], c: &'a Clip) -> Option<&'
 /// (#316) saves only this, so it can never save what the history tools withhold.
 pub(crate) fn shareable(s: &Store, id: u64) -> Option<(&str, Option<clipcraft_model::Lang>)> {
     let c = s.clips.iter().find(|c| c.id == id)?;
-    let ignore = compile_rules(&s.settings.ignore_patterns);
-    shared_text(s, &ignore, c).map(|t| (t, c.lang))
+    let gate = Gate::new(s);
+    shared_text(s, &gate, c).map(|t| (t, c.lang))
 }
 
 fn copied_at(secs: u64) -> String {
@@ -288,7 +277,7 @@ fn search_within(
     // One history call at a time, whichever connection it comes from: eight connections must
     // not take turns at the store's lock and leave none for the window.
     let _turn = TURN.lock_or_recover();
-    let (mode, patterns, order) = {
+    let (mode, gate, order) = {
         let s = store.lock_or_recover();
         let mode = match p.mode {
             Some(HistoryMode::Exact) => SearchMode::Exact,
@@ -300,9 +289,8 @@ fn search_within(
         // "the last things I copied" gets those.
         let mut order: Vec<(u64, u64)> = s.clips.iter().map(|c| (c.created, c.id)).collect();
         order.sort_by_key(|&(created, _)| std::cmp::Reverse(created));
-        (mode, s.settings.ignore_patterns.clone(), order)
+        (mode, Gate::new(&s), order)
     };
-    let ignore = compile_rules(&patterns);
     let query = p
         .query
         .as_deref()
@@ -360,7 +348,7 @@ fn search_within(
                 continue;
             }
             // Only an item that may be shared is counted, listed or paged over.
-            let Some(text) = shared_text(&s, &ignore, c) else {
+            let Some(text) = shared_text(&s, &gate, c) else {
                 continue;
             };
             total += 1;
@@ -411,8 +399,8 @@ pub(crate) fn get(store: &Mutex<Store>, id: u64, max_chars: u32) -> Result<Reply
 
 fn get_locked(s: &Store, id: u64, max_chars: u32) -> Result<Reply, ErrorBody> {
     let c = s.clips.iter().find(|c| c.id == id).ok_or_else(not_found)?;
-    let ignore = compile_rules(&s.settings.ignore_patterns);
-    let text = shared_text(s, &ignore, c).ok_or_else(not_found)?;
+    let gate = Gate::new(s);
+    let text = shared_text(s, &gate, c).ok_or_else(not_found)?;
     let max = max_chars as usize;
     let shown = head(text, max);
     // What is handed over is checked as it is: a cut that reads as a key is not handed over.

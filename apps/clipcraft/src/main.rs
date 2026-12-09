@@ -76,6 +76,7 @@ mod practice;
 mod private;
 mod queue;
 mod reorder;
+mod rules;
 mod save;
 mod screenshot;
 mod secrets;

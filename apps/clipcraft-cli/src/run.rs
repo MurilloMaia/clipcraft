@@ -146,6 +146,8 @@ mod tests {
             pinned: 2,
             snippets: 40,
             time_zone: "America/Sao_Paulo".into(),
+            rules: Vec::new(),
+            own_rules: 0,
         }
     }
 

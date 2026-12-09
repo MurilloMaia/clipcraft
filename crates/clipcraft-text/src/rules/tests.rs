@@ -39,7 +39,10 @@ fn cpf_needs_both_check_digits_and_clear_boundaries() {
     assert!(!found("cpf", "1529.982.247-25"), "a digit right before");
     assert!(!found("cpf", "A529.982.247-25"), "a letter right before");
     assert!(!found("cpf", "529.982.247-25x"), "a letter right after");
-    assert!(found("cpf", "1: 529.982.247-25 2: 529.982.247-26"), "any match");
+    assert!(
+        found("cpf", "1: 529.982.247-25 2: 529.982.247-26"),
+        "any match"
+    );
 }
 
 #[test]
@@ -49,7 +52,10 @@ fn cnpj_checks_digits_and_letters() {
     assert!(!found("cnpj", "11.222.333/0001-80"));
     assert!(!found("cnpj", "00.000.000/0000-00"), "all one digit");
     // The alphanumeric CNPJ: each character is worth its ASCII code minus 48.
-    assert!(found("cnpj", "CNPJ 12.ABC.345/01DE-35"), "the Receita's own example");
+    assert!(
+        found("cnpj", "CNPJ 12.ABC.345/01DE-35"),
+        "the Receita's own example"
+    );
     assert!(found("cnpj", "12ABC34501DE35"));
     assert!(!found("cnpj", "12.ABC.345/01DE-36"));
     assert!(!found("cnpj", "12.abc.345/01de-35"), "capitals only");
@@ -67,17 +73,32 @@ fn iban_needs_the_country_length_and_mod_97() {
     );
     assert!(!found("iban", "DE89 3704 0044 0532 0130 01"));
     assert!(!found("iban", "DE89 3704 0044 0532 0130"), "too short");
-    assert!(!found("iban", "XX89 3704 0044 0532 0130 00"), "unknown country");
-    assert!(!found("iban", "DE89 3704 0044 0532 0130 001"), "a digit after");
+    assert!(
+        !found("iban", "XX89 3704 0044 0532 0130 00"),
+        "unknown country"
+    );
+    assert!(
+        !found("iban", "DE89 3704 0044 0532 0130 001"),
+        "a digit after"
+    );
 }
 
 #[test]
 fn a_card_number_in_a_text_passes_luhn() {
-    assert!(found("card_in_text", "card 4111 1111 1111 1111 expires 12/30"));
+    assert!(found(
+        "card_in_text",
+        "card 4111 1111 1111 1111 expires 12/30"
+    ));
     assert!(found("card_in_text", "4111-1111-1111-1111"));
     assert!(!found("card_in_text", "card 4111 1111 1111 1112"));
-    assert!(!found("card_in_text", "0000 0000 0000 0000"), "all one digit");
-    assert!(!found("card_in_text", "ref 14111111111111111 end"), "part of a longer run");
+    assert!(
+        !found("card_in_text", "0000 0000 0000 0000"),
+        "all one digit"
+    );
+    assert!(
+        !found("card_in_text", "ref 14111111111111111 end"),
+        "part of a longer run"
+    );
     assert!(!found("card_in_text", "order 1234567"), "too short");
 }
 
@@ -90,7 +111,10 @@ fn a_phone_number_is_written_as_one_and_a_bare_number_is_not() {
     assert!(found("phone", "+1 415 555 2671"));
     assert!(!found("phone", "11912345678"), "a bare number is no phone");
     assert!(!found("phone", "1710000000"), "nor is a timestamp");
-    assert!(!found("phone", "9(11) 91234-5678"), "a digit right before the (");
+    assert!(
+        !found("phone", "9(11) 91234-5678"),
+        "a digit right before the ("
+    );
     assert!(!found("phone", "+55 11"), "too short");
 }
 
@@ -103,12 +127,21 @@ fn m(patterns: &[&str]) -> Matcher {
 fn on_a_copy_a_rule_needs_one_short_line_and_on_a_read_it_matches_anywhere() {
     let rx = m(&[r"ACME-\d{6}"]);
     assert!(rx.is_match("ACME-123456", Scope::Copy));
-    assert!(rx.is_match("  order ACME-123456 \n", Scope::Copy), "blanks at the ends");
+    assert!(
+        rx.is_match("  order ACME-123456 \n", Scope::Copy),
+        "blanks at the ends"
+    );
     assert!(rx.is_match("Order ref: ACME-123456", Scope::Copy));
     let long = "Hello, here is the order ACME-123456 for the shipment of the month.";
-    assert!(!rx.is_match(long, Scope::Copy), "more than 20 characters outside");
+    assert!(
+        !rx.is_match(long, Scope::Copy),
+        "more than 20 characters outside"
+    );
     assert!(rx.is_match(long, Scope::Anywhere));
-    assert!(!rx.is_match("ACME-123456\nand more", Scope::Copy), "two lines");
+    assert!(
+        !rx.is_match("ACME-123456\nand more", Scope::Copy),
+        "two lines"
+    );
     assert!(rx.is_match("ACME-123456\nand more", Scope::Anywhere));
     // Anchored, it names the whole text: no limit on the rest.
     let whole = m(&[r"^(?s)ACME-\d{6}.*$"]);
@@ -147,7 +180,10 @@ fn a_pattern_is_refused_for_a_reason() {
     assert_eq!(check_pattern("(?i)x?"), Err(PatternError::MatchesEmpty));
     assert!(check_pattern(r"ACME-\d{6}").is_ok());
     // No lookaround: the crate has none, so the person is told, not given a wrong match.
-    assert!(matches!(check_pattern(r"(?<!\d)\d{3}"), Err(PatternError::Invalid(_))));
+    assert!(matches!(
+        check_pattern(r"(?<!\d)\d{3}"),
+        Err(PatternError::Invalid(_))
+    ));
     // A pattern too large for the size limit.
     assert!(matches!(
         check_pattern(r"(\pL{100}){100}"),
@@ -161,7 +197,13 @@ fn a_pattern_is_refused_for_a_reason() {
 fn the_set_agrees_with_each_pattern_alone() {
     let patterns = ["^\\d{6}$", "(?i)password", r"\bACME-\d+"];
     let all = m(&patterns);
-    for text in ["482913", "My PASSWORD", "an ACME-77 order", "nothing", "4829133"] {
+    for text in [
+        "482913",
+        "My PASSWORD",
+        "an ACME-77 order",
+        "nothing",
+        "4829133",
+    ] {
         let alone: Vec<usize> = patterns
             .iter()
             .enumerate()

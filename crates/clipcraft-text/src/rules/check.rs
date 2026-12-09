@@ -47,7 +47,10 @@ impl Check {
 
 /// No letter or digit right before `at`.
 fn clear_before(text: &str, at: usize) -> bool {
-    !text[..at].chars().next_back().is_some_and(char::is_alphanumeric)
+    !text[..at]
+        .chars()
+        .next_back()
+        .is_some_and(char::is_alphanumeric)
 }
 
 /// No letter or digit right at `at`.

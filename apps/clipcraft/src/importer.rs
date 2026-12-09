@@ -194,6 +194,19 @@ fn same_snippet(a: &Snippet, b: &Snippet) -> bool {
 /// keys in every app): each one is refused, left empty because something already uses it, or
 /// offered in `Imported::offered` for `turn_on_shortcuts` once the person says yes.
 pub fn merge_folders(store: &mut Store, file: SnippetsFile, into: Option<u64>) -> Imported {
+    merge_folders_hiding(store, file, into, &|_| false)
+}
+
+/// [`merge_folders`], where a snippet for which `hidden` says so is not there for the duplicate
+/// check: an incoming copy of it is added, not skipped. An AI tool's import uses this for the
+/// snippets whose text a rule keeps from tools, so that what is added never depends on that text
+/// (#360, decision D7).
+pub fn merge_folders_hiding(
+    store: &mut Store,
+    file: SnippetsFile,
+    into: Option<u64>,
+    hidden: &dyn Fn(&Snippet) -> bool,
+) -> Imported {
     let SnippetsFile {
         folders,
         mut pictures,
@@ -245,7 +258,7 @@ pub fn merge_folders(store: &mut Store, file: SnippetsFile, into: Option<u64>) -
             if store.folders[ti]
                 .snippets
                 .iter()
-                .any(|x| same_snippet(x, &sn))
+                .any(|x| !hidden(x) && same_snippet(x, &sn))
             {
                 out.skipped += 1;
                 continue;

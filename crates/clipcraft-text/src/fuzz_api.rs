@@ -95,7 +95,11 @@ pub fn rules(data: &[u8]) {
     let matcher = Matcher::new(&sources);
     assert_eq!(matcher.len(), sources.len());
     for e in CATALOG {
-        assert!(matcher.error(CATALOG.iter().position(|x| x.id == e.id).expect("listed")).is_none());
+        assert!(
+            matcher
+                .error(CATALOG.iter().position(|x| x.id == e.id).expect("listed"))
+                .is_none()
+        );
     }
     let accepted = check_pattern(pattern).is_ok();
     if accepted {
@@ -119,8 +123,8 @@ mod tests {
             ("smart", super::smart as fn(&[u8])),
             ("rules", super::rules as fn(&[u8])),
         ] {
-            let dir =
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("fuzz/corpus/{name}"));
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("fuzz/corpus/{name}"));
             let mut files: Vec<_> = std::fs::read_dir(&dir)
                 .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
                 .map(|e| e.unwrap().path())

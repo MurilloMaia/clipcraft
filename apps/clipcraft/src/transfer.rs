@@ -101,7 +101,11 @@ impl Plan {
 }
 
 /// The snippets of `file` that would be added to `store`, found by merging a copy of its folders.
-fn preview_snippets(store: &Store, file: &SnippetsFile) -> Imported {
+fn preview_snippets(
+    store: &Store,
+    file: &SnippetsFile,
+    hidden: &dyn Fn(&clipcraft_model::Snippet) -> bool,
+) -> Imported {
     let mut scratch = Store::empty(None);
     scratch.settings = store.settings.clone();
     scratch.folders = store.folders.clone();
@@ -110,7 +114,7 @@ fn preview_snippets(store: &Store, file: &SnippetsFile) -> Imported {
         folders: file.folders.clone(),
         pictures: Default::default(),
     };
-    importer::merge_folders(&mut scratch, copy, None)
+    importer::merge_folders_hiding(&mut scratch, copy, None, hidden)
 }
 
 /// How many snippets of the file look like a password or key (by the sensitive-text rules).
@@ -124,9 +128,19 @@ fn looks_secret(file: &SnippetsFile) -> usize {
 
 /// What adding `parsed` to `store` would do. Changes nothing.
 pub fn preview(store: &mut Store, parsed: &Parsed) -> Plan {
+    preview_hiding(store, parsed, &|_| false)
+}
+
+/// [`preview`], not counting a match against a snippet `hidden` says is not to be compared with
+/// (see `importer::merge_folders_hiding`).
+pub fn preview_hiding(
+    store: &mut Store,
+    parsed: &Parsed,
+    hidden: &dyn Fn(&clipcraft_model::Snippet) -> bool,
+) -> Plan {
     Plan {
         snippets_in_file: parsed.snippet_count(),
-        snippets: preview_snippets(store, &parsed.folders),
+        snippets: preview_snippets(store, &parsed.folders, hidden),
         history: history(store, &parsed.history, false),
         snippets_look_secret: looks_secret(&parsed.folders),
         unusable: parsed.unusable,
@@ -143,7 +157,16 @@ pub struct Done {
 /// Add `parsed` to `store`. Nothing in it is replaced or removed. The shortcuts that came with
 /// snippets are left off (`Done::snippets.offered`: the caller asks).
 pub fn apply(store: &mut Store, parsed: Parsed) -> Done {
-    let snippets = importer::merge_folders(store, parsed.folders, None);
+    apply_hiding(store, parsed, &|_| false)
+}
+
+/// [`apply`], as [`preview_hiding`] counts it.
+pub fn apply_hiding(
+    store: &mut Store,
+    parsed: Parsed,
+    hidden: &dyn Fn(&clipcraft_model::Snippet) -> bool,
+) -> Done {
+    let snippets = importer::merge_folders_hiding(store, parsed.folders, None, hidden);
     let history = history(store, &parsed.history, true);
     store.touch();
     Done { snippets, history }

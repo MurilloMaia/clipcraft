@@ -279,6 +279,11 @@ pub struct SnippetFull {
     pub placeholders: Vec<String>,
     /// The text holds control, invisible or direction characters.
     pub has_hidden_characters: bool,
+    /// The sensitive-text rules that kept the text back (by name): then `content` says so
+    /// instead of holding the text, and there are no `placeholders`. Absent when nothing is
+    /// withheld.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub withheld: Vec<String>,
 }
 
 /// `snippet_get`'s result.
@@ -546,8 +551,11 @@ pub fn command_for(name: &str, args: Option<JsonObject>) -> Result<Command, Args
 }
 
 /// What is never available through these tools (`status` says so).
-fn never_available() -> Vec<String> {
-    [
+///
+/// The rules that are on are named (the catalogue's, in English: "CPF") and the person's own are
+/// only counted, never described: what they match is not for a tool to learn (#360).
+fn never_available(rules: &[String], own_rules: u32) -> Vec<String> {
+    let mut out: Vec<String> = [
         "secret values",
         "hidden and temporary items",
         "copies from the apps in Exclusions",
@@ -556,7 +564,16 @@ fn never_available() -> Vec<String> {
     ]
     .iter()
     .map(|s| (*s).to_string())
-    .collect()
+    .collect();
+    if !rules.is_empty() {
+        out.push(format!("text that matches a sensitive-text rule: {}", rules.join(", ")));
+    }
+    match own_rules {
+        0 => {}
+        1 => out.push("text that matches 1 of the person's own rules".to_string()),
+        n => out.push(format!("text that matches {n} of the person's own rules")),
+    }
+    out
 }
 
 /// A folder as the tools take it (`"Folder/Sub-folder"`) and as a list. A ClipCraft that sent no
@@ -598,6 +615,7 @@ fn full(b: SnippetBody) -> SnippetFull {
         lang: b.lang,
         placeholders: b.asks,
         has_hidden_characters: b.has_hidden_characters,
+        withheld: b.withheld,
     }
 }
 
@@ -629,6 +647,8 @@ pub fn output(name: &str, reply: Reply, granted: Option<&GrantList>) -> Option<C
                 pinned,
                 snippets,
                 time_zone,
+                rules,
+                own_rules,
             }),
         ) => result(
             &StatusOutput {
@@ -640,7 +660,7 @@ pub fn output(name: &str, reply: Reply, granted: Option<&GrantList>) -> Option<C
                 snippets,
                 time_zone: Some(time_zone).filter(|z| !z.is_empty()),
                 granted_scopes: granted.map(|g| g.scopes.clone()).unwrap_or_default(),
-                never_available: never_available(),
+                never_available: never_available(&rules, own_rules),
             },
             false,
         ),
