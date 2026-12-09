@@ -235,6 +235,8 @@ pub(crate) struct Confirm {
     pub(crate) until: Instant,
     /// The question has been shown, so `until` counts.
     started: bool,
+    /// When it was queued: one never shown within [`ConfirmQueue::queue_wait`] is a no.
+    queued: Instant,
     /// The window has been brought forward for it.
     announced: bool,
     answer: Sender<Verdict>,
@@ -257,6 +259,8 @@ pub(crate) struct ConfirmQueue {
     waiting: Vec<Confirm>,
     /// How long a question waits for the person ([`CONFIRM_WAIT`]; the tests shorten it).
     pub(crate) wait: Duration,
+    /// How long a question may wait to be shown at all ([`QUEUE_WAIT`]; the tests shorten it).
+    pub(crate) queue_wait: Duration,
     /// A practice tour runs (`practice.rs` sets it on the real store): writes are refused as busy
     /// and nothing is asked.
     pub(crate) held: bool,
@@ -297,6 +301,7 @@ impl Default for ConfirmQueue {
             next: 0,
             waiting: Vec::new(),
             wait: CONFIRM_WAIT,
+            queue_wait: QUEUE_WAIT,
             held: false,
             next_batch: 0,
             open_batch: None,
@@ -349,6 +354,7 @@ impl ConfirmQueue {
             draft,
             until: Instant::now() + self.wait,
             started: false,
+            queued: Instant::now(),
             announced: false,
             answer,
         });
@@ -537,7 +543,16 @@ impl ConfirmQueue {
     pub(crate) fn expire(&mut self, now: Instant) -> bool {
         self.start_shown(now);
         let before = self.waiting.len();
-        self.waiting.retain(|c| !c.started || c.until > now);
+        // One never shown lapses too, after `queue_wait`: so a question is shown within it and
+        // then has its whole `wait`, and the tool's wait has a bound (`connect::ASKING_WAIT_SECS`).
+        let queue_wait = self.queue_wait;
+        self.waiting.retain(|c| {
+            if c.started {
+                c.until > now
+            } else {
+                c.queued + queue_wait > now
+            }
+        });
         // What was behind the questions that lapsed is on screen now.
         self.start_shown(now);
         self.waiting.len() != before
@@ -624,22 +639,23 @@ fn ask(store: &Mutex<Store>, draft: Draft, wake: impl Fn()) -> Result<Option<u64
         AskKind::Import => "nothing was added",
         AskKind::Delete | AskKind::DeleteSnippets => "nothing was deleted",
     };
-    let (id, rx, wait) = {
+    let (id, rx, wait, queue_wait) = {
         let mut s = store.lock_or_recover();
-        let wait = s.ai_confirm.wait;
+        let (wait, queue_wait) = (s.ai_confirm.wait, s.ai_confirm.queue_wait);
         let (id, rx) = s.ai_confirm.add(draft).ok_or_else(|| {
             ErrorBody::new(
                 ErrorCode::Busy,
                 "ClipCraft is already asking the person about other changes. Try again after they answer.",
             )
         })?;
-        (id, rx, wait)
+        (id, rx, wait, queue_wait)
     };
     wake();
     // The question's clock starts when it is shown (`ConfirmQueue::expire`), which the window
     // does every frame and this thread does too, so a `--headless` run ends as well. A question
-    // that is never shown is a no after [`QUEUE_WAIT`].
-    let give_up = Instant::now() + QUEUE_WAIT + wait;
+    // that is never shown is dropped after `queue_wait`, one shown after its `wait`; either ends
+    // this wait (the channel closes). `give_up` is only a backstop past both.
+    let give_up = Instant::now() + queue_wait + wait + POLL * 10;
     loop {
         match rx.recv_timeout(POLL.min(wait)) {
             Ok(Verdict::Yes { batch }) => return Ok(batch),
@@ -820,6 +836,7 @@ impl Store {
                 for f in &mut self.folders {
                     if hidden.contains(&f.id) && !f.share_with_ai {
                         f.share_with_ai = true;
+                        f.kept_by_deletion = false;
                         any = true;
                     }
                 }
