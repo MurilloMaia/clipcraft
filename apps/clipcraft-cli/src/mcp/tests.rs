@@ -153,6 +153,7 @@ impl App for Fake {
                 items: 3,
                 pinned: 1,
                 snippets: 2,
+                kept_folders: 1,
             }),
             Command::Pause => Reply::State {
                 saving: false,

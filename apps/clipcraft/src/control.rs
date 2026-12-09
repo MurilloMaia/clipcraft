@@ -267,7 +267,16 @@ pub(crate) mod ops {
             skip_next: s.ignore_next,
             items: shown().count() as u64,
             pinned: shown().filter(|c| c.pinned).count() as u64,
-            snippets: s.folders.iter().map(|f| f.snippets.len() as u64).sum(),
+            // The folders kept away from AI tools are not there for a tool: not their snippets,
+            // and the count says only how many folders there are (#360).
+            snippets: clipcraft_snippets::folder_tree::shared_with_ai(&s.folders)
+                .map(|f| f.snippets.len() as u64)
+                .sum(),
+            kept_folders: s
+                .folders
+                .iter()
+                .filter(|f| clipcraft_snippets::folder_tree::kept_from_ai(&s.folders, f.id))
+                .count() as u64,
         })
     }
 

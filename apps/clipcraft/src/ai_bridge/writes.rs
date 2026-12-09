@@ -459,8 +459,14 @@ fn folder_part(part: &str) -> Result<String, ErrorBody> {
 /// folder that is switched on, else a new "Saved") leads. A path that is not there is to be made,
 /// so a request for a folder that is wrong in itself (a third level, an empty part, a name with
 /// control characters, a folder that is switched off) is refused here, before anything is written.
+///
+/// A folder the person keeps away from AI tools (#360) is not there: not found by id, and not by
+/// name, so what is asked for is answered exactly as for a folder that does not exist (a path
+/// is then made new). Nothing here can tell the two apart.
 pub(crate) fn resolve_folder(s: &Store, spec: Option<&str>) -> Result<Target, ErrorBody> {
-    let folders = &s.folders;
+    let all = &s.folders;
+    let shown: Vec<&Folder> = all.iter().filter(|f| super::shared(s, f)).collect();
+    let folders = &shown;
     let Some(spec) = spec.map(str::trim).filter(|f| !f.is_empty()) else {
         return Ok(folders.iter().find(|f| f.enabled && !f.loose).map_or_else(
             || Target::Make {
@@ -470,7 +476,7 @@ pub(crate) fn resolve_folder(s: &Store, spec: Option<&str>) -> Result<Target, Er
             |f| Target::Existing(f.id),
         ));
     };
-    let on = |f: &Folder| -> Result<u64, ErrorBody> {
+    let on = |f: &&Folder| -> Result<u64, ErrorBody> {
         if f.enabled {
             Ok(f.id)
         } else {
@@ -495,7 +501,7 @@ pub(crate) fn resolve_folder(s: &Store, spec: Option<&str>) -> Result<Target, Er
             "folders go two levels deep: \"Folder\" or \"Folder/Sub-folder\"",
         ));
     }
-    let named = |f: &Folder, n: &str| f.name.trim().to_lowercase() == n.to_lowercase();
+    let named = |f: &&Folder, n: &str| f.name.trim().to_lowercase() == n.to_lowercase();
     let top = folders
         .iter()
         .find(|f| f.parent.is_none() && !f.loose && named(f, &names[0]));
@@ -613,9 +619,7 @@ fn check_content(s: &Store, content: &str) -> Result<(), ErrorBody> {
 
 /// A tool may not make snippets without end: at most [`MAX_NEW`] in [`NEW_WINDOW_SECS`].
 fn check_rate(s: &Store, who: &Who, now: u64) -> Result<(), ErrorBody> {
-    let recent = s
-        .folders
-        .iter()
+    let recent = crate::folder_tree::shared_with_ai(&s.folders)
         .flat_map(|f| f.snippets.iter())
         .filter(|sn| {
             sn.origin.as_ref().is_some_and(|o| {
@@ -636,7 +640,9 @@ fn check_rate(s: &Store, who: &Who, now: u64) -> Result<(), ErrorBody> {
 }
 
 fn check_folder_room(s: &Store, target: &Target) -> Result<(), ErrorBody> {
-    if makes(target) > 0 && s.folders.len() + makes(target) > MAX_FOLDERS {
+    // The folders kept away from AI tools are not counted: for a tool they are not there.
+    let known = crate::folder_tree::shared_with_ai(&s.folders).count();
+    if makes(target) > 0 && known + makes(target) > MAX_FOLDERS {
         return Err(bad(format!(
             "ClipCraft has {MAX_FOLDERS} folders already; name one that is there"
         )));

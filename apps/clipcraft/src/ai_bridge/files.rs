@@ -78,7 +78,10 @@ pub(crate) fn export(store: &Mutex<Store>, p: &ExportParams) -> Result<Reply, Er
     let mut withheld = 0u32;
     let mut folders: Vec<Folder> = Vec::new();
     for f in &s.folders {
-        if !f.enabled || wanted.as_ref().is_some_and(|ids| !ids.contains(&f.id)) {
+        if !f.enabled
+            || !super::shared(&s, f)
+            || wanted.as_ref().is_some_and(|ids| !ids.contains(&f.id))
+        {
             continue;
         }
         let mut copy = f.clone();
@@ -154,7 +157,11 @@ fn report(s: &Store, p: &CleanupParams, now: u64) -> CleanupReport {
             // The same text (blanks at the ends aside), whichever title and folder.
             let mut by_text: HashMap<&str, Vec<(&Folder, &Snippet)>> = HashMap::new();
             let mut order: Vec<&str> = Vec::new();
-            for f in s.folders.iter().filter(|f| f.enabled) {
+            for f in s
+                .folders
+                .iter()
+                .filter(|f| f.enabled && super::shared(s, f))
+            {
                 for sn in f.snippets.iter().filter(|sn| sn.image.is_none()) {
                     let key = sn.content.trim();
                     if key.is_empty() {
@@ -187,9 +194,16 @@ fn report(s: &Store, p: &CleanupParams, now: u64) -> CleanupReport {
             }
         }
         CleanupWhat::EmptyFolders => {
-            for f in s.folders.iter().filter(|f| f.enabled && !f.loose) {
+            for f in s
+                .folders
+                .iter()
+                .filter(|f| f.enabled && !f.loose && super::shared(s, f))
+            {
+                // A sub-folder kept away does not count: for the tool it is not there.
                 if f.snippets.is_empty()
-                    && clipcraft_snippets::folder_tree::children(&s.folders, f.id).is_empty()
+                    && !clipcraft_snippets::folder_tree::children(&s.folders, f.id)
+                        .iter()
+                        .any(|c| super::shared(s, c))
                 {
                     groups.push(CleanupGroup {
                         entries: vec![CleanupEntry {
@@ -211,7 +225,11 @@ fn report(s: &Store, p: &CleanupParams, now: u64) -> CleanupReport {
         CleanupWhat::UnusedSnippets => {
             let days = u64::from(p.days.unwrap_or(DEFAULT_UNUSED_DAYS));
             let mut found: Vec<(u64, CleanupEntry)> = Vec::new();
-            for f in s.folders.iter().filter(|f| f.enabled) {
+            for f in s
+                .folders
+                .iter()
+                .filter(|f| f.enabled && super::shared(s, f))
+            {
                 for sn in &f.snippets {
                     // A snippet with no date has no age; one with a shortcut is used by it.
                     if sn.image.is_some()
@@ -271,6 +289,8 @@ fn plan_import(s: &mut Store, p: &ImportParams) -> Result<ImportPlan, ErrorBody>
     // that is not text.
     let mut unusable = 0usize;
     for f in &mut file.folders {
+        // A folder a tool brings is one the tool may see: a mark a file carries is not taken.
+        f.share_with_ai = true;
         let before = f.snippets.len();
         f.snippets.retain(|sn| sn.image.is_none());
         unusable += before - f.snippets.len();
@@ -321,11 +341,13 @@ fn plan_import(s: &mut Store, p: &ImportParams) -> Result<ImportPlan, ErrorBody>
         history: Vec::new(),
         unusable,
     };
-    let plan = crate::transfer::preview(s, &parsed);
-    if s.folders.len() + plan.snippets.new_folders > super::writes::MAX_FOLDERS {
+    let plan = crate::transfer::preview_for_ai(s, &parsed);
+    // The folders kept away from AI tools are not counted: for a tool they are not there.
+    let known = crate::folder_tree::shared_with_ai(&s.folders).count();
+    if known + plan.snippets.new_folders > super::writes::MAX_FOLDERS {
         return Err(bad(format!(
             "ClipCraft has {} folders already and the file would make more than {} in all",
-            s.folders.len(),
+            known,
             super::writes::MAX_FOLDERS
         )));
     }
@@ -446,7 +468,7 @@ pub(crate) fn apply_import(
         history: Vec::new(),
         unusable: 0,
     };
-    let done = crate::transfer::apply(&mut s, parsed);
+    let done = crate::transfer::apply_for_ai(&mut s, parsed);
     // What was added: everything with an id from this moment on. It is marked as the tool's
     // (never as the person's), so the list shows "Made by AI", and Undo knows what to take out.
     let mut snippets = Vec::new();

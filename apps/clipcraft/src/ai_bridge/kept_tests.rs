@@ -1,0 +1,550 @@
+//! Folders kept away from AI tools (#360, docs/specs/sensitive-text-rules.md section 5): over MCP
+//! such a folder does not exist, its name included, and no answer depends on it (the no-oracle
+//! rule, section 8).
+//!
+//! Every test builds two worlds that differ in one thing: world A has folders the person keeps
+//! away from AI tools, world B does not have them at all. The same command goes to both and the
+//! two answers, and the visible data afterwards, must be the same. That is the whole claim: a
+//! tool cannot tell a folder kept away from a folder that is not there.
+
+use super::write_tests::{Rig, folder, history_rig, snippet};
+use super::*;
+use clipcraft_bridge::files::{CleanupParams, CleanupWhat, ExportParams, ImportParams};
+use clipcraft_bridge::protocol::Response;
+use clipcraft_bridge::write::{SnippetCreate, SnippetFromHistory, SnippetUpdate};
+use clipcraft_model::ai_tools::Grant;
+use clipcraft_model::{Folder, Snippet};
+
+const CPF: &str = "123.456.789-09";
+
+fn all_grants() -> Vec<(Scope, Grant)> {
+    [
+        Scope::Control,
+        Scope::SnippetsRead,
+        Scope::SnippetsWrite,
+        Scope::HistoryRead,
+        Scope::Files,
+    ]
+    .into_iter()
+    .map(|s| (s, Grant::Always))
+    .collect()
+}
+
+fn kept(mut f: Folder) -> Folder {
+    f.share_with_ai = false;
+    f
+}
+
+/// The folders A has and B has not: "Personal" (kept; its sub-folder "Kids" is kept through it),
+/// "Cousins" (kept on its own, inside the shared "Support"), an empty kept folder, and a kept
+/// sub-folder of a shared folder that has nothing else in it.
+fn kept_folders() -> Vec<Folder> {
+    vec![
+        kept(folder(
+            500,
+            "Personal",
+            None,
+            vec![
+                snippet(501, "CPF", CPF),
+                // The same text as a shared snippet: a copy for the clean-up plan, if it counted.
+                snippet(502, "Thanks, again", "Thank you!"),
+            ],
+        )),
+        folder(
+            510,
+            "Kids",
+            Some(500),
+            vec![snippet(511, "Birthday", "12/03/2015")],
+        ),
+        kept(folder(
+            520,
+            "Cousins",
+            Some(10),
+            vec![snippet(521, "Aunt's phone", "+55 11 91234-5678")],
+        )),
+        kept(folder(530, "Empty and kept", None, vec![])),
+        kept(folder(41, "Kept child", Some(40), vec![])),
+    ]
+}
+
+/// A rig on a store with the 0.14 test folders. `with_kept`: world A.
+fn world(with_kept: bool) -> (Rig, [u64; 6]) {
+    let (rig, ids) = history_rig(&all_grants());
+    {
+        let mut s = rig.store.lock_or_recover();
+        // A shared folder that is empty, and in A has a kept sub-folder.
+        s.folders
+            .push(folder(40, "Only a kept child", None, vec![]));
+        // A shared snippet whose text a kept snippet repeats.
+        s.folders[0]
+            .snippets
+            .push(snippet(105, "Thanks", "Thank you!"));
+        if with_kept {
+            let mut list = kept_folders();
+            // The kept folder comes first: "the first folder that is on" must skip it.
+            let mut rest = std::mem::take(&mut s.folders);
+            list.append(&mut rest);
+            s.folders = list;
+            assert!(crate::folder_tree::kept_from_ai(&s.folders, 510));
+        }
+    }
+    (rig, ids)
+}
+
+fn worlds() -> (Rig, Rig, [u64; 6]) {
+    let (a, ids) = world(true);
+    let (b, _) = world(false);
+    (a, b, ids)
+}
+
+/// What the person's folders hold that a tool may know about: the same in A and B after any
+/// command, or a tool could tell the worlds apart through a later call.
+fn visible_state(rig: &Rig) -> String {
+    let s = rig.store.lock_or_recover();
+    let mut out = format!("next_id={}\n", s.next_id);
+    for f in crate::folder_tree::shared_with_ai(&s.folders) {
+        out += &format!("{} {:?} {:?} {}\n", f.id, f.name, f.parent, f.enabled);
+        for sn in &f.snippets {
+            out += &format!(
+                "  {} {:?} {:?} {}\n",
+                sn.id,
+                sn.title,
+                sn.content,
+                sn.made_by_ai()
+            );
+        }
+    }
+    out
+}
+
+/// What A holds that B does not, which must still be exactly as it was.
+fn kept_state(rig: &Rig) -> String {
+    let s = rig.store.lock_or_recover();
+    // Sorted: a folder made beside them moves them in the flat list, which changes nothing.
+    let mut lines: Vec<String> = s
+        .folders
+        .iter()
+        .filter(|f| crate::folder_tree::kept_from_ai(&s.folders, f.id))
+        .map(|f| format!("{} {:?} {:?} {:?}\n", f.id, f.name, f.parent, f.snippets))
+        .collect();
+    lines.sort();
+    lines.concat()
+}
+
+/// Send `command` to both worlds; the answers and the visible data after must be the same. The
+/// kept folders themselves must not change.
+fn same(command: Command) -> Response {
+    let (a, b, _) = worlds();
+    same_in(&a, &b, command)
+}
+
+fn same_in(a: &Rig, b: &Rig, command: Command) -> Response {
+    let kept_before = kept_state(a);
+    let ra = a.call(command.clone());
+    let rb = b.call(command.clone());
+    assert_eq!(
+        format!("{:?}", ra.outcome),
+        format!("{:?}", rb.outcome),
+        "{command:?}"
+    );
+    assert_eq!(visible_state(a), visible_state(b), "{command:?}");
+    assert_eq!(
+        kept_state(a),
+        kept_before,
+        "{command:?} changed a kept folder"
+    );
+    ra
+}
+
+fn list(query: Option<&str>, folder: Option<&str>, limit: u32, cursor: Option<&str>) -> Command {
+    Command::SnippetsList(ListParams {
+        folder: folder.map(str::to_string),
+        query: query.map(str::to_string),
+        limit,
+        cursor: cursor.map(str::to_string),
+    })
+}
+
+fn create(folder: Option<&str>) -> Command {
+    Command::SnippetCreate(SnippetCreate {
+        title: "New".into(),
+        content: "new text".into(),
+        folder: folder.map(str::to_string),
+        description: None,
+        lang: None,
+    })
+}
+
+fn update(id: u64, folder: Option<&str>, title: Option<&str>) -> Command {
+    Command::SnippetUpdate(SnippetUpdate {
+        id,
+        title: title.map(str::to_string),
+        content: None,
+        description: None,
+        lang: None,
+        folder: folder.map(str::to_string),
+    })
+}
+
+/// The worlds really differ for the person, so the tests below are not comparing nothing.
+#[test]
+fn the_two_worlds_differ_only_in_what_is_kept() {
+    let (a, b, _) = worlds();
+    let (sa, sb) = (a.store.lock_or_recover(), b.store.lock_or_recover());
+    assert!(sa.folders.len() > sb.folders.len());
+    for id in [500, 510, 520, 530, 41] {
+        assert!(crate::folder_tree::kept_from_ai(&sa.folders, id), "{id}");
+    }
+    for id in [10, 20, 30, 40] {
+        assert!(!crate::folder_tree::kept_from_ai(&sa.folders, id), "{id}");
+    }
+    // The person still has it all.
+    assert!(sa.snippet(501).is_some() && sa.snippet(511).is_some() && sa.snippet(521).is_some());
+    drop((sa, sb));
+    assert_eq!(visible_state(&a), visible_state(&b));
+}
+
+#[test]
+fn snippets_list_shows_nothing_of_a_kept_folder_and_counts_none_of_it() {
+    for (query, folder) in [
+        (None, None),
+        // A query that matches only the kept text, title or folder name finds nothing, as in B.
+        (Some("123.456"), None),
+        (Some("Birthday"), None),
+        (Some("Aunt"), None),
+        (Some("Personal"), None),
+        // A folder asked for by name, path or id is not found, as a missing folder is.
+        (None, Some("Personal")),
+        (None, Some("personal")),
+        (None, Some("500")),
+        (None, Some("Personal/Kids")),
+        (None, Some("Personal › Kids")),
+        (None, Some("510")),
+        (None, Some("Support/Cousins")),
+        (None, Some("520")),
+        (None, Some("Empty and kept")),
+        // The parent of a kept sub-folder does not include it.
+        (None, Some("Support")),
+        (None, Some("10")),
+        (Some("phone"), Some("Support")),
+    ] {
+        let r = same(list(query, folder, 50, None));
+        if let Ok(Reply::Snippets(p)) = &r.outcome {
+            let all = format!("{p:?}");
+            for text in [CPF, "Birthday", "Aunt", "Personal", "Kids", "Cousins"] {
+                assert!(!all.contains(text), "{text} in {all}");
+            }
+        }
+    }
+    // The pages and the cursor are the same too.
+    same(list(None, None, 1, None));
+    same(list(None, None, 1, Some("s1")));
+    same(list(None, None, 2, Some("s2")));
+}
+
+#[test]
+fn snippet_get_and_snippet_render_answer_not_found_for_a_kept_snippet_as_for_none() {
+    for id in [501, 502, 511, 521, 531, 999_999] {
+        let r = same(Command::SnippetGet { id });
+        assert_eq!(r.outcome.unwrap_err().code, ErrorCode::NotFound, "{id}");
+        let r = same(Command::SnippetRender {
+            id,
+            answers: Answers::new(),
+        });
+        assert_eq!(r.outcome.unwrap_err().code, ErrorCode::NotFound, "{id}");
+    }
+    // A shared snippet beside them still works, and so does the shared one with the same text.
+    assert!(matches!(
+        same(Command::SnippetGet { id: 105 }).outcome,
+        Ok(Reply::Snippet(_))
+    ));
+}
+
+#[test]
+fn creating_in_a_kept_folder_is_answered_as_if_the_folder_were_not_there() {
+    for folder in [
+        None,
+        Some("Personal"),
+        Some("personal"),
+        Some("500"),
+        Some("Personal/Kids"),
+        Some("510"),
+        Some("Support/Cousins"),
+        Some("520"),
+        Some("Empty and kept"),
+        Some("Only a kept child/Kept child"),
+        Some("41"),
+    ] {
+        let (a, b, _) = worlds();
+        let r = same_in(&a, &b, create(folder));
+        assert!(r.outcome.is_ok(), "{folder:?}: {:?}", r.outcome);
+        // What was made went to a folder the tool may know of, never into a kept one.
+        let s = a.store.lock_or_recover();
+        let (home, _) = s
+            .folders
+            .iter()
+            .flat_map(|f| f.snippets.iter().map(move |sn| (f, sn)))
+            .find(|(_, sn)| sn.title == "New")
+            .unwrap();
+        assert!(
+            !crate::folder_tree::kept_from_ai(&s.folders, home.id),
+            "{folder:?}"
+        );
+    }
+}
+
+#[test]
+fn moving_a_snippet_into_a_kept_folder_is_answered_as_for_a_folder_that_is_not_there() {
+    for folder in [
+        "Personal",
+        "500",
+        "Personal/Kids",
+        "510",
+        "Support/Cousins",
+        "520",
+        "Empty and kept",
+    ] {
+        // 101 is the tool's own snippet: no question for a change of its folder.
+        let (a, b, _) = worlds();
+        let r = same_in(&a, &b, update(101, Some(folder), None));
+        assert!(r.outcome.is_ok(), "{folder}: {r:?}");
+        let s = a.store.lock_or_recover();
+        let (f, _) = s.snippet(101).unwrap();
+        assert!(
+            !crate::folder_tree::kept_from_ai(&s.folders, f.id),
+            "{folder}"
+        );
+    }
+}
+
+#[test]
+fn changing_a_snippet_that_is_in_a_kept_folder_is_not_found() {
+    for id in [501, 511, 521] {
+        for cmd in [
+            update(id, None, Some("Renamed")),
+            update(id, Some("Support"), None),
+        ] {
+            let r = same(cmd);
+            assert_eq!(r.outcome.unwrap_err().code, ErrorCode::NotFound, "{id}");
+        }
+    }
+}
+
+#[test]
+fn a_snippet_from_the_history_is_answered_the_same_for_a_kept_folder_as_for_none() {
+    for folder in [
+        "Personal",
+        "500",
+        "Personal/Kids",
+        "Support/Cousins",
+        "Empty and kept",
+    ] {
+        let (a, ids) = world(true);
+        let (b, _) = world(false);
+        let cmd = Command::SnippetFromHistory(SnippetFromHistory {
+            clip_id: ids[0],
+            folder: Some(folder.into()),
+            title: Some("Hello".into()),
+        });
+        let r = same_in(&a, &b, cmd);
+        assert!(r.outcome.is_ok(), "{folder}: {:?}", r.outcome);
+    }
+}
+
+#[test]
+fn snippets_export_leaves_a_kept_folder_out_entirely() {
+    for folder in [
+        None,
+        Some("Personal"),
+        Some("500"),
+        Some("Personal/Kids"),
+        Some("Support"),
+        Some("Support/Cousins"),
+    ] {
+        let r = same(Command::SnippetsExport(ExportParams {
+            folder: folder.map(str::to_string),
+        }));
+        if let Ok(Reply::Exported(e)) = &r.outcome {
+            for text in [
+                CPF,
+                "Birthday",
+                "Aunt",
+                "Personal",
+                "Kids",
+                "Cousins",
+                "share_with_ai",
+            ] {
+                assert!(!e.json.contains(text), "{text} in {}", e.json);
+            }
+        }
+    }
+}
+
+fn file(folders: serde_json::Value) -> String {
+    folders.to_string()
+}
+
+fn import(text: String, dry_run: bool) -> Command {
+    Command::SnippetsImport(ImportParams {
+        name: "file.json".into(),
+        text,
+        dry_run,
+    })
+}
+
+#[test]
+fn an_import_plan_and_an_import_ignore_the_kept_folders() {
+    // The file brings a folder with the name of a kept one holding the kept text (a copy that
+    // a plan must not call "already there"), a sub-folder of a kept folder, a folder with the
+    // mark set, and something new.
+    let text = file(serde_json::json!([
+        {"id": 1, "name": "Personal", "enabled": true, "snippets": [
+            {"id": 2, "title": "CPF", "content": CPF, "created": 5, "uses": 0, "lang": null, "description": ""},
+            {"id": 3, "title": "New one", "content": "something new", "created": 5, "uses": 0, "lang": null, "description": ""}
+        ]},
+        {"id": 4, "name": "Kids", "parent": 1, "enabled": true, "snippets": [
+            {"id": 5, "title": "Birthday", "content": "12/03/2015", "created": 5, "uses": 0, "lang": null, "description": ""}
+        ]},
+        {"id": 6, "name": "Support", "enabled": true, "snippets": [
+            {"id": 7, "title": "Aunt's phone", "content": "+55 11 91234-5678", "created": 5, "uses": 0, "lang": null, "description": ""}
+        ]},
+        {"id": 8, "name": "Marked in the file", "enabled": true, "share_with_ai": false, "snippets": [
+            {"id": 9, "title": "Own", "content": "own text", "created": 5, "uses": 0, "lang": null, "description": ""}
+        ]},
+    ]));
+    // The plan says the same in both worlds, and changes nothing.
+    let (a, b, _) = worlds();
+    let before = visible_state(&a);
+    let plan = same_in(&a, &b, import(text.clone(), true));
+    assert!(matches!(plan.outcome, Ok(Reply::ImportPlan(_))));
+    assert_eq!(visible_state(&a), before);
+
+    // The same file, imported with the person's yes, ends the same too.
+    let (ha, hb) = (a.person_answers(true), b.person_answers(true));
+    let ra = a.call(import(text.clone(), false));
+    let rb = b.call(import(text, false));
+    assert_eq!(ha.join().unwrap(), hb.join().unwrap());
+    assert_eq!(format!("{:?}", ra.outcome), format!("{:?}", rb.outcome));
+    assert!(ra.outcome.is_ok(), "{:?}", ra.outcome);
+    assert_eq!(visible_state(&a), visible_state(&b));
+    // Nothing went into a kept folder; what the file marked is a folder the tool may see.
+    assert_eq!(kept_state(&a), kept_state(&world(true).0));
+    let s = a.store.lock_or_recover();
+    let own = s
+        .folders
+        .iter()
+        .find(|f| f.name == "Marked in the file")
+        .unwrap();
+    assert!(own.share_with_ai);
+}
+
+#[test]
+fn cleanup_plans_ignore_the_kept_folders() {
+    for what in [
+        CleanupWhat::DuplicateSnippets,
+        CleanupWhat::EmptyFolders,
+        CleanupWhat::UnusedSnippets,
+    ] {
+        let (a, b, _) = worlds();
+        // Everything is old and unused, so the plan names a lot.
+        for rig in [&a, &b] {
+            for f in &mut rig.store.lock_or_recover().folders {
+                for sn in &mut f.snippets {
+                    sn.created = 1;
+                }
+            }
+        }
+        let r = same_in(
+            &a,
+            &b,
+            Command::CleanupPlan(CleanupParams {
+                what,
+                days: Some(30),
+            }),
+        );
+        let all = format!("{:?}", r.outcome);
+        for text in [
+            "CPF",
+            "Birthday",
+            "Aunt",
+            "Personal",
+            "Kids",
+            "Cousins",
+            "Empty and kept",
+            "Kept child",
+        ] {
+            assert!(!all.contains(text), "{what:?}: {text} in {all}");
+        }
+        // The plan is not empty, or this would prove nothing.
+        if let Ok(Reply::Cleanup(c)) = &r.outcome {
+            assert!(c.total > 0, "{what:?}");
+        }
+    }
+}
+
+#[test]
+fn status_counts_leave_the_kept_snippets_out_and_say_only_how_many_folders() {
+    let (a, b, _) = worlds();
+    let (Ok(Reply::Status(sa)), Ok(Reply::Status(sb))) = (
+        a.call(Command::Status).outcome,
+        b.call(Command::Status).outcome,
+    ) else {
+        panic!("status")
+    };
+    assert_eq!(sa.snippets, sb.snippets);
+    assert_eq!((sa.items, sa.pinned), (sb.items, sb.pinned));
+    // Five folders: Personal and its sub-folder, Cousins, the empty one and the kept child.
+    assert_eq!((sa.kept_folders, sb.kept_folders), (5, 0));
+}
+
+#[test]
+fn what_a_tool_made_in_a_folder_that_is_kept_since_does_not_count_against_its_limit() {
+    let (a, b, _) = worlds();
+    let now = now_secs();
+    // The tool's recent snippets are all in a kept folder in A, in a shared one in nowhere in B:
+    // the limit must not tell them apart, so in A they are not counted (they are not there).
+    let mut made: Vec<Snippet> = (0..writes::MAX_NEW)
+        .map(|n| Snippet {
+            origin: Some(clipcraft_model::Origin::ai("Tool 1", "c1", now)),
+            ..snippet(9_000 + n as u64, "made", "made by the tool")
+        })
+        .collect();
+    a.store.lock_or_recover().folders[0]
+        .snippets
+        .append(&mut made);
+    let ra = a.call(create(None));
+    let rb = b.call(create(None));
+    assert!(ra.outcome.is_ok() && rb.outcome.is_ok(), "{:?}", ra.outcome);
+}
+
+#[test]
+fn kept_folders_do_not_count_toward_the_limit_on_folders() {
+    let (a, b, _) = worlds();
+    let extra = |rig: &Rig, kept_ones: bool| {
+        let mut s = rig.store.lock_or_recover();
+        let shown = crate::folder_tree::shared_with_ai(&s.folders).count();
+        for n in 0..(writes::MAX_FOLDERS - shown) {
+            let f = folder(2_000 + n as u64, &format!("Filler {n}"), None, vec![]);
+            s.folders.push(f);
+        }
+        if kept_ones {
+            for n in 0..50u64 {
+                s.folders.push(kept(folder(
+                    3_000 + n,
+                    &format!("Hidden {n}"),
+                    None,
+                    vec![],
+                )));
+            }
+        }
+    };
+    extra(&a, true);
+    extra(&b, false);
+    // Both are at the limit for a tool: a new folder is refused with the same words.
+    let (ra, rb) = (
+        a.call(create(Some("A new one"))),
+        b.call(create(Some("A new one"))),
+    );
+    assert_eq!(format!("{:?}", ra.outcome), format!("{:?}", rb.outcome));
+    assert!(ra.outcome.is_err());
+}

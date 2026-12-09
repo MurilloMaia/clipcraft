@@ -709,13 +709,18 @@ fn clean(text: &str, max: usize) -> String {
 
 /// The ids of the folder `spec` names and of its sub-folders: `spec` is a folder's id, or its
 /// name, "Folder" or "Folder/Sub-folder" (case does not matter; "›" works for "/").
+///
+/// A folder kept away from AI tools (#360) is not there: it is not found by id or by name, and
+/// its sub-folders are not part of any answer (`kept`).
 fn folder_ids(s: &Store, spec: &str) -> Option<Vec<u64>> {
     let folders = &s.folders;
+    let visible =
+        |f: &clipcraft_model::Folder| !clipcraft_snippets::folder_tree::kept_from_ai(folders, f.id);
     let by_id = spec
         .trim()
         .parse::<u64>()
         .ok()
-        .filter(|id| folders.iter().any(|f| f.id == *id));
+        .filter(|id| folders.iter().any(|f| f.id == *id && visible(f)));
     let id = by_id.or_else(|| {
         let parts: Vec<String> = spec
             .split(['/', '›'])
@@ -725,28 +730,41 @@ fn folder_ids(s: &Store, spec: &str) -> Option<Vec<u64>> {
         match parts.as_slice() {
             [one] => folders
                 .iter()
-                .find(|f| f.parent.is_none() && !f.loose && named(f, one))
+                .find(|f| f.parent.is_none() && !f.loose && visible(f) && named(f, one))
                 .map(|f| f.id),
             [top, sub] => {
                 let top = folders
                     .iter()
-                    .find(|f| f.parent.is_none() && !f.loose && named(f, top))?;
+                    .find(|f| f.parent.is_none() && !f.loose && visible(f) && named(f, top))?;
                 folders
                     .iter()
-                    .find(|f| f.parent == Some(top.id) && named(f, sub))
+                    .find(|f| f.parent == Some(top.id) && visible(f) && named(f, sub))
                     .map(|f| f.id)
             }
             _ => None,
         }
     })?;
-    Some(clipcraft_snippets::folder_tree::with_children(folders, id))
+    // A sub-folder kept away on its own is not part of its parent's answer.
+    Some(
+        clipcraft_snippets::folder_tree::with_children(folders, id)
+            .into_iter()
+            .filter(|c| !clipcraft_snippets::folder_tree::kept_from_ai(folders, *c))
+            .collect(),
+    )
 }
 
-/// A text snippet that may be shown to an AI tool: in a folder that is switched on, and not a
-/// picture.
+/// May an AI tool know of folder `f` at all? A folder the person keeps away from AI tools (#360),
+/// or one inside such a folder, does not exist for it: not its snippets, not its name, and not
+/// as a count. Every path of the MCP server that reads folders goes through this.
+pub(crate) fn shared(s: &Store, f: &clipcraft_model::Folder) -> bool {
+    !clipcraft_snippets::folder_tree::kept_from_ai(&s.folders, f.id)
+}
+
+/// A text snippet that may be shown to an AI tool: in a folder that is switched on and not kept
+/// away from AI tools, and not a picture.
 fn offered(s: &Store, id: u64) -> Option<(&clipcraft_model::Folder, &clipcraft_model::Snippet)> {
     s.snippet(id)
-        .filter(|(f, sn)| f.enabled && sn.image.is_none())
+        .filter(|(f, sn)| f.enabled && shared(s, f) && sn.image.is_none())
 }
 
 fn cursor_offset(cursor: Option<&str>) -> Result<usize, ErrorBody> {
@@ -778,7 +796,9 @@ pub(crate) fn list(s: &Store, p: &ListParams) -> Result<Reply, ErrorBody> {
     let matching: Vec<(&clipcraft_model::Folder, &clipcraft_model::Snippet)> = s
         .folders
         .iter()
-        .filter(|f| f.enabled && in_folders.as_ref().is_none_or(|ids| ids.contains(&f.id)))
+        .filter(|f| {
+            f.enabled && shared(s, f) && in_folders.as_ref().is_none_or(|ids| ids.contains(&f.id))
+        })
         .flat_map(|f| f.snippets.iter().map(move |sn| (f, sn)))
         .filter(|(_, sn)| sn.image.is_none())
         .filter(|(_, sn)| {
@@ -888,6 +908,8 @@ pub(crate) mod history;
 mod clipboard_tests;
 #[cfg(test)]
 mod file_tests;
+#[cfg(test)]
+mod kept_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
