@@ -38,12 +38,19 @@ use clipcraft_model::ai_tools::Grant;
 use clipcraft_model::{Folder, Lang, Origin, Snippet};
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
 /// How long the person has to answer "may this tool change your snippet?"; after it the answer
-/// is no. Shorter than what the CLI waits for a reply (`connect::ASKING_WAIT_SECS`, 45 s).
+/// is no. The 30 s start when the question is shown (it is the first, or part of the list on
+/// screen), not when it is queued behind another tool's (#368); a question never shown within
+/// [`QUEUE_WAIT`] is a no too. Together shorter than what the CLI waits for a reply
+/// (`connect::ASKING_WAIT_SECS`, 100 s).
 pub(crate) const CONFIRM_WAIT: Duration = Duration::from_secs(30);
+/// How often the connection's thread looks at the clock of its question.
+const POLL: Duration = Duration::from_millis(100);
+/// How long a question may wait to be shown at all, behind other tools' questions.
+pub(crate) const QUEUE_WAIT: Duration = Duration::from_secs(60);
 /// How many questions wait at once; the next change is refused as busy. A tool that sends its
 /// calls in parallel (each is a connection of its own, `control::MAX_CONNECTIONS`) can fill one
 /// list for the person to answer together (#359); it was 5 when every question had a dialog.
@@ -223,8 +230,11 @@ pub(crate) struct Draft {
 pub(crate) struct Confirm {
     pub(crate) id: u64,
     pub(crate) draft: Draft,
-    /// After this the answer is no, and the question goes.
+    /// After this the answer is no, and the question goes. It runs from the moment the question
+    /// is shown (`started`); before that it is only an estimate.
     pub(crate) until: Instant,
+    /// The question has been shown, so `until` counts.
+    started: bool,
     /// The window has been brought forward for it.
     announced: bool,
     answer: Sender<Verdict>,
@@ -323,7 +333,7 @@ impl ConfirmQueue {
 
 impl ConfirmQueue {
     /// Put a question in the queue: its id and where the answer comes. None when too many wait.
-    fn add(&mut self, draft: Draft) -> Option<(u64, Receiver<Verdict>)> {
+    pub(super) fn add(&mut self, draft: Draft) -> Option<(u64, Receiver<Verdict>)> {
         let of_tool = self
             .waiting
             .iter()
@@ -338,9 +348,12 @@ impl ConfirmQueue {
             id: self.next,
             draft,
             until: Instant::now() + self.wait,
+            started: false,
             announced: false,
             answer,
         });
+        // Shown at once when nothing else is on screen.
+        self.expire(Instant::now());
         Some((self.next, rx))
     }
 
@@ -518,10 +531,26 @@ impl ConfirmQueue {
     }
 
     /// Drop the questions whose time is over: their tools have answered "no" for themselves.
+    /// The clock of a question starts when it is shown: the first one and, for a list, the others
+    /// of the same tool on screen with it (`group`), so one that waits behind another tool's
+    /// questions cannot lapse before the person has seen it (#368).
     pub(crate) fn expire(&mut self, now: Instant) -> bool {
+        self.start_shown(now);
         let before = self.waiting.len();
-        self.waiting.retain(|c| c.until > now);
+        self.waiting.retain(|c| !c.started || c.until > now);
+        // What was behind the questions that lapsed is on screen now.
+        self.start_shown(now);
         self.waiting.len() != before
+    }
+
+    fn start_shown(&mut self, now: Instant) {
+        let shown: Vec<u64> = self.group().iter().map(|c| c.id).collect();
+        for c in &mut self.waiting {
+            if !c.started && shown.contains(&c.id) {
+                c.started = true;
+                c.until = now + self.wait;
+            }
+        }
     }
 
     fn forget(&mut self, id: u64) {
@@ -607,18 +636,33 @@ fn ask(store: &Mutex<Store>, draft: Draft, wake: impl Fn()) -> Result<Option<u64
         (id, rx, wait)
     };
     wake();
-    match rx.recv_timeout(wait) {
-        Ok(Verdict::Yes { batch }) => Ok(batch),
-        Ok(Verdict::No) => Err(refuse(&format!(
-            "The person said no in ClipCraft, so {result}."
-        ))),
-        Err(_) => {
-            store.lock_or_recover().ai_confirm.forget(id);
-            Err(refuse(&format!(
-                "The person did not answer in ClipCraft in time, so {result}. Nothing is waiting: ask again if it still matters."
-            )))
+    // The question's clock starts when it is shown (`ConfirmQueue::expire`), which the window
+    // does every frame and this thread does too, so a `--headless` run ends as well. A question
+    // that is never shown is a no after [`QUEUE_WAIT`].
+    let give_up = Instant::now() + QUEUE_WAIT + wait;
+    loop {
+        match rx.recv_timeout(POLL.min(wait)) {
+            Ok(Verdict::Yes { batch }) => return Ok(batch),
+            Ok(Verdict::No) => {
+                return Err(refuse(&format!(
+                    "The person said no in ClipCraft, so {result}."
+                )));
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                // An expired question is dropped here, which ends the wait: the next receive
+                // reports the closed channel (after any answer that was already sent).
+                store.lock_or_recover().ai_confirm.expire(Instant::now());
+                if Instant::now() > give_up {
+                    break;
+                }
+            }
+            Err(RecvTimeoutError::Disconnected) => break,
         }
     }
+    store.lock_or_recover().ai_confirm.forget(id);
+    Err(refuse(&format!(
+        "The person did not answer in ClipCraft in time, so {result}. Nothing is waiting: ask again if it still matters."
+    )))
 }
 
 impl Store {
