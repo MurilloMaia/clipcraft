@@ -2441,6 +2441,7 @@ impl ShelfApp {
                                 ("{date}", t("Today's date when the snippet is pasted, like 2026-11-25")),
                                 ("{time}", t("The time when the snippet is pasted, like 14:05")),
                                 ("{clipboard}", t("What is on the clipboard when the snippet is pasted")),
+                                ("{selection}", t("The text selected in the app you were in, read when the snippet is pasted. Empty when nothing is selected.")),
                                 ("{date:long}", t("The date written out, like 25 November 2026. Also {date:short} and {date:iso}. Move it with an offset: {date+7d} is a week from now, {time+2h} is two hours from now.")),
                                 ("{ask:Name}", t("Asks for a value before pasting. Replace Name with the label you want; a label used twice is asked once.")),
                                 ("{cursor}", t("After pasting, the cursor goes back to this point. Needs permission to paste for you; a few apps ignore it.")),

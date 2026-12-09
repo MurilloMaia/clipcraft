@@ -52,6 +52,7 @@ impl Gate {
         let mut kept = std::collections::HashSet::new();
         let env = crate::placeholders::Env {
             clipboard: None,
+            selection: None,
             now: crate::store::local_datetime(crate::store::now_secs()),
             answers: &[],
         };

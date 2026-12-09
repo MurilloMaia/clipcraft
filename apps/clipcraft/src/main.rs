@@ -86,6 +86,7 @@ mod save;
 mod screenshot;
 mod secrets;
 mod secrets_ui;
+mod selection;
 mod settings_ui;
 mod shell;
 mod shortcuts;

@@ -126,7 +126,13 @@ impl Watcher {
         }
 
         // Which app is in front, to skip excluded apps and to offer recent ones in Settings.
-        let front = crate::platform::frontmost_app().filter(|a| !crate::platform::is_self(a));
+        let target =
+            crate::platform::frontmost_target().filter(|t| !crate::platform::is_self(&t.app));
+        let front = target.as_ref().map(|t| t.app.clone());
+        // Where `{selection}` is read from when ClipCraft's window comes forward (#375).
+        if let Some(t) = target {
+            crate::platform::remember_front(t);
+        }
         if let Some(a) = &front {
             self.store.lock_or_recover().note_recent_app(a);
         }
@@ -314,8 +320,11 @@ impl Gate {
 /// as seen before it lands, so the pass, comparing with the value it took earlier, would take
 /// ClipCraft's own copy for a new one and save it (a pasted snippet then turned up in the
 /// history as plain text). With the store locked, the current mark decides.
+///
+/// The copies ClipCraft makes to read a selection (#375: the temporary copy of the copy-key
+/// fallback, and the clipboard it puts back) are its own too: `selection_claim` knows them.
 fn claimed_meanwhile(s: &Store, h: u64) -> bool {
-    s.last_seen == h
+    s.last_seen == h || s.selection_claim.covers(h, std::time::Instant::now())
 }
 
 /// The watcher's text path once the store is locked: ClipCraft's own copy that landed during
@@ -325,7 +334,7 @@ fn claimed_meanwhile(s: &Store, h: u64) -> bool {
     clippy::too_many_arguments,
     reason = "the watcher's one call: the copy, what came with it and what is known about the moment"
 )]
-fn record_text(
+pub(crate) fn record_text(
     s: &mut Store,
     text: String,
     rich: Option<clipcraft_model::Rich>,
@@ -604,18 +613,37 @@ fn press_left(n: usize) {
     }
 }
 
-/// macOS: post Cmd+V straight to the system. Uses the fixed key position of V, so it never
-/// asks for the keyboard layout (that lookup may only run on the main thread and crashed the app).
+/// Press the system "copy" shortcut in the app in front (⌘C, Ctrl+C), for the fallback that reads
+/// a selection (#375). Sent the way the paste key is.
+pub fn press_copy() {
+    press_command_key(Letter::C);
+}
+
+/// The two letters the app presses together with ⌘ or Ctrl.
+#[derive(Clone, Copy)]
+enum Letter {
+    C,
+    V,
+}
+
+/// macOS: post ⌘+letter straight to the system. Uses the fixed key position of the letter, so it
+/// never asks for the keyboard layout (that lookup may only run on the main thread and crashed
+/// the app).
 #[cfg(target_os = "macos")]
-fn press_paste() {
+fn press_command_key(letter: Letter) {
     use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation};
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
+    const KEY_C: u16 = 8; // kVK_ANSI_C
     const KEY_V: u16 = 9; // kVK_ANSI_V
+    let key = match letter {
+        Letter::C => KEY_C,
+        Letter::V => KEY_V,
+    };
     let Ok(src) = CGEventSource::new(CGEventSourceStateID::CombinedSessionState) else {
         return;
     };
     for down in [true, false] {
-        if let Ok(ev) = CGEvent::new_keyboard_event(src.clone(), KEY_V, down) {
+        if let Ok(ev) = CGEvent::new_keyboard_event(src.clone(), key, down) {
             ev.set_flags(CGEventFlags::CGEventFlagCommand);
             ev.post(CGEventTapLocation::HID);
         }
@@ -624,14 +652,24 @@ fn press_paste() {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn press_paste() {
+fn press_command_key(letter: Letter) {
     use enigo::{Direction, Key, Keyboard, Settings};
     let Ok(mut enigo) = enigo::Enigo::new(&Settings::default()) else {
         return;
     };
     let _ = enigo.key(Key::Control, Direction::Press);
-    let _ = enigo.key(Key::Unicode('v'), Direction::Click);
+    let _ = enigo.key(
+        Key::Unicode(match letter {
+            Letter::C => 'c',
+            Letter::V => 'v',
+        }),
+        Direction::Click,
+    );
     let _ = enigo.key(Key::Control, Direction::Release);
+}
+
+fn press_paste() {
+    press_command_key(Letter::V);
 }
 
 #[cfg(test)]

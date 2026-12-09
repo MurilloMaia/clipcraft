@@ -744,6 +744,7 @@ pub(crate) fn check_store() -> Store {
     if crate::hooks::is_set("CLIPCRAFT_SNIPPET_ITEMS") {
         let env = crate::placeholders::Env {
             clipboard: None,
+            selection: None,
             now: crate::store::local_datetime(crate::store::now_secs()),
             answers: &[],
         };

@@ -2121,7 +2121,8 @@ pub(crate) mod tests {
         // Copied files (#221): the file list, and the paths as text when it fails or none is there.
         ("app.rs", "set_clipboard_files", 3),
         // Several snippets pasted together: pretends in practice mode, like `pick`.
-        ("app.rs", "use_snippets_joined_as", 1),
+        ("app.rs", "use_snippets_joined_as", 0),
+        ("app.rs", "use_snippets_joined_filled", 1),
         // Paste one by one (#257): ending a queue clears the clipboard if it still holds the
         // queue's item.
         ("queue.rs", "clear_queue_clipboard", 1),
@@ -2286,7 +2287,18 @@ pub(crate) mod tests {
             1,
             "reached only through `pick`",
         ),
-        ("app.rs", "use_snippet", 1, "reached only through `pick`"),
+        (
+            "app.rs",
+            "use_snippet_filled",
+            1,
+            "reached only through `pick` (by way of `use_snippet`)",
+        ),
+        (
+            "selection.rs",
+            "restore",
+            2,
+            "puts the clipboard back after the copy-key fallback of `{selection}` (#375); that fallback starts only from `start_selection`, which does nothing while practising",
+        ),
         (
             "about_ui.rs",
             "about",
