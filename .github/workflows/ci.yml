@@ -194,8 +194,11 @@ jobs:
         if: needs.changes.outputs.code == 'true'
         with:
           persist-credentials: false
-      # Keep in step with `rust-version` in Cargo.toml.
-      - uses: dtolnay/rust-toolchain@1961bfc0c4a8bf07e0a0c98e1e2459c642ea70a0 # 1.95
+      # Keep `toolchain` in step with `rust-version` in Cargo.toml. The action is pinned to the
+      # same commit as the other jobs (its `stable` branch) with the version as an input: pinned
+      # to its `1.95` branch, Renovate read "1.95" as a version to bump and failed to look up a
+      # digest for a branch, and a bump would have moved this job off `rust-version`.
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         if: needs.changes.outputs.code == 'true'
         with:
           toolchain: "1.95"
