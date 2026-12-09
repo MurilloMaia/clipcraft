@@ -3,14 +3,17 @@
 use super::controls::*;
 use crate::app::ShelfApp;
 use crate::hotkeys::HotAction;
-use crate::i18n::t;
+use crate::i18n::{t, tf};
 use crate::store;
 use crate::theme::{self as th, Step, tok};
 use crate::tour_ui::TourAnchor;
-use crate::widgets::{self as w, StatusKind, checkbox};
+use crate::widgets::checkbox;
 use eframe::egui::{self, RichText};
 
 impl ShelfApp {
+    /// The box that records one of the six shortcuts that work from any app (Settings → General
+    /// has "Open ClipCraft"). Keys that another shortcut already has are not taken here: the
+    /// question for a clash is on the Shortcuts page.
     pub(super) fn shortcut_field(
         &mut self,
         ui: &mut egui::Ui,
@@ -30,6 +33,26 @@ impl ShelfApp {
             .response
             .tour_anchor(crate::tour_ui::Anchor::ShortcutField(action));
         if recorded.inner {
+            let km = crate::keymap::build(st);
+            let id = match action {
+                HotAction::History => "global.history",
+                HotAction::Snippets => "global.snippets",
+                HotAction::Secrets => "global.secrets",
+                HotAction::Clear => "global.clear",
+                HotAction::Settings => "global.settings",
+                HotAction::QueueNext => "global.queue_next",
+            };
+            let taken = clipcraft_keymap::Chord::parse(&value, km.os())
+                .map(|c| (km.uses(id, &c), c))
+                .filter(|(report, c)| {
+                    !report.clashes.is_empty() && km.chords(id).first() != Some(c)
+                });
+            if let Some((report, chord)) = taken {
+                self.keys.editor.general_clash =
+                    Some(super::keymap_page::clash_sentence(&report, &chord, km.os()));
+                return;
+            }
+            self.keys.editor.general_clash = None;
             *action.setting(st) = value;
             self.tours
                 .observe(crate::tours::TourEvent::ShortcutRecorded(
@@ -39,41 +62,34 @@ impl ShelfApp {
     }
 
     pub(super) fn shortcuts(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
-        group(ui, "From any app");
-        note(
+        // Every shortcut that can be changed, with its clashes and its Undo (#366).
+        self.keymap_editor(ui, st);
+        note_text(
             ui,
-            "These work from any app. Click a box and press the keys you want.",
-        );
-        for action in HotAction::ALL {
-            row(ui, action.label(), |ui| self.shortcut_field(ui, st, action));
-        }
-        note(
-            ui,
-            th::per_os(
-                "“Paste next, one by one” works only while you paste items one by one (⇧⌘O in History or the pop-up). The rest of the time its keys stay free for other apps.",
-                "“Paste next, one by one” works only while you paste items one by one (Ctrl+Shift+O in History or the pop-up). The rest of the time its keys stay free for other apps.",
+            &tf(
+                "“Paste next, one by one” works only while you paste items one by one ({} in History or the pop-up). The rest of the time its keys stay free for other apps.",
+                &[&crate::keymap::key_or_none("queue.start")],
             ),
-        );
-        if let Some(e) = &self.hotkeys.error {
-            w::status(ui, StatusKind::Danger, e);
-        }
-        note(
-            ui,
-            "If the keys do nothing, another app already uses that combination: use the keyboard button to type the shortcut.",
-        );
-        note(
-            ui,
-            "Snippet folders and single snippets get their own shortcuts on the Snippets screen.",
         );
 
         group(ui, "Moving through the list");
-        note(
-            ui,
-            th::per_os(
-                "With the pop-up open, press the shortcut again to go to the next item. Add ⇧ to go back (⌥ if the shortcut already has ⇧). ⌃N and ⌃P move down and up in every list.",
+        if crate::keymap::os() == clipcraft_keymap::Os::Mac {
+            note_text(
+                ui,
+                &tf(
+                    "With the pop-up open, press the shortcut again to go to the next item. Add ⇧ to go back (⌥ if the shortcut already has ⇧). {} and {} move down and up in every list.",
+                    &[
+                        &crate::keymap::second_or_none("list.down"),
+                        &crate::keymap::second_or_none("list.up"),
+                    ],
+                ),
+            );
+        } else {
+            note(
+                ui,
                 "With the pop-up open, press the shortcut again to go to the next item. Add Shift to go back (Alt if the shortcut already has Shift).",
-            ),
-        );
+            );
+        }
         checkbox(
             ui,
             &mut st.paste_on_release,
@@ -116,11 +132,14 @@ impl ShelfApp {
         );
         // ⇧⏎ was "Paste as plain text" (#220); say where that went (#326).
         if st.shift_paste_deletes {
-            note(
+            note_text(
                 ui,
-                th::per_os(
-                    "⇧⏎ then pastes and deletes, not as plain text. To paste as plain text, use More actions or ⇧⌘A, then P.",
-                    "Shift+Enter then pastes and deletes, not as plain text. To paste as plain text, use More actions or Ctrl+Shift+A, then P.",
+                &tf(
+                    "{} then pastes and deletes, not as plain text. To paste as plain text, use More actions or {}, then P.",
+                    &[
+                        &crate::keymap::key_or_none("history.paste_delete"),
+                        &crate::keymap::key_or_none("paste.as"),
+                    ],
                 ),
             );
         }
@@ -178,30 +197,39 @@ impl ShelfApp {
         row(ui, crate::app::enter_label(st.auto_paste), |ui| {
             keys_and_what(
                 ui,
-                t(th::per_os(
-                    "⏎ · double-click · a click in the pop-up or the menu · ⌘1–9 · its own shortcut",
-                    "Enter · double-click · a click in the pop-up or the menu · Ctrl+1–9 · its own shortcut",
-                )),
+                &tf(
+                    "{} · double-click · a click in the pop-up or the menu · {} · its own shortcut",
+                    &[
+                        &crate::keymap::key_or_none("list.use"),
+                        &crate::keymap::quick_or_none(),
+                    ],
+                ),
                 "Copies, and pastes if “Paste automatically” is on. The Paste button always pastes.",
             );
         });
         row(ui, "Copy only", |ui| {
             keys_and_what(
                 ui,
-                t(th::per_os(
-                    "⌘⏎ · the Copy only button · Copy only in the right-click menu",
-                    "Ctrl+Enter · the Copy only button · Copy only in the right-click menu",
-                )),
+                &tf(
+                    "{} · the Copy only button · Copy only in the right-click menu",
+                    &[&crate::keymap::key_or_none("list.copy_only")],
+                ),
                 "Copies without pasting.",
             );
         });
         row(ui, "Pick several items", |ui| {
             keys_and_what(
                 ui,
-                t(th::per_os(
-                    "⇧-click · ⌘-click · ⇧↑ ⇧↓ · ⇧Space",
-                    "Shift-click · Ctrl-click · Shift+↑ ↓ · Ctrl+Space (Shift+Space in the pop-up)",
-                )),
+                &tf(
+                    th::per_os(
+                        "⇧-click · ⌘-click · {} · {}",
+                        "Shift-click · Ctrl-click · {} · {}",
+                    ),
+                    &[
+                        &crate::keymap::pair_or_none("list.range_up", "list.range_down"),
+                        &crate::keymap::key_or_none("list.toggle"),
+                    ],
+                ),
                 "Picks history items or snippets to paste together, in the order you pick them. Esc clears the picks.",
             );
         });
@@ -225,6 +253,10 @@ impl ShelfApp {
 
         // The read-only "Keyboard shortcuts" list (every key in the window and the pop-up).
         ui.add_space(16.0);
+        note(
+            ui,
+            "Every key in ClipCraft as it is now, by screen. The ones that can be changed are in the list above.",
+        );
         crate::keys::shortcut_reference(ui, st.auto_paste, st.shift_paste_deletes);
     }
 }

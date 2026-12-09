@@ -655,17 +655,17 @@ fn tray_icon_picker_shows_accessible_icon_name_options_and_selection() {
         assert!(node.bounds.is_some(), "{name} is visible in the open menu");
     }
 
-    click(&ctx, &mut st, &draw, "Checked clipboard");
+    click(&ctx, &mut st, &draw, "ClipCraft tile (monochrome)");
     assert_eq!(
         st.effective_tray_icon_mark(crate::tray::default_mark()),
-        TrayIconMark::ClipboardCheck
+        TrayIconMark::AppMarkTile
     );
     assert_eq!(
         st.tray_icon_style,
         store::TrayIconStyle::Clipboard,
         "the legacy field remains readable by older releases"
     );
-    assert_eq!(st.tray_icon_mark, Some(TrayIconMark::ClipboardCheck));
+    assert_eq!(st.tray_icon_mark, Some(TrayIconMark::AppMarkTile));
 }
 
 impl ThemeCard {

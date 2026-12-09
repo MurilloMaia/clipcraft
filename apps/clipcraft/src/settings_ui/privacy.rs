@@ -193,6 +193,17 @@ impl ShelfApp {
         let state = &mut self.settings.rules;
         match part {
             "catalogue" => state.open_catalogue(),
+            // #369: words typed (the first row selected), tags chosen, "Try a text".
+            // The words are in the language shown: the search reads names and tags as shown.
+            "search" => state.open_search(
+                if crate::i18n::current_language() == crate::i18n::Language::Portuguese {
+                    "fiscal brasil"
+                } else {
+                    "tax brazil"
+                },
+            ),
+            "tags" => state.open_tags(&["brazil", "tax_id"]),
+            "try" => state.open_try("Invoice for 529.982.247-25, call +55 11 91234-5678"),
             // A pattern that matches most ordinary texts, to show the warning.
             "form" => state.open_form("Everything", r"\d+"),
             "test" if sensitive => state.open_test("Invoice for 529.982.247-25"),

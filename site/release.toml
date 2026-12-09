@@ -1,0 +1,16 @@
+# The release the website offers: its version, its date and its installers, as published on
+# https://github.com/MurilloMaia/clipcraft/releases. site/render.py turns this into the direct
+# download links, the version shown next to them and the structured data in <head>.
+#
+# Update it AFTER a release is published, never before: until the release workflow has uploaded
+# the files, a link to them is a 404. `gh release view v<version> --json assets` lists the names
+# and sizes. site/check.py checks the names against the version, and says so when this file is
+# behind the version in Cargo.toml.
+version = "0.14.0"
+date = "2026-12-09"
+
+[files]
+mac = { name = "ClipCraft_0.14.0_universal.dmg", bytes = 27930377 }
+windows = { name = "ClipCraft_0.14.0_x64-setup.exe", bytes = 10745653 }
+deb = { name = "clipcraft_0.14.0_amd64.deb", bytes = 17912694 }
+appimage = { name = "ClipCraft_0.14.0_x86_64.AppImage", bytes = 17635832 }

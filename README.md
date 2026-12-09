@@ -15,6 +15,7 @@ keychain. Everything stays on your computer.
 [![CodeQL](https://github.com/MurilloMaia/clipcraft/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/MurilloMaia/clipcraft/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/MurilloMaia/clipcraft/badge)](https://scorecard.dev/viewer/?uri=github.com/MurilloMaia/clipcraft)
 [![Latest release](https://img.shields.io/github/v/release/MurilloMaia/clipcraft?include_prereleases&sort=semver)](https://github.com/MurilloMaia/clipcraft/releases)
+[![Downloads](https://img.shields.io/github/downloads/MurilloMaia/clipcraft/total)](https://github.com/MurilloMaia/clipcraft/releases)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![MSRV 1.95](https://img.shields.io/badge/MSRV-1.95-orange.svg?logo=rust)](Cargo.toml)
 [![Platforms: macOS | Windows | Linux](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey.svg)](#install)
@@ -54,8 +55,12 @@ account and no server.
   press <kbd>Enter</kbd>, and the item is pasted into the app you were in.
 - **Snippets.** Reusable text and pictures in folders. Each folder and each snippet can have
   its own global shortcut and a description, and snippets can fill in `{date}`, `{time}`
-  (also `{date:long}`, `{date+7d}`), `{clipboard}`, a value you type first (`{ask:Name}`) and
-  where the cursor ends up (`{cursor}`). Import and export them, or bring them over from
+  (also `{date:long}`, `{date+7d}`), `{clipboard}`, the text selected in the app you were in
+  (`{selection}`), a value you type first (`{ask:Name}`) and where the cursor ends up
+  (`{cursor}`). `{selection}` is read through the system's accessibility reading (the primary
+  selection on Linux); an optional setting, off by default, can press copy in apps that share
+  nothing. It is empty for an excluded app or a password field, and never filled for an AI
+  tool. Import and export them, or bring them over from
   [Clipy](https://github.com/Clipy/Clipy) on macOS.
 - **Backup, restore and import.** Settings → Backup & data saves a backup to a folder you
   choose, restores one after showing what will change, and imports from Clipy, Maccy, and text,
@@ -258,12 +263,12 @@ permission to paste.
 
 | Shortcut | What it does |
 | --- | --- |
-| <kbd>⌘</kbd><kbd>⇧</kbd><kbd>V</kbd> / <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd> | Open the pop-up, from any app |
-| <kbd>⌘</kbd><kbd>⇧</kbd><kbd>B</kbd> / <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>B</kbd> | Open the pop-up on Snippets, from any app |
+| <kbd>⇧</kbd><kbd>⌘</kbd><kbd>V</kbd> / <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd> | Open the pop-up, from any app |
+| <kbd>⇧</kbd><kbd>⌘</kbd><kbd>B</kbd> / <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>B</kbd> | Open the pop-up on Snippets, from any app |
 | The open shortcut again, with the pop-up showing | Move to the next item (add <kbd>⇧</kbd>, or <kbd>⌥</kbd> if it has <kbd>⇧</kbd>, to go back). Settings → Shortcuts can paste the item when you let go of the keys |
 | <kbd>⌃</kbd><kbd>N</kbd> / <kbd>⌃</kbd><kbd>P</kbd> (macOS) | Move down or up in a list. An optional setting adds <kbd>j</kbd> <kbd>k</kbd> <kbd>h</kbd> <kbd>l</kbd> for lists, never while you type |
 | <kbd>Enter</kbd> or double-click | Paste the selected item (or copy only, if "Paste automatically" is off) |
-| <kbd>⌘</kbd><kbd>Enter</kbd> / <kbd>Ctrl</kbd><kbd>Enter</kbd> | Copy without pasting |
+| <kbd>⌘</kbd><kbd>⏎</kbd> / <kbd>Ctrl</kbd><kbd>Enter</kbd> | Copy without pasting |
 | <kbd>⌘</kbd><kbd>1</kbd>–<kbd>9</kbd> / <kbd>Ctrl</kbd><kbd>1</kbd>–<kbd>9</kbd> | Paste item 1 to 9 |
 | <kbd>⌘</kbd><kbd>F</kbd> / <kbd>Ctrl</kbd><kbd>F</kbd> | Search |
 | <kbd>⌘</kbd><kbd>P</kbd> / <kbd>Ctrl</kbd><kbd>P</kbd> | Pin or unpin |
@@ -377,7 +382,7 @@ Older settings that pass both keep working exactly as before.
 
 The tools: `status` (saving or paused, counts, and what this tool may do), `snippets_list`
 (by folder or text, a page of up to 50), `snippet_get`, `snippet_render` (fills `{ask:Label}`
-fields from the answers the tool gives; `{clipboard}` is filled only if you also gave it "Read
+fields from the answers the tool gives; `{selection}` is never filled; `{clipboard}` is filled only if you also gave it "Read
 history", and what it could not fill is reported), `capture_control` (pause, resume or skip
 the next copy) and, with "Read history", `history_search` and `history_get` (below). A tool sees
 only the tools its access allows: there are 19 in all, and the rest are described below. Text that

@@ -155,7 +155,7 @@ impl ShelfApp {
                 change.apply(st);
                 done = true;
             }
-            if th::Hint::hint(b.cancel, "", "esc").clicked() {
+            if th::Hint::hint_action(b.cancel, "dialog.cancel").clicked() {
                 done = true;
             }
         });

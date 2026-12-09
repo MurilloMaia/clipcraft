@@ -29,6 +29,11 @@ fn every_pictures_step_anchor_is_drawn() {
     every_step_anchor_is_drawn(&PICTURES);
 }
 
+#[test]
+fn every_files_step_anchor_is_drawn() {
+    every_step_anchor_is_drawn(&FILES);
+}
+
 /// The batch B tours (§7.3, §7.4): practice tours of the spec's lengths, each Do step with
 /// its Show me; `secrets` and `snippets` offered when their screen opens, `pictures` by
 /// the first picture, and `delete` and `detail` found in the hub only (§3.6).
@@ -48,8 +53,9 @@ fn the_batch_b_tours_are_the_specs() {
             Some(Trigger::TabOpened(Tab::Snippets)),
         ),
         (&DELETE, "delete", 4, None),
-        (&DETAIL, "detail", 4, None),
+        (&DETAIL, "detail", 5, None),
         (&PICTURES, "pictures", 3, Some(Trigger::FirstPicture)),
+        (&FILES, "files", 3, Some(Trigger::FirstFiles)),
     ] {
         assert_eq!(tour.key(), key);
         assert_eq!(tour.sandbox, SandboxKind::Practice, "{key}");
@@ -66,17 +72,18 @@ fn the_batch_b_tours_are_the_specs() {
     }
 }
 
-/// Batch B ships in the same release as batch A (0.7; 0.6.5 is the last release), so it
-/// shares revision 2 (§8.3): CATALOGUE_REV stays 2 and PRE_TOURS_REV stays 2. A new install
+/// Batch B shipped in the same release as batch A (0.7), so it shares revision 2 (§8.3) and
+/// PRE_TOURS_REV stays 2; `detail` got a step in revision 3, so it is New again for an install
+/// that started at 2. A new install
 /// (start_rev 0) is offered `secrets`, `snippets` and `pictures`; an install from before
 /// tours that ran 0.6.5 (start_rev 1) gets no card but sees all five as New, with the Help
 /// dot; one that skipped 0.6.5 (start_rev 2) gets no card and nothing New (Q12).
 #[test]
 fn batch_b_is_new_for_0_6_5_and_offered_to_new_installs_only() {
-    assert_eq!(crate::tours::CATALOGUE_REV, 2);
     assert_eq!(crate::tours::PRE_TOURS_REV, 2);
     for t in BATCH_B {
-        assert_eq!(t.rev, 2, "{}: the revision batch A shipped in", t.key());
+        let rev = if t.id == TourId::Detail { 3 } else { 2 };
+        assert_eq!(t.rev, rev, "{}", t.key());
     }
     let offered = [&SECRETS, &SNIPPETS, &PICTURES];
     for (start, offers, new) in [(0, true, true), (1, false, true), (2, false, false)] {
@@ -89,6 +96,7 @@ fn batch_b_is_new_for_0_6_5_and_offered_to_new_installs_only() {
             assert_eq!(st.may_offer(t), offers, "start_rev {start}: {}", t.key());
         }
         for t in BATCH_B {
+            let new = new || t.rev > start;
             assert_eq!(st.is_new(t), new, "start_rev {start}: {} New", t.key());
             assert!(st.to_announce(t), "start_rev {start}: {}", t.key());
         }
@@ -180,7 +188,7 @@ pub(super) fn do_batch_b_step(ctx: &egui::Context, app: &mut ShelfApp, key: &str
         "undo" => press(ctx, app, Key::Z, Modifiers::COMMAND),
         // Clear history's keys, then Clear everything in the dialog.
         "clear-all" => {
-            let (mods, k) = crate::keys::clear_keys();
+            let (k, mods) = crate::keymap::tests::first_press("window.clear");
             press(ctx, app, k, mods);
             if app.dialogs.confirm_clear {
                 click_anchor(ctx, app, Anchor::ClearDialogEverything);

@@ -433,7 +433,7 @@ impl ShelfApp {
                     }
                 })
                 .inner;
-            let deny = b.cancel.hint("", "esc");
+            let deny = b.cancel.hint_action("dialog.cancel");
             crate::views::focus_once(ui, modal_id, &deny);
             // A change of the dialog's size can drop the focus (a line that says more questions
             // wait comes in): with nothing focused, Deny is, so Enter never means yes.

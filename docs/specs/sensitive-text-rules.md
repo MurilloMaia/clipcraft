@@ -127,30 +127,69 @@ only, so their names, patterns and checks can improve. A custom rule is stored w
   `clipcraft-cli status` counts all snippets; only a tool's `status` leaves the kept folders out.
 - **The person's own use does not change.** The folder expands, pastes and syncs as before.
 
-## 6. Part B: the catalogue (first release)
+## 6. Part B: the catalogue
 
-The first catalogue is short. An entry is added later only when it rarely matches ordinary text
-(D10).
+The first catalogue (0.14.0) was five entries and two presets. #369 (0.15.0) grows it, with a region on every
+entry. An entry is added only when it rarely matches ordinary text (D10), or, for the three broad
+ones, with a visible note.
 
-| Group | Entry | Forms | `check` | Default action |
-|---|---|---|---|---|
-| Documents: Brazil | **CPF** | `123.456.789-09`, 11 digits | Both mod-11 digits; the 11 equal-digit numbers are refused | AI only |
-| | **CNPJ** | `12.345.678/0001-95`, 14 digits, and the alphanumeric CNPJ the Receita Federal introduces in July 2026 | Mod-11, each character valued as `ASCII − 48` | AI only |
-| Banking | **IBAN** | `DE89 3704 0044 0532 0130 00`, with or without spaces | Country and length, mod 97 = 1 | AI only |
-| | **Card number inside a text** | 13–19 digits in a longer text (the built-in check takes only a text that is nothing else) | Luhn | Sensitive |
-| Contact | **Phone number** | E.164 `+5511912345678`, `+55 11 91234-5678`, `(11) 91234-5678` | Length per form. **A bare 10–11-digit number is not a phone**: it also matches timestamps and order numbers | AI only |
+**Tags.** Every entry and preset carries tags (`Entry.tags`), in place of the single `region` the
+issue first proposed. A tag is a place (Global or one of eleven countries: Brazil, United States,
+United Kingdom, Portugal, Spain, Germany, France, Mexico, Argentina, Chile, Canada) or a kind
+(Documents, Tax ID, Banking, Payments, Contact, Numbers, Broad): 19 in all. An entry has exactly
+one place and one to three kinds. IBAN is Global (there is no Europe tag). Broad is a tag people can
+filter by as well as the warning on the row. The dialog filters by tags: nothing is chosen on open,
+so every rule shows, and an entry must have all the chosen tags. Tag ids (`brazil`, `tax_id`, …)
+are stable; names are translated. `settings.json` still stores only the entry `id`. The country of
+the system (country part of `AppleLocale`, `LC_ALL`/`LANG`, `GetUserDefaultLocaleName`, else the
+app's language) only decides the order: the person's country first, then Global, then the rest.
+
+| Tags | Entry (id) | `check` | Default action |
+|---|---|---|---|
+| Global, Banking, Payments | **Card number inside a text** (`card_in_text`) | Luhn, 13-19 digits | Sensitive |
+| Global, Contact | **Phone number** (`phone`) | Length per form. A bare 10-11-digit number is not a phone | AI only |
+| Global, Contact, Broad | **Email address** (`email`) | None; **broad** | AI only |
+| Global, Numbers | 6-digit codes, long numbers (Don't save presets) | none | Don't save |
+| Global, Banking | **IBAN** (`iban`) | Country and length, mod 97 = 1 | AI only |
+| Brazil, Documents, Tax ID | **CPF** (`cpf`), **CNPJ** (`cnpj`, alphanumeric too) | Mod 11, as in 0.14.0 | AI only |
+| Brazil, Documents | **PIS/PASEP/NIT** (`pis`) | Mod 11, weights 3 2 9 8 7 6 5 4 3 2 | AI only |
+| Brazil, Documents | **CNH** (`cnh`) | Two check digits (the widely documented form; see below) | AI only |
+| Brazil, Documents | **Voter ID** (`titulo_eleitor`) | Two check digits and the state code 01-28 | AI only |
+| Brazil, Documents | **Renavam** (`renavam`) | Mod 11 of the sum times 10 | AI only |
+| Brazil, Documents | **SUS card** (`cns`) | Definitive (1, 2): derived from the PIS, "000" or "001"; provisional (7-9): weighted sum mod 11 = 0 | AI only |
+| Brazil, Payments | **PIX copy-and-paste code** (`pix_code`) | `000201` payload ending `6304` and a CRC16 (CCITT-FALSE) | **Sensitive** |
+| Brazil, Payments | **Boleto or utility-bill line** (`boleto_line`) | 47 digits (three mod-10 fields and the mod-11 general digit) or 48 (blocks of 12, mod 10 or 11 by the third digit) | **Sensitive** |
+| Brazil, Documents (plate) or Contact (CEP), Broad | **Mercosul plate** (`br_plate`), **CEP** (`br_cep`, written `12345-678`) | None; **broad** | AI only |
+| Portugal, Documents, Tax ID | **NIF** (`pt_nif`) | Mod 11, allowed first digits | AI only |
+| Spain, Documents, Tax ID | **DNI / NIE** (`es_dni_nie`) | Check letter (mod 23) | AI only |
+| Mexico, Documents, Tax ID | **CURP** (`mx_curp`), **RFC** (`mx_rfc`) | CURP check digit; RFC check character of the homoclave (person or company) | AI only |
+| Argentina, Documents, Tax ID | **CUIT/CUIL** (`ar_cuit`) | Prefix 20 23 24 27 30 33 34 and mod 11 | AI only |
+| Chile, Documents, Tax ID | **RUT** (`cl_rut`, written with the hyphen) | Mod 11 with K | AI only |
+| United States, Documents, Tax ID | **Social Security number** (`us_ssn`, written with hyphens or spaces) | Refuses area 000, 666, 900-999, group 00, serial 0000 | AI only |
+| Canada, Documents, Tax ID | **SIN** (`ca_sin`, written with hyphens or spaces) | Luhn, first digit not 0 or 8 | AI only |
+| United Kingdom, Documents | **National Insurance number** (`uk_ni`) | Prefix rules, suffix A-D | AI only |
+| Germany, Documents, Tax ID | **Steuer-ID** (`de_steuer_id`) | ISO 7064 mod 11,10 and the digit-repeat rule | AI only |
+| France, Documents | **NIR** (`fr_nir`) | Key = 97 - (number mod 97), Corsica 2A/2B as 19/18 | AI only |
 
 - **Boundaries are checked in code** (`check`) on each match: no letter or digit right before or
   after it, and for phones no digit before the `+` or the `(`. The regex crate cannot express
   this, and `\b` fails before `+` and `(`.
 - **Each entry carries two made-up example texts**, one it matches and one it does not. A test
-  checks both, and the catalogue dialog shows them.
-- **Left out, with the reason recorded for later:**
-  - email addresses: they would withhold most signatures and snippets;
+  checks both, and the catalogue dialog shows them. Each check-digit format also has unit tests: a
+  valid number, one digit changed, all digits equal.
+- **The broad ones** (email, Mercosul plate, CEP) carry the tag Broad (exactly the entries with no
+  check). The dialog says "this catches a lot of ordinary text" under their name, they start as
+  AI only and are never offered as Sensitive by default. `sample::broad` keeps warning when a
+  pattern matches more than half of the ordinary sample texts.
+- **Where the algorithm is not certain** (it is the widely documented one, tested only against
+  numbers built with it): the CNH (variants of the second digit exist), the voter ID for São Paulo
+  and Minas Gerais (a rest of 0 gives 1), the boleto's utility-bill mod 11 (rest 0 or 1 gives 0).
+- **Left out, with the reason recorded:**
   - the old vehicle plate `ABC-1234`: it matches issue keys and standard names;
   - a PIX random key: it is a UUID v4, so every UUID a developer copies would match;
-  - RG, US SSN and the UK NI number: they can come later on request;
-  - CEP: it is low value.
+  - RG: no check digit and a different format in every state.
+
+How to add one: [docs/dev/text-rules.md](../dev/text-rules.md).
 
 ## 7. Part B: the Settings section
 
@@ -175,10 +214,19 @@ Sensitive text
 - **The master switch** turns off the actions "sensitive" and "don't record", as it does today.
   Rules set to **"AI only" keep working** with it off. The note under the switch says so, so
   nothing stops silently (D1).
-- **The catalogue dialog** ("Add a rule…") has the entries grouped as in §6. Each entry shows its
-  name, description and two examples, with an Add button. "Create your own rule…" sits at the
-  bottom. A rule already in use shows "Added". Adding does not close the dialog. Search filters
-  by name and description in the language the app shows.
+- **The catalogue dialog** ("Add a rule…", #369) has two modes, *Browse* and *Try a text*, and one
+  field that does the job of the mode. *Browse*: the search box (name, description and tag names,
+  no case or accents, every word must be found), one line of tag chips (nothing chosen on open;
+  an entry must have **all** the chosen tags; Clear filters), and the catalogue as a list ordered by
+  the person's country, Global, then the other countries A to Z. A row has the name, its tags, what
+  the rule would do in words, the description, and Add (or Added); a broad entry says "Catches a lot
+  of ordinary text"; the selected row also shows its two examples. *Try a text*: the field takes a
+  text and the list is "Your rules" and "In the catalogue" that find it, each with the part found.
+  Nothing typed there is saved or logged; it is dropped with the dialog. Adding does not close the
+  dialog. "Create your own rule…" sits at the bottom.
+- **Dialog keys.** The focus stays in the field; ↓ ↑ move the selected row, Page Down and Page Up
+  move five, Enter adds the selected rule (nothing on an added row). The chips are one Tab stop:
+  ← → Home End move along them, Space or Enter turn one on or off.
 - **Keyboard and access:**
   - Each row is a checkbox named after its rule.
   - The ⋯ button is named for its rule ("Actions for CPF"), and so are Add and Remove ("Add
@@ -326,7 +374,7 @@ Settled by the owner on 2026-12-08, as recommended after the review:
   you copied before are kept as they are; AI tools stop getting them now."
 - **D9. Downgrade.** Stated in the CHANGELOG and the release notes (§9). There is no code to stop
   it.
-- **D10. The first catalogue** is the five entries of §6, with the reasons for each left-out
+- **D10. The first catalogue** was the five entries of §6 (0.14.0); #369 (0.15.0) widened it by region, with the broad ones marked, and the reasons for each left-out
   entry recorded there. The live history count is replaced by the sample-text warning (§4).
  
 

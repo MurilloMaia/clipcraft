@@ -3,6 +3,7 @@
 
 use super::controls::*;
 use crate::app::ShelfApp;
+use crate::i18n::tf;
 use crate::store;
 use crate::views::paste_permission_row;
 use crate::widgets::checkbox;
@@ -52,6 +53,14 @@ impl ShelfApp {
                 "After the paste, ClipCraft presses the left arrow to put the cursor back where the snippet has {cursor}. It needs the same permission as pasting for you, and a few apps ignore it. Off: the cursor stays at the end.",
             ),
         );
+        checkbox(
+            ui,
+            &mut st.snippet_selection_copy,
+            "For {selection}, press copy in the app when it shares no selection",
+            Some(
+                "Off: {selection} uses only what the system shares with ClipCraft (Accessibility on macOS, UI Automation on Windows, the primary selection on Linux), and no key is pressed. On: when that finds nothing, ClipCraft steps aside, presses ⌘C (Ctrl+C) in the app in front, reads the copy and puts your clipboard back. It uses the clipboard for a moment, and does not run while a picture or files are on it. On Windows and Linux, Ctrl+C in a terminal can stop the running command instead of copying.",
+            ),
+        );
     }
 }
 
@@ -77,14 +86,20 @@ pub(super) fn formatting(ui: &mut egui::Ui, st: &mut store::Settings) {
         "It is kept beside the plain text, which is what the list and the search use, and only put back on the clipboard: ClipCraft never shows it or loads anything it points to. Temporary items never keep it.",
     );
     if st.shift_paste_deletes {
-        note(
+        note_text(
             ui,
-            "With this off, Enter pastes the text only. “Paste as plain text” and “Paste with formatting” in More actions, or P and F after “Paste as…”, always do what they say. ⇧⏎ pastes and deletes while that is on in Shortcuts.",
+            &tf(
+                "With this off, Enter pastes the text only. “Paste as plain text” and “Paste with formatting” in More actions, or P and F after “Paste as…”, always do what they say. {} pastes and deletes while that is on in Shortcuts.",
+                &[&crate::keymap::key_or_none("history.paste_delete")],
+            ),
         );
     } else {
-        note(
+        note_text(
             ui,
-            "With this off, Enter pastes the text only. “Paste as plain text” (⇧⏎) and “Paste with formatting” in More actions always do what they say.",
+            &tf(
+                "With this off, Enter pastes the text only. “Paste as plain text” ({}) and “Paste with formatting” in More actions always do what they say.",
+                &[&crate::keymap::key_or_none("history.paste_plain")],
+            ),
         );
     }
 }

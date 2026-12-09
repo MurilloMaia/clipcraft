@@ -17,7 +17,7 @@ mod icon_render;
 
 use icon_render::{
     ICNS, ICO, ICONSET, LINUX_PNG, Platform, TRAY_MAC, icns_bytes, ico_bytes, icon, png_bytes,
-    tray_mac, tray_mark,
+    tray_mac, tray_mark, tray_mark_tile,
 };
 use std::path::Path;
 
@@ -69,6 +69,10 @@ fn main() {
     write(
         &out.join("tray/clipcraft-mark.png"),
         &png_bytes(tray_mark(), TRAY_MAC),
+    );
+    write(
+        &out.join("tray/clipcraft-mark-tile.png"),
+        &png_bytes(tray_mark_tile(), TRAY_MAC),
     );
     println!("icons written to {}", out.display());
 }

@@ -1,0 +1,30 @@
+id: no-raw-key
+language: rust
+severity: error
+message: Read a shortcut from the keymap (`keymap::take`, `take_in`, `pressed_in`), not with `consume_key` or `key_pressed`.
+note: >-
+  Every shortcut is an action of `crates/clipcraft-keymap`: the screen that handles a key and the
+  screen that shows it read the same registry, a person can change the key in Settings →
+  Shortcuts, and a changed key works while the old one does not (#366, #376). A key literal read
+  with egui's own `consume_key` or `key_pressed` cannot be changed and is shown nowhere.
+  `keymap.rs` is excluded by `ignores`: it is where keys are read. A text row's own Enter and a
+  control's, list's or menu's own arrows (a segmented control, the language menu, the sidebar,
+  the gallery, the rule catalogue) are marked on the line with `// ast-grep-ignore: no-raw-key`,
+  with the reason next to it. A test may press any key.
+ignores:
+  - apps/clipcraft/src/keymap.rs
+rule:
+  kind: call_expression
+  has:
+    field: function
+    kind: field_expression
+    has:
+      field: field
+      regex: '^(consume_key|consume_shortcut|key_pressed)$'
+  not:
+    inside:
+      stopBy: end
+      kind: mod_item
+      has:
+        field: name
+        regex: '^(tests?|[a-z_]*_tests)$'

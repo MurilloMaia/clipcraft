@@ -1,0 +1,1341 @@
+<!doctype html>
+<!--
+  "What's new in 0.14": the 46-second film about AI tools (MCP) and what else shipped since 0.8.
+  A HyperFrames composition like ../index.html (https://github.com/heygen-com/hyperframes,
+  Apache-2.0): plain HTML that the renderer seeks frame by frame in headless Chrome and encodes
+  with FFmpeg. Render it with `../render.sh whats-new`; the result is committed in site/media/.
+  The styles up to "What's new in 0.14" are the first film's, kept as they are so both films look
+  alike. The script at the bottom draws each moment from its time alone, so every render gives
+  the same frames. ClipCraft's screens use the wording of the real 0.14 app (rendered with
+  --screenshot and the CLIPCRAFT_AI_* hooks); the AI tool is a made-up "Assistant", not any real
+  product. render.sh copies the fonts and the icon into assets/ from the repository's own assets/.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>ClipCraft 0.14: what's new</title>
+    <style>
+      @font-face {
+        font-family: "CC Inter";
+        src: url("assets/fonts/inter-regular.otf") format("opentype");
+        font-weight: 400;
+      }
+      @font-face {
+        font-family: "CC Inter";
+        src: url("assets/fonts/inter-medium.otf") format("opentype");
+        font-weight: 500;
+      }
+      @font-face {
+        font-family: "CC Inter";
+        src: url("assets/fonts/inter-semibold.otf") format("opentype");
+        font-weight: 600 700;
+      }
+      :root {
+        --ground: #0d0e11;
+        --panel: #16181d;
+        --panel-2: #1c1f26;
+        --side: #111318;
+        --line: #2b2f38;
+        --ink: #eceef2;
+        --muted: #9aa1ad;
+        --blue: #86b7ff;
+        --sel: #232d3f;
+        --coral: #f08371;
+        --tile: #e85f4d;
+        --orange: #f59145;
+        --orange-bg: #47281a;
+        --violet: #b9a6ff;
+        --violet-bg: #2c2550;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: var(--ground);
+      }
+      #root {
+        position: relative;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        font-family: "CC Inter", sans-serif;
+        font-feature-settings: "cv11", "ss01";
+        color: var(--ink);
+        background: var(--ground);
+      }
+      #root * {
+        will-change: transform, opacity;
+      }
+      .abs {
+        position: absolute;
+        left: 0;
+        top: 0;
+      }
+      #glow-a,
+      #glow-b {
+        position: absolute;
+        width: 1300px;
+        height: 1300px;
+        border-radius: 50%;
+        left: 0;
+        top: 0;
+      }
+      #glow-a {
+        background: radial-gradient(closest-side, rgb(232 95 77 / 30%), rgb(232 95 77 / 0%));
+      }
+      #glow-b {
+        background: radial-gradient(closest-side, rgb(88 132 255 / 20%), rgb(88 132 255 / 0%));
+      }
+      #grid {
+        position: absolute;
+        inset: 0;
+        background-image: radial-gradient(rgb(255 255 255 / 7%) 1.5px, transparent 1.5px);
+        background-size: 48px 48px;
+        mask-image: radial-gradient(ellipse at center, #000 20%, transparent 78%);
+      }
+
+      /* Brand, top left, from the first scene on. */
+      #brand {
+        position: absolute;
+        left: 96px;
+        top: 56px;
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        font-size: 34px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      #brand img {
+        width: 56px;
+        height: 56px;
+      }
+
+      /* Caption, bottom left: chapter number, headline, one line of detail. */
+      #cap {
+        position: absolute;
+        left: 120px;
+        top: 838px;
+        width: 1680px;
+      }
+      #cap-n {
+        font-size: 28px;
+        font-weight: 600;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--coral);
+      }
+      #cap-h {
+        margin-top: 10px;
+        font-size: 68px;
+        line-height: 1.1;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+      }
+      #cap-p {
+        margin-top: 12px;
+        font-size: 34px;
+        color: var(--muted);
+      }
+
+      /* Windows. */
+      .win {
+        position: absolute;
+        border-radius: 22px;
+        background: var(--panel);
+        border: 1.5px solid var(--line);
+        box-shadow:
+          0 2px 4px rgb(0 0 0 / 40%),
+          0 40px 90px rgb(0 0 0 / 55%);
+        overflow: hidden;
+      }
+      .bar {
+        height: 64px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 0 26px;
+        background: var(--side);
+        border-bottom: 1.5px solid var(--line);
+        font-size: 26px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+      .dot {
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: #3a3f4a;
+      }
+      .bar .name {
+        margin-left: 14px;
+      }
+      .bar img {
+        width: 34px;
+        height: 34px;
+        margin-left: 10px;
+      }
+
+      /* Notes: the app the person is working in. */
+      #notes {
+        left: 120px;
+        top: 150px;
+        width: 880px;
+        height: 620px;
+      }
+      #notes .body {
+        padding: 34px 44px;
+        font-size: 31px;
+        line-height: 50px;
+      }
+      #notes h3 {
+        font-size: 44px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        margin-bottom: 18px;
+      }
+      #notes p {
+        margin-bottom: 16px;
+      }
+      #notes .label {
+        color: var(--muted);
+      }
+      .pick {
+        background-image: linear-gradient(rgb(134 183 255 / 38%), rgb(134 183 255 / 38%));
+        background-repeat: no-repeat;
+        background-size: 0% 100%;
+        border-radius: 5px;
+        -webkit-box-decoration-break: slice;
+        box-decoration-break: slice;
+      }
+      .cmd {
+        color: #c9d4e6;
+      }
+      #notes hr {
+        border: 0;
+        border-top: 1.5px solid var(--line);
+        margin: 22px 0 20px;
+      }
+      #pasted {
+        border-radius: 5px;
+      }
+      #caret {
+        display: inline-block;
+        width: 3px;
+        height: 36px;
+        margin-left: 2px;
+        vertical-align: -6px;
+        background: var(--blue);
+      }
+
+      /* ClipCraft's History list. */
+      #hist {
+        left: 1060px;
+        top: 150px;
+        width: 740px;
+        height: 620px;
+      }
+      .rows {
+        position: relative;
+        margin: 16px 16px 0;
+      }
+      .row {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 78px;
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        padding: 0 20px;
+        border-radius: 14px;
+        font-size: 29px;
+        white-space: nowrap;
+      }
+      .row .on {
+        position: absolute;
+        inset: 0;
+        border-radius: 14px;
+        background: var(--sel);
+        border-left: 6px solid var(--blue);
+      }
+      .row > * {
+        position: relative;
+      }
+      .row .txt {
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .row .when {
+        color: var(--muted);
+        font-size: 25px;
+      }
+      .row .dots {
+        color: var(--muted);
+        letter-spacing: 0.12em;
+        margin-left: 12px;
+      }
+      .ico {
+        flex: none;
+        width: 50px;
+        height: 50px;
+        border-radius: 12px;
+        background: #262a33;
+        display: grid;
+        place-items: center;
+      }
+      .ico svg {
+        width: 28px;
+        height: 28px;
+        fill: none;
+        stroke: #c5cbd6;
+        stroke-width: 2.2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .ico.lock {
+        background: var(--violet-bg);
+      }
+      .ico.lock svg {
+        stroke: var(--violet);
+      }
+      .ico.temp {
+        background: var(--orange-bg);
+      }
+      .ico.temp svg {
+        stroke: var(--orange);
+      }
+      .tag {
+        flex: none;
+        padding: 4px 14px;
+        border-radius: 9px;
+        background: #262a33;
+        color: #c5cbd6;
+        font-size: 23px;
+      }
+      mark {
+        background: rgb(240 131 113 / 0%);
+        color: inherit;
+        border-radius: 5px;
+        padding: 0 2px;
+      }
+
+      /* The chip that flies from the selection to the list. */
+      #fly {
+        position: absolute;
+        left: 0;
+        top: 0;
+        padding: 12px 22px;
+        border-radius: 14px;
+        background: var(--blue);
+        color: #0d1524;
+        font-size: 26px;
+        font-weight: 600;
+        white-space: nowrap;
+        box-shadow: 0 18px 40px rgb(0 0 0 / 50%);
+      }
+
+      /* Keycaps. */
+      .keys {
+        position: absolute;
+        left: 0;
+        top: 0;
+        display: flex;
+        gap: 14px;
+      }
+      .key {
+        min-width: 92px;
+        height: 92px;
+        padding: 0 24px;
+        display: grid;
+        place-items: center;
+        border-radius: 18px;
+        background: linear-gradient(#2c313c, #1f232b);
+        border: 1.5px solid #454b58;
+        border-bottom-width: 6px;
+        font-size: 42px;
+        font-weight: 600;
+        box-shadow: 0 16px 36px rgb(0 0 0 / 50%);
+      }
+      .key.lit {
+        background: linear-gradient(#ff9c8b, #e85f4d);
+        border-color: #ffb3a6;
+        color: #1a0f0d;
+      }
+      .keys.small .key {
+        min-width: 60px;
+        height: 60px;
+        padding: 0 14px;
+        border-radius: 12px;
+        border-bottom-width: 4px;
+        font-size: 28px;
+        box-shadow: none;
+      }
+
+      /* The quick pop-up. */
+      #popup {
+        left: 480px;
+        top: 138px;
+        width: 960px;
+        height: 644px;
+        border-color: #3a4152;
+      }
+      #search {
+        margin: 22px 22px 0;
+        height: 76px;
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        padding: 0 24px;
+        border-radius: 14px;
+        border: 2px solid var(--blue);
+        background: var(--panel-2);
+        font-size: 32px;
+      }
+      #search svg {
+        width: 32px;
+        height: 32px;
+        fill: none;
+        stroke: var(--muted);
+        stroke-width: 2.2;
+        stroke-linecap: round;
+      }
+      #q-hint {
+        color: var(--muted);
+      }
+      #q-caret {
+        width: 3px;
+        height: 38px;
+        background: var(--blue);
+        margin-left: -14px;
+      }
+      #popup .rows {
+        margin: 14px 22px 0;
+      }
+
+      /* Snippets. */
+      #snip {
+        left: 120px;
+        top: 150px;
+        width: 800px;
+        height: 620px;
+      }
+      #mail {
+        left: 980px;
+        top: 150px;
+        width: 820px;
+        height: 620px;
+      }
+      .pad {
+        padding: 34px 40px;
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        font-size: 42px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+      .head .tag {
+        margin-left: auto;
+        font-weight: 500;
+      }
+      .field-label {
+        margin-top: 30px;
+        font-size: 25px;
+        color: var(--muted);
+      }
+      .field {
+        margin-top: 10px;
+        padding: 20px 24px;
+        border-radius: 14px;
+        border: 1.5px solid #3a3f4a;
+        background: var(--panel-2);
+        font-size: 31px;
+        line-height: 46px;
+      }
+      .shortcut {
+        margin-top: 12px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .chips {
+        margin-top: 26px;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        font-size: 26px;
+        color: var(--muted);
+      }
+      .chip {
+        padding: 8px 18px;
+        border-radius: 11px;
+        background: #262a33;
+        color: var(--ink);
+        font-size: 27px;
+      }
+      #mail .meta {
+        padding: 18px 40px;
+        border-bottom: 1.5px solid var(--line);
+        font-size: 28px;
+        color: var(--muted);
+      }
+      #mail .meta b {
+        font-weight: 500;
+        color: var(--ink);
+      }
+      #mail .text {
+        padding: 30px 40px;
+        font-size: 33px;
+        line-height: 52px;
+      }
+      #mail-in {
+        border-radius: 6px;
+      }
+      #mail-caret {
+        display: inline-block;
+        width: 3px;
+        height: 38px;
+        vertical-align: -7px;
+        background: var(--blue);
+      }
+
+      /* Secrets and temporary items. */
+      #vault {
+        left: 360px;
+        top: 190px;
+        width: 1200px;
+        height: 540px;
+      }
+      #vault .row {
+        height: 100px;
+        font-size: 33px;
+      }
+      #vault .ico {
+        width: 60px;
+        height: 60px;
+      }
+      #vault .ico svg {
+        width: 34px;
+        height: 34px;
+      }
+      .timer {
+        color: var(--orange);
+        font-weight: 600;
+        font-size: 30px;
+        min-width: 96px;
+        text-align: right;
+      }
+      .life {
+        position: absolute !important;
+        left: 100px;
+        right: 22px;
+        bottom: 8px;
+        height: 5px;
+        border-radius: 3px;
+        background: rgb(245 145 69 / 22%);
+        overflow: hidden;
+      }
+      .life i {
+        display: block;
+        height: 100%;
+        background: var(--orange);
+        transform-origin: left center;
+      }
+      .swap {
+        position: relative;
+        flex: 1;
+        height: 44px;
+      }
+      .swap span {
+        position: absolute;
+        left: 0;
+        top: 0;
+        line-height: 44px;
+      }
+      .tag.keychain {
+        background: var(--violet-bg);
+        color: var(--violet);
+        font-size: 25px;
+        padding: 6px 16px;
+      }
+      .tag.spotted {
+        background: var(--orange-bg);
+        color: var(--orange);
+        font-size: 25px;
+        padding: 6px 16px;
+      }
+
+      /* Opening and closing cards. */
+      .card {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+      }
+      .card img {
+        width: 260px;
+        height: 260px;
+        filter: drop-shadow(0 30px 60px rgb(232 95 77 / 35%));
+      }
+      .big {
+        font-size: 132px;
+        line-height: 1.04;
+        font-weight: 700;
+        letter-spacing: -0.035em;
+      }
+      .big em {
+        font-style: normal;
+        color: var(--coral);
+      }
+      .big span {
+        display: inline-block;
+      }
+      #no-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      #outro-name {
+        margin-top: 26px;
+        font-size: 104px;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+      }
+      #outro-line {
+        margin-top: 10px;
+        font-size: 44px;
+        color: var(--ink);
+      }
+      #outro-sub {
+        margin-top: 22px;
+        font-size: 32px;
+        color: var(--muted);
+      }
+      /* ---- What's new in 0.14: styles beyond the first film's ---- */
+      .mono {
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      }
+      #chat,
+      #term {
+        left: 120px;
+        top: 150px;
+        width: 800px;
+        height: 620px;
+      }
+      #cc {
+        left: 980px;
+        top: 150px;
+        width: 820px;
+        height: 620px;
+      }
+      .pane {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 64px;
+        bottom: 0;
+        padding: 30px 36px;
+      }
+      .code {
+        font-size: 28px;
+        line-height: 46px;
+        color: #c9d4e6;
+        white-space: pre;
+      }
+      .code .k {
+        color: var(--blue);
+      }
+      .code .s {
+        color: #f3b38f;
+      }
+      .bubble {
+        margin-left: auto;
+        max-width: 620px;
+        padding: 18px 24px;
+        border-radius: 20px 20px 6px 20px;
+        background: #262b36;
+        font-size: 28px;
+        line-height: 40px;
+      }
+      .reply {
+        margin-top: 26px;
+        font-size: 28px;
+        line-height: 42px;
+        color: #c9d4e6;
+      }
+      .tools {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 14px;
+      }
+      .tool {
+        padding: 6px 16px;
+        border-radius: 10px;
+        border: 1.5px solid #2f4466;
+        background: #18233a;
+        color: var(--blue);
+        font-size: 24px;
+      }
+      .tool.done {
+        border-color: #3d5a8a;
+      }
+      .h2 {
+        font-size: 34px;
+        font-weight: 700;
+        letter-spacing: -0.015em;
+      }
+      .sub2 {
+        margin-top: 10px;
+        font-size: 24px;
+        line-height: 34px;
+        color: var(--muted);
+      }
+      .grant {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 54px;
+        font-size: 27px;
+      }
+      .sel {
+        position: relative;
+        width: 260px;
+        height: 54px;
+        border-radius: 12px;
+        border: 1.5px solid #3a3f4a;
+        display: flex;
+        align-items: center;
+        padding: 0 20px;
+        font-size: 26px;
+      }
+      .sel::after {
+        content: "";
+        position: absolute;
+        right: 22px;
+        top: 17px;
+        width: 11px;
+        height: 11px;
+        border-right: 2.5px solid var(--muted);
+        border-bottom: 2.5px solid var(--muted);
+        transform: rotate(45deg);
+      }
+      .sel.on {
+        border-color: var(--blue);
+        box-shadow: 0 0 0 3px rgb(134 183 255 / 25%);
+      }
+      .sel span {
+        position: absolute;
+        left: 20px;
+      }
+      .btns {
+        display: flex;
+        gap: 16px;
+        margin-top: 18px;
+      }
+      .btn {
+        height: 60px;
+        padding: 0 28px;
+        border-radius: 12px;
+        display: grid;
+        place-items: center;
+        font-size: 27px;
+        font-weight: 600;
+        border: 1.5px solid #4a505d;
+      }
+      .btn.pri {
+        background: var(--coral);
+        border-color: var(--coral);
+        color: #1a0f0d;
+      }
+      .btn.focus {
+        box-shadow: 0 0 0 3px var(--ground), 0 0 0 6px var(--blue);
+      }
+      #paired {
+        position: absolute;
+        left: 36px;
+        right: 36px;
+        top: 230px;
+        padding: 26px 30px;
+        border-radius: 16px;
+        border: 1.5px solid var(--line);
+        background: var(--panel-2);
+      }
+      .ok {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        color: #8fd6a8;
+        font-size: 26px;
+        margin-top: 10px;
+      }
+      #cc .rows {
+        margin: 0;
+      }
+      .ai {
+        background: #262a33;
+        color: #c5cbd6;
+        font-weight: 600;
+      }
+      .never {
+        flex: none;
+        padding: 4px 14px;
+        border-radius: 9px;
+        background: #3a1f1f;
+        color: #ff9a8f;
+        font-size: 22px;
+        font-weight: 600;
+      }
+      #ask {
+        left: 980px;
+        top: 150px;
+        width: 820px;
+        height: 620px;
+        border-color: #3a4152;
+      }
+      .item {
+        margin-top: 14px;
+        padding: 16px 22px;
+        border-radius: 12px;
+        background: var(--panel-2);
+        font-size: 26px;
+        line-height: 36px;
+      }
+      .item small {
+        display: block;
+        color: var(--muted);
+        font-size: 24px;
+      }
+      .toast {
+        position: absolute;
+        left: 0;
+        top: 0;
+        display: flex;
+        align-items: center;
+        gap: 22px;
+        padding: 18px 26px;
+        border-radius: 16px;
+        background: #262b36;
+        border: 1.5px solid #3a3f4a;
+        font-size: 27px;
+        box-shadow: 0 20px 44px rgb(0 0 0 / 50%);
+      }
+      .toast b {
+        color: var(--coral);
+      }
+      #log {
+        left: 230px;
+        top: 170px;
+        width: 1460px;
+        height: 580px;
+      }
+      .entry {
+        display: flex;
+        gap: 22px;
+        align-items: baseline;
+        height: 84px;
+        line-height: 84px;
+        font-size: 30px;
+        border-bottom: 1.5px solid #22252d;
+        white-space: nowrap;
+      }
+      .entry .when {
+        color: var(--muted);
+        min-width: 210px;
+      }
+      .entry b {
+        font-weight: 600;
+      }
+      .entry .what {
+        color: var(--muted);
+      }
+      #feats {
+        position: absolute;
+        left: 120px;
+        top: 170px;
+        width: 1680px;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 28px;
+      }
+      .feat {
+        height: 180px;
+        padding: 30px 34px;
+        border-radius: 22px;
+        background: var(--panel);
+        border: 1.5px solid var(--line);
+      }
+      .feat .t {
+        font-size: 36px;
+        font-weight: 700;
+        letter-spacing: -0.015em;
+      }
+      .feat .d {
+        margin-top: 12px;
+        font-size: 27px;
+        color: var(--muted);
+      }
+      .feat .d kbd {
+        font-family: inherit;
+        color: var(--coral);
+        font-weight: 600;
+      }
+      #pointer {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 40px;
+        height: 40px;
+        background: #fff;
+        clip-path: polygon(0 0, 0 100%, 30% 72%, 55% 100%, 68% 92%, 45% 64%, 85% 64%);
+        filter: drop-shadow(0 4px 6px rgb(0 0 0 / 60%));
+      }
+      #intro-name {
+        margin-top: 34px;
+      }
+      #intro-line {
+        margin-top: 18px;
+        font-size: 48px;
+        color: var(--muted);
+      }
+      #intro-line em {
+        font-style: normal;
+        color: var(--coral);
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="whats-new"
+      data-no-timeline
+      data-start="0"
+      data-duration="46"
+      data-fps="30"
+      data-width="1920"
+      data-height="1080"
+    >
+      <div id="glow-a"></div>
+      <div id="glow-b"></div>
+      <div id="grid"></div>
+
+      <div id="brand"><img src="assets/clipcraft.svg" alt="" /><span>ClipCraft</span></div>
+
+      <!-- 0. Opening card -->
+      <div id="intro" class="card">
+        <img id="intro-icon" src="assets/clipcraft.svg" alt="" />
+        <div id="intro-name" class="big">ClipCraft 0.14</div>
+        <div id="intro-line">Now your AI tools can use it too. <em>On your terms.</em></div>
+      </div>
+
+      <!-- Left: the AI tool. It is a made-up "Assistant", not any real product. -->
+      <div id="chat" class="win">
+        <div class="bar"><i class="dot"></i><i class="dot"></i><i class="dot"></i><span class="name" id="chat-name">Assistant · MCP settings</span></div>
+        <div class="pane" id="cfg">
+          <div class="code mono" id="cfg-code"></div>
+        </div>
+        <div class="pane" id="c2">
+          <div class="bubble" id="c2-ask"></div>
+          <div class="reply" id="c2-reply">
+            <div class="tools"><span class="tool mono" id="c2-t1">snippet_create</span></div>
+            <div id="c2-say">Saved “Refund policy” in Replies.</div>
+          </div>
+        </div>
+        <div class="pane" id="c3">
+          <div class="bubble" id="c3-ask"></div>
+          <div class="reply" id="c3-reply">
+            <div class="tools"><span class="tool mono" id="c3-t1">history_search “deploy”</span><span class="tool mono" id="c3-t2">clipboard_copy</span></div>
+            <div id="c3-say">It's on your clipboard. Paste it when you're ready.</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="term" class="win">
+        <div class="bar"><i class="dot"></i><i class="dot"></i><i class="dot"></i><span class="name">Terminal</span></div>
+        <div class="pane code mono"><span style="color: var(--muted)">~/shop $</span> <span id="term-in"></span><span id="term-caret" style="display:inline-block;width:3px;height:36px;vertical-align:-7px;background:var(--blue)"></span></div>
+      </div>
+      <div id="paste-keys" class="keys"><div class="key">⌘</div><div class="key">V</div></div>
+
+      <!-- Right: ClipCraft, in the words of its real screens (0.14 --screenshot renders) -->
+      <div id="cc" class="win">
+        <div class="bar"><img src="assets/clipcraft.svg" alt="" /><span class="name" id="cc-name">ClipCraft · Settings · AI tools</span></div>
+        <div class="pane" id="pair" style="padding-top: 24px">
+          <div class="h2">Assistant wants to connect</div>
+          <div class="sub2">Choose what it may do, then approve. Anything left on Never stays closed.</div>
+          <div style="margin-top: 12px">
+            <div class="grant"><span>Read snippets</span><div class="sel"><span>Always</span></div></div>
+            <div class="grant"><span>Save snippets</span><div class="sel"><span>Always</span></div></div>
+            <div class="grant"><span>Read history</span><div class="sel" id="g-hist"><span id="g-hist-a">Never</span><span id="g-hist-b">For 1 day</span></div></div>
+            <div class="grant"><span>Put text on the clipboard</span><div class="sel"><span>Always</span></div></div>
+            <div class="grant"><span>Pin and delete history items</span><div class="sel"><span>Never</span></div></div>
+          </div>
+          <div class="btns"><div class="btn pri" id="approve">Approve</div><div class="btn">Deny</div></div>
+        </div>
+        <div id="paired">
+          <div class="h2">Assistant</div>
+          <div class="sub2">Paired: Today 10:41</div>
+          <div class="ok">✓ Read snippets · Save snippets · Read history, 1 day left · Clipboard</div>
+        </div>
+        <div class="pane" id="snips">
+          <div class="h2" style="margin-bottom: 18px">Replies</div>
+          <div class="rows" style="position: relative">
+            <div class="row" id="s-new"><div class="on"></div><div class="ico"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5m8-10l5 5-5 5M14 4l-4 16" /></svg></div><span class="txt">Refund policy <span style="color: var(--muted)">Refunds are…</span></span><span class="tag ai">AI</span></div>
+            <div class="row" id="s-1"><div class="ico"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5m8-10l5 5-5 5M14 4l-4 16" /></svg></div><span class="txt">Thanks <span style="color: var(--muted)">Thanks for getting…</span></span></div>
+            <div class="row" id="s-2"><div class="ico"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5m8-10l5 5-5 5M14 4l-4 16" /></svg></div><span class="txt">Signature <span style="color: var(--muted)">Best regards…</span></span><span class="when">⌥⌘S</span></div>
+            <div class="row" id="s-3"><div class="ico"><svg viewBox="0 0 24 24"><path d="M9 4c-2 0-2 2-2 4s-1 3-2 4c1 1 2 2 2 4s0 4 2 4m6-16c2 0 2 2 2 4s1 3 2 4c-1 1-2 2-2 4s0 4-2 4" /></svg></div><span class="txt">Sample config</span><span class="tag">json</span></div>
+          </div>
+        </div>
+        <div class="pane" id="hist2">
+          <div class="rows" style="position: relative">
+            <div class="row" id="r-0"><div class="on" id="r-0-on"></div><div class="ico"><svg viewBox="0 0 24 24"><path d="M9 4c-2 0-2 2-2 4s-1 3-2 4c1 1 2 2 2 4s0 4 2 4m6-16c2 0 2 2 2 4s1 3 2 4c-1 1-2 2-2 4s0 4-2 4" /></svg></div><span class="txt mono" style="font-size: 26px">./deploy.sh --prod</span><span class="tag">sh</span><span class="when">Yesterday</span></div>
+            <div class="row" id="r-1"><div class="ico"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9" /></svg></div><span class="txt">Meeting notes: launch review on Thu…</span><span class="when">Yesterday</span></div>
+            <div class="row" id="r-2"><div class="ico"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1m2 4a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1" /></svg></div><span class="txt">https://example.com/docs/getting-started</span><span class="when">Mon</span></div>
+            <div class="row" id="r-3"><div class="ico"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9" /></svg></div><span class="txt">Thanks for getting in touch! I'll get…</span><span class="when">Mon</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. What a tool never gets, and the question before a deletion -->
+      <div id="vault2" class="win" style="left: 120px; top: 150px; width: 800px; height: 620px">
+        <div class="bar"><img src="assets/clipcraft.svg" alt="" /><span class="name">ClipCraft · History</span></div>
+        <div class="pane">
+          <div class="rows" style="position: relative">
+            <div class="row" style="top: 0"><div class="ico lock"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg></div><span class="txt">Bank card</span><span class="never" id="nv-0">Never shared</span></div>
+            <div class="row" style="top: 96px"><div class="ico temp"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l3 2M9 2h6" /></svg></div><span class="txt">Card number — •••• 4242</span><span class="timer" id="nv-timer" style="font-size: 24px; min-width: 70px">42 s</span><span class="never" id="nv-1">Never shared</span></div>
+            <div class="row" style="top: 192px"><div class="ico lock"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg></div><span class="txt">GitHub token <span class="dots">••••••</span></span><span class="never" id="nv-2">Never shared</span></div>
+            <div class="row" style="top: 288px"><div class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M6 6l12 12" /></svg></div><span class="txt" style="color: var(--muted)">From an app you excluded</span><span class="never" id="nv-3">Never shared</span></div>
+          </div>
+        </div>
+      </div>
+      <div id="ask" class="win">
+        <div class="bar"><img src="assets/clipcraft.svg" alt="" /><span class="name">ClipCraft</span></div>
+        <div class="pane">
+          <div class="h2">Assistant wants to delete snippets</div>
+          <div class="sub2">These snippets would be deleted from yours. Allow it?</div>
+          <div class="item">Old drafts › Hello v1<small>Hello, and thanks for writing…</small></div>
+          <div class="item">Old drafts › Hello v2<small>Hi! Thanks for reaching out…</small></div>
+          <div class="sub2" style="font-size: 23px">No answer in 30 s counts as Deny. After you allow it, Undo brings everything back for a few seconds.</div>
+          <div class="btns" style="justify-content: flex-end"><div class="btn focus">Deny</div><div class="btn pri" id="del-btn">Delete snippets</div></div>
+        </div>
+      </div>
+      <div id="undo" class="toast">2 snippets deleted <b>Undo</b></div>
+
+      <!-- 5. The activity log -->
+      <div id="log" class="win">
+        <div class="bar"><img src="assets/clipcraft.svg" alt="" /><span class="name">ClipCraft · Settings · AI tools · Activity</span></div>
+        <div class="pane" style="padding-top: 18px">
+          <div class="entry" id="e-0"><span class="when">Today 10:41</span><b>Assistant · snippet_create</b><span class="what">1 item</span></div>
+          <div class="entry" id="e-1"><span class="when">Today 10:42</span><b>Assistant · history_search</b><span class="what">1 item · searched for “deploy”</span></div>
+          <div class="entry" id="e-2"><span class="when">Today 10:42</span><b>Assistant · clipboard_copy</b><span class="what">1 item</span></div>
+          <div class="entry" id="e-3"><span class="when">Today 10:43</span><b>Assistant · snippet_delete</b><span class="what">2 items · you allowed it</span></div>
+        </div>
+      </div>
+
+      <!-- 6. Also new since 0.8 -->
+      <div id="feats">
+        <div class="feat"><div class="t">Paste one by one</div><div class="d">Pick several items, paste them in turn · <kbd>⇧⌘O</kbd></div></div>
+        <div class="feat"><div class="t">Text from pictures</div><div class="d">Copy the words in a screenshot · <kbd>⇧⌘C</kbd></div></div>
+        <div class="feat"><div class="t">Copied files</div><div class="d">Files from Finder, Explorer or Files</div></div>
+        <div class="feat"><div class="t">Keep formatting</div><div class="d">Bold, links and tables come along</div></div>
+        <div class="feat"><div class="t">Automatic backups</div><div class="d">Every day, week or month</div></div>
+        <div class="feat"><div class="t">Temporary-copy notice</div><div class="d">Keep it, delete it, or save it</div></div>
+      </div>
+
+      <div id="pointer"></div>
+
+      <!-- 7. Privacy, then the closing card -->
+      <div id="no" class="card">
+        <div id="no-list" class="big">
+          <span id="no-a">No account.</span><span id="no-b">No sync.</span
+          ><span id="no-c"><em>No telemetry.</em></span>
+        </div>
+      </div>
+      <div id="outro" class="card">
+        <img id="outro-icon" src="assets/clipcraft.svg" alt="" />
+        <div id="outro-name">ClipCraft</div>
+        <div id="outro-line">Copy once. Paste anytime.</div>
+        <div id="outro-sub">Free and open source · macOS · Windows · Linux</div>
+      </div>
+
+      <div id="cap">
+        <div id="cap-n"></div>
+        <div id="cap-h"></div>
+        <div id="cap-p"></div>
+      </div>
+    </div>
+
+    <script>
+      "use strict";
+      // The whole film is one function of time: draw(t) sets every moving property from t
+      // (seconds) alone. Nothing reads a clock, a timer or the previous frame.
+      (function () {
+        var $ = function (id) {
+          return document.getElementById(id);
+        };
+        function clamp(x) {
+          return x < 0 ? 0 : x > 1 ? 1 : x;
+        }
+        function out(t, a, d) {
+          var x = clamp((t - a) / d);
+          return 1 - Math.pow(1 - x, 3);
+        }
+        function inout(t, a, d) {
+          var x = clamp((t - a) / d);
+          return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+        }
+        function lin(t, a, d) {
+          return clamp((t - a) / d);
+        }
+        // 1 between a and b, with fades of `f` seconds at both ends.
+        function span(t, a, b, f) {
+          f = f || 0.4;
+          return Math.min(out(t, a, f), 1 - inout(t, b - f, f));
+        }
+        function put(el, opacity, x, y, s) {
+          el.style.opacity = opacity.toFixed(4);
+          el.style.transform =
+            "translate(" + (x || 0).toFixed(2) + "px," + (y || 0).toFixed(2) + "px) scale(" + (s === undefined ? 1 : s).toFixed(4) + ")";
+        }
+        function show(el, on) {
+          el.style.visibility = on ? "visible" : "hidden";
+        }
+        // Text typed between a and b: the first part of `s`, by letters.
+        function typed(s, t, a, b) {
+          return s.slice(0, Math.round(s.length * lin(t, a, b - a)));
+        }
+        function press(group, t, at) {
+          var down = out(t, at, 0.09) - out(t, at + 0.16, 0.2);
+          var keys = group.children;
+          for (var i = 0; i < keys.length; i++) {
+            keys[i].style.transform = "translateY(" + (down * 5).toFixed(2) + "px) scale(" + (1 - down * 0.06).toFixed(4) + ")";
+            keys[i].classList.toggle("lit", t >= at && t < at + 0.34);
+          }
+        }
+        // The pointer moves along [time, x, y] stops, and presses at `clicks`.
+        function pointer(t, stops, clicks, a, b) {
+          var o = span(t, a, b, 0.3);
+          var x = stops[0][1],
+            y = stops[0][2];
+          for (var i = 1; i < stops.length; i++) {
+            var f = inout(t, stops[i - 1][0], stops[i][0] - stops[i - 1][0]);
+            if (t >= stops[i - 1][0]) {
+              x = stops[i - 1][1] + (stops[i][1] - stops[i - 1][1]) * f;
+              y = stops[i - 1][2] + (stops[i][2] - stops[i - 1][2]) * f;
+            }
+          }
+          var s = 1;
+          for (i = 0; i < clicks.length; i++) s -= 0.18 * (out(t, clicks[i], 0.08) - out(t, clicks[i] + 0.1, 0.15));
+          return [o, x, y, s];
+        }
+
+        var captions = [
+          [3.3, 9.8, "01 · Connect", "A tool asks. You choose what it may do.", "Off by default. Each permission: always, never, or for an hour, a day, a week."],
+          [10.2, 16.8, "02 · Snippets", "Your assistant writes snippets.", "ClipCraft saves them in the folder it names and marks them as made by AI."],
+          [17.2, 24.8, "03 · History", "It finds what you copied. You press paste.", "Only with your permission. ClipCraft never types or presses a key for a tool."],
+          [25.2, 31.8, "04 · Your call", "Secrets never leave. Deletions wait for your yes.", "And Undo brings them back for a few seconds."],
+          [32.2, 35.8, "05 · Activity", "Every call is logged.", "Which tool, when, how many items. Never their text."],
+          [36.2, 41.8, "Also new since 0.8", "And five languages.", "English · Português · Español · Deutsch · Français"]
+        ];
+        var cfg =
+          '{\n  <span class="k">"mcpServers"</span>: {\n    <span class="k">"clipcraft"</span>: {\n      <span class="k">"command"</span>: <span class="s">"clipcraft-cli"</span>,\n      <span class="k">"args"</span>: [<span class="s">"mcp"</span>]\n    }\n  }\n}';
+        var cfgLines = cfg.split("\n");
+        var ask2 = "Save this reply as a snippet in Replies: “Refunds are processed within 14 days.”";
+        var ask3 = "Find the deploy command I copied yesterday and put it on my clipboard.";
+        var cmd = "./deploy.sh --prod";
+
+        function draw(t) {
+          var i, p;
+
+          put($("glow-a"), 1, -360 + 220 * Math.sin(t * 0.18), -520 + 120 * Math.cos(t * 0.15));
+          put($("glow-b"), 1, 980 + 180 * Math.cos(t * 0.13), 260 + 140 * Math.sin(t * 0.17));
+
+          // 0. Opening card: 0 to 3.2 s.
+          var introOut = inout(t, 2.7, 0.5);
+          put($("intro"), 1 - introOut, 0, 0, 1 + introOut * 0.04);
+          p = out(t, 0.15, 0.8);
+          put($("intro-icon"), p, 0, (1 - p) * 40, 0.8 + 0.2 * p);
+          p = out(t, 0.7, 0.6);
+          put($("intro-name"), p, 0, (1 - p) * 50);
+          p = out(t, 1.2, 0.6);
+          put($("intro-line"), p, 0, (1 - p) * 40);
+
+          put($("brand"), span(t, 3.1, 42.0, 0.5));
+
+          // Captions.
+          var cap = null;
+          for (i = 0; i < captions.length; i++) {
+            if (t >= captions[i][0] - 0.05 && t < captions[i][1] + 0.05) cap = captions[i];
+          }
+          if (cap) {
+            $("cap-n").textContent = cap[2];
+            $("cap-h").textContent = cap[3];
+            $("cap-p").textContent = cap[4];
+            put($("cap-n"), span(t, cap[0], cap[1], 0.35), (1 - out(t, cap[0], 0.5)) * -30);
+            put($("cap-h"), span(t, cap[0] + 0.08, cap[1], 0.35), (1 - out(t, cap[0] + 0.08, 0.5)) * -30);
+            put($("cap-p"), span(t, cap[0] + 0.3, cap[1], 0.35), (1 - out(t, cap[0] + 0.3, 0.5)) * -30);
+          } else {
+            put($("cap-n"), 0);
+            put($("cap-h"), 0);
+            put($("cap-p"), 0);
+          }
+
+          // The two windows of scenes 1 to 3: the tool on the left, ClipCraft on the right.
+          var chatIn = out(t, 3.1, 0.7),
+            chatOut = inout(t, 22.2, 0.45);
+          put($("chat"), chatIn * (1 - chatOut), 0, (1 - chatIn) * 60 - chatOut * 30);
+          var ccIn = out(t, 3.3, 0.7),
+            ccOut = inout(t, 24.6, 0.45);
+          put($("cc"), ccIn * (1 - ccOut), 0, (1 - ccIn) * 60 - ccOut * 30);
+          $("chat-name").textContent = t < 9.9 ? "Assistant · MCP settings" : "Assistant";
+          $("cc-name").textContent = t < 9.9 ? "ClipCraft · Settings · AI tools" : t < 17.0 ? "ClipCraft · Snippets" : "ClipCraft · History";
+
+          // 1. Connect: 3.2 to 10 s.
+          var s1 = 1 - inout(t, 9.6, 0.35);
+          var lines = Math.round(cfgLines.length * lin(t, 3.6, 1.6));
+          $("cfg-code").innerHTML = cfgLines.slice(0, lines).join("\n");
+          put($("cfg"), s1);
+          var pairIn = out(t, 4.6, 0.5),
+            pairOut = inout(t, 8.25, 0.35);
+          put($("pair"), pairIn * (1 - pairOut) * s1, 0, (1 - pairIn) * 30);
+          var chosen = t >= 6.55;
+          $("g-hist").classList.toggle("on", t >= 6.0 && t < 6.9);
+          put($("g-hist-a"), chosen ? 0 : 1);
+          put($("g-hist-b"), chosen ? 1 : 0);
+          var pairedIn = out(t, 8.5, 0.5);
+          put($("paired"), pairedIn * s1, 0, (1 - pairedIn) * 30);
+          $("approve").style.filter = "brightness(" + (1 - 0.25 * (out(t, 7.95, 0.08) - out(t, 8.1, 0.15))).toFixed(3) + ")";
+
+          // 2. Snippets: 10 to 17 s.
+          var s2 = span(t, 9.95, 17.0, 0.35);
+          put($("c2"), s2);
+          $("c2-ask").textContent = typed(ask2, t, 10.3, 12.2) || " ";
+          put($("c2-ask"), out(t, 10.2, 0.3));
+          p = out(t, 12.6, 0.4);
+          put($("c2-t1"), p, 0, (1 - p) * 14);
+          $("c2-t1").classList.toggle("done", t >= 13.2);
+          p = out(t, 13.6, 0.4);
+          put($("c2-say"), p, 0, (1 - p) * 14);
+          put($("snips"), s2);
+          var nw = out(t, 13.3, 0.5);
+          var H = 92;
+          put($("s-new"), nw, 0, -20 * (1 - nw));
+          $("s-new").style.top = "0px";
+          ["s-1", "s-2", "s-3"].forEach(function (id, k) {
+            $(id).style.top = (k * H + nw * H).toFixed(2) + "px";
+            put($(id), 1, 0, 0);
+          });
+          $("s-new").querySelector(".on").style.opacity = out(t, 13.8, 0.4).toFixed(3);
+
+          // 3. History: 17 to 25 s.
+          var s3 = span(t, 16.95, 30, 0.35);
+          put($("c3"), s3);
+          $("c3-ask").textContent = typed(ask3, t, 17.3, 19.0) || " ";
+          put($("c3-ask"), out(t, 17.2, 0.3));
+          p = out(t, 19.3, 0.35);
+          put($("c3-t1"), p, 0, (1 - p) * 14);
+          p = out(t, 20.4, 0.35);
+          put($("c3-t2"), p, 0, (1 - p) * 14);
+          p = out(t, 21.0, 0.4);
+          put($("c3-say"), p, 0, (1 - p) * 14);
+          put($("hist2"), span(t, 16.95, 30, 0.35));
+          // The deploy command rises to the top when the search finds it.
+          var rise = inout(t, 19.6, 0.6);
+          var order = { "r-1": 0, "r-2": 1, "r-0": 2, "r-3": 3 };
+          Object.keys(order).forEach(function (id) {
+            var from = order[id] * H;
+            var to = id === "r-0" ? 0 : order[id] < 2 ? (order[id] + 1) * H : order[id] * H;
+            $(id).style.top = (from + (to - from) * rise).toFixed(2) + "px";
+          });
+          $("r-0-on").style.opacity = out(t, 19.9, 0.4).toFixed(3);
+          // The terminal takes the tool's place; you press ⌘V.
+          var termIn = out(t, 22.4, 0.5),
+            termOut = inout(t, 24.6, 0.45);
+          put($("term"), termIn * (1 - termOut), 0, (1 - termIn) * 40 - termOut * 30);
+          var keysIn = span(t, 22.6, 24.4, 0.3);
+          put($("paste-keys"), keysIn, 400, 560 + (1 - out(t, 22.6, 0.4)) * 30);
+          press($("paste-keys"), t, 23.3);
+          $("term-in").textContent = t >= 23.4 ? cmd : "";
+
+          // 4. Your call: 25 to 32 s.
+          var vIn = out(t, 25.1, 0.6),
+            vOut = inout(t, 31.6, 0.4);
+          put($("vault2"), vIn * (1 - vOut), 0, (1 - vIn) * 60 - vOut * 30);
+          for (i = 0; i < 4; i++) {
+            p = out(t, 25.8 + i * 0.4, 0.35);
+            put($("nv-" + i), p, (1 - p) * 20, 0, 1.25 - 0.25 * p);
+          }
+          $("nv-timer").textContent = Math.max(0, 42 - Math.floor(lin(t, 25.1, 6.5) * 7)) + " s";
+          var askIn = out(t, 27.2, 0.5),
+            askOut = inout(t, 29.55, 0.3);
+          put($("ask"), askIn * (1 - askOut) * (1 - vOut), 0, (1 - askIn) * 40, 0.97 + 0.03 * askIn);
+          $("del-btn").style.filter = "brightness(" + (1 - 0.25 * (out(t, 29.25, 0.08) - out(t, 29.4, 0.15))).toFixed(3) + ")";
+          p = span(t, 29.7, 31.5, 0.3);
+          put($("undo"), p, 1180, 400 + (1 - out(t, 29.7, 0.4)) * 30);
+
+          // The pointer: Read history at 6.0, its new choice at 6.5, Approve at 7.95; Delete at 29.25.
+          var ptr;
+          if (t < 15) ptr = pointer(t, [[5.2, 1450, 790], [5.95, 1640, 498], [6.45, 1650, 502], [7.85, 1085, 682]], [5.98, 6.5, 7.95], 5.2, 8.6);
+          else ptr = pointer(t, [[28.2, 1300, 760], [29.15, 1690, 700]], [29.25], 28.2, 29.9);
+          put($("pointer"), ptr[0], ptr[1], ptr[2], ptr[3]);
+
+          // 5. Activity: 32 to 36 s.
+          var lIn = out(t, 32.0, 0.6),
+            lOut = inout(t, 35.6, 0.4);
+          put($("log"), lIn * (1 - lOut), 0, (1 - lIn) * 60 - lOut * 30);
+          for (i = 0; i < 4; i++) {
+            p = out(t, 32.5 + i * 0.45, 0.4);
+            put($("e-" + i), p, (1 - p) * -30, 0);
+          }
+
+          // 6. Also new: 36 to 42 s.
+          var fOut = inout(t, 41.6, 0.4);
+          var cards = $("feats").children;
+          for (i = 0; i < cards.length; i++) {
+            p = out(t, 36.3 + i * 0.45, 0.5);
+            put(cards[i], p * (1 - fOut), 0, (1 - p) * 50 - fOut * 30, 0.94 + 0.06 * p);
+          }
+
+          // 7. Privacy, then the closing card: 42 to 46 s.
+          var noOut = inout(t, 44.1, 0.4);
+          put($("no"), 1 - noOut, 0, -30 * noOut);
+          ["no-a", "no-b", "no-c"].forEach(function (id, k) {
+            var q = out(t, 42.1 + k * 0.4, 0.5);
+            put($(id), q, 0, (1 - q) * 46);
+          });
+          var end = out(t, 44.3, 0.6);
+          put($("outro"), end, 0, 0);
+          put($("outro-icon"), end, 0, (1 - end) * 30, 0.86 + 0.14 * end);
+          p = out(t, 44.5, 0.5);
+          put($("outro-name"), p, 0, (1 - p) * 30);
+          p = out(t, 44.7, 0.5);
+          put($("outro-line"), p, 0, (1 - p) * 30);
+          p = out(t, 44.9, 0.5);
+          put($("outro-sub"), p, 0, (1 - p) * 30);
+        }
+
+        window.addEventListener("hf-seek", function (event) {
+          draw(event.detail.time);
+        });
+        draw(0);
+        // Opened directly in a browser (not by HyperFrames), `?t=12.5` shows that moment.
+        var at = /[?&]t=([0-9.]+)/.exec(location.search);
+        if (at) draw(parseFloat(at[1]));
+      })();
+    </script>
+  </body>
+</html>

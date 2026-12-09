@@ -27,12 +27,15 @@
   <meta name="twitter:description" content="{{meta.twitter_description|text}}">
   <meta name="twitter:image" content="https://murillomaia.github.io/clipcraft/images/social-preview.png">
   <meta name="twitter:image:alt" content="{{meta.image_alt|text}}">
+  <!-- Structured data for search engines, written by site/render.py from site/release.toml.
+       It is a data block, not a script, so the Content-Security-Policy above does not apply. -->
+  {{@jsonld}}
 
   <link rel="icon" href="{{@root}}icons/clipcraft-32.svg" type="image/svg+xml">
   <link rel="icon" href="{{@root}}icons/32.png" type="image/png" sizes="32x32">
   <link rel="apple-touch-icon" href="{{@root}}icons/256.png">
-  <link rel="preload" href="{{@root}}fonts/inter-semibold.otf" as="font" type="font/otf" crossorigin>
-  <link rel="preload" href="{{@root}}fonts/inter-regular.otf" as="font" type="font/otf" crossorigin>
+  <link rel="preload" href="{{@root}}fonts/inter-semibold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{{@root}}fonts/inter-regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{@root}}styles.css">
   <!-- theme.js runs before the first paint: it applies a saved light/dark choice and turns the
        motion on only when the visitor has not asked for less of it. -->
@@ -41,6 +44,8 @@
 </head>
 <!-- The texts main.js shows are written into the page by the build, in the page's language. -->
 <body
+      data-url-mac="{{@dl_mac}}"
+      data-url-windows="{{@dl_windows}}"
       data-download-mac="{{js.download_mac|text}}"
       data-note-mac="{{js.note_mac|text}}"
       data-download-windows="{{js.download_windows|text}}"
@@ -82,7 +87,7 @@
           <li><a href="#story">{{nav.tour}}</a></li>
           <li><a href="#privacy">{{nav.privacy}}</a></li>
           <li><a href="#install">{{nav.install}}</a></li>
-          <li><a href="#verify">{{nav.verify}}</a></li>
+          <li><a href="#whats-new">{{nav.ai}}</a></li>
           <li><a href="https://github.com/MurilloMaia/clipcraft">GitHub</a></li>
         </ul>
       </nav>
@@ -158,6 +163,22 @@
       </div>
     </section>
 
+    <section id="why" class="section why" aria-labelledby="why-title">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="kicker">{{why.kicker}}</p>
+          <h2 id="why-title">{{why.title}}</h2>
+          <p class="section-lede">{{why.lede}}</p>
+        </header>
+        <ul class="features">
+          <li class="feature reveal"><h3>{{why.p1.title}}</h3><p>{{why.p1.text}}</p></li>
+          <li class="feature reveal"><h3>{{why.p2.title}}</h3><p>{{why.p2.text}}</p></li>
+          <li class="feature reveal"><h3>{{why.p3.title}}</h3><p>{{why.p3.text}}</p></li>
+          <li class="feature reveal"><h3>{{why.p4.title}}</h3><p>{{why.p4.text}}</p></li>
+        </ul>
+      </div>
+    </section>
+
     <section id="story" class="story" aria-labelledby="story-title">
       <div class="wrap">
         <header class="section-head reveal">
@@ -191,8 +212,8 @@
         </div>
         <figure class="step-visual reveal">
           <div class="frame">
-            <img class="only-dark" src="{{@root}}images/history-dark.png" width="2200" height="1314" loading="lazy" decoding="async" alt="{{capture.alt|text}}">
-            <img class="only-light" src="{{@root}}images/history-light.png" width="2200" height="1314" loading="lazy" decoding="async" alt="{{capture.alt|text}}">
+            <img class="only-dark" src="{{@root}}images/history-dark.webp" width="2200" height="1314" loading="lazy" decoding="async" alt="{{capture.alt|text}}">
+            <img class="only-light" src="{{@root}}images/history-light.webp" width="2200" height="1314" loading="lazy" decoding="async" alt="{{capture.alt|text}}">
           </div>
           <figcaption>{{capture.caption}}</figcaption>
         </figure>
@@ -210,7 +231,8 @@
         </div>
         <figure class="step-visual reveal">
           <div class="frame">
-            <img src="{{@root}}images/popup.png" width="1440" height="960" loading="lazy" decoding="async" alt="{{find.alt|text}}">
+            <img class="only-dark" src="{{@root}}images/popup.webp" width="1440" height="960" loading="lazy" decoding="async" alt="{{find.alt|text}}">
+            <img class="only-light" src="{{@root}}images/popup-light.webp" width="1440" height="960" loading="lazy" decoding="async" alt="{{find.alt|text}}">
           </div>
           <figcaption>{{find.caption}}</figcaption>
         </figure>
@@ -227,8 +249,8 @@
         </div>
         <figure class="step-visual reveal">
           <div class="frame crop crop-paste">
-            <img class="only-dark" src="{{@root}}images/history-dark.png" width="2200" height="1314" loading="lazy" decoding="async" alt="{{paste.alt|text}}">
-            <img class="only-light" src="{{@root}}images/history-light.png" width="2200" height="1314" loading="lazy" decoding="async" alt="{{paste.alt|text}}">
+            <img class="only-dark" src="{{@root}}images/history-dark.webp" width="2200" height="1314" loading="lazy" decoding="async" alt="{{paste.alt|text}}">
+            <img class="only-light" src="{{@root}}images/history-light.webp" width="2200" height="1314" loading="lazy" decoding="async" alt="{{paste.alt|text}}">
           </div>
           <figcaption>{{paste.caption}}</figcaption>
         </figure>
@@ -245,7 +267,8 @@
         </div>
         <figure class="step-visual reveal">
           <div class="frame">
-            <img src="{{@root}}images/snippets.png" width="2200" height="1360" loading="lazy" decoding="async" alt="{{snippets.alt|text}}">
+            <img class="only-dark" src="{{@root}}images/snippets-dark.webp" width="2200" height="1360" loading="lazy" decoding="async" alt="{{snippets.alt|text}}">
+            <img class="only-light" src="{{@root}}images/snippets.webp" width="2200" height="1360" loading="lazy" decoding="async" alt="{{snippets.alt|text}}">
           </div>
           <figcaption>{{snippets.caption}}</figcaption>
         </figure>
@@ -262,7 +285,8 @@
         </div>
         <figure class="step-visual reveal">
           <div class="frame crop crop-secret">
-            <img src="{{@root}}images/popup.png" width="1440" height="960" loading="lazy" decoding="async" alt="{{secrets.alt|text}}">
+            <img class="only-dark" src="{{@root}}images/popup.webp" width="1440" height="960" loading="lazy" decoding="async" alt="{{secrets.alt|text}}">
+            <img class="only-light" src="{{@root}}images/popup-light.webp" width="1440" height="960" loading="lazy" decoding="async" alt="{{secrets.alt|text}}">
           </div>
           <figcaption>{{secrets.caption}}</figcaption>
         </figure>
@@ -290,7 +314,66 @@
       </div>
     </section>
 
-    <section id="home" class="section" aria-labelledby="home-title">
+    <section id="whats-new" class="section section-alt" aria-labelledby="whats-new-title">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="kicker">{{whatsnew.kicker}}</p>
+          <h2 id="whats-new-title">{{whatsnew.title}}</h2>
+          <p class="section-lede">{{whatsnew.lede}}</p>
+          <p class="more">{{whatsnew.more}}</p>
+        </header>
+      </div>
+      <div class="wrap wide">
+        <figure class="film film-new">
+          <div class="film-frame">
+            <video id="whats-new-video" controls muted playsinline preload="none" width="1920" height="1080" poster="{{@root}}media/clipcraft-whats-new-poster.jpg" aria-label="{{whatsnew.label|text}}" aria-describedby="whats-new-text">
+              <source src="{{@root}}media/clipcraft-whats-new.mp4" type="video/mp4">
+              <track kind="descriptions" src="{{@root}}media/clipcraft-whats-new.{{@lang}}.vtt" srclang="{{@lang}}" label="{{whatsnew.track|text}}">{{@track_en_new}}
+              <a href="{{@root}}media/clipcraft-whats-new.mp4">{{whatsnew.fallback}}</a>
+            </video>
+          </div>
+          <figcaption>
+            <p>{{whatsnew.caption}}</p>
+            <details id="whats-new-text">
+              <summary>{{whatsnew.summary}}</summary>
+              <ol>
+                <li><strong>{{whatsnew.s1.title}}</strong> {{whatsnew.s1.text}}</li>
+                <li><strong>{{whatsnew.s2.title}}</strong> {{whatsnew.s2.text}}</li>
+                <li><strong>{{whatsnew.s3.title}}</strong> {{whatsnew.s3.text}}</li>
+                <li><strong>{{whatsnew.s4.title}}</strong> {{whatsnew.s4.text}}</li>
+                <li><strong>{{whatsnew.s5.title}}</strong> {{whatsnew.s5.text}}</li>
+                <li><strong>{{whatsnew.s6.title}}</strong> {{whatsnew.s6.text}}</li>
+                <li><strong>{{whatsnew.s7.title}}</strong> {{whatsnew.s7.text}}</li>
+                <li><strong>{{whatsnew.s8.title}}</strong> {{whatsnew.s8.text}}</li>
+              </ol>
+            </details>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="more" class="section" aria-labelledby="more-title">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="kicker">{{more.kicker}}</p>
+          <h2 id="more-title">{{more.title}}</h2>
+          <p class="section-lede">{{more.lede}}</p>
+        </header>
+        <ul class="features features-three">
+          <li class="feature reveal"><h3>{{more.m1.title}}</h3><p>{{more.m1.text}}</p></li>
+          <li class="feature reveal"><h3>{{more.m2.title}}</h3><p>{{more.m2.text}}</p></li>
+          <li class="feature reveal"><h3>{{more.m3.title}}</h3><p>{{more.m3.text}}</p></li>
+          <li class="feature reveal"><h3>{{more.m4.title}}</h3><p>{{more.m4.text}}</p></li>
+          <li class="feature reveal"><h3>{{more.m5.title}}</h3><p>{{more.m5.text}}</p></li>
+          <li class="feature reveal"><h3>{{more.m6.title}}</h3><p>{{more.m6.text}}</p></li>
+          <li class="feature reveal"><h3>{{more.m7.title}}</h3><p>{{more.m7.text}}</p></li>
+          <li class="feature reveal"><h3>{{more.m8.title}}</h3><p>{{more.m8.text}}</p></li>
+          <li class="feature reveal"><h3>{{more.m9.title}}</h3><p>{{more.m9.text}}</p></li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="home" class="section section-alt" aria-labelledby="home-title">
       <div class="wrap">
         <header class="section-head reveal">
           <p class="kicker">{{home.kicker}}</p>
@@ -299,7 +382,7 @@
         </header>
         <figure class="step-visual wide-shot reveal">
           <div class="frame">
-            <img src="{{@root}}images/appearance.png" width="2200" height="1360" loading="lazy" decoding="async" alt="{{home.alt|text}}">
+            <img src="{{@root}}images/appearance.webp" width="2200" height="1360" loading="lazy" decoding="async" alt="{{home.alt|text}}">
           </div>
           <figcaption>{{home.caption}}</figcaption>
         </figure>
@@ -323,7 +406,7 @@
       </div>
     </section>
 
-    <section id="install" class="section section-alt" aria-labelledby="install-title">
+    <section id="install" class="section" aria-labelledby="install-title">
       <div class="wrap">
         <header class="section-head reveal">
           <p class="step-no"><span aria-hidden="true">07</span> {{hero.download}}</p>
@@ -356,17 +439,17 @@
             <h3 id="install-linux">Linux</h3>
             <p class="req">{{install.linux.req}}</p>
             <p>{{install.linux.text}}</p>
-            <pre tabindex="0"><code>sudo apt install ./clipcraft_&lt;version&gt;_amd64.deb
+            <pre tabindex="0"><code>sudo apt install ./clipcraft_{{@version}}_amd64.deb
 # {{install.linux.or}}
-chmod +x ClipCraft_&lt;version&gt;_x86_64.AppImage
-./ClipCraft_&lt;version&gt;_x86_64.AppImage</code></pre>
+chmod +x ClipCraft_{{@version}}_x86_64.AppImage
+./ClipCraft_{{@version}}_x86_64.AppImage</code></pre>
             <p class="small">{{install.linux.note}}</p>
           </article>
         </div>
       </div>
     </section>
 
-    <section id="verify" class="section" aria-labelledby="verify-title">
+    <section id="verify" class="section section-alt" aria-labelledby="verify-title">
       <div class="wrap narrow reveal">
         <h2 id="verify-title">{{verify.title}}</h2>
         <p>{{verify.text}}</p>
@@ -377,7 +460,7 @@ gh attestation verify &lt;file&gt; --repo MurilloMaia/clipcraft</code></pre>
       </div>
     </section>
 
-    <section id="community" class="section section-alt" aria-labelledby="community-title">
+    <section id="community" class="section" aria-labelledby="community-title">
       <div class="wrap">
         <header class="section-head reveal">
           <h2 id="community-title">{{community.title}}</h2>

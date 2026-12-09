@@ -164,14 +164,15 @@ static WELCOME_STEPS: [Step; 6] = [
         anchor: &[Anchor::StatusHelpButton],
         place: Side::Above,
         copy: |c| {
-            let find = if c.mac {
-                t(
-                    "Every part of ClipCraft has a short tour like this one. Find them here, or press ⌘?.",
-                )
-            } else {
-                t(
-                    "Every part of ClipCraft has a short tour like this one. Find them here, or press F1.",
-                )
+            let find = match crate::keymap::shown("window.help") {
+                Some(keys) => crate::i18n::tf(
+                    "Every part of ClipCraft has a short tour like this one. Find them here, or press {}.",
+                    &[&keys],
+                ),
+                None => {
+                    t("Every part of ClipCraft has a short tour like this one. Find them here.")
+                        .to_string()
+                }
             };
             // The last card of a practice tour says this once (§4.4).
             let body = if c.copied_during_tour {
@@ -180,7 +181,7 @@ static WELCOME_STEPS: [Step; 6] = [
                     t("Things you copied during the tour are in your history as usual.")
                 )
             } else {
-                find.to_string()
+                find.clone()
             };
             StepCopy::new(t("Help is always here"), &body)
                 .finish(t("See all tours"), CardAction::OpenHub)
@@ -269,7 +270,13 @@ pub(super) fn open_anywhere(c: &Ctx) -> StepCopy {
 pub(super) fn pick_one(c: &Ctx) -> StepCopy {
     StepCopy::new(
         t("Pick one"),
-        t("Use ↑ ↓ and press ⏎, or click an item. Nothing is pasted while you practise."),
+        &tf(
+            "Use {} and press {}, or click an item. Nothing is pasted while you practise.",
+            &[
+                &crate::keymap::pair_or_none("list.up", "list.down"),
+                &crate::keymap::key_or_none("list.use"),
+            ],
+        ),
     )
     .success(match c.pick {
         PickResult::Pastes => {

@@ -105,12 +105,25 @@ static POPUP_STEPS: [Step; 4] = [
         anchor: &[Anchor::PopupTabs],
         place: Side::Right,
         copy: |_| {
-            StepCopy::new(
-                t("Snippets are one key away"),
-                t("Press ⇥ to switch between History and Snippets."),
-            )
-            .try_it(t("Try it: press"), &["⇥".to_string()])
-            .success(t("These are your Snippets. Press ⇥ to go back."))
+            // The key that switches is the keymap's (Q7 of docs/specs/shortcuts.md): Tab until
+            // the person changes it, and nothing to name when they took it away.
+            match crate::keymap::shown("popup.switch") {
+                Some(keys) => StepCopy::new(
+                    t("Snippets are one key away"),
+                    &tf("Press {} to switch between History and Snippets.", &[&keys]),
+                )
+                .try_it(t("Try it: press"), &caps_for("popup.switch"))
+                .success(&tf(
+                    "These are your Snippets. Press {} to go back.",
+                    &[&keys],
+                )),
+                None => StepCopy::new(
+                    t("Snippets are one key away"),
+                    t("Click the tabs to switch between History and Snippets."),
+                )
+                .try_it(t("Try it: click Snippets."), &[])
+                .success(t("These are your Snippets.")),
+            }
         },
         setup: |app, ctx| app.popup_step_base(ctx),
         show_me: Some(|app, _| {
@@ -191,16 +204,22 @@ pub(super) fn open_popup_copy(c: &Ctx) -> StepCopy {
 pub(super) fn paste_or_copy(c: &Ctx) -> StepCopy {
     let (body, keys) = if c.pick == PickResult::Copies {
         (
-            t("⏎ copies it, so you can paste it yourself.").to_string(),
-            vec!["⏎".to_string()],
+            tf(
+                "{} copies it, so you can paste it yourself.",
+                &[&crate::keymap::key_or_none("list.use")],
+            ),
+            caps_for("list.use"),
         )
     } else {
         (
             tf(
-                "⏎ pastes into the app you were in. {} only copies it, so you can paste it yourself.",
-                &[&crate::theme::sc("⌘", "⏎")],
+                "{} pastes into the app you were in. {} only copies it, so you can paste it yourself.",
+                &[
+                    &crate::keymap::key_or_none("list.use"),
+                    &crate::keymap::key_or_none("list.copy_only"),
+                ],
             ),
-            vec![c.cmd.to_string(), "⏎".to_string()],
+            caps_for("list.copy_only"),
         )
     };
     StepCopy::new(t("Paste, or just copy"), &last_body(c, &body))
@@ -234,7 +253,13 @@ static HISTORY_STEPS: [Step; 4] = [
         copy: |_| {
             StepCopy::new(
                 t("Choose an item"),
-                t("Click an item, or move with ↑ ↓. Its details show on the right. Shift-click or ⌘-click (Ctrl-click) picks several to paste together, or one by one with ⇧⌘O (Ctrl+Shift+O)."),
+                &tf(
+                    "Click an item, or move with {}. Its details show on the right. Shift-click or ⌘-click (Ctrl-click) picks several to paste together, or one by one with {}.",
+                    &[
+                        &crate::keymap::pair_or_none("list.up", "list.down"),
+                        &crate::keymap::key_or_none("queue.start"),
+                    ],
+                ),
             )
             .success(t("That's the detail panel."))
         },
@@ -260,15 +285,17 @@ static HISTORY_STEPS: [Step; 4] = [
         place: Side::Left,
         copy: |c| {
             let body = if c.pick == PickResult::Copies {
-                t(
-                    "Press ⏎, double-click, or click Copy. ClipCraft copies it, so you can paste it yourself.",
+                tf(
+                    "Press {}, double-click, or click Copy. ClipCraft copies it, so you can paste it yourself.",
+                    &[&crate::keymap::key_or_none("list.use")],
                 )
             } else {
-                t(
-                    "Press ⏎, double-click, or click Paste. ClipCraft steps aside and pastes it into the app you were in.",
+                tf(
+                    "Press {}, double-click, or click Paste. ClipCraft steps aside and pastes it into the app you were in.",
+                    &[&crate::keymap::key_or_none("list.use")],
                 )
             };
-            StepCopy::new(t("Use it"), body).success(t("Done (practice: nothing was pasted)."))
+            StepCopy::new(t("Use it"), &body).success(t("Done (practice: nothing was pasted)."))
         },
         setup: |app, ctx| {
             app.welcome_base(ctx, false);
@@ -298,15 +325,15 @@ static HISTORY_STEPS: [Step; 4] = [
         }),
         anchor: &[Anchor::HistoryRow(TARGET)],
         place: Side::Right,
-        copy: |c| {
+        copy: |_| {
             StepCopy::new(
                 t("Quick numbers"),
                 &tf(
                     "The first nine items have numbers. {} uses one straight away.",
-                    &[&crate::theme::sc("⌘", "1–9")],
+                    &[&crate::keymap::quick_or_none()],
                 ),
             )
-            .try_it(t("Try it: press"), &[c.cmd.to_string(), "3".into()])
+            .try_it(t("Try it: press"), &caps_for("list.quick_3"))
             .success(t("Item 3, used."))
         },
         setup: |app, ctx| {
@@ -377,7 +404,7 @@ static SEARCH_STEPS: [Step; 4] = [
             .try_it(
                 &tf(
                     "Try it: press {} and type “order”.",
-                    &[&crate::theme::sc("⌘", "F")],
+                    &[&crate::keymap::key_or_none("list.search")],
                 ),
                 &[],
             )
@@ -563,11 +590,12 @@ static PINS_STEPS: [Step; 3] = [
         place: Side::Right,
         copy: |c| {
             let body = tf(
-                "The Pinned list shows only pinned items. Press {} again to unpin. With a pin selected, F2 gives it a title, {} moves it, and {} edits its text.",
+                "The Pinned list shows only pinned items. Press {} again to unpin. With a pin selected, {} gives it a title, {} moves it, and {} edits its text.",
                 &[
-                    &crate::theme::sc("⌘", "P"),
-                    &crate::theme::sc("⌥", "↑ ↓"),
-                    &crate::theme::sc("⇧⌘", "E"),
+                    &crate::keymap::key_or_none("history.pin"),
+                    &crate::keymap::key_or_none("history.title"),
+                    &crate::keymap::pair_or_none("list.reorder_up", "list.reorder_down"),
+                    &crate::keymap::key_or_none("history.edit"),
                 ],
             );
             StepCopy::new(t("All your pins"), &last_body(c, &body))
@@ -694,7 +722,9 @@ static TEMPORARY_STEPS: [Step; 4] = [
                 t("You decide"),
                 &last_body(
                     c,
-                    t("Choose the time, or turn spotting off, in Settings → Privacy & secrets."),
+                    t(
+                        "Choose the time, what counts as sensitive, and whether ClipCraft tells you, in Settings → Privacy & secrets.",
+                    ),
                 ),
             )
         },

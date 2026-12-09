@@ -1319,8 +1319,6 @@ pub fn sc_for(os: Os, mods: &str, key: &str) -> String {
 /// translatable string.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Word {
-    /// The key that uses an item: "Return" on a Mac, "Enter" elsewhere.
-    Return,
     /// The key held to see the shortcuts: "⌘" on a Mac, "Ctrl" elsewhere.
     Command,
     /// The Option key: "⌥ Option" on a Mac, "Alt" elsewhere.
@@ -1338,13 +1336,6 @@ pub fn os_word(w: Word) -> &'static str {
 pub fn os_word_for(os: Os, w: Word) -> &'static str {
     let mac = os == Os::Mac;
     match w {
-        Word::Return => {
-            if mac {
-                "Return"
-            } else {
-                "Enter"
-            }
-        }
         Word::Command => {
             if mac {
                 "⌘"
@@ -1719,16 +1710,26 @@ pub fn placed_badges(ctx: &egui::Context) -> Vec<Rect> {
     .unwrap_or_default()
 }
 
-/// `.hint("⌘", "P")` on any widget response: shows its shortcut while ⌘ is held.
+/// `.hint_action("history.pin")` on any widget response: shows the action's shortcut, as the
+/// keymap has it now, while ⌘ is held.
 pub trait Hint {
-    fn hint(self, mods: &str, key: &str) -> Self;
+    /// The shortcut of an action of the keymap (no badge when it has none).
+    fn hint_action(self, id: &str) -> Self;
+    /// The same, with the shortcut as text (None: no badge).
+    fn hint_label(self, label: Option<String>) -> Self;
 }
 
 impl Hint for Response {
-    fn hint(self, mods: &str, key: &str) -> Self {
+    fn hint_action(self, id: &str) -> Self {
+        self.hint_label(crate::keymap::shown(id))
+    }
+
+    fn hint_label(self, label: Option<String>) -> Self {
         // Not for a widget scrolled or pushed out of view (its badge would float over other things).
-        if self.interact_rect.is_positive() {
-            paint_hint_on(&self.ctx, self.layer_id.order, self.rect, &sc(mods, key));
+        if let Some(label) = label
+            && self.interact_rect.is_positive()
+        {
+            paint_hint_on(&self.ctx, self.layer_id.order, self.rect, &label);
         }
         self
     }
@@ -2034,15 +2035,11 @@ mod tests {
         }
     }
 
-    /// The per-system words (spec §5.2): Return / Enter, ⌘ / Ctrl, ⌥ Option / Alt, and each
+    /// The per-system words (spec §5.2): ⌘ / Ctrl, ⌥ Option / Alt, and each
     /// system's own name for its vault (`07-13`). No word names two systems ("X / Y").
     #[test]
     fn words_per_system() {
         let all = [Os::Mac, Os::Windows, Os::Gnome, Os::Kde];
-        assert_eq!(
-            all.map(|o| os_word_for(o, Word::Return)),
-            ["Return", "Enter", "Enter", "Enter"]
-        );
         assert_eq!(
             all.map(|o| os_word_for(o, Word::Command)),
             ["⌘", "Ctrl", "Ctrl", "Ctrl"]
@@ -2061,7 +2058,7 @@ mod tests {
             ]
         );
         for o in all {
-            for w in [Word::Return, Word::Command, Word::Alt, Word::Vault] {
+            for w in [Word::Command, Word::Alt, Word::Vault] {
                 let word = os_word_for(o, w);
                 assert!(!word.contains(" / "), "{o:?} {w:?}: {word}");
             }

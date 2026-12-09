@@ -8,7 +8,8 @@ It fails (exit 1) on:
   that no element on the target page has;
 - a link to a file in this repository on GitHub (`.../blob/main/<path>` or `.../tree/main/<path>`)
   whose path does not exist in the checkout, or whose Markdown #fragment matches no heading;
-- anything the page's Content-Security-Policy would block: inline scripts, `style` attributes,
+- anything the page's Content-Security-Policy would block: inline scripts (a JSON-LD data block
+  is not one), `style` attributes,
   `on*` event attributes, or a script, stylesheet, image or font from another site;
 - an <img> without an alt attribute, or a page without `lang`, a <title> or exactly one <h1>;
 - a <video> that could start with sound or download itself with the page (it must have
@@ -26,6 +27,11 @@ It fails (exit 1) on:
   outside links, its `<code>` and its `<kbd>` keys;
 - a film without the text track of the page's language (and, on a translated page, the English
   one as a fallback), or a track whose cues are not timed like the English ones;
+- a copy in `site/media/` (a WebP screenshot, a WOFF2 font) that is missing or behind the file it
+  was made from (`site/media/SOURCES.sha256`, written by `site/assets.sh`);
+- a `site/release.toml` whose installer names do not carry its version. When it is behind the
+  version in `Cargo.toml` the check says so and passes: the site is updated after a release;
+- structured data in `<head>` that is not JSON;
 - a first load over the budget: everything the page fetches before any scrolling (the HTML, its
   stylesheets, scripts, preloaded fonts, video posters and images that are not lazy) must stay
   under 1.5 MB, and a video under 5 MB.
@@ -33,7 +39,9 @@ It fails (exit 1) on:
 Other outside links are listed but not fetched, so the check never needs the network.
 """
 
+import hashlib
 import html.parser
+import json
 import pathlib
 import re
 import sys
@@ -73,6 +81,7 @@ class Page(html.parser.HTMLParser):
         self._collect = None
         self._in_pre = False
         self._in_script = False
+        self._json_ld = None  # the text of a JSON-LD data block while it is being read
         self.eager = []  # what the page fetches before any scrolling
         self.videos = []  # one dict per <video>: its attributes and whether it has a <track>
 
@@ -110,7 +119,9 @@ class Page(html.parser.HTMLParser):
         if tag == "img" and "alt" not in a:
             self.errors.append(f"<img src={a.get('src')!r}> has no alt attribute")
         if tag == "script":
-            if not a.get("src"):
+            if a.get("type") == "application/ld+json" and not a.get("src"):
+                self._json_ld = []  # data, not a script: the CSP does not apply to it
+            elif not a.get("src"):
                 self._in_script = True
             else:
                 self.refs.append((tag, "src", a["src"], a))
@@ -150,6 +161,8 @@ class Page(html.parser.HTMLParser):
             self.refs.append((tag, "content", a.get("content", ""), a))
 
     def handle_data(self, data):
+        if self._json_ld is not None:
+            self._json_ld.append(data)
         if self._in_script and data.strip():
             self.errors.append("inline <script> (blocked by the CSP)")
         if self._collect is not None:
@@ -158,6 +171,12 @@ class Page(html.parser.HTMLParser):
     def handle_endtag(self, tag):
         if tag == "script":
             self._in_script = False
+            if self._json_ld is not None:
+                try:
+                    json.loads("".join(self._json_ld))
+                except ValueError as error:
+                    self.errors.append(f"the JSON-LD block is not JSON: {error}")
+                self._json_ld = None
         if tag == "pre":
             self._in_pre = False
         if tag in ("code", "kbd") and self._collect is not None:
@@ -202,6 +221,49 @@ def check_texts():
     return [DEFAULT_LANG] + sorted(lang for lang in texts if lang != DEFAULT_LANG), errors
 
 
+def check_copies():
+    """The site's own copies of screenshots and fonts: each must be there and match its source."""
+    listing = ROOT / "site" / "media" / "SOURCES.sha256"
+    if not listing.is_file():
+        return ["site/media/SOURCES.sha256 is missing; run site/assets.sh"]
+    errors = []
+    for line in listing.read_text(encoding="utf-8").splitlines():
+        digest, source, copy = line.split()
+        if not (ROOT / copy).is_file():
+            errors.append(f"{copy} is missing; run site/assets.sh")
+        elif not (ROOT / source).is_file():
+            errors.append(f"{source}, the source of {copy}, is missing")
+        elif hashlib.sha256((ROOT / source).read_bytes()).hexdigest() != digest:
+            errors.append(f"{copy} is behind {source}; run site/assets.sh and commit the result")
+    return errors
+
+
+def check_release():
+    """site/release.toml: the installers carry the version; a note when Cargo.toml is ahead."""
+    path = ROOT / "site" / "release.toml"
+    try:
+        with open(path, "rb") as file:
+            release = tomllib.load(file)
+        version = release["version"]
+        files = release["files"]
+    except (OSError, KeyError, tomllib.TOMLDecodeError) as error:
+        return [f"site/release.toml: {error!r}"]
+    errors = []
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        errors.append(f"site/release.toml: version {version!r} is not like 1.2.3")
+    if not re.fullmatch(r"\d{4}-\d\d-\d\d", str(release.get("date", ""))):
+        errors.append("site/release.toml: date is not like 2026-12-09")
+    for system in ("mac", "windows", "deb", "appimage"):
+        installer = files.get(system, {})
+        if f"_{version}_" not in installer.get("name", "") or not isinstance(installer.get("bytes"), int):
+            errors.append(f"site/release.toml: files.{system} needs a name with _{version}_ in it and its size in bytes")
+    with open(ROOT / "Cargo.toml", "rb") as file:
+        current = tomllib.load(file)["workspace"]["package"]["version"]
+    if current != version:
+        print(f"note: the site offers {version} and Cargo.toml is at {current}; update site/release.toml once {current} is published")
+    return errors
+
+
 def language_url(lang):
     return SITE_URL if lang == DEFAULT_LANG else f"{SITE_URL}{lang}/"
 
@@ -232,7 +294,10 @@ def check_sitemap(site, languages):
 
 def github_slug(heading):
     """The anchor GitHub gives a Markdown heading."""
-    text = re.sub(r"[`*_\[\]]|\(.*?\)", "", heading).strip().lower()
+    # A link in a heading keeps its text, not its target; other brackets keep their words:
+    # "Connect an AI tool (MCP)" is #connect-an-ai-tool-mcp.
+    text = re.sub(r"\]\(.*?\)", "", heading)
+    text = re.sub(r"[`*_\[\]]", "", text).strip().lower()
     text = re.sub(r"[^\w\- ]", "", text)
     return text.replace(" ", "-")
 
@@ -252,6 +317,7 @@ def main():
         sys.exit(f"No index.html in {site}; run site/build.sh first.")
 
     languages, errors = check_texts()
+    errors += check_copies() + check_release()
 
     def language_of(path):
         """The language a page must be in: the one its folder is named after, else English."""
@@ -274,15 +340,16 @@ def main():
             errors.append(f"the page in {lang!r} is missing ({home_of(lang).relative_to(site)})")
     errors += check_sitemap(site, languages)
 
-    times = {}
-    for lang in languages:
-        track = site / "media" / f"clipcraft-film.{lang}.vtt"
-        if track.is_file():
-            times[lang] = cue_times(track)
-            if not track.read_text(encoding="utf-8").startswith("WEBVTT"):
-                errors.append(f"media/{track.name}: does not start with WEBVTT")
-            if times[lang] != times.get(DEFAULT_LANG, times[lang]) or not times[lang]:
-                errors.append(f"media/{track.name}: its cues are not timed like the English ones")
+    for film in ("clipcraft-film", "clipcraft-whats-new"):
+        times = {}
+        for lang in languages:
+            track = site / "media" / f"{film}.{lang}.vtt"
+            if track.is_file():
+                times[lang] = cue_times(track)
+                if not track.read_text(encoding="utf-8").startswith("WEBVTT"):
+                    errors.append(f"media/{track.name}: does not start with WEBVTT")
+                if times[lang] != times.get(DEFAULT_LANG, times[lang]) or not times[lang]:
+                    errors.append(f"media/{track.name}: its cues are not timed like the English ones")
 
     outside = set()
     not_text = {}  # per page: what a translation must leave as it is

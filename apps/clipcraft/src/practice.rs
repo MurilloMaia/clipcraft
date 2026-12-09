@@ -180,6 +180,19 @@ fn renumber(s: &mut Store, base: u64) -> HashMap<u64, u64> {
     map
 }
 
+/// The paths of the practice store's sample of copied files, in this system's form.
+fn sample_files() -> Vec<String> {
+    let names = ["Trip plan.pdf", "Budget.xlsx"];
+    let (folder, sep) = if cfg!(windows) {
+        (r"C:\Users\Sample\Documents", '\\')
+    } else if cfg!(target_os = "macos") {
+        ("/Users/sample/Documents", '/')
+    } else {
+        ("/home/sample/Documents", '/')
+    };
+    names.iter().map(|n| format!("{folder}{sep}{n}")).collect()
+}
+
 /// The practice store (§4.2): the sample items of `views::demo_store`, its snippet folders and
 /// sample secrets in a memory-only vault, and no data folder, so nothing in it is ever written.
 /// Its settings are a clone of `real`'s, with the four that act on the outside world or delete
@@ -187,6 +200,15 @@ fn renumber(s: &mut Store, base: u64) -> HashMap<u64, u64> {
 /// with the sample items' and sample snippets' ids, which carry the Sample badge.
 pub(crate) fn tour_store(real: &Store) -> (Store, HashSet<u64>) {
     let mut s = crate::views::demo_store();
+    // A sample of files copied in a file manager (#221), for the `files` tour. It is added
+    // before the person's settings are (they may have "Files" off), and as the oldest item, so
+    // the other samples keep their places. Only the paths exist: no such file is looked for.
+    if s.add_files(sample_files()) {
+        let mut c = s.clips.remove(0);
+        c.created = now_secs().saturating_sub(250_000);
+        c.first_copied = c.created;
+        s.clips.push(c);
+    }
     s.settings = real.settings.clone();
     s.settings.clear_system_clipboard = false;
     s.settings.clear_clipboard_on_expire = false;
@@ -317,6 +339,9 @@ impl Sandbox {
             None => p.new_id(),
         };
         c.id = pid;
+        // A pasted snippet's link (#373) names a real snippet, which the practice store does not
+        // have: there the item would say its snippet no longer exists.
+        c.snippet = None;
         if let Some(img) = img {
             p.images.insert(pid, img);
         }
@@ -2105,8 +2130,10 @@ pub(crate) mod tests {
     /// sure the guard covers it, and update the count.
     const GUARDED: &[(&str, &str, usize)] = &[
         ("ai_clipboard.rs", "ai_copy", 1),
-        // Connect an AI tool (#358): the Copy buttons of the guide.
-        ("ai_tools_ui.rs", "ai_guide", 1),
+        // Connect an AI tool (#358, #370): the Copy buttons of the steps, the app's own link, and
+        // running an app's add command.
+        ("ai_apps_ui.rs", "ai_apps_dialog", 2),
+        ("ai_apps_ui.rs", "ai_apps_start", 1),
         ("app.rs", "pick_as", 0),
         // Backup & data (#217): choosing a file to read.
         ("data_ui.rs", "pick_restore", 1),
@@ -2116,7 +2143,8 @@ pub(crate) mod tests {
         // Copied files (#221): the file list, and the paths as text when it fails or none is there.
         ("app.rs", "set_clipboard_files", 3),
         // Several snippets pasted together: pretends in practice mode, like `pick`.
-        ("app.rs", "use_snippets_joined_as", 1),
+        ("app.rs", "use_snippets_joined_as", 0),
+        ("app.rs", "use_snippets_joined_filled", 1),
         // Paste one by one (#257): ending a queue clears the clipboard if it still holds the
         // queue's item.
         ("queue.rs", "clear_queue_clipboard", 1),
@@ -2275,8 +2303,24 @@ pub(crate) mod tests {
             1,
             "reached only through `pick` and the paste queue, which pretends in practice mode",
         ),
-        ("app.rs", "use_snippet_id", 1, "reached only through `pick`"),
-        ("app.rs", "use_snippet", 1, "reached only through `pick`"),
+        (
+            "app.rs",
+            "use_snippet_id_keeping",
+            1,
+            "reached only through `pick`",
+        ),
+        (
+            "app.rs",
+            "use_snippet_filled",
+            1,
+            "reached only through `pick` (by way of `use_snippet`)",
+        ),
+        (
+            "selection.rs",
+            "restore",
+            2,
+            "puts the clipboard back after the copy-key fallback of `{selection}` (#375); that fallback starts only from `start_selection`, which does nothing while practising",
+        ),
         (
             "about_ui.rs",
             "about",
@@ -2522,6 +2566,9 @@ pub(crate) mod tests {
         "fs::remove_dir",
         "open_url(",
         "open_link(",
+        // An AI app's own link (#370) and a program started for it.
+        "open_app_link(",
+        "Running::start(",
         "OpenUrl",
         "keyring::",
         ".set_password(",
@@ -2667,7 +2714,13 @@ pub(crate) mod tests {
         let fns = functions();
         let mut bad = scan(&fns, GUARDED, ALLOWED);
         // The ones "reached only through `pick`" are called from nowhere else.
-        let only_pick = ["use_clip_as", "use_secret", "use_snippet_id", "use_snippet"];
+        let only_pick = [
+            "use_clip_as",
+            "use_secret",
+            "use_snippet_id",
+            "use_snippet_id_keeping",
+            "use_snippet",
+        ];
         for (file, name, body) in &fns {
             // (The sheet that asks for a snippet's fields is opened by a pick and finishes it.)
             let inside = file == "app.rs"

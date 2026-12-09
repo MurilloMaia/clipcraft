@@ -101,15 +101,11 @@ pub enum TrayIconStyle {
 pub enum TrayIconMark {
     /// The colour ClipCraft app icon: the default on Windows and Linux.
     AppIcon,
-    /// The monochrome ClipCraft mark (the app icon's tile with the clipboard cut out): the
+    /// The monochrome ClipCraft mark (a solid clipboard with the selected row cut out): the
     /// default on macOS, where the system tints it.
     AppMark,
-    /// Clipboard outline with rows (`assets/icons/tray/clipboard_lines.svg`).
-    ClipboardLines,
-    /// Keep the previous release's denser clipboard mark readable.
-    ClipboardPlain,
-    /// Clipboard with a large checkmark.
-    ClipboardCheck,
+    /// The earlier monochrome ClipCraft mark (the app icon's tile with the clipboard cut out).
+    AppMarkTile,
     /// Outline stack/tabs.
     Stack,
     /// Keep the previous release's bookmark mark readable.
@@ -121,12 +117,10 @@ pub enum TrayIconMark {
 
 impl TrayIconMark {
     /// The choices shown in Settings, in their visual order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 8] = [
         Self::AppIcon,
         Self::AppMark,
-        Self::ClipboardLines,
-        Self::ClipboardPlain,
-        Self::ClipboardCheck,
+        Self::AppMarkTile,
         Self::PaperClip,
         Self::Scissors,
         Self::Stack,
@@ -141,9 +135,7 @@ impl TrayIconMark {
             Self::Bookmark => TrayIconStyle::Bookmark,
             Self::AppIcon
             | Self::AppMark
-            | Self::ClipboardLines
-            | Self::ClipboardPlain
-            | Self::ClipboardCheck
+            | Self::AppMarkTile
             | Self::PaperClip
             | Self::Scissors => TrayIconStyle::Clipboard,
         }
@@ -161,9 +153,10 @@ impl TrayIconMark {
         Some(match value {
             "AppIcon" => Self::AppIcon,
             "AppMark" => Self::AppMark,
-            "ClipboardLines" => Self::ClipboardLines,
-            "ClipboardPlain" => Self::ClipboardPlain,
-            "ClipboardCheck" => Self::ClipboardCheck,
+            "AppMarkTile" => Self::AppMarkTile,
+            // Three clipboard marks of 0.13 and 0.14, since removed: a person who chose one
+            // gets the ClipCraft clipboard mark, the closest still offered.
+            "ClipboardLines" | "ClipboardPlain" | "ClipboardCheck" => Self::AppMark,
             "PaperClip" => Self::PaperClip,
             "Scissors" => Self::Scissors,
             "Stack" => Self::Stack,
@@ -188,9 +181,7 @@ impl<'de> Deserialize<'de> for TrayIconMark {
                 &[
                     "AppIcon",
                     "AppMark",
-                    "ClipboardLines",
-                    "ClipboardPlain",
-                    "ClipboardCheck",
+                    "AppMarkTile",
                     "PaperClip",
                     "Scissors",
                     "Stack",
@@ -240,6 +231,21 @@ impl TemporaryNotice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The three clipboard marks of 0.13 and 0.14 are gone from the list; a file that chose one
+    /// still loads, as the ClipCraft clipboard mark, and the earlier tile mark is its own choice.
+    #[test]
+    fn removed_clipboard_marks_load_as_the_clipcraft_mark() {
+        for old in ["ClipboardLines", "ClipboardPlain", "ClipboardCheck"] {
+            let mark: TrayIconMark = serde_json::from_str(&format!("\"{old}\"")).unwrap();
+            assert_eq!(mark, TrayIconMark::AppMark, "{old}");
+            assert!(!TrayIconMark::ALL.iter().any(|m| format!("{m:?}") == old));
+        }
+        let tile: TrayIconMark = serde_json::from_str("\"AppMarkTile\"").unwrap();
+        assert_eq!(tile, TrayIconMark::AppMarkTile);
+        assert_eq!(serde_json::to_string(&tile).unwrap(), "\"AppMarkTile\"");
+        assert!(TrayIconMark::ALL.contains(&TrayIconMark::AppMarkTile));
+    }
 
     /// `settings.json` stores a choice by its variant's name: renaming a variant would make every
     /// saved file unreadable.

@@ -211,7 +211,12 @@ impl ShelfApp {
         line(ui, &last, true);
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
-            if w::button_icon(ui, Kind::Primary, Some(Icon::Export), "Back up now").clicked() {
+            if w::button_icon(ui, Kind::Primary, Some(Icon::Export), "Back up now")
+                .tour_anchor(crate::tour_ui::Anchor::SettingsRow(
+                    crate::tours::SettingKey::BackUpNow,
+                ))
+                .clicked()
+            {
                 self.back_up_now(&ctx, st);
             }
             if w::button_icon(ui, Kind::Secondary, Some(Icon::Folder), "Choose folder…").clicked()
@@ -253,6 +258,9 @@ impl ShelfApp {
             Some(Icon::Import),
             "Restore from a backup…",
         )
+        .tour_anchor(crate::tour_ui::Anchor::SettingsRow(
+            crate::tours::SettingKey::RestoreBackup,
+        ))
         .clicked()
         {
             self.pick_restore(&ctx);
@@ -275,6 +283,9 @@ impl ShelfApp {
             Some(Icon::Import),
             "Import from another app…",
         )
+        .tour_anchor(crate::tour_ui::Anchor::SettingsRow(
+            crate::tours::SettingKey::ImportFromApp,
+        ))
         .clicked()
         {
             self.pick_import(&ctx);
@@ -366,6 +377,7 @@ impl ShelfApp {
     fn auto_backup_section(&mut self, ui: &mut egui::Ui, st: &mut Settings, ctx: &egui::Context) {
         use crate::settings_ui::{pick_named, row};
         use clipcraft_model::auto_backup::{BackupEvery, MAX_KEEP};
+        let top = ui.cursor().top();
         group(ui, "Automatic backups");
         note(
             ui,
@@ -380,6 +392,7 @@ impl ShelfApp {
                 w::switch(ui, &mut on, "Back up automatically");
             });
         });
+        crate::settings_ui::anchor_since(ui, crate::tours::SettingKey::AutoBackups, top);
         if on != a.enabled && (!on || can_turn_on) {
             a.enabled = on;
         }
@@ -445,7 +458,7 @@ impl ShelfApp {
         let (error, dir) = {
             let s = self.store.lock_or_recover();
             (
-                s.auto_run.error.clone(),
+                s.auto_run.error,
                 crate::auto_backup::auto_dir(&s, &st.backup_folder),
             )
         };
@@ -456,8 +469,8 @@ impl ShelfApp {
             tf("Last automatic backup: {}", &[&store::shown_date(last)])
         };
         line(ui, &line_text, true);
-        if let Some(e) = &error {
-            w::status(ui, StatusKind::Danger, e);
+        if let Some(e) = error {
+            w::status(ui, StatusKind::Danger, e.message());
         }
         if let Some(d) = &dir
             && w::button_icon(
@@ -712,7 +725,7 @@ impl ShelfApp {
                 }
             };
             let b = w::dialog_buttons(ui, "Cancel", ok_text, Kind::Primary, None);
-            let c = th::Hint::hint(b.cancel, "", "esc");
+            let c = th::Hint::hint_action(b.cancel, "dialog.cancel");
             crate::views::focus_once(ui, modal_id, &c);
             cancel = c.clicked();
             if b.confirm.clicked() {

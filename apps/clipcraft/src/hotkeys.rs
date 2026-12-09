@@ -19,6 +19,9 @@ pub(crate) struct HotkeysState {
     pub(crate) global: Option<Hotkeys>,
     /// Shortcuts that couldn't be registered: the sentence the banners and Settings show.
     pub(crate) error: Option<String>,
+    /// Which shortcuts they are (refused, shared with another, or taken by the system or
+    /// another app): Settings → Shortcuts says so on the row.
+    pub(crate) failed: Vec<HotTarget>,
     /// A paste queue is running (#257): only then is its "Paste next" shortcut registered, so
     /// the keys stay free for other apps the rest of the time.
     pub(crate) queue_active: bool,
@@ -35,6 +38,7 @@ impl Default for HotkeysState {
         Self {
             global: None,
             error: None,
+            failed: Vec::new(),
             queue_active: false,
             pending: Arc::new(Mutex::new(Vec::new())),
             #[cfg(test)]
@@ -202,7 +206,15 @@ impl HotkeysState {
         }
         // Checked on every apply, so a stored file holding a shortcut the rule refuses (edited
         // by hand, or written before the rule) never registers it, at start or later.
-        let (keep, mut errors) = plan(wanted(&store.lock_or_recover()));
+        let all = wanted(&store.lock_or_recover());
+        let (keep, mut errors) = plan(all.clone());
+        self.failed = all
+            .iter()
+            .filter(|(_, text, target)| {
+                !text.is_empty() && !keep.iter().any(|p| p.target == *target)
+            })
+            .map(|(_, _, target)| *target)
+            .collect();
         for Planned {
             label,
             text,
@@ -217,6 +229,7 @@ impl HotkeysState {
                 Ok(()) => hk.registered.push((key, target)),
                 Err(e) => {
                     errors.push(format!("{label}: {} ({e})", platform::pretty_hotkey(&text)));
+                    self.failed.push(target);
                 }
             }
         }
@@ -484,6 +497,13 @@ impl ShelfApp {
                 self.popup.open = popup;
             }
         }
+        // "Test it" on Settings → Shortcuts: the press only says it was heard.
+        if let (Some((id, false)), Some(HotTarget::Action(a))) = (self.keys.editor.testing, target)
+            && crate::settings_ui::keymap_page::id_of(a) == id
+        {
+            self.keys.editor.testing = Some((id, true));
+            return;
+        }
         // Before acting, as a tour step waiting for it sees it (tours spec §3.5).
         match target {
             Some(HotTarget::Action(a)) => self.tours.observe(TourEvent::HotkeyPressed(a)),
@@ -729,5 +749,45 @@ mod tests {
         // A function key alone has nothing to let go of; a refused shortcut neither.
         assert!(ReleaseWatch::for_shortcut("F5", true).is_none());
         assert!(ReleaseWatch::for_shortcut("CmdOrCtrl+V", true).is_none());
+    }
+    /// The keymap crate holds the same rule for what may be a global shortcut as `check_shortcut`
+    /// (it moved there for the page to use); the two must answer alike for every chord, so a key
+    /// the recorder refuses is a key the page refuses.
+    #[test]
+    fn the_keymap_and_check_shortcut_refuse_the_same_chords() {
+        use clipcraft_keymap::{Chord, Key, Mods, Os, Why, global_refusal};
+        let mut checked = 0;
+        for key in Key::all() {
+            for bits in 0..16u8 {
+                let chord = Chord::new(
+                    Mods {
+                        ctrl: bits & 1 != 0,
+                        alt: bits & 2 != 0,
+                        shift: bits & 4 != 0,
+                        meta: bits & 8 != 0,
+                    },
+                    key,
+                );
+                // Keys the shortcut library has no name for are not shortcuts at all.
+                let Ok(_) = HotKey::from_str(&chord.stored()) else {
+                    continue;
+                };
+                checked += 1;
+                let app = match check_shortcut(&chord.stored()) {
+                    Ok(_) => None,
+                    Err(Refused::NeedsModifier) => Some(Why::NeedsModifier),
+                    Err(Refused::Reserved) => Some(Why::SystemKey),
+                    Err(Refused::Unreadable(e)) => panic!("{chord:?}: {e}"),
+                };
+                assert_eq!(
+                    app,
+                    global_refusal(&chord),
+                    "{} on {:?}",
+                    chord.stored(),
+                    Os::current()
+                );
+            }
+        }
+        assert!(checked > 1000);
     }
 }

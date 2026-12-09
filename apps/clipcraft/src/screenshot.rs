@@ -570,6 +570,11 @@ pub(crate) fn check_store() -> Store {
     if crate::hooks::is_set("CLIPCRAFT_PAUSED") {
         s.paused = true;
     }
+    // Settings → Shortcuts (#366): `CLIPCRAFT_KEYMAP` with any value starts with a few shortcuts
+    // changed (the page's own states are `state_hooks`).
+    if crate::hooks::var("CLIPCRAFT_KEYMAP").is_some() {
+        crate::settings_ui::keymap_page::sample_changes(&mut s.settings);
+    }
     // Settings → Shortcuts "Hold ⇧ Shift to paste it and then delete it" on, so ⇧⏎'s help says "Paste and delete" (#326).
     if crate::hooks::is_set("CLIPCRAFT_SHIFT_DELETES") {
         s.settings.shift_paste_deletes = true;
@@ -596,8 +601,7 @@ pub(crate) fn check_store() -> Store {
             a.last = now.saturating_sub(2 * 86_400);
         }
         if mode.trim() == "failed" {
-            s.auto_run.error =
-                Some(crate::i18n::t("The automatic backup couldn't be saved.").to_string());
+            s.auto_run.error = Some(crate::auto_backup::AutoError::NotSaved);
         }
     }
     // Snippets an AI tool made show their badge (#316); the question for a change of one.
@@ -734,6 +738,31 @@ pub(crate) fn check_store() -> Store {
             ),
         );
     }
+    // Pasted snippets (#373): the first two text snippets as they are pasted, newest first, and
+    // under them an item whose snippet no longer exists. `CLIPCRAFT_SELECT=snippet` selects the
+    // first of the pasted ones, `snippet-gone` the plain one.
+    if crate::hooks::is_set("CLIPCRAFT_SNIPPET_ITEMS") {
+        let env = crate::placeholders::Env {
+            clipboard: None,
+            selection: None,
+            now: crate::store::local_datetime(crate::store::now_secs()),
+            answers: &[],
+        };
+        let picks: Vec<(u64, String)> = s
+            .folders
+            .iter()
+            .flat_map(|f| &f.snippets)
+            .filter(|sn| sn.image.is_none() && !sn.content.trim().is_empty())
+            .take(2)
+            .map(|sn| (sn.id, crate::placeholders::expand(&sn.content, &env).text))
+            .collect();
+        if s.add_text("Meeting moved to Thursday, 10:00, room 4".to_string()) {
+            s.clips[0].snippet = clipcraft_model::SnippetRef::new(999_999, false);
+        }
+        for (id, text) in picks.into_iter().rev() {
+            s.record_snippet_paste(id, text);
+        }
+    }
     // Pins you can name and order (#228): five more pins, three of them with a title, put in the
     // order Build, Order, Thanks, Home address, SELECT.
     if crate::hooks::is_set("CLIPCRAFT_PINS") {
@@ -814,6 +843,9 @@ impl ShelfApp {
         if crate::hooks::is_set("CLIPCRAFT_TEST_RECORD") {
             self.recorder.key = Some(RecKey::Action(HotAction::Secrets));
             self.recorder.alive = true;
+        }
+        if let Some(mode) = crate::hooks::var("CLIPCRAFT_KEYMAP") {
+            self.keymap_hook(mode.trim());
         }
         if crate::hooks::is_set("CLIPCRAFT_OPEN_POPUP") {
             // CLIPCRAFT_OPEN_POPUP=snippets opens it on the Snippets tab.
@@ -932,6 +964,8 @@ impl ShelfApp {
                         }
                     })
             }
+            "snippet" => c.snippet.is_some_and(|r| s.snippet(r.id()).is_some()),
+            "snippet-gone" => c.snippet.is_some_and(|r| s.snippet(r.id()).is_none()),
             "files" => c.files().is_some(),
             "rich" => c.is_formatted(),
             "json" => c.sensitive.is_none() && c.lang == Some(crate::code::Lang::Json),
@@ -998,6 +1032,12 @@ impl ShelfApp {
         // Check pictures only: CLIPCRAFT_OPEN_DIALOG=clear|reset|secret opens "Clear history",
         // "Restore factory settings" or "Save to Secrets" (for the selected item when it is text).
         if self.screenshot.is_some() {
+            // #370: Settings → AI tools, the gallery of apps (`found`, `none`) and its dialog
+            // open at a view (`steps:<id>`, `confirm:<id>`, `ok:<id>`, `error:<id>`,
+            // `sent:<id>`), on sample results.
+            if let Some(v) = crate::hooks::var("CLIPCRAFT_AI_GALLERY") {
+                self.ai_apps_hook(&v);
+            }
             match crate::hooks::var("CLIPCRAFT_OPEN_DIALOG").as_deref() {
                 Some("clear") => {
                     self.tab = Tab::History;
@@ -1019,8 +1059,9 @@ impl ShelfApp {
                 // (`ignore-*`): the catalogue, the form for a rule with a pattern that matches
                 // too much, and "Test a text" opened with a text in it.
                 Some(
-                    d @ ("rules-catalogue" | "rules-form" | "rules-test" | "ignore-catalogue"
-                    | "ignore-form" | "ignore-test"),
+                    d @ ("rules-catalogue" | "rules-search" | "rules-tags" | "rules-try"
+                    | "rules-form" | "rules-test" | "ignore-catalogue" | "ignore-form"
+                    | "ignore-test"),
                 ) => {
                     self.tab = Tab::Settings;
                     self.open_rules_demo(d);
@@ -1207,6 +1248,7 @@ impl ShelfApp {
                                 id: 0,
                                 kind: clipcraft_model::Sensitive::Card,
                                 expires_at: at,
+                                rule: None,
                             };
                             if let Some(n) = crate::temp_notice::compose(&[sample], at - 42) {
                                 self.toasts.info(ctx, n.message());

@@ -77,11 +77,7 @@ fn the_batch_a_tours_are_the_specs() {
         assert_eq!(tour.sandbox, SandboxKind::Practice, "{key}");
         assert_eq!(tour.steps.len(), steps, "{key}");
         assert_eq!(tour.offer_on, offer, "{key}");
-        assert_eq!(
-            tour.rev,
-            crate::tours::CATALOGUE_REV,
-            "{key}: new in this revision"
-        );
+        assert_eq!(tour.rev, 2, "{key}: the revision it shipped in");
         for s in tour.steps {
             if s.kind == StepKind::Do {
                 assert!(s.show_me.is_some(), "{key}/{}: Show me", s.key);
@@ -159,11 +155,13 @@ fn tour_keys_are_stable() {
             &[
                 "everything-about-it",
                 "more-actions",
+                "paste-another-way",
                 "code-as-code",
                 "tidy-it-up",
             ],
         ),
         ("pictures", &["pictures-too", "name-it", "only-pictures"]),
+        ("files", &["files-too", "find-them", "only-files"]),
         (
             "privacy",
             &[
@@ -172,6 +170,16 @@ fn tour_keys_are_stable() {
                 "never-these-apps",
                 "text-never-saved",
                 "hide-from-sharing",
+            ],
+        ),
+        (
+            "ai-tools",
+            &[
+                "off-until-you-say",
+                "connect-a-tool",
+                "stays-private",
+                "what-it-may-do",
+                "activity",
             ],
         ),
         (
@@ -185,7 +193,17 @@ fn tour_keys_are_stable() {
         ("tray", &["close-it", "bring-it-back", "quit-for-real"]),
         (
             "import-export",
-            &["bring-in", "take-out", "history-file", "before-reset"],
+            &[
+                "from-another-app",
+                "bring-in",
+                "take-out",
+                "history-file",
+                "before-reset",
+            ],
+        ),
+        (
+            "backups",
+            &["back-up-now", "automatic", "restore", "storage"],
         ),
         (
             "popup-options",

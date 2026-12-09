@@ -9,12 +9,17 @@ use crate::i18n::t;
 use crate::snippets_ui::{field_label, name_field};
 use crate::theme::{self as th, tok};
 use crate::widgets::{self as w, Kind};
-use eframe::egui::{self, Id, Key, Modifiers};
+use eframe::egui::{self, Id};
 
 /// What the sheet does once it is filled in.
 pub(crate) enum AskJob {
-    /// One snippet's text, pasted or copied as `paste` says.
-    One { content: String },
+    /// One snippet's text, pasted or copied as `paste` says; `keep`: kept in the history
+    /// afterwards (#373), not for "Paste and delete" on the snippet's own item.
+    One {
+        id: u64,
+        content: String,
+        keep: bool,
+    },
     /// Several snippets joined (#248): one sheet for all their fields.
     Joined {
         ids: Vec<u64>,
@@ -26,8 +31,8 @@ pub(crate) enum AskJob {
 
 /// The sheet while it is open.
 pub(crate) struct AskSheet {
-    labels: Vec<String>,
-    values: Vec<String>,
+    pub(crate) labels: Vec<String>,
+    pub(crate) values: Vec<String>,
     job: AskJob,
     /// Pasting (the button says "Paste") rather than only copying.
     paste: bool,
@@ -73,9 +78,9 @@ impl ShelfApp {
         let focused = (0..n).find(|k| ctx.memory(|m| m.has_focus(field_id(*k))));
         let (esc, confirm, enter) = ctx.input_mut(|i| {
             (
-                i.consume_key(Modifiers::NONE, Key::Escape),
-                i.consume_key(Modifiers::COMMAND, Key::Enter),
-                focused.filter(|_| i.consume_key(Modifiers::NONE, Key::Enter)),
+                crate::keymap::take_in(i, "dialog.cancel", false),
+                crate::keymap::take_in(i, "sheet.save", false),
+                focused.filter(|_| crate::keymap::take_in(i, "sheet.next_field", false)),
             )
         });
         if esc {
@@ -103,11 +108,12 @@ impl ShelfApp {
         }
         let answers = sheet.answers();
         match &sheet.job {
-            AskJob::One { content } => {
-                self.use_snippet(ctx, content, sheet.paste, Some(&answers));
+            AskJob::One { id, content, keep } => {
+                self.use_snippet(ctx, *id, content, sheet.paste, Some(&answers), *keep);
                 // As after any pick from the pop-up: out of the way, the full layout back.
                 if self.popup.open.is_some() {
-                    if !sheet.paste {
+                    // Also while `{selection}` is still being read (see `ShelfApp::pick_as`).
+                    if !sheet.paste || self.clipboard.selection.busy() {
                         self.hide_window(ctx);
                     }
                     self.restore_full_layout(ctx);
@@ -193,7 +199,9 @@ impl ShelfApp {
         self.dialogs.ask = Some(AskSheet::new(
             vec![t("Client").to_string(), t("Project").to_string()],
             AskJob::One {
+                id: 0,
                 content: "{ask:Client} {ask:Project}".to_string(),
+                keep: false,
             },
             true,
         ));
@@ -209,6 +217,7 @@ mod tests {
     use crate::app::How;
     use crate::app::tests::test_app;
     use crate::sync::LockExt;
+    use eframe::egui::{Key, Modifiers};
 
     fn setup(contents: &[&str]) -> (egui::Context, ShelfApp, Vec<u64>) {
         let ctx = crate::theme::a11y_check::context();
@@ -346,5 +355,23 @@ mod tests {
             out.textures_delta.clear();
         }
         assert!(app.ask_open());
+    }
+
+    /// #366: the sheet's fill-in key is the keymap's: given another key it fills in there, and
+    /// ⌘⏎ no longer does.
+    #[test]
+    fn a_remapped_fill_in_key_works_and_command_enter_does_not() {
+        use crate::keymap::tests::{chord_press, remap};
+        let _moved = remap(&[("sheet.save", "Mod+Alt+J")]);
+        let (ctx, mut app, ids) = setup(&["{ask:A}+{ask:B}"]);
+        app.use_snippet_id(&ctx, ids[0], false);
+        type_in(&mut app, 0, "1");
+        ctx.memory_mut(|m| m.request_focus(field_id(0)));
+        press(&ctx, &mut app, Key::Enter, Modifiers::COMMAND);
+        assert!(app.ask_open(), "the old key does nothing");
+        let (key, mods) = chord_press("Mod+Alt+J");
+        press(&ctx, &mut app, key, mods);
+        assert!(!app.ask_open());
+        assert_eq!(app.clipboard.last_text.as_deref(), Some("1+"));
     }
 }

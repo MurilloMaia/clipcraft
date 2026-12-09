@@ -72,6 +72,10 @@ impl ShelfApp {
             return;
         }
         let delivered = std::mem::take(&mut self.window.temp.delivered);
+        self.window
+            .temp
+            .messages
+            .retain(|id, _| delivered.contains(id));
         let (steps, still, gone) = {
             let s = real.lock_or_recover();
             let (still, gone): (Vec<u64>, Vec<u64>) = delivered
@@ -112,8 +116,15 @@ impl ShelfApp {
             TemporaryNotice::System if focused => in_app(self),
             TemporaryNotice::System => {
                 let first = notice.items.first().copied().unwrap_or(0);
-                if platform::notify_temporary(&notice.title, &notice.body, first, notice.left) {
+                if platform::notify_temporary(
+                    &notice.title,
+                    &notice.body,
+                    first,
+                    notice.left,
+                    notice.buttons(),
+                ) {
                     self.window.temp.delivered.push(first);
+                    self.window.temp.messages.insert(first, notice.message());
                 } else {
                     in_app(self);
                 }
@@ -123,6 +134,14 @@ impl ShelfApp {
 
     /// A button of the notification (or a click on it) for item `id`, if it is still there.
     pub(crate) fn notice_action(&mut self, ctx: &egui::Context, action: Action, id: u64) {
+        // The system could not show it after all: the message goes in the window, once (#368).
+        if action == Action::NotShown {
+            self.window.temp.delivered.retain(|d| *d != id);
+            if let Some(message) = self.window.temp.messages.remove(&id) {
+                self.toasts.info(ctx, message);
+            }
+            return;
+        }
         // The notification is about a real item: practice mode's sample store has ids of its
         // own, so acting there could reach another item. Leave it first.
         if self.practising() {
@@ -133,6 +152,7 @@ impl ShelfApp {
             (s.clips.iter().any(|c| c.id == id), tn::is_waiting(&s, id))
         };
         match action {
+            Action::NotShown => {}
             Action::Open => {
                 self.tab = Tab::History;
                 self.show_full_from(ctx, crate::tours::ShownFrom::Other);
@@ -196,5 +216,23 @@ mod tests {
         let s = app.store.lock_or_recover();
         let c = s.clips.iter().find(|c| c.id == ordinary);
         assert!(c.is_some_and(|c| c.sensitive.is_none() && c.expires_at.is_none()));
+    }
+
+    /// #368: a system notification that could not be shown (no notification service, the
+    /// permission refused) is said in the window instead, once, and only for a notice sent.
+    #[test]
+    fn a_notification_the_system_could_not_show_is_said_in_the_window() {
+        let ctx = egui::Context::default();
+        let mut app = crate::app::tests::test_app(&ctx);
+        app.notice_action(&ctx, Action::NotShown, 9);
+        assert!(app.toasts.current.is_none(), "nothing was sent for item 9");
+        app.window.temp.delivered.push(9);
+        app.window.temp.messages.insert(
+            9,
+            "Card number is temporary. It will be removed in 1 min.".into(),
+        );
+        app.notice_action(&ctx, Action::NotShown, 9);
+        assert!(app.toasts.current.is_some());
+        assert!(app.window.temp.delivered.is_empty() && app.window.temp.messages.is_empty());
     }
 }

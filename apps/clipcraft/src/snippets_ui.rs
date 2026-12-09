@@ -338,7 +338,7 @@ pub(crate) fn confirm_in_place(
                 answer = Answer::Confirm;
             }
         });
-    if answer == Answer::Waiting && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if answer == Answer::Waiting && ui.input(|i| crate::keymap::pressed_in(i, "dialog.cancel")) {
         answer = Answer::Cancel;
     }
     if answer != Answer::Waiting {
@@ -560,15 +560,10 @@ impl ShelfApp {
         let (k_format, k_code) = if self.dialog_open() || self.recorder.key.is_some() || pop_open {
             (false, false)
         } else {
-            ctx.input_mut(|i| {
-                (
-                    i.consume_key(
-                        egui::Modifiers::SHIFT | egui::Modifiers::COMMAND,
-                        egui::Key::F,
-                    ),
-                    i.consume_key(egui::Modifiers::COMMAND, egui::Key::E),
-                )
-            })
+            (
+                crate::keymap::take(ctx, "history.format"),
+                crate::keymap::take(ctx, "history.code"),
+            )
         };
         // The list keys rest while the pop-over is open (← → would change the folder under it).
         let keys = if pop_open {
@@ -694,7 +689,7 @@ impl ShelfApp {
             && !self.snippets.confirm_delete_multi
             && !self.dialog_open()
             && !crate::keys::other_text_focused(ctx, Some(snippet_search_id()))
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+            && crate::keymap::take(ctx, "list.escape")
         {
             self.snippets.picks.clear();
         }
@@ -793,7 +788,7 @@ impl ShelfApp {
             egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::TRANSPARENT).inner_margin(Margin::same(16))).show(ui, |ui| {
                 ui.add_space((ui.available_height() / 2.0 - 90.0).max(16.0));
                 w::empty_state(ui, Icon::Folder, t("No folders yet"), t("Snippets that hold text or pictures, with a shortcut per folder and per snippet."), |ui| {
-                    if w::button_icon(ui, Kind::Secondary, Some(Icon::Plus), "New folder").hint("⇧⌘", "N").clicked() {
+                    if w::button_icon(ui, Kind::Secondary, Some(Icon::Plus), "New folder").hint_action("snippets.new_folder").clicked() {
                         new_folder = true;
                     }
                     let practising = self.practising();
@@ -1014,7 +1009,7 @@ impl ShelfApp {
                         (ui.available_width() - new_w - 8.0).max(120.0),
                     );
                     if w::button_icon(ui, Kind::Secondary, Some(Icon::Plus), "New snippet")
-                        .hint("⌘", "N")
+                        .hint_action("snippets.new")
                         .tour_anchor(Anchor::SnippetsNew)
                         .clicked()
                     {
@@ -1407,7 +1402,7 @@ impl ShelfApp {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let asking = self.snippets.confirm_delete_multi;
                 if delete_button(ui, "Delete snippets", asking)
-                    .hint("⌘", "⌫")
+                    .hint_action("list.delete")
                     .clicked()
                 {
                     self.snippets.confirm_delete_multi = !asking;
@@ -1417,7 +1412,7 @@ impl ShelfApp {
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
             if w::button_icon(ui, Kind::Secondary, Some(Icon::Paste), "Paste as…")
-                .hint("⇧⌘", "A")
+                .hint_action("paste.as")
                 .on_hover_text(t(
                     "Paste them together, changed: trimmed, one line, case, quoted…",
                 ))
@@ -1445,7 +1440,7 @@ impl ShelfApp {
         }
         ui.add_space(8.0);
         if w::button(ui, Kind::Secondary, "Clear selection")
-            .hint("", "esc")
+            .hint_action("dialog.cancel")
             .clicked()
         {
             out.clear = true;
@@ -1779,15 +1774,19 @@ impl ShelfApp {
     }
 
     /// Delete in the notice about a tool folder (#360): what tools put there is taken back as the
-    /// AI Undo takes it back, never anything of the person's. True when the folder is gone.
+    /// AI Undo takes it back, never anything of the person's, and Undo is offered (#368). True
+    /// when the folder is gone.
     pub(crate) fn take_back_tool_folder(&mut self, ctx: &egui::Context, id: u64) -> bool {
-        let gone = self.store.lock_or_recover().take_back_tool_folder(id);
-        if gone {
-            if self.snippets.sel_folder == Some(id) {
-                let s = self.store.lock_or_recover();
-                self.snippets.sel_folder = s.default_folder_id();
-                self.snippets.sel_snippet = None;
-            }
+        let (gone, change) = self.store.lock_or_recover().take_back_tool_folder(id);
+        if gone && self.snippets.sel_folder == Some(id) {
+            let s = self.store.lock_or_recover();
+            self.snippets.sel_folder = s.default_folder_id();
+            self.snippets.sel_snippet = None;
+        }
+        // What was taken can be brought back, as after an AI tool's own deletion (#368).
+        if let Some(change) = change {
+            self.offer_undo(ctx, crate::undo::Deleted::Ai(change));
+        } else if gone {
             self.toasts
                 .success(ctx, t("Removed what the AI tool added"));
         }
@@ -1875,7 +1874,7 @@ impl ShelfApp {
                     }
                     if r.lost_focus() {
                         // Esc gives up the focus too: it cancels the rename.
-                        let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                        let esc = ui.input(|i| crate::keymap::pressed_in(i, "dialog.cancel"));
                         self.commit_folder_name(ui.ctx(), esc);
                     }
                 }
@@ -1973,7 +1972,11 @@ impl ShelfApp {
                         })
                         .inner;
                     if changed {
-                        self.edit_folder(f.id, |x| x.share_with_ai = !keep);
+                        self.edit_folder(f.id, |x| {
+                            x.share_with_ai = !keep;
+                            // The person's own choice now (#368).
+                            x.kept_by_deletion = false;
+                        });
                     }
                     help_line(
                         ui,
@@ -2059,7 +2062,7 @@ impl ShelfApp {
             && pointer
                 .is_some_and(|p| !anchor.rect.contains(p) && !rect.is_some_and(|r| r.contains(p)));
         // Esc first cancels the in-place question (handled inside), then closes the pop-over.
-        let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !asking_before;
+        let esc = ctx.input(|i| crate::keymap::pressed_in(i, "dialog.cancel")) && !asking_before;
         let close = out.deleted || out.close || (!recording && !nested_before && (outside || esc));
         if close {
             // A click outside keeps the typed name (for the folder it was typed for); Esc drops it.
@@ -2226,7 +2229,7 @@ impl ShelfApp {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let asking = self.snippets.confirm_delete_snippet == Some(sn.id);
                 if delete_button(ui, "Delete snippet", asking)
-                    .hint("⌘", "⌫")
+                    .hint_action("list.delete")
                     .clicked()
                 {
                     self.snippets.confirm_delete_snippet = if asking { None } else { Some(sn.id) };
@@ -2325,7 +2328,7 @@ impl ShelfApp {
                 let mut format_button = |ui: &mut egui::Ui| {
                     let tip = sn.lang.map_or("Turn it into code first (Show as code)", |l| l.formatter_note());
                     let r = ui.add_enabled_ui(sn.lang.is_some(), |ui| w::button(ui, Kind::Secondary, "Format")).inner;
-                    let r = r.hint("⇧⌘", "F").on_hover_text(t(tip)).on_disabled_hover_text(t(tip));
+                    let r = r.hint_action("history.format").on_hover_text(t(tip)).on_disabled_hover_text(t(tip));
                     if r.clicked() {
                         *format_now = Some(sn.id);
                     }
@@ -2368,7 +2371,7 @@ impl ShelfApp {
                                     }
                                 })
                             });
-                            w::name_control(combo.response, Some(t("Show as"))).hint("⌘", "E").on_hover_text(t("Show this text with code colors in the language you choose. The text itself doesn't change."));
+                            w::name_control(combo.response, Some(t("Show as"))).hint_action("history.code").on_hover_text(t("Show this text with code colors in the language you choose. The text itself doesn't change."));
                         });
                     }
                     if inline_fmt {
@@ -2433,6 +2436,7 @@ impl ShelfApp {
                                 ("{date}", t("Today's date when the snippet is pasted, like 2026-11-25")),
                                 ("{time}", t("The time when the snippet is pasted, like 14:05")),
                                 ("{clipboard}", t("What is on the clipboard when the snippet is pasted")),
+                                ("{selection}", t("The text selected in the app you were in, read when the snippet is pasted. Empty when nothing is selected.")),
                                 ("{date:long}", t("The date written out, like 25 November 2026. Also {date:short} and {date:iso}. Move it with an offset: {date+7d} is a week from now, {time+2h} is two hours from now.")),
                                 ("{ask:Name}", t("Asks for a value before pasting. Replace Name with the label you want; a label used twice is asked once.")),
                                 ("{cursor}", t("After pasting, the cursor goes back to this point. Needs permission to paste for you; a few apps ignore it.")),
@@ -2739,12 +2743,8 @@ impl ShelfApp {
             // The pick order over the tile: 1, 2, 3…
             paint_pick_badge(&p, tile.center(), n, &pal);
         }
-        if num <= 9 {
-            th::paint_hint_in(
-                ui,
-                rect.shrink2(vec2(4.0, 6.0)),
-                &th::sc("⌘", &num.to_string()),
-            );
+        if let Some(keys) = crate::keymap::quick(num) {
+            th::paint_hint_in(ui, rect.shrink2(vec2(4.0, 6.0)), &keys);
         }
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         // The drag handle (⋮⋮) shows while the pointer is on the row; dimmer, with its reason on
@@ -2774,11 +2774,13 @@ impl ShelfApp {
         if can_move {
             // A screen reader hears that the row can be moved, and how.
             resp.ctx.accesskit_node_builder(resp.id, |n| {
-                n.set_description(t(if cfg!(target_os = "macos") {
-                    "Can be moved: drag it, or press Option+Up or Option+Down"
-                } else {
-                    "Can be moved: drag it, or press Alt+Up or Alt+Down"
-                }));
+                n.set_description(crate::i18n::tf(
+                    "Can be moved: drag it, or press {} or {}",
+                    &[
+                        &crate::keymap::key_or_none("list.reorder_up"),
+                        &crate::keymap::key_or_none("list.reorder_down"),
+                    ],
+                ));
             });
         }
         // Resting the pointer on a row shows its description here too.
@@ -3245,6 +3247,93 @@ mod tests {
         }
     }
 
+    /// #374: pasting a snippet with a field, through the whole window with the snippet open in
+    /// the editor, asks for the field, pastes the filled text, and leaves the snippet as it was:
+    /// it still has its field, and asks again next time.
+    #[test]
+    fn pasting_a_snippet_with_a_field_keeps_the_field() {
+        use egui::Modifiers as M;
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, ids) = four(&ctx);
+        app.store
+            .lock_or_recover()
+            .snippet_mut(ids[0])
+            .unwrap()
+            .content = "Hi {ask:Name}".into();
+        let mut f = eframe::Frame::_new_kittest();
+        let mut t = 1.0;
+        let mut whole = |app: &mut ShelfApp, events: Vec<egui::Event>| {
+            let mut input = crate::theme::a11y_check::input(events);
+            t += 0.1;
+            input.time = Some(t);
+            let mut out = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut f));
+            out.textures_delta.clear();
+            out.platform_output
+                .accesskit_update
+                .take()
+                .map(|u| u.nodes)
+                .unwrap_or_default()
+        };
+        for round in 0..2 {
+            let mut nodes = Vec::new();
+            for _ in 0..3 {
+                nodes = whole(&mut app, vec![]);
+            }
+            // Into the snippet's text, as a person reading it before pasting would.
+            let text = named(&nodes, "Text");
+            whole(&mut app, vec![click(text)]);
+            whole(&mut app, vec![]);
+            // Paste it: the window's paste key for the selected snippet.
+            whole(&mut app, vec![key_with(egui::Key::Enter, M::COMMAND)]);
+            for _ in 0..3 {
+                whole(&mut app, vec![]);
+            }
+            if !app.ask_open() {
+                // ⌘Enter is not the paste key here: use the row.
+                let nodes = whole(&mut app, vec![]);
+                let at = row_center(&nodes, "A");
+                let button = |pressed| egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: M::NONE,
+                };
+                whole(
+                    &mut app,
+                    vec![egui::Event::PointerMoved(at), button(true), button(false)],
+                );
+                whole(&mut app, vec![button(true), button(false)]);
+                for _ in 0..3 {
+                    whole(&mut app, vec![]);
+                }
+            }
+            assert!(app.ask_open(), "round {round}: the field is asked for");
+            whole(&mut app, vec![egui::Event::Text("Zoë".into())]);
+            whole(&mut app, vec![key_with(egui::Key::Enter, M::NONE)]);
+            for _ in 0..3 {
+                whole(&mut app, vec![]);
+            }
+            assert!(!app.ask_open(), "round {round}");
+            assert_eq!(
+                app.clipboard.last_text.as_deref(),
+                Some("Hi Zoë"),
+                "round {round}"
+            );
+            let content = app
+                .store
+                .lock_or_recover()
+                .snippet(ids[0])
+                .unwrap()
+                .1
+                .content
+                .clone();
+            assert_eq!(
+                content, "Hi {ask:Name}",
+                "round {round}: the snippet keeps its field"
+            );
+        }
+    }
+
     /// Shift-click picks a range, ⌘-click (Ctrl-click) adds one, and clicking it again takes it
     /// out; picking it again puts it at the end. A plain click is only that row.
     #[test]
@@ -3324,23 +3413,20 @@ mod tests {
         assert_eq!(app.snippets.picks.ids(), [ids[1]], "toggled off again");
     }
 
-    /// The toggle key doesn't toggle while the search box has the focus on a Mac, where ⇧Space
-    /// would type a space there; Space itself never does anything to the picks.
+    /// The toggle key doesn't toggle while the search box has the focus, on every system (⇧Space
+    /// types a space there; it was Ctrl+Space outside the Mac before Q3 of docs/specs/shortcuts.md);
+    /// Space itself never does anything to the picks.
     #[test]
     fn the_toggle_key_leaves_the_search_box_alone() {
         use egui::Modifiers as M;
         let ctx = crate::theme::a11y_check::context();
-        let (mut app, ids) = four(&ctx);
+        let (mut app, _) = four(&ctx);
         frame_mods(&ctx, &mut app, 1.0, M::NONE, vec![]);
         ctx.memory_mut(|m| m.request_focus(super::snippet_search_id()));
         frame_mods(&ctx, &mut app, 1.1, M::NONE, vec![]);
         let (mods, key) = crate::keys::toggle_keys();
         frame_mods(&ctx, &mut app, 1.2, M::NONE, vec![key_with(key, mods)]);
-        if cfg!(target_os = "macos") {
-            assert!(app.snippets.picks.ids().is_empty());
-        } else {
-            assert_eq!(app.snippets.picks.ids(), [ids[0]]);
-        }
+        assert!(app.snippets.picks.ids().is_empty());
         frame_mods(
             &ctx,
             &mut app,
@@ -3352,7 +3438,8 @@ mod tests {
     }
 
     /// Enter pastes the picks joined in pick order with Settings' separator; ⌘Enter only copies;
-    /// each snippet fills its own placeholders; nothing joined becomes a History item.
+    /// each snippet fills its own placeholders; the joined text is not a History item, each
+    /// snippet is one (#373).
     #[test]
     fn enter_pastes_the_picks_joined_in_pick_order() {
         use clipcraft_selection::JoinSeparator as J;
@@ -3386,8 +3473,14 @@ mod tests {
         let s = app.store.lock_or_recover();
         assert_eq!(
             s.clips.len(),
-            clips,
-            "the joined text is not a History item"
+            clips + 3,
+            "the joined text is not a History item: each snippet is one, once however often it is pasted"
+        );
+        assert!(
+            s.clips
+                .iter()
+                .all(|c| c.text() != Some("charlie\nalpha\ndelta")),
+            "no joined item"
         );
         drop(s);
         // Enter pastes (here: copies, as in a check picture); each use counts for each snippet
@@ -4688,5 +4781,46 @@ mod tests {
             None
         );
         assert_eq!(super::hook_tab(var(&[])), None);
+    }
+
+    /// #366: the Snippets list reads its keys from the keymap, exactly: ⌘N moved to another key
+    /// makes a snippet there and no longer on ⌘N, and the key does nothing with ⇧ or ⌥ added.
+    #[test]
+    fn a_remapped_snippets_key_works_and_the_old_one_and_its_ghosts_do_not() {
+        use crate::keymap::tests::{chord_press, remap};
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, _) = four(&ctx);
+        let count = |app: &ShelfApp| -> usize {
+            app.store
+                .lock_or_recover()
+                .folders
+                .iter()
+                .map(|f| f.snippets.len())
+                .sum()
+        };
+        let mut t = 1.0;
+        let mut press = |app: &mut ShelfApp, text: &str| {
+            let (key, mods) = chord_press(text);
+            t += 0.1;
+            frame_mods(
+                &ctx,
+                app,
+                t,
+                egui::Modifiers::NONE,
+                vec![key_with(key, mods)],
+            );
+        };
+        let _moved = remap(&[("snippets.new", "Mod+Alt+J")]);
+        let four = count(&app);
+        press(&mut app, "Mod+N");
+        assert_eq!(count(&app), four, "the old key makes nothing");
+        press(&mut app, "Mod+Shift+Alt+J");
+        assert_eq!(
+            count(&app),
+            four,
+            "the new key with Shift added is another key"
+        );
+        press(&mut app, "Mod+Alt+J");
+        assert_eq!(count(&app), four + 1, "the new key makes a snippet");
     }
 }

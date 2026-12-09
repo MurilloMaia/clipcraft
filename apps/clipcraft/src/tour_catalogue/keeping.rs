@@ -50,7 +50,7 @@ static SECRETS_STEPS: [Step; 5] = [
             )
             .try_it(
                 t("Try it: click Save to Secrets…, or press"),
-                &caps("⌘", "S"),
+                &caps_for("history.to_secrets"),
             )
             .success(t("Saved. History now shows only its name."))
         },
@@ -80,7 +80,14 @@ static SECRETS_STEPS: [Step; 5] = [
                 t("Your secrets"),
                 t("All your secrets are listed here, by name."),
             )
-            .try_it(t("Try it: click Secrets, or press"), &caps("⌥⌘", "3"))
+            .try_it(
+                try_text(
+                    "window.tab_3",
+                    t("Try it: click Secrets, or press"),
+                    t("Try it: click Secrets."),
+                ),
+                &caps_for("window.tab_3"),
+            )
             .success(t("Here they are."))
         },
         setup: |app, ctx| {
@@ -206,9 +213,9 @@ static SNIPPETS_STEPS: [Step; 5] = [
         copy: |_| {
             StepCopy::new(
                 t("Make a folder"),
-                t("Folders keep snippets in order, and can hold sub-folders. Each folder can have its own shortcut."),
+                t("Folders keep snippets in order, and can hold sub-folders. Each folder can have its own shortcut, and its options can keep it away from AI tools."),
             )
-            .try_it(t("Try it: press"), &caps("⇧⌘", "N"))
+            .try_it(t("Try it: press"), &caps_for("snippets.new_folder"))
             .success(t("New folder made."))
         },
         setup: |app, ctx| app.snippets_base(ctx),
@@ -267,8 +274,9 @@ static SNIPPETS_STEPS: [Step; 5] = [
         copy: |_| {
             StepCopy::new(
                 t("Paste it by shortcut"),
-                t(
-                    "Record a shortcut here to paste this snippet from any app. To paste several at once, Shift-click or ⌘-click (Ctrl-click) their rows and press Enter.",
+                &tf(
+                    "Record a shortcut here to paste this snippet from any app. To paste several at once, Shift-click or ⌘-click (Ctrl-click) their rows and press {}.",
+                    &[&crate::keymap::key_or_none("list.use")],
                 ),
             )
         },
@@ -381,7 +389,7 @@ static DELETE_STEPS: [Step; 4] = [
                 t("Delete one"),
                 t("Something in your history that shouldn't be there? Delete it. To delete several, Shift-click or ⌘-click (Ctrl-click) them first: one Undo brings them all back."),
             )
-            .try_it(t("Try it: click the bin, or press"), &caps("⌘", "⌫"))
+            .try_it(t("Try it: click the bin, or press"), &caps_for("list.delete"))
             .success(t("Deleted. It's gone from the list."))
         },
         setup: |app, ctx| {
@@ -446,7 +454,14 @@ static DELETE_STEPS: [Step; 4] = [
                 t("Clear everything"),
                 t("Clear history removes many items at once. You can keep pinned ones."),
             )
-            .try_it(t("Try it: press"), &clear_caps())
+            .try_it(
+                try_text(
+                    "window.clear",
+                    t("Try it: press"),
+                    t("Try it: use the Clear history button."),
+                ),
+                &caps_for("window.clear"),
+            )
             .success(match c.cleared {
                 Some(true) => t("Cleared. Your pinned items stayed."),
                 Some(false) => t("Cleared. Here only the sample items went."),
@@ -490,153 +505,164 @@ static DELETE_STEPS: [Step; 4] = [
     },
 ];
 
-/// Clear history's keys as keycaps: ⌥⌘⌫ on a Mac, Ctrl+Shift+Delete elsewhere (F03).
-fn clear_caps() -> Vec<String> {
-    if crate::theme::os() == crate::theme::Os::Mac {
-        caps("⌥⌘", "⌫")
-    } else {
-        caps("⇧⌘", "Delete")
-    }
-}
-
 // ------------------------------------------------------------------ detail
 
-/// `detail`: The detail view (practice, 4 steps).
+/// `detail`: The detail view (practice, 5 steps). Revision 3 added E2b, the other ways to paste.
 pub static DETAIL: Tour = Tour {
     id: TourId::Detail,
     title: || t("Everything about an item"),
-    rev: 2,
+    rev: 3,
     sandbox: SandboxKind::Practice,
     offer_on: None,
     steps: &DETAIL_STEPS,
 };
 
-static DETAIL_STEPS: [Step; 4] =
-    [
-        // E1
-        Step {
-            key: "everything-about-it",
-            anchor: &[Anchor::DetailMeta],
-            place: Side::Left,
-            copy: |_| {
-                StepCopy::new(
-                    t("Everything about it"),
-                    t("See when you copied it, how often you used it, and where it came from."),
-                )
-            },
-            setup: |app, ctx| {
-                let id = app.reused_sample();
-                app.history_target(ctx, id);
-            },
-            ..Step::BLANK
+static DETAIL_STEPS: [Step; 5] = [
+    // E1
+    Step {
+        key: "everything-about-it",
+        anchor: &[Anchor::DetailMeta],
+        place: Side::Left,
+        copy: |_| {
+            StepCopy::new(
+                t("Everything about it"),
+                t(
+                    "See when you copied it, how often you used it, and where it came from. A link, a color, a date or a number also shows its parts, each with its own Copy.",
+                ),
+            )
         },
-        // E2
-        Step {
-            key: "more-actions",
-            kind: StepKind::Do,
-            wait: Wait::Event(EventMatch::MoreMenuOpened),
-            // The More button; once its menu is open, the first item in it.
-            anchor: &[Anchor::DetailSaveToSecrets, Anchor::DetailMore],
-            place: Side::Left,
-            copy: |_| {
-                StepCopy::new(
+        setup: |app, ctx| {
+            let id = app.reused_sample();
+            app.history_target(ctx, id);
+        },
+        ..Step::BLANK
+    },
+    // E2
+    Step {
+        key: "more-actions",
+        kind: StepKind::Do,
+        wait: Wait::Event(EventMatch::MoreMenuOpened),
+        // The More button; once its menu is open, the first item in it.
+        anchor: &[Anchor::DetailSaveToSecrets, Anchor::DetailMore],
+        place: Side::Left,
+        copy: |_| {
+            StepCopy::new(
                 t("More actions"),
-                t("More has Save to Secrets, Make temporary, Add to snippets and Show as code."),
+                t("More has Save to Secrets, Make temporary, Add to snippets, Show as code and more."),
             )
             .try_it(
                 t("Try it: click ···, or move to it with Tab and press Space."),
                 &[],
             )
             .success(t("Everything else you can do with it. Esc closes the menu."))
-            },
-            setup: |app, ctx| {
-                let id = app.reused_sample();
-                app.history_target(ctx, id);
-            },
-            show_me: Some(|app, _| app.tours.open_menu = Some(Anchor::DetailMore)),
-            ..Step::BLANK
         },
-        // E3
-        Step {
-            key: "code-as-code",
-            kind: StepKind::Do,
-            wait: Wait::Event(EventMatch::ShownAsCode(IdMatch::Any)),
-            // More, where Show as code is; once it is code, its Language menu.
-            anchor: &[Anchor::DetailLangMenu, Anchor::DetailMore],
-            place: Side::Left,
-            copy: |_| {
-                StepCopy::new(
-                    t("Show code as code"),
-                    t("Code gets colours and a Format button."),
-                )
-                .try_it(
-                    &tf(
-                        "Try it: press {}, or choose More actions → Show as code.",
-                        &[&crate::theme::sc("⌘", "E")],
-                    ),
-                    &[],
-                )
-                .success(t("Coloured. The Language menu changes how it is read."))
-            },
-            setup: |app, ctx| {
-                let id = app.code_sample();
-                app.history_target(ctx, id);
-                // Plain text to start from, in the practice store (a sample already shown as
-                // code, or Back from step 4).
-                if let Some(id) = id
-                    && let Some(c) = app
-                        .store
-                        .lock_or_recover()
-                        .clips
-                        .iter_mut()
-                        .find(|c| c.id == id)
-                {
-                    c.lang = None;
-                }
-            },
-            show_me: Some(|app, ctx| {
-                if let Some(id) = app.tours.run.as_ref().and_then(Run::target) {
-                    let lang = app.sample_lang(id);
-                    app.set_clip_lang(ctx, id, Some(lang));
-                }
-            }),
-            ..Step::BLANK
+        setup: |app, ctx| {
+            let id = app.reused_sample();
+            app.history_target(ctx, id);
         },
-        // E4
-        Step {
-            key: "tidy-it-up",
-            kind: StepKind::Do,
-            wait: Wait::Event(EventMatch::Formatted(IdMatch::Any)),
-            anchor: &[Anchor::DetailFormat],
-            place: Side::Left,
-            copy: |c| {
-                StepCopy::new(
-                    t("Tidy it up"),
-                    &last_body(c, t("Format lines it up neatly.")),
-                )
-                .try_it(t("Try it: press"), &caps("⇧⌘", "F"))
-                .success(t("Done. Format tidies it whenever the lines get messy."))
-            },
-            setup: |app, ctx| {
-                let id = app.code_sample();
-                app.history_target(ctx, id);
-                // Shown as code, so Format is there (step 3 may have been skipped).
-                if let Some(id) = id {
-                    let lang = app.sample_lang(id);
-                    let mut s = app.store.lock_or_recover();
-                    if s.clips.iter().any(|c| c.id == id && c.lang.is_none()) {
-                        s.set_clip_lang(id, Some(lang));
-                    }
-                }
-            },
-            show_me: Some(|app, ctx| {
-                if let Some(id) = app.tours.run.as_ref().and_then(Run::target) {
-                    app.format_clip(ctx, id);
-                }
-            }),
-            ..Step::BLANK
+        show_me: Some(|app, _| app.tours.open_menu = Some(Anchor::DetailMore)),
+        ..Step::BLANK
+    },
+    // E2b (revision 3): Paste as (#224) and the kept formatting (#220), both in More.
+    Step {
+        key: "paste-another-way",
+        anchor: &[Anchor::DetailMore],
+        place: Side::Left,
+        copy: |_| {
+            StepCopy::new(
+                t("Paste it another way"),
+                t(
+                    "More also has Paste as, which changes a text on its way out. An item that kept its formatting can be pasted with it or as plain text.",
+                ),
+            )
         },
-    ];
+        setup: |app, ctx| {
+            let id = app.reused_sample();
+            app.history_target(ctx, id);
+        },
+        ..Step::BLANK
+    },
+    // E3
+    Step {
+        key: "code-as-code",
+        kind: StepKind::Do,
+        wait: Wait::Event(EventMatch::ShownAsCode(IdMatch::Any)),
+        // More, where Show as code is; once it is code, its Language menu.
+        anchor: &[Anchor::DetailLangMenu, Anchor::DetailMore],
+        place: Side::Left,
+        copy: |_| {
+            StepCopy::new(
+                t("Show code as code"),
+                t("Code gets colours and a Format button."),
+            )
+            .try_it(
+                &tf(
+                    "Try it: press {}, or choose More actions → Show as code.",
+                    &[&crate::keymap::key_or_none("history.code")],
+                ),
+                &[],
+            )
+            .success(t("Coloured. The Language menu changes how it is read."))
+        },
+        setup: |app, ctx| {
+            let id = app.code_sample();
+            app.history_target(ctx, id);
+            // Plain text to start from, in the practice store (a sample already shown as
+            // code, or Back from step 4).
+            if let Some(id) = id
+                && let Some(c) = app
+                    .store
+                    .lock_or_recover()
+                    .clips
+                    .iter_mut()
+                    .find(|c| c.id == id)
+            {
+                c.lang = None;
+            }
+        },
+        show_me: Some(|app, ctx| {
+            if let Some(id) = app.tours.run.as_ref().and_then(Run::target) {
+                let lang = app.sample_lang(id);
+                app.set_clip_lang(ctx, id, Some(lang));
+            }
+        }),
+        ..Step::BLANK
+    },
+    // E4
+    Step {
+        key: "tidy-it-up",
+        kind: StepKind::Do,
+        wait: Wait::Event(EventMatch::Formatted(IdMatch::Any)),
+        anchor: &[Anchor::DetailFormat],
+        place: Side::Left,
+        copy: |c| {
+            StepCopy::new(
+                t("Tidy it up"),
+                &last_body(c, t("Format lines it up neatly.")),
+            )
+            .try_it(t("Try it: press"), &caps_for("history.format"))
+            .success(t("Done. Format tidies it whenever the lines get messy."))
+        },
+        setup: |app, ctx| {
+            let id = app.code_sample();
+            app.history_target(ctx, id);
+            // Shown as code, so Format is there (step 3 may have been skipped).
+            if let Some(id) = id {
+                let lang = app.sample_lang(id);
+                let mut s = app.store.lock_or_recover();
+                if s.clips.iter().any(|c| c.id == id && c.lang.is_none()) {
+                    s.set_clip_lang(id, Some(lang));
+                }
+            }
+        },
+        show_me: Some(|app, ctx| {
+            if let Some(id) = app.tours.run.as_ref().and_then(Run::target) {
+                app.format_clip(ctx, id);
+            }
+        }),
+        ..Step::BLANK
+    },
+];
 
 // ------------------------------------------------------------------ pictures
 
@@ -666,7 +692,9 @@ static PICTURES_STEPS: [Step; 3] = [
         copy: |_| {
             StepCopy::new(
                 t("Pictures too"),
-                t("Copied pictures show up with a preview."),
+                t(
+                    "Copied pictures show up with a preview. Where your system can read text, Copy text copies the words in a picture.",
+                ),
             )
         },
         setup: |app, ctx| app.picture_base(ctx),
@@ -710,6 +738,77 @@ static PICTURES_STEPS: [Step; 3] = [
         },
         setup: |app, ctx| app.picture_base(ctx),
         show_me: Some(|app, _| app.choose(NavTarget::Filter(Filter::Images))),
+        ..Step::BLANK
+    },
+];
+
+// ------------------------------------------------------------------ files
+
+/// `files`: Copied files (practice, 3 steps; revision 3). Offered the first time History shows
+/// files copied in a file manager (§3.6). In practice mode Reveal, Copy path and Check files
+/// open and copy nothing (`use_files`), and a practice pick writes nothing to the clipboard
+/// (§4.3).
+pub static FILES: Tour = Tour {
+    id: TourId::Files,
+    title: || t("Copied files"),
+    rev: 3,
+    sandbox: SandboxKind::Practice,
+    offer_on: Some(Trigger::FirstFiles),
+    steps: &FILES_STEPS,
+};
+
+/// The sidebar's Files filter, or in the narrow layout the filter button.
+const FILES_FILTER: &[Anchor] = &[
+    Anchor::SidebarFilter(Filter::Files),
+    Anchor::NarrowFilterButton,
+];
+
+static FILES_STEPS: [Step; 3] = [
+    Step {
+        key: "files-too",
+        anchor: &[Anchor::HistoryRow(TARGET)],
+        place: Side::Right,
+        copy: |_| {
+            StepCopy::new(
+                t("Files too"),
+                t(
+                    "Files you copy in your file manager show up as one item. ClipCraft keeps where they are, never what is in them.",
+                ),
+            )
+        },
+        setup: |app, ctx| app.files_base(ctx),
+        ..Step::BLANK
+    },
+    Step {
+        key: "find-them",
+        anchor: &[Anchor::DetailFiles],
+        place: Side::Left,
+        copy: |_| {
+            StepCopy::new(
+                t("Find them again"),
+                t(
+                    "Reveal shows them in your file manager, Copy path copies where they are, and Check files says which are still there.",
+                ),
+            )
+        },
+        setup: |app, ctx| app.files_base(ctx),
+        ..Step::BLANK
+    },
+    Step {
+        key: "only-files",
+        kind: StepKind::Do,
+        wait: Wait::Event(EventMatch::FilterChosen(Some(Filter::Files))),
+        anchor: FILES_FILTER,
+        place: Side::Right,
+        copy: |c| {
+            StepCopy::new(
+                t("Only files"),
+                &last_body(c, t("Choose Files to see just the files you copied.")),
+            )
+            .success(t("These are the files you copied."))
+        },
+        setup: |app, ctx| app.files_base(ctx),
+        show_me: Some(|app, _| app.choose(NavTarget::Filter(Filter::Files))),
         ..Step::BLANK
     },
 ];
@@ -856,6 +955,18 @@ impl ShelfApp {
             .ordered()
             .into_iter()
             .find(|c| c.is_image())
+            .map(|c| c.id);
+        self.history_target(ctx, id);
+    }
+    /// Where the `files` steps start: History with the sample of copied files selected as the
+    /// step's target.
+    pub(super) fn files_base(&mut self, ctx: &egui::Context) {
+        let id = self
+            .store
+            .lock_or_recover()
+            .ordered()
+            .into_iter()
+            .find(|c| c.files().is_some())
             .map(|c| c.id);
         self.history_target(ctx, id);
     }

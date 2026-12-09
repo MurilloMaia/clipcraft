@@ -17,11 +17,11 @@
 //! [`HistoryState`]: crate::history_ui::HistoryState
 
 use crate::history_ui::history_search_id;
-use crate::keys::{ListKeys, clear_keys, list_may_take_edit_keys};
+use crate::keys::{ListKeys, list_may_take_edit_keys};
 use crate::platform;
 use crate::store::{self, ClipData, Store, hash_image, hash_text, now_secs};
 use crate::sync::LockExt;
-use eframe::egui::{self, Key, Modifiers, ViewportCommand};
+use eframe::egui::{self, ViewportCommand};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -38,9 +38,14 @@ pub(crate) struct ClipboardState {
     /// picture or clear, counted past the practice-mode guards): practice mode keeps it at 0,
     /// which its tests check (docs/specs/tours.md §9.3).
     pub(crate) writes: u32,
+    /// `{selection}` being read, if it is (#375).
+    pub(crate) selection: crate::selection::Pending,
     /// The last text written to the clipboard (tests only: there is no clipboard to read).
     #[cfg(test)]
     pub(crate) last_text: Option<String>,
+    /// What another app left on the clipboard, for `{clipboard}` (tests only).
+    #[cfg(test)]
+    pub(crate) holds: Option<String>,
     /// The formatting written with it, if any (tests only).
     #[cfg(test)]
     pub(crate) last_rich: Option<clipcraft_model::Rich>,
@@ -157,7 +162,7 @@ pub fn use_buttons(ui: &mut egui::Ui, auto_paste: bool) -> Option<How> {
     use crate::widgets::{Kind, button};
     let mut how = None;
     if button(ui, Kind::Primary, enter_label(auto_paste))
-        .hint("", "⏎")
+        .hint_action("list.use")
         .tour_anchor(crate::tour_ui::Anchor::DetailPaste)
         .clicked()
     {
@@ -166,7 +171,7 @@ pub fn use_buttons(ui: &mut egui::Ui, auto_paste: bool) -> Option<How> {
     let (label, second) = second_use(auto_paste);
     let r = button(ui, Kind::Secondary, label);
     let r = if auto_paste {
-        r.hint("⌘", "⏎")
+        r.hint_action("list.copy_only")
             .on_hover_text(crate::i18n::t("Copy it without pasting"))
     } else {
         r.on_hover_text(crate::i18n::t(
@@ -256,6 +261,8 @@ pub struct ShelfApp {
     // The system around the window.
     pub(crate) hotkeys: crate::hotkeys::HotkeysState,
     pub(crate) recorder: crate::shortcuts::RecorderState,
+    /// What the keymap was last built from, and the Shortcuts page's own state (#366).
+    pub(crate) keys: crate::keymap::KeysState,
     pub(crate) window: crate::window::WindowState,
     pub(crate) shot: crate::screenshot::CheckRun,
     /// The tour being taken, and its card (`tour_ui`).
@@ -381,6 +388,7 @@ impl ShelfApp {
             popup: Default::default(),
             hotkeys: Default::default(),
             recorder: Default::default(),
+            keys: Default::default(),
             toasts: Default::default(),
             dialogs: Default::default(),
             window: Default::default(),
@@ -880,6 +888,13 @@ impl ShelfApp {
         if !self.undo_open(ctx) || self.recorder.key.is_some() || self.dialog_open() {
             return;
         }
+        // On the Shortcuts page, ⌘Z takes back the page's own last change first.
+        if self.tab == Tab::Settings
+            && self.settings.section == crate::settings_ui::Section::Shortcuts
+            && !self.keys.editor.undo.is_empty()
+        {
+            return;
+        }
         let (search_focused, search) = match (&self.popup.open, self.tab) {
             (Some(pp), _) => (
                 ctx.memory(|m| m.has_focus(crate::popup::popup_search_id())),
@@ -897,7 +912,7 @@ impl ShelfApp {
         if !list_may_take_edit_keys(ctx.text_edit_focused(), search_focused, search) {
             return;
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Z)) {
+        if ctx.input_mut(|i| crate::keymap::take_in(i, "window.undo_delete", false)) {
             self.undo_delete(ctx);
         }
     }
@@ -1188,6 +1203,8 @@ impl ShelfApp {
 
     /// `pick` with a chosen form of the text (#220); only a History item has one.
     pub(crate) fn pick_as(&mut self, ctx: &egui::Context, item: Pick, how: How, fmt: Format) {
+        // Taken first, so it never outlives this pick (practice mode returns early).
+        let then_delete = std::mem::take(&mut self.history.then_delete);
         // Practice mode only pretends: no clipboard, no key press (docs/specs/tours.md §4.3).
         if self.practising() {
             return self.practice_pick(ctx, item, how);
@@ -1198,7 +1215,14 @@ impl ShelfApp {
             How::Paste => true,
         };
         match item {
-            Pick::Clip(id) => self.use_clip_as(ctx, id, paste, fmt),
+            Pick::Clip(id) => match self.snippet_to_use(id, fmt) {
+                // An item pasted from a snippet acts as the snippet as it is now (#373).
+                Some(sid) => {
+                    self.history.flash = Some((id, ctx.input(|i| i.time)));
+                    self.use_snippet_id_keeping(ctx, sid, paste, !then_delete);
+                }
+                None => self.use_clip_as(ctx, id, paste, fmt),
+            },
             Pick::Snippet(id) => self.use_snippet_id(ctx, id, paste),
             Pick::Secret(id) => self.use_secret(ctx, id, paste),
         }
@@ -1211,15 +1235,37 @@ impl ShelfApp {
         // (pasting already stepped aside, so it lands in the app you were using), then put the
         // full window back behind the scenes.
         if self.popup.open.is_some() {
-            if !paste {
+            // A snippet whose `{selection}` is still being read (#375) pastes when it is known:
+            // until then nothing has stepped aside, and the pop-up would turn into the full
+            // window on screen for as long as the other app takes to answer.
+            if !paste || self.clipboard.selection.busy() {
                 self.hide_window(ctx);
             }
             self.restore_full_layout(ctx);
         }
     }
 
+    /// The snippet that history item `id` stands for, when using the item should use the
+    /// snippet instead (#373): the item points to a snippet that still exists, and the person
+    /// asked for the item's own form (not "as plain text" and the like, which are about the
+    /// stored text).
+    fn snippet_to_use(&self, id: u64, fmt: Format) -> Option<u64> {
+        if fmt != Format::Default {
+            return None;
+        }
+        let s = self.store.lock_or_recover();
+        let c = s.clips.iter().find(|c| c.id == id)?;
+        s.linked_snippet(c).map(|sn| sn.id)
+    }
+
     /// Use a snippet by id: text (with placeholders filled) or a picture.
     pub(crate) fn use_snippet_id(&mut self, ctx: &egui::Context, id: u64, paste: bool) {
+        self.use_snippet_id_keeping(ctx, id, paste, true);
+    }
+
+    /// [`ShelfApp::use_snippet_id`]; `keep`: the paste may be kept in the history (#373), which
+    /// "Paste and delete" on the snippet's own item does not want.
+    fn use_snippet_id_keeping(&mut self, ctx: &egui::Context, id: u64, paste: bool, keep: bool) {
         let (content, image) = {
             let mut s = self.store.lock_or_recover();
             let found = s
@@ -1247,12 +1293,15 @@ impl ShelfApp {
         match image {
             Some((true, img)) => {
                 if self.set_clipboard_image(&img) {
+                    if keep {
+                        self.store.lock_or_recover().record_snippet_image(id, &img);
+                    }
                     self.after_use(ctx, paste, 0);
                 } else {
                     self.toasts.clipboard_error(ctx);
                 }
             }
-            Some((false, _)) => self.use_snippet(ctx, &content, paste, None),
+            Some((false, _)) => self.use_snippet(ctx, id, &content, paste, None, keep),
             None => self.toasts.error(
                 ctx,
                 crate::i18n::t("That picture is missing from ClipCraft's files."),
@@ -1463,7 +1512,8 @@ impl ShelfApp {
     /// Use several snippets at once, joined in the order given with Settings' separator (#248).
     /// Each snippet fills its own placeholders (date, clipboard) like a single paste does.
     /// Pictures are left out and the toast says so. The joined text goes to the clipboard
-    /// marked as seen, so it is never saved as a History item, as for one snippet.
+    /// marked as seen, so the watcher never saves it; each snippet is kept as its own History
+    /// item instead, as for one snippet (#373).
     pub(crate) fn use_snippets_joined(&mut self, ctx: &egui::Context, ids: &[u64], how: How) {
         self.use_snippets_joined_as(ctx, ids, how, None, None);
     }
@@ -1491,13 +1541,64 @@ impl ShelfApp {
             How::CopyOnly => false,
             How::Paste => true,
         };
-        let current = self
-            .clipboard
-            .system
-            .as_mut()
-            .and_then(|c| c.get_text().ok());
+        if answers.is_some() || !self.joined_asks(ids) {
+            let uses_selection = {
+                let s = self.store.lock_or_recover();
+                ids.iter().any(|id| {
+                    s.snippet(*id).is_some_and(|(_, sn)| {
+                        sn.image.is_none() && crate::placeholders::uses_selection(&sn.content)
+                    })
+                })
+            };
+            if uses_selection
+                && self.start_selection(
+                    ctx,
+                    crate::selection::Then::Joined {
+                        ids: ids.to_vec(),
+                        how,
+                        transform,
+                        answers: answers.map(<[_]>::to_vec),
+                    },
+                    paste,
+                )
+            {
+                return;
+            }
+        }
+        self.use_snippets_joined_filled(ctx, ids, how, transform, answers, None);
+    }
+
+    /// Whether any of these snippets has an `{ask:...}` field.
+    fn joined_asks(&self, ids: &[u64]) -> bool {
+        let s = self.store.lock_or_recover();
+        ids.iter().any(|id| {
+            s.snippet(*id).is_some_and(|(_, sn)| {
+                sn.image.is_none() && !crate::placeholders::asks(&sn.content).is_empty()
+            })
+        })
+    }
+
+    /// `use_snippets_joined_as`, once `{selection}` is known (`None`: not read, or empty).
+    pub(crate) fn use_snippets_joined_filled(
+        &mut self,
+        ctx: &egui::Context,
+        ids: &[u64],
+        how: How,
+        transform: Option<clipcraft_text::transform::Transform>,
+        answers: Option<&[(String, String)]>,
+        selection: Option<&str>,
+    ) {
+        if self.practising() {
+            return;
+        }
+        let paste = match how {
+            How::Use => self.store.lock_or_recover().settings.auto_paste,
+            How::CopyOnly => false,
+            How::Paste => true,
+        };
+        let current = self.clipboard_text_now();
         let now = store::local_datetime(store::now_secs());
-        let (parts, skipped, sep, cursor_on) = {
+        let (parts, skipped, sep, cursor_on, used) = {
             let mut s = self.store.lock_or_recover();
             let sep = s.settings.join_separator;
             let cursor_on = s.settings.snippet_cursor;
@@ -1529,10 +1630,12 @@ impl ShelfApp {
             }
             let env = |clipboard| crate::placeholders::Env {
                 clipboard,
+                selection,
                 now,
                 answers: answers.unwrap_or(&[]),
             };
             let (mut parts, mut skipped) = (Vec::new(), 0usize);
+            let mut used: Vec<u64> = Vec::new();
             for id in ids {
                 let Some((_, sn)) = s.snippet(*id) else {
                     continue;
@@ -1545,6 +1648,7 @@ impl ShelfApp {
                     &sn.content,
                     &env(current.as_deref()),
                 ));
+                used.push(*id);
                 for f in &mut s.folders {
                     if let Some(sn) = f.snippets.iter_mut().find(|x| x.id == *id) {
                         sn.uses += 1;
@@ -1552,7 +1656,7 @@ impl ShelfApp {
                 }
             }
             s.dirty = true;
-            (parts, skipped, sep, cursor_on)
+            (parts, skipped, sep, cursor_on, used)
         };
         if parts.is_empty() {
             self.toasts.info(
@@ -1581,6 +1685,21 @@ impl ShelfApp {
             s.touch();
         }
         if self.set_clipboard_text(&text, false) {
+            // One history item per snippet, each with its own filled-in text and its link, so
+            // that using it later acts as that snippet (a joined item could not point to one).
+            // Last first, so the list reads in the order they were pasted. (#373)
+            {
+                let mut s = self.store.lock_or_recover();
+                for (id, t) in used.iter().zip(&texts).rev() {
+                    // Not one whose `{clipboard}` took in a text ClipCraft does not keep itself.
+                    let may = s.snippet(*id).is_some_and(|(_, sn)| {
+                        s.paste_may_be_kept(&sn.content, current.as_deref())
+                    });
+                    if may {
+                        s.record_snippet_paste(*id, t.clone());
+                    }
+                }
+            }
             self.after_use(ctx, paste, back);
             if skipped > 0 {
                 self.toasts.info(
@@ -1607,9 +1726,11 @@ impl ShelfApp {
     pub(crate) fn use_snippet(
         &mut self,
         ctx: &egui::Context,
+        id: u64,
         content: &str,
         paste: bool,
         answers: Option<&[(String, String)]>,
+        keep: bool,
     ) {
         if answers.is_none() {
             let labels = crate::placeholders::asks(content);
@@ -1617,21 +1738,67 @@ impl ShelfApp {
                 self.dialogs.ask = Some(crate::ask_ui::AskSheet::new(
                     labels,
                     crate::ask_ui::AskJob::One {
+                        id,
                         content: content.to_string(),
+                        keep,
                     },
                     paste,
                 ));
                 return;
             }
         }
-        let current = self
-            .clipboard
+        // `{selection}` is read from the app in front, off this thread; the snippet goes on
+        // when it is known (`selection::poll_selection`).
+        if crate::placeholders::uses_selection(content)
+            && self.start_selection(
+                ctx,
+                crate::selection::Then::One {
+                    id,
+                    content: content.to_string(),
+                    paste,
+                    answers: answers.map(<[_]>::to_vec),
+                    keep,
+                },
+                paste,
+            )
+        {
+            return;
+        }
+        self.use_snippet_filled(ctx, id, content, paste, answers, keep, None);
+    }
+
+    /// The text on the system clipboard now, for `{clipboard}`.
+    fn clipboard_text_now(&mut self) -> Option<String> {
+        #[cfg(test)]
+        if let Some(text) = &self.clipboard.holds {
+            return Some(text.clone());
+        }
+        self.clipboard
             .system
             .as_mut()
-            .and_then(|c| c.get_text().ok());
+            .and_then(|c| c.get_text().ok())
+    }
+
+    /// `use_snippet`, once `{selection}` is known (`None`: not read, or empty).
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "`use_snippet`'s arguments, and the selection read for it"
+    )]
+    pub(crate) fn use_snippet_filled(
+        &mut self,
+        ctx: &egui::Context,
+        id: u64,
+        content: &str,
+        paste: bool,
+        answers: Option<&[(String, String)]>,
+        keep: bool,
+        selection: Option<&str>,
+    ) {
+        let current = self.clipboard_text_now();
         let cursor_on = self.store.lock_or_recover().settings.snippet_cursor;
         let env = crate::placeholders::Env {
             clipboard: current.as_deref(),
+            selection,
             now: store::local_datetime(store::now_secs()),
             answers: answers.unwrap_or(&[]),
         };
@@ -1643,6 +1810,16 @@ impl ShelfApp {
             0
         };
         if self.set_clipboard_text(&out.text, false) {
+            // On purpose, after the clipboard is set (which marks its text as seen, so the
+            // watcher never saves ClipCraft's own copy, #374): the history keeps the paste as
+            // an item that points to the snippet (#373).
+            if keep {
+                let mut s = self.store.lock_or_recover();
+                // Not when its `{clipboard}` took in a text ClipCraft does not keep itself.
+                if s.paste_may_be_kept(content, current.as_deref()) {
+                    s.record_snippet_paste(id, out.text);
+                }
+            }
             self.after_use(ctx, paste, back);
         } else {
             self.toasts.clipboard_error(ctx);
@@ -1795,8 +1972,11 @@ impl eframe::App for ShelfApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         crate::startup::first_frame();
         self.handle_global_hotkeys(ctx);
+        // Before the tray menu is rebuilt, so its Settings… accelerator is the key just set.
+        self.sync_keymap();
         self.handle_tray(ctx);
         self.handle_control(ctx);
+        self.poll_selection(ctx);
         self.apply_capture_hiding();
         // Practice mode: the real store's flags and copies, and the samples' own expiry.
         self.practice_logic();
@@ -1934,7 +2114,13 @@ impl eframe::App for ShelfApp {
             self.tours.observe(crate::tours::TourEvent::HintsShown);
         }
         self.tours.held = held;
+        self.sync_keymap();
         self.capture_recording(&ctx);
+        // The window's own keys come first; every key matches exactly, so a key given to one of
+        // them is not also another's (⌘Z is not ⇧⌘Z).
+        if self.popup.open.is_none() && !self.shot.gallery {
+            self.global_keys(&ctx);
+        }
         self.undo_keys(&ctx);
         self.transform_keys(&ctx);
         self.queue_frame(&ctx);
@@ -1959,7 +2145,6 @@ impl eframe::App for ShelfApp {
             return;
         }
         self.demo_toasts(&ctx);
-        self.global_keys(&ctx);
         // The shell (spec §5): the status bar under everything, the sidebar (or its rail) on the
         // left, the screen in what is left, then the status bar's button (last in Tab order)
         // and the shortcut strip over the content.
@@ -1994,6 +2179,7 @@ impl eframe::App for ShelfApp {
         self.close_hint_ui(&ctx);
         self.ask_ui(&ctx);
         self.ai_confirm_dialog(&ctx);
+        self.ai_apps_dialog(&ctx);
         self.tour_overlay(&ctx);
         self.offer_card(&ctx);
     }
@@ -2030,7 +2216,13 @@ impl ShelfApp {
             vim: self.store.lock_or_recover().settings.vim_keys,
             field_hidden: false,
         };
-        crate::keys::take_list_keys(ctx, id, search, nav)
+        let screen = match self.tab {
+            Tab::Snippets => crate::keys::KeyScreen::Snippets,
+            Tab::Secrets => crate::keys::KeyScreen::Secrets,
+            Tab::History => crate::keys::KeyScreen::History,
+            Tab::Settings => crate::keys::KeyScreen::Settings,
+        };
+        crate::keys::take_list_keys(ctx, screen, id, search, nav)
     }
 
     /// Shortcuts that work on every screen of the window.
@@ -2038,47 +2230,47 @@ impl ShelfApp {
         if self.recorder.key.is_some() || self.dialog_open() || self.ask_open() {
             return;
         }
-        let am = Modifiers::ALT | Modifiers::COMMAND;
-        let (clear_mods, clear_key) = clear_keys();
-        let (left, right, up, down, pause, clear, settings, ctrl_tab_back, ctrl_tab) = ctx
-            .input_mut(|i| {
-                (
-                    i.consume_key(am, Key::ArrowLeft),
-                    i.consume_key(am, Key::ArrowRight),
-                    i.consume_key(am, Key::ArrowUp),
-                    i.consume_key(am, Key::ArrowDown),
-                    i.consume_key(am, Key::P),
-                    i.consume_key(clear_mods, clear_key),
-                    i.consume_key(Modifiers::COMMAND, Key::Comma),
-                    i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab),
-                    i.consume_key(Modifiers::CTRL, Key::Tab),
-                )
-            });
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Q)) && self.screenshot.is_none()
-        {
+        // Exact modifiers, from the keymap (#366): a changed key works, the old one does not, and
+        // `⌘P` is no longer also `⇧⌘P`.
+        use crate::keymap::take;
+        let left = take(ctx, "window.tab_prev");
+        let right = take(ctx, "window.tab_next");
+        let pause = take(ctx, "window.pause");
+        let clear = take(ctx, "window.clear");
+        let settings = take(ctx, "window.settings");
+        // The sections' keys belong to Settings: elsewhere they are not taken (⌘↑ ↓ are the
+        // lists' own there).
+        let (up, down) = if self.tab == Tab::Settings {
+            (
+                take(ctx, "settings.section_prev"),
+                take(ctx, "settings.section_next"),
+            )
+        } else {
+            (false, false)
+        };
+        if take(ctx, "window.quit") && self.screenshot.is_none() {
             self.window.quitting = true;
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
         let mut jump = None;
-        for (n, key) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4]
-            .iter()
-            .enumerate()
+        for (n, id) in [
+            "window.tab_1",
+            "window.tab_2",
+            "window.tab_3",
+            "window.tab_4",
+        ]
+        .iter()
+        .enumerate()
         {
-            if ctx.input_mut(|i| i.consume_key(am, *key)) {
+            if take(ctx, id) {
                 jump = Some(n);
             }
         }
-        if let Some(tab) = crate::shell::tab_after_keys(
-            self.tab,
-            jump,
-            left || ctrl_tab_back,
-            right || ctrl_tab,
-            settings,
-        ) {
+        if let Some(tab) = crate::shell::tab_after_keys(self.tab, jump, left, right, settings) {
             self.tab = tab;
             self.history.focus_search = true;
         }
-        if (up || down) && self.tab == Tab::Settings {
+        if up || down {
             self.settings.section = self.settings.section.step(if up { -1 } else { 1 });
         }
         if pause {
@@ -2123,7 +2315,7 @@ impl ShelfApp {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use eframe::egui::{pos2, vec2};
+    use eframe::egui::{Key, Modifiers, pos2, vec2};
 
     /// #27: the main button is named after what Enter does.
     #[test]

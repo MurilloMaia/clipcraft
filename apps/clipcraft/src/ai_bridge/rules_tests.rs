@@ -130,6 +130,31 @@ fn get_replaces_the_text_by_a_marker_and_names_the_rules() {
     assert_eq!(err.code, ErrorCode::NotFound);
 }
 
+/// #375: `{selection}` is the person's own selection in the app in front. A render for an AI
+/// tool never reads it: it stays empty, with the clipboard given or not, and is not reported as
+/// something the tool could still supply.
+#[test]
+fn render_never_fills_the_selection() {
+    let rig = rig();
+    rig.store.lock_or_recover().folders[0].snippets.push(sn(
+        210,
+        "Quote",
+        "Sel: <{selection}> Clip: {clipboard}{cursor}!",
+    ));
+    for clip in [Clip::On(Some("c")), Clip::On(None), Clip::Off] {
+        let Ok(Reply::Rendered(r)) = super::render(&rig.store, 210, &Default::default(), clip)
+        else {
+            panic!("not a render");
+        };
+        assert!(r.text.starts_with("Sel: <> Clip: "), "{}", r.text);
+        assert!(
+            r.unfilled.iter().all(|u| !u.contains("selection")),
+            "{:?}",
+            r.unfilled
+        );
+    }
+}
+
 #[test]
 fn render_is_refused_for_withheld_text_and_does_not_fill_a_withheld_clipboard() {
     let rig = rig();
@@ -363,7 +388,10 @@ fn the_cleanup_plan_never_groups_by_withheld_text_and_export_leaves_it_out_with_
         other => panic!("{other:?}"),
     };
     assert_eq!(exported.snippets, 1, "only the plain one");
-    assert_eq!(exported.withheld, 3, "200, 203 and the hidden 202");
+    assert_eq!(
+        exported.withheld, 2,
+        "200 and 203; the hidden 202 does not exist for a tool and is not counted"
+    );
     assert!(!exported.json.contains(CPF));
 }
 
@@ -392,6 +420,123 @@ fn status_names_the_catalogue_rules_and_only_counts_the_persons_own() {
         !format!("{status:?}").contains("PROJ")
             && !format!("{status:?}").contains("Secret project")
     );
+}
+
+/// Two worlds that differ only in the snippets hidden by their title (a CPF in it): in A "People"
+/// also holds 202, and the folder "Solo" holds only 210; in B neither snippet exists.
+fn hidden_title_worlds() -> (Rig, Rig) {
+    let (a, b) = (rig(), rig());
+    for (rig, with) in [(&a, true), (&b, false)] {
+        let mut s = rig.store.lock_or_recover();
+        s.folders.push(Folder {
+            id: 51,
+            name: "Solo".into(),
+            enabled: true,
+            snippets: if with {
+                vec![sn(210, CPF, "also hidden")]
+            } else {
+                Vec::new()
+            },
+            ..Folder::default()
+        });
+        if !with {
+            s.folders
+                .iter_mut()
+                .find(|f| f.id == 50)
+                .unwrap()
+                .snippets
+                .retain(|sn| sn.id != 202);
+        }
+    }
+    (a, b)
+}
+
+fn tool_answers(rig: &Rig) -> String {
+    let status = rig.call(Command::Status).outcome;
+    let export = match rig
+        .call(Command::SnippetsExport(ExportParams { folder: None }))
+        .outcome
+    {
+        Ok(Reply::Exported(e)) => format!("{} {} {}", e.snippets, e.folders, e.withheld),
+        other => format!("{other:?}"),
+    };
+    let empty = rig
+        .call(Command::CleanupPlan(CleanupParams {
+            what: CleanupWhat::EmptyFolders,
+            days: None,
+        }))
+        .outcome;
+    format!("{status:?}\n{export}\n{empty:?}")
+}
+
+#[test]
+fn a_snippet_hidden_by_its_title_is_in_no_count_or_plan() {
+    let (a, b) = hidden_title_worlds();
+    assert_eq!(tool_answers(&a), tool_answers(&b));
+    // And "Solo", which holds only a hidden snippet, is an empty folder for the tool.
+    assert!(tool_answers(&a).contains("Solo"));
+}
+
+#[test]
+fn deleting_a_folder_with_a_snippet_hidden_by_its_title_is_answered_as_without_it() {
+    let who = || super::writes::Who {
+        id: "c1".into(),
+        name: "Tool 1".into(),
+        paired_at: 1_000,
+    };
+    for folder in ["Solo", "People"] {
+        let (a, b) = hidden_title_worlds();
+        let run = |rig: &Rig| {
+            let p = clipcraft_bridge::write::SnippetDelete {
+                ids: Vec::new(),
+                folder: Some(folder.into()),
+            };
+            super::deletes::prepare(&rig.store, &who(), &p).and_then(|(_, approved)| {
+                super::deletes::apply(&rig.store, &who(), &approved, true)
+            })
+        };
+        let (ra, rb) = (run(&a), run(&b));
+        assert_eq!(
+            format!("{:?}", ra.as_ref().map(|r| &r.0)),
+            format!("{:?}", rb.as_ref().map(|r| &r.0)),
+            "{folder}"
+        );
+        // What the tool sees afterwards is the same too: the folder is gone for it.
+        assert_eq!(tool_answers(&a), tool_answers(&b), "{folder}");
+        // For the person the hidden snippet is still there.
+        assert!(
+            a.snippet(if folder == "Solo" { 210 } else { 202 })
+                .is_some()
+        );
+    }
+}
+
+/// #368: a folder the person keeps away that holds only a snippet hidden by its title is, for a
+/// tool, the empty kept folder it would be without that snippet: counted the same.
+#[test]
+fn a_kept_folder_holding_only_a_hidden_snippet_counts_as_the_empty_one() {
+    let (a, b) = (rig(), rig());
+    for (rig, with) in [(&a, true), (&b, false)] {
+        let mut s = rig.store.lock_or_recover();
+        s.folders.push(Folder {
+            id: 52,
+            name: "Locked".into(),
+            enabled: true,
+            share_with_ai: false,
+            snippets: if with {
+                vec![sn(220, CPF, "hidden and kept")]
+            } else {
+                Vec::new()
+            },
+            ..Folder::default()
+        });
+    }
+    assert_eq!(tool_answers(&a), tool_answers(&b));
+    let kept = |rig: &Rig| match rig.call(Command::Status).outcome {
+        Ok(Reply::Status(st)) => st.kept_folders,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(kept(&a), 1);
 }
 
 /// The creds and the token are the rig's; keep the import used.
@@ -514,4 +659,62 @@ fn a_tools_own_text_is_answered_the_same_whether_or_not_a_kept_snippet_holds_it(
     };
     assert_eq!(filled(kept_text), filled(other));
     assert!(filled(other));
+}
+
+// ------------------------------------------------------------------ a pasted hidden snippet (#373)
+
+fn history_hits(rig: &Rig, q: &str) -> u64 {
+    let search = HistorySearch {
+        query: Some(q.into()),
+        mode: Some(clipcraft_bridge::history::HistoryMode::Exact),
+        since: None,
+        until: None,
+        source_app: None,
+        pinned: None,
+        limit: 20,
+        cursor: None,
+    };
+    match rig.call(Command::HistorySearch(search)).outcome {
+        Ok(Reply::HistoryPage(p)) => p.total,
+        other => panic!("not a page: {other:?}"),
+    }
+}
+
+/// #373 with #360: a snippet a rule hides by its title does not exist for a tool, so the
+/// history item its paste leaves must not exist for it either. The text of 202 matches no
+/// rule itself; before the fix one paste made it readable through `history_search` and
+/// `history_get`. World A: the person pasted the hidden snippet; world B: there is no such
+/// snippet and nothing was pasted. The control: the plain snippet's paste is an item for a tool.
+#[test]
+fn an_item_pasted_from_a_snippet_hidden_by_its_title_is_not_there_for_a_tool() {
+    let (a, b) = hidden_title_worlds();
+    let item = {
+        let mut s = a.store.lock_or_recover();
+        assert!(s.record_snippet_paste(202, "title holds the number".into()));
+        s.clips[0].id
+    };
+    for q in ["title holds", "number"] {
+        assert_eq!(history_hits(&a, q), history_hits(&b, q), "{q}");
+        assert_eq!(history_hits(&a, q), 0, "{q}");
+    }
+    let get = |rig: &Rig, id| {
+        let r = rig.call(Command::HistoryGet { id, max_chars: 100 });
+        format!("{:?}", r.outcome)
+    };
+    assert_eq!(get(&a, item), get(&b, 999_999));
+    // The snippet is deleted: its item is plain text for the person, and still not for a tool.
+    assert!(a.store.lock_or_recover().take_snippet(202).is_some());
+    assert!(a.store.lock_or_recover().clips.iter().any(|c| c.id == item));
+    assert_eq!(history_hits(&a, "title holds"), 0);
+    assert_eq!(get(&a, item), get(&b, 999_999));
+    // The control: a paste of a snippet no rule touches is in the history for a tool, before
+    // and after that snippet is deleted.
+    assert!(
+        a.store
+            .lock_or_recover()
+            .record_snippet_paste(201, "Hello Ana. Clip: none".into())
+    );
+    assert_eq!(history_hits(&a, "Hello Ana"), 1);
+    assert!(a.store.lock_or_recover().take_snippet(201).is_some());
+    assert_eq!(history_hits(&a, "Hello Ana"), 1);
 }

@@ -270,7 +270,9 @@ fn show_window(ctx: &egui::Context, alpha: f32) -> bool {
 /// A click anywhere on the splash (card or shadow margin), Esc while it has the keyboard (it
 /// never asks for it; no global key hook is installed), or the window's own close request.
 fn asked_to_close(i: &egui::InputState) -> bool {
-    i.viewport().close_requested() || i.pointer.any_pressed() || i.key_pressed(egui::Key::Escape)
+    i.viewport().close_requested()
+        || i.pointer.any_pressed()
+        || crate::keymap::pressed_in(i, "dialog.cancel")
 }
 
 /// The window's size and the card's rectangle in it.

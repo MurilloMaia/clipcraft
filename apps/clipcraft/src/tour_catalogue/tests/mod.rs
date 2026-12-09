@@ -348,7 +348,7 @@ fn every_temporary_step_anchor_is_drawn() {
 fn every_tour_has_an_anchor_test() {
     let mut tested = vec![
         &WELCOME, &POPUP, &HISTORY, &SEARCH, &PINS, &TEMPORARY, &SECRETS, &SNIPPETS, &DELETE,
-        &DETAIL, &PICTURES,
+        &DETAIL, &PICTURES, &FILES,
     ];
     tested.extend(BATCH_C);
     for tour in TOURS {

@@ -18,7 +18,7 @@ The parts of the snippets that need no window:
   the language in use, and `SnippetProblem` (in `files`), what About reports when the move to
   files did not finish.
 - **The placeholders** ([`src/placeholders.rs`](src/placeholders.rs), #225): what a snippet's
-  text may hold between braces (`{date}`, `{clipboard}`, `{ask:Label}`, `{cursor}`) and what it
+  text may hold between braces (`{date}`, `{clipboard}`, `{selection}`, `{ask:Label}`, `{cursor}`) and what it
   becomes when pasted.
 
 No egui and no platform call, so it is tested alone. An internal crate of

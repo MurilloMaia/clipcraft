@@ -48,15 +48,19 @@ screens. The README shows them at half their pixel size with `width` attributes:
 | Picture | Variables | Size (points → pixels) |
 | --- | --- | --- |
 | `history-light.png`, `history-dark.png` | `CLIPCRAFT_THEME=light` or `dark`, `CLIPCRAFT_SELECT=text` | 1100×657 → 2200×1314 (the list ends on a whole row) |
-| `snippets.png` | `CLIPCRAFT_THEME=light CLIPCRAFT_START_TAB=snippets` | 1100×680 → 2200×1360 |
+| `snippets.png`, `snippets-dark.png` | `CLIPCRAFT_THEME=light` or `dark`, `CLIPCRAFT_START_TAB=snippets` | 1100×680 → 2200×1360 |
 | `appearance.png` | `CLIPCRAFT_THEME=dark CLIPCRAFT_START_TAB=settings:appearance` | 1100×680 → 2200×1360 |
-| `popup.png` | `CLIPCRAFT_THEME=dark CLIPCRAFT_OPEN_POPUP=1 CLIPCRAFT_SELECT=temp` | 720×480 → 1440×960 |
+| `popup.png`, `popup-light.png` | `CLIPCRAFT_THEME=dark` or `light`, `CLIPCRAFT_OPEN_POPUP=1 CLIPCRAFT_SELECT=temp` | 720×480 → 1440×960 |
 
 A picture is 2x only when the window opens on a Retina display; check the PNG size, and on a
 setup with a 1x display first, render on the built-in screen. The Default theme has the Coral
 accent unless `CLIPCRAFT_ACCENT` says otherwise.
 
-Shrink them with `oxipng -o 4 --strip safe docs/images/*.png` before committing.
+Shrink them with `oxipng -o 4 --strip safe docs/images/*.png` before committing. The website
+shows its own WebP copies of them, and the link-preview card `social-preview.png` is drawn from
+`history-dark.png`: after changing a picture, run `site/assets.sh` (and
+`python3 scripts/make-social-preview.py` for that one) and commit the results; `site/check.py`
+fails when a copy is behind its picture.
 
 The variables below are read only together with `--screenshot`: without it, every one of them
 is ignored, so one left in your environment can't change a normal session (#129). They are all
@@ -98,6 +102,7 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 - `CLIPCRAFT_FILES=1` adds a copied file and a copy of three files (#221), newest first; `CLIPCRAFT_SELECT=files` selects the first.
 - `CLIPCRAFT_SHIFT_DELETES=1` turns on Settings → Shortcuts "Hold ⇧ Shift to paste it and then delete it" (#326), so the key lists and Settings → Shortcuts say "Paste and delete" for ⇧⏎.
 - `CLIPCRAFT_RICH=1` adds a text that kept HTML and RTF and one that kept HTML only (#220), newest first; `CLIPCRAFT_SELECT=rich` selects the first.
+- `CLIPCRAFT_SNIPPET_ITEMS=1` adds two items pasted from the first two sample snippets and one whose snippet no longer exists (#373), newest first; `CLIPCRAFT_SELECT=snippet` selects the first of the pasted ones and `CLIPCRAFT_SELECT=snippet-gone` the plain one.
 - `CLIPCRAFT_SELECT=text|image|temp|secret|color|link` opens History on the first item of that
   kind.
 - `CLIPCRAFT_PICK=3,1,2` opens Snippets with those rows of the list (counted from 1) picked, in
@@ -150,9 +155,19 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
   no request and no activity; `trust` is `on` with "Claude Desktop" allowed to save snippets and trusted
   for ten minutes (#359). The two tools also show how their file tools find files (#358: one by its app's folders, one with the file window after a refused folder). Without the hook the page shows its default: off. Nothing is
   written: the sample data has no data folder.
+- `CLIPCRAFT_AI_GALLERY=found|none|steps:<id>|confirm:<id>|ok:<id>|error:<id>|sent:<id>` draws the gallery of AI apps in Settings → AI tools "Connect an AI tool" (#370), for `CLIPCRAFT_START_TAB=settings:aitools` (and `CLIPCRAFT_SETTINGS_SCROLL=<points>` to reach it). A `--screenshot` run never looks at the machine, never starts a program and never opens a link: the apps found are samples and the path of `clipcraft-cli` is a fixed one, so a picture is the same everywhere and shows no home folder. `found` (also what a run without the hook shows) has Claude Code, Grok Build and Zed under "On this computer"; `none` finds nothing (the empty line). The other values also open the dialog of the app with that catalogue id (`claude-code`, `claude-desktop`, `cline`, `codex`, `copilot-cli`, `devin-desktop`, `gemini-cli`, `goose`, `cursor` (Grok Build), `lm-studio`, `opencode`, `vscode`, `zed`, `other`) at a view: `steps` (its steps), `confirm` (the question with the full program and each argument), `ok` or `error` (a command that finished, with the program's sample output; for a CLI that was found, `claude-code`), `sent` (the app's own link was opened). With `CLIPCRAFT_AI_TOOLS=on` the two sample paired tools show their "Paired" mark.
 - `CLIPCRAFT_RULES=on|all` fills the one list of text rules (#360, #367) for `CLIPCRAFT_START_TAB=settings:privacy` (Text rules; Exclusions has only apps and "Skip one copy"): `on` has CPF and IBAN (AI only), a rule of your own ("Order IDs", sensitive), the Passwords check switched off, and three "Don't save" rules (the 6-digit preset, a word, a pattern); `all` adds a rule this build can't read, one whose pattern doesn't compile, and a "Don't save" pattern that doesn't compile. Without it the list shows its defaults. Nothing is written.
+- `CLIPCRAFT_COUNTRY=<code>|none` sets the country that orders the rule catalogue (#369: the person's country first, then Global, then the rest) in a `--screenshot` run, instead of the system's, so two machines draw the same picture. Unset, it is Brazil for `CLIPCRAFT_LANG=pt` and none otherwise.
+- `CLIPCRAFT_OPEN_DIALOG=rules-search|rules-tags|rules-try` open the catalogue of the Text rules list (#369) with the words "tax brazil" ("fiscal brasil" in Portuguese) typed (the first row selected), with the tags Brazil and Tax ID chosen, or in "Try a text" with a made-up text that two rules find.
 - `CLIPCRAFT_OPEN_DIALOG=rules-catalogue|rules-form|rules-test` open the catalogue, the form for a new rule (filled with a pattern that matches too much, to show the warning) or "Test a text" (opened, with a text in it) of the Text rules list (#360). The `ignore-catalogue|ignore-form|ignore-test` names from when Exclusions had a list of its own still work and open the same list (the test text is a 6-digit code).
 - `CLIPCRAFT_SETTINGS_SCROLL=<points>` starts the Settings page that many points down, to picture a part below the first screen.
+- `CLIPCRAFT_KEYMAP=changed|listening|blocked|clash|advice|restore` shows Settings → Shortcuts
+  (`CLIPCRAFT_START_TAB=settings:shortcuts`) with a few shortcuts changed (Open history, Pause, Go
+  to tab 1 and Clear history without a key; #366). `listening` also has the box under Pause
+  recording; `blocked` has it refusing ⌘V (Ctrl+V); `clash` has the question for giving Pause's
+  keys to Open settings; `advice` the warning for a key the system uses (⌘H, Alt+Space or Alt+F2,
+  by system); `restore` the question *Restore defaults…* asks. Nothing is written. Add
+  `CLIPCRAFT_SIZE=900x1100` to see the groups.
 - `CLIPCRAFT_AUTO_BACKUP=on|failed` turns on Settings → Backup & data → Automatic backups
   (#328), for `CLIPCRAFT_START_TAB=settings:data`: `on` is weekly, keep 5, everything ticked, with
   the last one two days ago; `failed` is the same with the last attempt failed. Without the hook
@@ -254,13 +269,16 @@ first one, so no tour hook ever reads or writes your data folder.
   | `secrets` | practice | `save-secret`, `your-secrets`, `show-secret`, `paste-secret`, `stored-in` |
   | `snippets` | practice | `make-folder`, `add-snippet`, `insert-date`, `paste-by-shortcut`, `snippets-anywhere` |
   | `delete` | practice | `delete-one`, `undo`, `clear-all`, `on-a-schedule` |
-  | `detail` | practice | `everything-about-it`, `more-actions`, `code-as-code`, `tidy-it-up` |
+  | `detail` | practice | `everything-about-it`, `more-actions`, `paste-another-way`, `code-as-code`, `tidy-it-up` |
   | `pictures` | practice | `pictures-too`, `name-it`, `only-pictures` |
-  | `privacy` | real | `pause-saving`, `skip-one`, `never-these-apps`, `text-never-saved` |
+  | `files` | practice | `files-too`, `find-them`, `only-files` |
+  | `privacy` | real | `pause-saving`, `skip-one`, `never-these-apps`, `text-never-saved`, `hide-from-sharing` |
+  | `ai-tools` | real, look only | `off-until-you-say`, `connect-a-tool`, `stays-private`, `what-it-may-do`, `activity` |
   | `appearance` | real, settings | `pick-theme`, `pick-accent`, `language`, `bigger-or-calmer` |
   | `shortcuts` | real, settings | `hold-to-see`, `keep-on-screen`, `change-any` |
   | `tray` | real | `close-it`, `bring-it-back`, `quit-for-real` |
-  | `import-export` | real, look only | `bring-in`, `take-out`, `history-file`, `before-reset` |
+  | `import-export` | real, look only | `from-another-app`, `bring-in`, `take-out`, `history-file`, `before-reset` |
+  | `backups` | real, look only | `back-up-now`, `automatic`, `restore`, `storage` |
   | `popup-options` | real, settings | `where-it-opens`, `what-it-shows`, `popup-or-window` |
   | `updates` | real | `new-versions`, `your-choice` |
   | `health` | real | `is-it-working`, `fix-it`, `support-details` |
@@ -294,6 +312,11 @@ first one, so no tour hook ever reads or writes your data folder.
   default), `done` (the success line, as if the step's action had come) or `shown` (after
   Show me).
 - `CLIPCRAFT_OPEN_TOUR=hub` opens Settings → Help, the tours hub.
+- `scripts/tour-video.sh <tour> [out.mp4]` makes a short video of one tour from these hooks:
+  every step as it waits and, when the screen changes, as it is after Show me, joined by
+  FFmpeg with a cross-fade. `TOUR_LANG`, `TOUR_THEME` and `TOUR_SIZE` choose the language, the
+  theme and the window; `--list` prints the table above. It runs on sample data in a temporary
+  folder, and the video is not committed.
 - `CLIPCRAFT_OPEN_TOUR=offer:<tour>` shows that tour's offer (§3.6) as on a new install with
   offers on and the tour not started: the card on the screen its trigger names for `popup`,
   `temporary`, `secrets`, `snippets`, `pictures` and `appearance`; "Show me how it works" in

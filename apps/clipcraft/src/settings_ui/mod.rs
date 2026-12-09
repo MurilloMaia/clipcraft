@@ -21,12 +21,14 @@ mod controls;
 mod exclude;
 mod general;
 mod history;
+pub(crate) mod keymap_page;
 mod language;
 mod lowering;
 mod menu;
 mod pasting;
 mod popup;
 mod privacy;
+mod rules_dialog;
 mod rules_list;
 mod sensitive_rules;
 mod shortcuts;
@@ -35,7 +37,9 @@ mod types;
 pub use appearance::{
     ThemeCard, TitleBarKey, apply_look_hooks, egui_theme, title_bar_key, title_bar_theme,
 };
-pub(crate) use controls::{anchored, body_font, dialog_body, group, note, pick_named, row};
+pub(crate) use controls::{
+    anchor_since, anchored, body_font, dialog_body, group, note, pick_named, row,
+};
 pub(crate) use language::{language_hook_id, language_select};
 #[cfg(test)]
 pub(crate) use lowering::Lowering;
@@ -79,6 +83,8 @@ pub(crate) struct SettingsState {
     pub(crate) ai_clear_error: Option<String>,
     /// AI tools: why an approval did not go through (no random source for the token), if so.
     pub(crate) ai_approve_error: Option<String>,
+    /// AI tools: the gallery of apps and its open dialog (#370).
+    pub(crate) ai_apps: crate::ai_apps_ui::State,
 }
 
 impl Default for SettingsState {
@@ -94,6 +100,7 @@ impl Default for SettingsState {
             ai_drafts: std::collections::HashMap::new(),
             ai_clear_error: None,
             ai_approve_error: None,
+            ai_apps: Default::default(),
         }
     }
 }
@@ -304,11 +311,17 @@ impl ShelfApp {
                         .font(th::font_at(ui.ctx(), Step::Title, Weight::SemiBold))
                         .color(pal.text_primary),
                 );
-                th::paint_hint(
-                    ui.ctx(),
-                    title.rect.expand2(vec2(40.0, 0.0)),
-                    &format!("{} {}", th::sc("⌥⌘", "↑"), th::sc("⌥⌘", "↓")),
-                );
+                let keys: Vec<String> = ["settings.section_prev", "settings.section_next"]
+                    .iter()
+                    .filter_map(|id| crate::keymap::shown(id))
+                    .collect();
+                if !keys.is_empty() {
+                    th::paint_hint(
+                        ui.ctx(),
+                        title.rect.expand2(vec2(40.0, 0.0)),
+                        &keys.join(" "),
+                    );
+                }
                 ui.add_space(4.0);
                 if self.settings.section == Section::Help {
                     self.help_practice_banner(ui);

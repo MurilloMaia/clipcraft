@@ -111,6 +111,95 @@ pub struct Clip {
     /// have none, and a row without any is written as it always was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ocr_failed: Option<OcrFailure>,
+    /// The snippet this item was pasted from (#373): its id, kept beside the filled-in text
+    /// (which stays the content for the list, the search and a plain paste). Using the item acts
+    /// as the snippet as it is *now*; if the snippet is gone, the item is plain text. Added after
+    /// 0.14: older rows have none, a row without one is written as it always was, and an older
+    /// build ignores the key (so the schema version stays as it was). Never on a hidden item.
+    /// A value that can't be read (a damaged row, an id out of range) loads as no link, so it
+    /// never stops the item, or the whole history, loading.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_snippet"
+    )]
+    pub snippet: Option<SnippetRef>,
+}
+
+/// `Option<SnippetRef>` as a field of [`Clip`]: whatever is there, the item loads; what can't
+/// be read is no link (as for [`crate::rich`]). Every row of `history.db` must read for the
+/// history to open, so one bad value must not cost the rest.
+fn lenient_snippet<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<SnippetRef>, D::Error> {
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(v.and_then(|v| serde_json::from_value::<SnippetRef>(v).ok()))
+}
+
+/// The link from a history item to the snippet it was pasted from (#373). Packed in eight
+/// bytes (the id below 2^63, and the `kept` mark in the top bit) so that an item without one
+/// costs nothing and `Clip` stays the size the lists were laid out for. Written as
+/// `{"id":42}` or `{"id":42,"kept":true}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "SnippetRefRepr", into = "SnippetRefRepr")]
+pub struct SnippetRef(std::num::NonZeroU64);
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SnippetRefRepr {
+    id: u64,
+    #[serde(default, skip_serializing_if = "is_false")]
+    kept: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+const KEPT_BIT: u64 = 1 << 63;
+
+impl SnippetRef {
+    /// A link to snippet `id`. `None` for an id that cannot be one (0, or 2^63 and over: ids
+    /// count up from 1).
+    pub fn new(id: u64, kept: bool) -> Option<Self> {
+        if id == 0 || id & KEPT_BIT != 0 {
+            return None;
+        }
+        std::num::NonZeroU64::new(id | if kept { KEPT_BIT } else { 0 }).map(Self)
+    }
+    /// The snippet's id (ids are never reused, so a missing snippet is a deleted one).
+    pub fn id(self) -> u64 {
+        self.0.get() & !KEPT_BIT
+    }
+    /// The snippet is, or last was, in a folder kept from AI tools: the item is kept from them
+    /// too, also after the snippet is deleted and the item is plain text. Kept up to date while
+    /// the snippet exists (`Store::note_kept_links`).
+    pub fn kept(self) -> bool {
+        self.0.get() & KEPT_BIT != 0
+    }
+}
+
+impl From<SnippetRef> for SnippetRefRepr {
+    fn from(r: SnippetRef) -> Self {
+        Self {
+            id: r.id(),
+            kept: r.kept(),
+        }
+    }
+}
+
+/// A snippet link whose id is 0 or 2^63 and over: the item loads without a link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotASnippetId;
+
+impl std::fmt::Display for NotASnippetId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("not a snippet id")
+    }
+}
+
+impl TryFrom<SnippetRefRepr> for SnippetRef {
+    type Error = NotASnippetId;
+    fn try_from(r: SnippetRefRepr) -> Result<Self, NotASnippetId> {
+        Self::new(r.id, r.kept).ok_or(NotASnippetId)
+    }
 }
 
 /// A picture the recogniser could not read (#325).
@@ -285,6 +374,47 @@ mod tests {
         .unwrap();
         assert_eq!(bad.text(), Some("x"));
         assert!(bad.rich.is_none());
+    }
+
+    /// The snippet link (#373) packs the id and the kept mark in eight bytes and writes them as
+    /// two keys; whatever is in the row can't be read is no link, and never fails the row (every
+    /// row must read for `history.db` to open).
+    #[test]
+    fn a_snippet_link_round_trips_and_a_bad_one_is_no_link() {
+        let max = (1u64 << 63) - 1;
+        for (id, kept) in [(1, false), (1, true), (42, true), (max, false), (max, true)] {
+            let r = SnippetRef::new(id, kept).unwrap();
+            assert_eq!((r.id(), r.kept()), (id, kept));
+            let json = serde_json::to_string(&r).unwrap();
+            assert_eq!(serde_json::from_str::<SnippetRef>(&json).unwrap(), r);
+        }
+        assert_eq!(SnippetRef::new(0, false), None);
+        assert_eq!(SnippetRef::new(1 << 63, false), None);
+        assert_eq!(SnippetRef::new(u64::MAX, true), None);
+        let row = |v: &str| {
+            serde_json::from_str::<Clip>(&format!(
+                r#"{{"id":1,"data":{{"Text":"x"}},"hash":1,"created":1,"snippet":{v}}}"#
+            ))
+        };
+        assert_eq!(
+            row(r#"{"id":7,"kept":true}"#).unwrap().snippet,
+            SnippetRef::new(7, true)
+        );
+        for bad in [
+            r#"{"id":0}"#,
+            r#"{"id":9223372036854775808}"#,
+            r#"{"id":18446744073709551615,"kept":true}"#,
+            r#"{"id":-3}"#,
+            r#"{"id":"7"}"#,
+            r#"{"kept":true}"#,
+            r#""x""#,
+            "null",
+            "[]",
+        ] {
+            let c = row(bad).unwrap_or_else(|e| panic!("{bad}: {e}"));
+            assert_eq!(c.text(), Some("x"), "{bad}");
+            assert!(c.snippet.is_none(), "{bad}");
+        }
     }
 
     /// A Files item reads back as it was written, in a row with the usual fields.

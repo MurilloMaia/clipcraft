@@ -146,7 +146,7 @@ fn card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
 }
 
 /// A card's title: the tool's name (what it called itself), in `Body` Medium.
-fn card_title(ui: &mut egui::Ui, text: &str) {
+pub(crate) fn card_title(ui: &mut egui::Ui, text: &str) {
     let pal = th::pal(ui.ctx());
     ui.add(
         egui::Label::new(
@@ -159,7 +159,7 @@ fn card_title(ui: &mut egui::Ui, text: &str) {
 }
 
 /// A line of body text in `text_secondary`, shown as given (not translated: it holds a name).
-fn plain(ui: &mut egui::Ui, text: &str) {
+pub(crate) fn plain(ui: &mut egui::Ui, text: &str) {
     let pal = th::pal(ui.ctx());
     ui.add(
         egui::Label::new(
@@ -210,7 +210,7 @@ pub(crate) fn appimage_cli(appimage: &std::path::Path) -> (String, String) {
 
 /// This computer's path to `clipcraft-cli`, and, for an AppImage, the line that takes it out of
 /// the AppImage first.
-fn cli_path() -> (String, Option<String>) {
+pub(crate) fn cli_path() -> (String, Option<String>) {
     if let Some(appimage) = crate::update_install::own_appimage() {
         let (path, extract) = appimage_cli(&appimage);
         return (path, Some(extract));
@@ -236,11 +236,6 @@ pub(crate) fn quoted(path: &str, windows: bool) -> String {
         return format!("\"{path}\"");
     }
     format!("'{}'", path.replace('\'', "'\\''"))
-}
-
-/// The line that adds ClipCraft to Claude Code.
-pub(crate) fn claude_command(cli: &str, windows: bool) -> String {
-    format!("claude mcp add clipcraft -- {} mcp", quoted(cli, windows))
 }
 
 /// The `mcpServers` block for the tools that read one (Claude Desktop, Cursor).
@@ -285,7 +280,7 @@ pub(crate) fn file_mode_lines(note: Option<FileModeNote>) -> Vec<String> {
 }
 
 /// A block of text to copy: monospace, selectable, in a frame.
-fn code_block(ui: &mut egui::Ui, text: &str) {
+pub(crate) fn code_block(ui: &mut egui::Ui, text: &str) {
     let pal = th::pal(ui.ctx());
     egui::Frame::new()
         .fill(pal.window)
@@ -328,6 +323,7 @@ impl ShelfApp {
             .wrap(),
         );
         ui.add_space(4.0);
+        let top = ui.cursor().top();
         row(ui, "Allow AI tools", |ui| {
             w::switch(ui, &mut st.ai_tools.enabled, "Allow AI tools");
             note(
@@ -335,13 +331,16 @@ impl ShelfApp {
                 "Off: no tool can connect or ask for anything, whatever is set below.",
             );
         });
+        crate::settings_ui::anchor_since(ui, crate::tours::SettingKey::AllowAiTools, top);
         if was_on && !st.ai_tools.enabled {
             self.store.lock_or_recover().ai_pairing.clear();
             self.real_store().lock_or_recover().ai_confirm.revoke_all();
         }
 
-        self.ai_guide(ui);
+        let names: Vec<String> = st.ai_tools.clients.iter().map(|c| c.name.clone()).collect();
+        self.ai_gallery(ui, st.ai_tools.enabled, &names);
 
+        let top = ui.cursor().top();
         group(ui, "What stays private");
         ui.spacing_mut().item_spacing.y = 4.0;
         note(
@@ -357,6 +356,7 @@ impl ShelfApp {
             "What a tool does with what you allow is up to that tool and its provider. ClipCraft decides only what it hands out, and to whom.",
         );
         ui.spacing_mut().item_spacing.y = 8.0;
+        crate::settings_ui::anchor_since(ui, crate::tours::SettingKey::AiPrivate, top);
         if let Some(e) = &self.settings.ai_approve_error {
             w::status(ui, StatusKind::Danger, e);
         }
@@ -409,62 +409,10 @@ impl ShelfApp {
             });
         }
         if let Some(id) = share_again {
-            self.edit_folder(id, |f| f.share_with_ai = true);
-        }
-    }
-
-    /// "Connect an AI tool": the command for Claude Code and the block for the tools that read an
-    /// `mcpServers` file, with this computer's path to `clipcraft-cli` and a Copy button each.
-    fn ai_guide(&mut self, ui: &mut egui::Ui) {
-        let (cli, extract) = cli_path();
-        let practising = self.practising();
-        group(ui, "Connect an AI tool");
-        note(
-            ui,
-            "Add ClipCraft to your AI tool with one of these. No folders or other settings are needed. When the tool asks to connect, it appears below and you approve it here.",
-        );
-        ui.add_space(4.0);
-        if let Some(extract) = extract {
-            plain(
-                ui,
-                &tf(
-                    "This copy of ClipCraft is an AppImage. First take the program out of it, in a terminal: {}",
-                    &[&extract],
-                ),
-            );
-            ui.add_space(4.0);
-        }
-        let command = claude_command(&cli, cfg!(windows));
-        let json = servers_json(&cli);
-        for (title, hint, text, button) in [
-            (
-                "Claude Code",
-                "Run this once in a terminal:",
-                &command,
-                "Copy command",
-            ),
-            (
-                "Claude Desktop, Cursor and other tools with an mcpServers file",
-                "Add this to the tool's MCP settings file:",
-                &json,
-                "Copy JSON",
-            ),
-        ] {
-            card(ui, |ui| {
-                card_title(ui, t(title));
-                note(ui, hint);
-                code_block(ui, text);
-                let copy = w::name_control(
-                    w::button(ui, Kind::Secondary, button),
-                    Some(&tf("{}: {}", &[&t(button), &t(title)])),
-                );
-                // A practice tour never writes the real clipboard.
-                if copy.clicked() && !practising {
-                    ui.ctx().copy_text(text.clone());
-                    self.toasts.success(ui.ctx(), t("Copied"));
-                }
+            self.edit_folder(id, |f| {
+                f.share_with_ai = true;
+                f.kept_by_deletion = false;
             });
-            ui.add_space(4.0);
         }
     }
 
@@ -564,7 +512,11 @@ impl ShelfApp {
 
     /// The paired tools: a grant per scope, and Remove.
     fn ai_clients(&mut self, ui: &mut egui::Ui, st: &mut store::Settings, now: u64) {
+        // The tour points at the heading only: with the long note the mark would leave the
+        // card no room for its words.
+        let top = ui.cursor().top();
         group(ui, "Paired tools");
+        crate::settings_ui::anchor_since(ui, crate::tours::SettingKey::AiPaired, top);
         note(
             ui,
             "Today a tool can read and fill in your snippets, see ClipCraft's status, and pause or resume saving. “Read history” also lets it search and read the text of your history, except hidden and temporary items, saved secrets, anything that looks like a password, key or card number, and pictures; what it reads goes to that tool's provider. “Save snippets” lets it save new snippets, marked as made by AI, and change its own; changing one it did not make asks you first, and deleting snippets always asks you. With both, it can save a copied item as a snippet. “Put text on the clipboard” lets it put text on your clipboard and load the paste queue; it can also ask ClipCraft to open one of your Secrets for you to use yourself. “Pin and delete history items”, together with “Read history”, lets it pin items and delete the ones you allow. It never presses paste or types for you, and it never gets a secret's value.",
@@ -674,11 +626,13 @@ impl ShelfApp {
 
     /// The last 7 days of what tools asked for, and Clear.
     fn ai_activity(&mut self, ui: &mut egui::Ui) {
+        let top = ui.cursor().top();
         group(ui, "Activity");
         note(
             ui,
             "What each tool asked for in the last 7 days: which tool, when, how many items and which, and the text it searched for. Never the content of an item.",
         );
+        crate::settings_ui::anchor_since(ui, crate::tours::SettingKey::AiActivity, top);
         let (entries, total): (Vec<Entry>, usize) = {
             let s = self.store.lock_or_recover();
             let all = s.ai_activity.entries();
@@ -815,26 +769,13 @@ mod tests {
                 "cd /home/me/Apps && '/home/me/Apps/ClipCraft 1.AppImage' --appimage-extract usr/bin/clipcraft-cli"
             );
         }
-        assert_eq!(
-            claude_command(
-                "/Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli",
-                false
-            ),
-            "claude mcp add clipcraft -- /Applications/ClipCraft.app/Contents/MacOS/clipcraft-cli mcp"
-        );
-        // A path with a space is one word; a quote in it cannot end the word, and nothing in it
-        // is read by the shell.
-        assert_eq!(
-            claude_command("/Users/a b/clipcraft-cli", false),
-            "claude mcp add clipcraft -- '/Users/a b/clipcraft-cli' mcp"
-        );
         assert_eq!(quoted("a\"b c", false), "'a\"b c'");
         assert_eq!(quoted("a$b!`c`", false), "'a$b!`c`'");
         assert_eq!(quoted("it's", false), "'it'\\''s'");
         // On Windows a backslash is a plain character, and a space needs the quotes.
         assert_eq!(
-            claude_command("C:\\Program Files\\ClipCraft\\clipcraft-cli.exe", true),
-            "claude mcp add clipcraft -- \"C:\\Program Files\\ClipCraft\\clipcraft-cli.exe\" mcp"
+            quoted("C:\\Program Files\\a.exe", true),
+            "\"C:\\Program Files\\a.exe\""
         );
         assert_eq!(
             quoted("C:\\Users\\me\\clipcraft-cli.exe", true),

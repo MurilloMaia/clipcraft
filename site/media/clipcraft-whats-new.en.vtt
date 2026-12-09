@@ -1,0 +1,31 @@
+WEBVTT
+
+NOTE
+Text descriptions of the ClipCraft 0.14 film (site/media/clipcraft-whats-new.mp4). The film has
+no sound: these cues say what is on screen, for assistive technology that reads description
+tracks. The same text is on the page under "Read what the film shows". Keep the times in
+step with site/video/whats-new/index.html.
+
+00:00:00.000 --> 00:00:03.200
+ClipCraft 0.14. Now your AI tools can use it too, on your terms.
+
+00:00:03.200 --> 00:00:10.000
+Connect: a tool asks, you choose what it may do. An assistant is set up to start clipcraft-cli mcp. In ClipCraft's Settings, under AI tools, its request waits: read snippets, save snippets, put text on the clipboard. Read history goes from Never to For 1 day, and Approve pairs it. AI tools are off by default.
+
+00:00:10.000 --> 00:00:17.000
+Snippets: your assistant writes them. Asked to save a reply about refunds, the assistant calls snippet_create. The snippet “Refund policy” appears at the top of the Replies folder in ClipCraft, marked AI.
+
+00:00:17.000 --> 00:00:25.000
+History: it finds what you copied, you press paste. Asked for yesterday's deploy command, the assistant calls history_search and clipboard_copy, and the command rises to the top of History. In a terminal, you press ⌘V and it appears. ClipCraft never types or presses a key for a tool.
+
+00:00:25.000 --> 00:00:32.000
+Your call: secrets never leave, deletions wait for your yes. A saved secret, a copied card number, a token and a copy from an excluded app are each marked Never shared. When the assistant asks to delete two snippets, ClipCraft asks you, with Deny selected; no answer in 30 seconds counts as Deny. After you allow it, Undo brings them back for a few seconds.
+
+00:00:32.000 --> 00:00:36.000
+Activity: every call is logged. Settings lists each call: which tool, when, how many items and what it searched for, never the items' text.
+
+00:00:36.000 --> 00:00:42.000
+Also new since 0.8. Paste one by one, text from pictures, copied files, keep formatting, automatic backups, a notice when a copy becomes temporary, and five languages: English, Portuguese, Spanish, German and French.
+
+00:00:42.000 --> 00:00:46.000
+No account. No sync. No telemetry. ClipCraft: free and open source, for macOS, Windows and Linux.
