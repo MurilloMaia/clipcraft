@@ -630,7 +630,7 @@ mod tests {
         };
         merge_folders(&mut s, file, None);
         assert!(s.folders.iter().any(|f| f.name == "From a tool"));
-        assert!(!s.folders.iter().any(|f| f.made_by_ai()));
+        assert!(!s.folders.iter().any(clipcraft_model::Folder::made_by_ai));
     }
 
     /// #128: an imported picture whose file can't be written is kept, not dropped: it stays

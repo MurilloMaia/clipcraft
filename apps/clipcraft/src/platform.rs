@@ -2369,7 +2369,7 @@ pub fn withdraw_notice(item: u64) {
 /// next (temporary items are not saved), so a banner left in the notification centre by an
 /// earlier run could name another item now: the run's number is part of the identifier, and
 /// what carries another run's is not acted on (#368).
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 fn run_nonce() -> u64 {
     static NONCE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *NONCE.get_or_init(|| {
@@ -2383,13 +2383,13 @@ fn run_nonce() -> u64 {
 }
 
 /// The identifier of item `item`'s notification in the run numbered `nonce`.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 fn notice_id(nonce: u64, item: u64) -> String {
     format!("clipcraft.temp.{nonce:x}.{item}")
 }
 
 /// What a notification identifier is about, for the run numbered `nonce`.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 #[derive(Debug, PartialEq, Eq)]
 enum NoticeOf {
     /// An item of this run.
@@ -2400,7 +2400,7 @@ enum NoticeOf {
     Other,
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 fn notice_of(identifier: &str, nonce: u64) -> NoticeOf {
     let Some(rest) = identifier.strip_prefix("clipcraft.temp.") else {
         return NoticeOf::Other;
