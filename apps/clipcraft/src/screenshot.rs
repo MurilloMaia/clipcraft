@@ -620,7 +620,7 @@ impl ShelfApp {
             self.toasts.current = None;
         }
         // Check pictures only: pasting blocked by macOS, as after choosing an item without the
-        // Accessibility permission (the History banner, Settings → General and About).
+        // Accessibility permission (the History banner, Settings → Pasting and About).
         if self.screenshot.is_some() && crate::hooks::is_set("CLIPCRAFT_PASTE_BLOCKED") {
             platform::force_paste_blocked();
             self.clipboard.paste_blocked = true;
