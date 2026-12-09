@@ -191,7 +191,7 @@ pub struct Settings {
     pub color_names: bool,
     /// Smart details (#226): read a text that is one date and time, number, email address or
     /// file path, and show its parts in the details with a copy for each. On by default; each
-    /// has its own switch under Settings → Types → Recognise. Added after 0.10: older settings
+    /// has its own switch under Settings → Content types → Dates, numbers and addresses. Added after 0.10: older settings
     /// files get true.
     pub smart_time: bool,
     pub smart_number: bool,
@@ -228,7 +228,7 @@ pub struct Settings {
         skip_serializing_if = "crate::ai_tools::AiTools::is_default"
     )]
     pub ai_tools: crate::ai_tools::AiTools,
-    /// Settings → Backup & import → Automatic backups (#328, added in 0.14): off by default.
+    /// Settings → Backup & data → Automatic backups (#328, added in 0.14): off by default.
     /// Left out of the file while it is the default, so a settings file from before it is
     /// written back unchanged; an older build ignores the key. A part this build can't read reads
     /// as its default. Not carried over by a restore.
@@ -296,7 +296,7 @@ impl Settings {
     }
 
     /// What counts as a colour (#219): the codes with `#` and the functions always, the two
-    /// spellings that take ordinary words only when Settings → Types says so.
+    /// spellings that take ordinary words only when Settings → Content types says so.
     pub fn color_options(&self) -> clipcraft_color::Options {
         clipcraft_color::Options {
             bare_hex: self.color_bare_hex,

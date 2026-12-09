@@ -881,26 +881,29 @@ mod tests {
     /// while an error toast shows, so it doesn't cover that either in a narrow window.
     #[test]
     fn the_card_waits_for_the_lowering_dialog_any_modal_and_an_error_toast() {
-        static GENERAL: Tour = Tour {
+        static HISTORY: Tour = Tour {
             id: TourId::Order,
-            offer_on: Some(Trigger::SectionOpened(Section::General)),
+            offer_on: Some(Trigger::SectionOpened(Section::History)),
             ..SECRETS
         };
         WINDOW.set(vec2(760.0, 480.0));
         let (ctx, mut app) = new_install();
-        add_test_tour(&GENERAL);
+        add_test_tour(&HISTORY);
         app.tab = Tab::Settings;
-        app.settings.section = Section::General;
+        app.settings.section = Section::History;
         crate::settings_ui::ask_lowering(&ctx, crate::settings_ui::Lowering::Limit(1));
         let nodes = frames(&ctx, &mut app, 3);
         assert!(
             has(&nodes, "Lower the history limit?"),
             "the dialog is open"
         );
-        assert!(!has(&nodes, "Tour offer: General"));
+        assert!(!has(&nodes, "Tour offer: History & clearing"));
         assert!(!app.tours.offers.run.shown, "it waits, unused");
         crate::settings_ui::close_lowering(&ctx);
-        assert!(has(&frames(&ctx, &mut app, 3), "Tour offer: General"));
+        assert!(has(
+            &frames(&ctx, &mut app, 3),
+            "Tour offer: History & clearing"
+        ));
 
         // Any egui modal at all (here: one this module doesn't know of) hides the card.
         let modal = |ctx: &egui::Context| {

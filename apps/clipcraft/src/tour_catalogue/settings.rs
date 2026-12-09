@@ -65,7 +65,7 @@ static PRIVACY_STEPS: [Step; 5] = [
                 ),
             )
         },
-        setup: |app, ctx| app.settings_at(ctx, Section::Advanced),
+        setup: |app, ctx| app.settings_at(ctx, Section::Exclude),
         ..Step::BLANK
     },
     Step {
@@ -457,7 +457,7 @@ static TRAY_STEPS: [Step; 3] = [
 
 // ------------------------------------------------------------------ types
 
-/// `types`: What gets saved, Settings → Types (real, 3 steps).
+/// `types`: What gets saved, Settings → Content types and Privacy & secrets (real, 3 steps).
 pub static TYPES: Tour = Tour {
     id: TourId::Types,
     title: || t("What gets saved"),
@@ -494,7 +494,7 @@ static TYPES_STEPS: [Step; 3] = [
                 ),
             )
         },
-        setup: |app, ctx| app.settings_at(ctx, Section::Types),
+        setup: |app, ctx| app.settings_at(ctx, Section::Privacy),
         // Only macOS tells apps about the mark (F22).
         when: |c| c.mac,
         ..Step::BLANK
@@ -554,7 +554,7 @@ static ORDER_STEPS: [Step; 2] = [
             .try_it(t("Try it: pick another order."), &[])
             .success(t("Changed. The list follows it now."))
         },
-        setup: |app, ctx| app.settings_at(ctx, Section::General),
+        setup: |app, ctx| app.settings_at(ctx, Section::History),
         ..Step::BLANK
     },
     Step {
@@ -572,7 +572,7 @@ static ORDER_STEPS: [Step; 2] = [
                 ),
             )
         },
-        setup: |app, ctx| app.settings_at(ctx, Section::General),
+        setup: |app, ctx| app.settings_at(ctx, Section::History),
         ..Step::BLANK
     },
 ];

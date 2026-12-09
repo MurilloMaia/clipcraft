@@ -466,7 +466,7 @@ static DELETE_STEPS: [Step; 4] = [
     Step {
         key: "on-a-schedule",
         anchor: &[
-            Anchor::SidebarSection(Section::General),
+            Anchor::SidebarSection(Section::History),
             Anchor::SidebarTab(Tab::Settings),
         ],
         place: Side::Right,
@@ -475,14 +475,16 @@ static DELETE_STEPS: [Step; 4] = [
                 t("Clear on a schedule"),
                 &last_body(
                     c,
-                    t("Settings → General can clear history when you quit, or every day or week."),
+                    t(
+                        "Settings → History & clearing can clear history when you quit, or every day or week.",
+                    ),
                 ),
             )
         },
         setup: |app, ctx| {
             app.welcome_base(ctx, false);
             app.tab = Tab::Settings;
-            app.settings.section = Section::General;
+            app.settings.section = Section::History;
         },
         ..Step::BLANK
     },

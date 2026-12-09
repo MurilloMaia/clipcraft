@@ -1,4 +1,4 @@
-//! An app, as a copy or an "Exclude apps" entry names it.
+//! An app, as a copy or an Exclusions entry names it.
 
 use serde::{Deserialize, Serialize};
 

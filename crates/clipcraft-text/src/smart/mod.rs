@@ -16,7 +16,7 @@ pub mod time;
 
 use jiff::tz::TimeZone;
 
-/// Which recognisers are on (Settings → Types → Recognise).
+/// Which recognisers are on (Settings → Content types → Dates, numbers and addresses).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Enabled {
     pub time: bool,

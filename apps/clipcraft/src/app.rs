@@ -100,7 +100,7 @@ pub enum How {
 /// Which form of a text item goes on the clipboard (#220).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Format {
-    /// What Settings says (Settings → Types → "Paste with formatting"): Enter, a click, the
+    /// What Settings says (Settings → Pasting → "Paste with the formatting"): Enter, a click, the
     /// number keys, the pop-up.
     #[default]
     Default,
@@ -1314,7 +1314,7 @@ impl ShelfApp {
     }
 
     /// Copy or paste a colour item written as HEX, RGB or HSL (#219). Nothing for an item that
-    /// is not one colour (as Settings → Types reads it) or is hidden. `paste` writes it to the
+    /// is not one colour (as Settings → Content types reads it) or is hidden. `paste` writes it to the
     /// app in front, like Paste does; otherwise it only goes to the clipboard. The item itself
     /// is never changed. Never in practice mode.
     pub(crate) fn use_color(

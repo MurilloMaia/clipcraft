@@ -90,6 +90,41 @@ impl ShelfApp {
             "Off by default. j and k move down and up, h and l go to the previous or next list. They only work while no text field has the keys: never in the search box, and in the pop-up with its search field hidden only while nothing is typed.",
         );
 
+        // What ⌥ and ⇧ do while an item is chosen.
+        group(ui, "While choosing an item");
+        checkbox(
+            ui,
+            &mut st.alt_deletes,
+            th::per_os(
+                "Hold ⌥ Option to delete it from the history",
+                "Hold Alt to delete it from the history",
+            ),
+            None,
+        );
+        checkbox(
+            ui,
+            &mut st.shift_paste_deletes,
+            "Hold ⇧ Shift to paste it and then delete it",
+            None,
+        );
+        note(
+            ui,
+            th::per_os(
+                "Works with Return and clicks in the window (Shift with a double-click).",
+                "Works with Enter and clicks in the window (Shift with a double-click).",
+            ),
+        );
+        // ⇧⏎ was "Paste as plain text" (#220); say where that went (#326).
+        if st.shift_paste_deletes {
+            note(
+                ui,
+                th::per_os(
+                    "⇧⏎ then pastes and deletes, not as plain text. To paste as plain text, use More actions or ⇧⌘A, then P.",
+                    "Shift+Enter then pastes and deletes, not as plain text. To paste as plain text, use More actions or Ctrl+Shift+A, then P.",
+                ),
+            );
+        }
+
         group(ui, "Discover them");
         note(
             ui,
@@ -184,7 +219,7 @@ impl ShelfApp {
                     "hold ⌥ Option · hold ⇧ Shift",
                     "hold Alt · hold Shift",
                 )),
-                "In the window, the first deletes the item from the history; the second pastes it and then deletes it. Turn them on in Advanced.",
+                "In the window, the first deletes the item from the history; the second pastes it and then deletes it. Turn them on under “While choosing an item”, above.",
             );
         });
 

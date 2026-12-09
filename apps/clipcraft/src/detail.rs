@@ -525,7 +525,7 @@ pub fn is_link(text: &str) -> bool {
 }
 
 /// The tile of a text item's row and header: secrets, temporary and hidden items, code, links,
-/// colour codes, plain text. What counts as a colour code is up to Settings → Types (#219).
+/// colour codes, plain text. What counts as a colour code is up to Settings → Content types (#219).
 pub fn text_tile(c: &Clip, st: &store::Settings) -> Tile<'static> {
     match (c.sensitive, c.text()) {
         (Some(_), _) if c.expires_at.is_some() => Tile::Icon(Icon::Timer, TileKind::Temporary),
@@ -1304,7 +1304,7 @@ impl ShelfApp {
             };
             (folders, colour, s.settings.last_transform)
         };
-        // ⇧⏎ is "Paste and delete" while that Advanced setting is on (#326): the plain-text item
+        // ⇧⏎ is "Paste and delete" while that Shortcuts setting is on (#326): the plain-text item
         // then carries no key hint, and ⇧⌘A, P is its key.
         let shift_deletes = self.store.lock_or_recover().settings.shift_paste_deletes;
         // Text that is not hidden can be pasted changed (#224); a colour also in its spellings.
@@ -1341,7 +1341,7 @@ impl ShelfApp {
                 )
                 .on_hover_text(if shift_deletes {
                     crate::i18n::tf(
-                        "Paste the text only, without its bold, links and other formatting. Its keys are {} then P, because ⇧⏎ pastes and deletes (Settings → Advanced).",
+                        "Paste the text only, without its bold, links and other formatting. Its keys are {} then P, because ⇧⏎ pastes and deletes (Settings → Shortcuts).",
                         &[&sc("⇧⌘", "A")],
                     )
                 } else {

@@ -851,9 +851,10 @@ mod tests {
         assert!(crate::update::is_release_page(RELEASE_NOTES_URL));
     }
 
-    /// §3.7: ⌥⌘↑ ↓ walks 11 sections, Help just before About; F1 opens Help from any screen.
+    /// §3.7: ⌥⌘↑ ↓ walks the fourteen sections (docs/specs/settings-ia.md), Help just before
+    /// About; F1 opens Help from any screen.
     #[test]
-    fn f1_opens_help_and_the_sections_are_thirteen() {
+    fn f1_opens_help_and_the_sections_are_fourteen() {
         english();
         let ctx = crate::theme::a11y_check::context();
         let mut app = test_app(&ctx);
@@ -870,14 +871,14 @@ mod tests {
         );
         let am = egui::Modifiers::ALT | egui::Modifiers::COMMAND;
         let mut seen = vec![app.settings.section];
-        for _ in 0..13 {
+        for _ in 0..14 {
             frame(&ctx, &mut app, SIZE, vec![key(egui::Key::ArrowDown, am)]);
             seen.push(app.settings.section);
         }
         assert_eq!(seen[1], Section::About, "Help is just before About");
-        assert_eq!(seen[13], Section::Help, "round in 13");
+        assert_eq!(seen[14], Section::Help, "round in 14");
         let distinct: std::collections::HashSet<_> = seen.iter().collect();
-        assert_eq!(distinct.len(), 13);
+        assert_eq!(distinct.len(), 14);
         if cfg!(target_os = "macos") {
             app.tab = Tab::History;
             frame(
