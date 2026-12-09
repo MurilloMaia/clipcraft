@@ -601,8 +601,7 @@ pub(crate) fn check_store() -> Store {
             a.last = now.saturating_sub(2 * 86_400);
         }
         if mode.trim() == "failed" {
-            s.auto_run.error =
-                Some(crate::i18n::t("The automatic backup couldn't be saved.").to_string());
+            s.auto_run.error = Some(crate::auto_backup::AutoError::NotSaved);
         }
     }
     // Snippets an AI tool made show their badge (#316); the question for a change of one.
@@ -1222,6 +1221,7 @@ impl ShelfApp {
                                 id: 0,
                                 kind: clipcraft_model::Sensitive::Card,
                                 expires_at: at,
+                                rule: None,
                             };
                             if let Some(n) = crate::temp_notice::compose(&[sample], at - 42) {
                                 self.toasts.info(ctx, n.message());

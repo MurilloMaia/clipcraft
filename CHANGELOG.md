@@ -73,9 +73,24 @@ build-provenance attestation for every file.
   setting that chose one now shows the ClipCraft mark.
 
 ### Fixed
+- **A pasted snippet could turn up in the history as plain text (#374).** When ClipCraft pasted a
+  snippet (or an item or a secret) at the moment the clipboard watcher was reading, the watcher
+  took ClipCraft's own copy for a new one and saved the filled-in text. It now checks again
+  before saving.
 - **The Claude Code line adds ClipCraft for you, not for one folder (#370).** The command shown
   in *Connect an AI tool* now has `--scope user`; without it Claude Code added ClipCraft to the
   project in the current folder only.
+- **Smaller fixes from the 0.14.0 review (#368).** An AI tool can no longer tell from a count, a
+  cleanup plan or a folder deletion that a snippet hidden by its title exists. A tool whose file
+  window you cancelled waits 30 seconds before asking again, and a question waiting behind
+  another tool's keeps its 30 seconds until you see it. *Delete* in the warning about a
+  tool-made folder with the same name as one you keep away offers Undo, and importing your own
+  file no longer marks its folders as made by a tool. The notice that a copy became temporary
+  names the rule that matched, has no buttons when it covers several items (a click opens
+  ClipCraft), is said in the window when the system cannot show it, and an old macOS banner can no
+  longer act on a newer item. Automatic backups make a new mark when the data folder is copied to
+  another place or computer, so two installs do not remove each other's backups, and their error
+  line follows the language in use.
 
 ## [0.14.0] - 2026-12-09
 

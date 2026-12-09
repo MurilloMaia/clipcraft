@@ -405,7 +405,10 @@ impl ShelfApp {
             });
         }
         if let Some(id) = share_again {
-            self.edit_folder(id, |f| f.share_with_ai = true);
+            self.edit_folder(id, |f| {
+                f.share_with_ai = true;
+                f.kept_by_deletion = false;
+            });
         }
     }
 

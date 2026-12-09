@@ -1779,15 +1779,19 @@ impl ShelfApp {
     }
 
     /// Delete in the notice about a tool folder (#360): what tools put there is taken back as the
-    /// AI Undo takes it back, never anything of the person's. True when the folder is gone.
+    /// AI Undo takes it back, never anything of the person's, and Undo is offered (#368). True
+    /// when the folder is gone.
     pub(crate) fn take_back_tool_folder(&mut self, ctx: &egui::Context, id: u64) -> bool {
-        let gone = self.store.lock_or_recover().take_back_tool_folder(id);
-        if gone {
-            if self.snippets.sel_folder == Some(id) {
-                let s = self.store.lock_or_recover();
-                self.snippets.sel_folder = s.default_folder_id();
-                self.snippets.sel_snippet = None;
-            }
+        let (gone, change) = self.store.lock_or_recover().take_back_tool_folder(id);
+        if gone && self.snippets.sel_folder == Some(id) {
+            let s = self.store.lock_or_recover();
+            self.snippets.sel_folder = s.default_folder_id();
+            self.snippets.sel_snippet = None;
+        }
+        // What was taken can be brought back, as after an AI tool's own deletion (#368).
+        if let Some(change) = change {
+            self.offer_undo(ctx, crate::undo::Deleted::Ai(change));
+        } else if gone {
             self.toasts
                 .success(ctx, t("Removed what the AI tool added"));
         }
@@ -1973,7 +1977,11 @@ impl ShelfApp {
                         })
                         .inner;
                     if changed {
-                        self.edit_folder(f.id, |x| x.share_with_ai = !keep);
+                        self.edit_folder(f.id, |x| {
+                            x.share_with_ai = !keep;
+                            // The person's own choice now (#368).
+                            x.kept_by_deletion = false;
+                        });
                     }
                     help_line(
                         ui,
@@ -3242,6 +3250,93 @@ mod tests {
             pressed: true,
             repeat: false,
             modifiers,
+        }
+    }
+
+    /// #374: pasting a snippet with a field, through the whole window with the snippet open in
+    /// the editor, asks for the field, pastes the filled text, and leaves the snippet as it was:
+    /// it still has its field, and asks again next time.
+    #[test]
+    fn pasting_a_snippet_with_a_field_keeps_the_field() {
+        use egui::Modifiers as M;
+        let ctx = crate::theme::a11y_check::context();
+        let (mut app, ids) = four(&ctx);
+        app.store
+            .lock_or_recover()
+            .snippet_mut(ids[0])
+            .unwrap()
+            .content = "Hi {ask:Name}".into();
+        let mut f = eframe::Frame::_new_kittest();
+        let mut t = 1.0;
+        let mut whole = |app: &mut ShelfApp, events: Vec<egui::Event>| {
+            let mut input = crate::theme::a11y_check::input(events);
+            t += 0.1;
+            input.time = Some(t);
+            let mut out = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut f));
+            out.textures_delta.clear();
+            out.platform_output
+                .accesskit_update
+                .take()
+                .map(|u| u.nodes)
+                .unwrap_or_default()
+        };
+        for round in 0..2 {
+            let mut nodes = Vec::new();
+            for _ in 0..3 {
+                nodes = whole(&mut app, vec![]);
+            }
+            // Into the snippet's text, as a person reading it before pasting would.
+            let text = named(&nodes, "Text");
+            whole(&mut app, vec![click(text)]);
+            whole(&mut app, vec![]);
+            // Paste it: the window's paste key for the selected snippet.
+            whole(&mut app, vec![key_with(egui::Key::Enter, M::COMMAND)]);
+            for _ in 0..3 {
+                whole(&mut app, vec![]);
+            }
+            if !app.ask_open() {
+                // ⌘Enter is not the paste key here: use the row.
+                let nodes = whole(&mut app, vec![]);
+                let at = row_center(&nodes, "A");
+                let button = |pressed| egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: M::NONE,
+                };
+                whole(
+                    &mut app,
+                    vec![egui::Event::PointerMoved(at), button(true), button(false)],
+                );
+                whole(&mut app, vec![button(true), button(false)]);
+                for _ in 0..3 {
+                    whole(&mut app, vec![]);
+                }
+            }
+            assert!(app.ask_open(), "round {round}: the field is asked for");
+            whole(&mut app, vec![egui::Event::Text("Zoë".into())]);
+            whole(&mut app, vec![key_with(egui::Key::Enter, M::NONE)]);
+            for _ in 0..3 {
+                whole(&mut app, vec![]);
+            }
+            assert!(!app.ask_open(), "round {round}");
+            assert_eq!(
+                app.clipboard.last_text.as_deref(),
+                Some("Hi Zoë"),
+                "round {round}"
+            );
+            let content = app
+                .store
+                .lock_or_recover()
+                .snippet(ids[0])
+                .unwrap()
+                .1
+                .content
+                .clone();
+            assert_eq!(
+                content, "Hi {ask:Name}",
+                "round {round}: the snippet keeps its field"
+            );
         }
     }
 

@@ -39,12 +39,34 @@ const RETRY_SECS: u64 = 3600;
 pub struct Run {
     /// A backup is being written.
     pub running: bool,
-    /// The last attempt failed (what to tell the person); cleared by the next success.
-    pub error: Option<String>,
+    /// The last attempt failed (what to tell the person); cleared by the next success. The kind,
+    /// not its words, so Settings says it in the language in use when it is drawn (#368).
+    pub error: Option<AutoError>,
     /// That error was shown as a message already.
     pub toasted: bool,
     /// Do not try before this time (after a failure).
     pub retry_at: u64,
+}
+
+/// What went wrong with an automatic backup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AutoError {
+    /// The backup could not be written.
+    NotSaved,
+    /// It was saved, but the older ones could not all be removed.
+    OldNotRemoved,
+}
+
+impl AutoError {
+    /// What to tell the person, in the language in use now.
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::NotSaved => t("The automatic backup couldn't be saved."),
+            Self::OldNotRemoved => {
+                t("The automatic backup was saved, but older ones couldn't be removed.")
+            }
+        }
+    }
 }
 
 /// Where automatic backups go: `auto` inside the backup folder (None on sample data).
@@ -170,16 +192,107 @@ pub struct Done {
     pub rotate_error: Option<std::io::Error>,
 }
 
+/// Something that tells this computer from another, as well as it can be told without a new
+/// dependency: used only to notice that a data folder was copied to another computer (#368),
+/// hashed with the folder's path, never shown or sent. A stable id where the system has one
+/// (macOS: the hardware UUID; Linux: the machine id), not the host name, which macOS changes by
+/// itself when another computer on the network has it. Empty when it can't be told: then the
+/// mark is not checked against it (see [`take_job_on`]).
+fn machine_name() -> String {
+    #[cfg(target_os = "windows")]
+    return std::env::var("COMPUTERNAME").unwrap_or_default();
+    #[cfg(target_os = "linux")]
+    return [
+        "/etc/machine-id",
+        "/var/lib/dbus/machine-id",
+        "/proc/sys/kernel/hostname",
+        "/etc/hostname",
+    ]
+    .iter()
+    .filter_map(|p| std::fs::read_to_string(p).ok())
+    .map(|s| s.trim().to_string())
+    .find(|s| !s.is_empty())
+    .unwrap_or_default();
+    // A real program with an argument list (no shell), read once per run, on the clipboard
+    // watcher's thread with the store unlocked (`poll`).
+    #[cfg(target_os = "macos")]
+    return std::process::Command::new("/usr/sbin/ioreg")
+        .args(["-rd1", "-c", "IOPlatformExpertDevice"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| platform_uuid(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or_default();
+    #[allow(
+        unreachable_code,
+        reason = "the fallback for systems with no branch above; unreachable on the others"
+    )]
+    String::new()
+}
+
+/// The `IOPlatformUUID` in what `ioreg -rd1 -c IOPlatformExpertDevice` prints.
+#[cfg(any(target_os = "macos", test))]
+fn platform_uuid(ioreg: &str) -> Option<String> {
+    ioreg.lines().find_map(|l| {
+        let (_, v) = l.split_once("\"IOPlatformUUID\"")?;
+        let v = v.trim().strip_prefix('=')?.trim().trim_matches('"');
+        (!v.is_empty() && v.len() <= 64).then(|| v.to_string())
+    })
+}
+
+/// [`machine_name`], looked up once per run.
+fn machine() -> &'static str {
+    static MACHINE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    MACHINE.get_or_init(machine_name).as_str()
+}
+
+/// The fingerprint of where this install's data is and on which computer.
+fn home_of(data_dir: &Path, machine: &str) -> String {
+    format!(
+        "{:016x}",
+        crate::store::hash_text(&format!("{}\n{machine}", data_dir.display()))
+    )
+}
+
 /// If an automatic backup is due at `now`, take what it needs and mark it as running.
 pub fn take_job(store: &mut Store, now: u64) -> Option<Job> {
+    take_job_on(store, now, &machine)
+}
+
+/// [`take_job`] on the computer called `machine`.
+fn take_job_on<'m>(store: &mut Store, now: u64, machine: &dyn Fn() -> &'m str) -> Option<Job> {
     let a = store.settings.auto_backup.clone();
     if store.auto_run.running || now < store.auto_run.retry_at || !a.due(now) {
         return None;
     }
     let dir = auto_dir(store, &store.settings.backup_folder)?;
-    // This install's mark, made with its first automatic backup and kept in settings.json.
-    if !valid_id(&store.settings.auto_backup.id) {
+    // This install's mark, made with its first automatic backup and kept in settings.json. It
+    // is made again when the data folder is not where, or the computer is not the one, it was
+    // made for: a folder copied by hand would otherwise share it, and the two installs would
+    // remove each other's backups (#368). A mark from before 0.15.0 has no place yet: it is
+    // adopted where it is.
+    // When the computer can't be told, nothing is checked or noted: a lookup that fails now and
+    // works later must not make a new mark (the old one's backups would never be rotated).
+    let machine = machine();
+    let home = store
+        .data_dir
+        .as_deref()
+        .filter(|_| !machine.is_empty())
+        .map(|d| home_of(d, machine))
+        .unwrap_or_default();
+    let (known, kept) = (
+        valid_id(&store.settings.auto_backup.id),
+        store.settings.auto_backup.home.clone(),
+    );
+    let moved = !kept.is_empty() && !home.is_empty() && kept != home;
+    if !known || moved {
         store.settings.auto_backup.id = new_id();
+        store.settings.auto_backup.home = home;
+        store.touch();
+    } else if kept != home && !home.is_empty() {
+        store.settings.auto_backup.home = home;
         store.touch();
     }
     let id = store.settings.auto_backup.id.clone();
@@ -219,10 +332,7 @@ pub fn finish(store: &mut Store, now: u64, result: Result<Done, BackupError>) {
                 }
                 Some(e) => {
                     eprintln!("automatic backup: old backups could not be removed ({e})");
-                    set_error(
-                        store,
-                        t("The automatic backup was saved, but older ones couldn't be removed."),
-                    );
+                    set_error(store, AutoError::OldNotRemoved);
                 }
             }
         }
@@ -230,23 +340,31 @@ pub fn finish(store: &mut Store, now: u64, result: Result<Done, BackupError>) {
             // Only the kind of failure, never a path or a text.
             eprintln!("automatic backup failed ({e})");
             store.auto_run.retry_at = now + RETRY_SECS;
-            set_error(store, t("The automatic backup couldn't be saved."));
+            set_error(store, AutoError::NotSaved);
         }
     }
 }
 
-fn set_error(store: &mut Store, msg: impl Into<String>) {
-    let msg = msg.into();
-    if store.auto_run.error.as_deref() != Some(msg.as_str()) {
+fn set_error(store: &mut Store, error: AutoError) {
+    if store.auto_run.error != Some(error) {
         store.auto_run.toasted = false;
     }
-    store.auto_run.error = Some(msg);
+    store.auto_run.error = Some(error);
 }
 
 /// Called by the clipboard watcher on each pass, with the store unlocked: make the backup when
 /// one is due, on a thread of its own (a big history takes a moment to write).
 pub fn poll(store: &Arc<Mutex<Store>>, ctx: &eframe::egui::Context) {
     let now = crate::store::now_secs();
+    // The computer's id is looked up (once per run) here, with the store unlocked: it starts a
+    // program on macOS, and the window's thread must never wait on it.
+    let due = {
+        let s = store.lock_or_recover();
+        !s.auto_run.running && now >= s.auto_run.retry_at && s.settings.auto_backup.due(now)
+    };
+    if due {
+        let _ = machine();
+    }
     let job = {
         let mut s = store.lock_or_recover();
         take_job(&mut s, now)
@@ -277,10 +395,10 @@ impl crate::app::ShelfApp {
         let msg = {
             let store = self.real_store();
             let mut s = store.lock_or_recover();
-            match s.auto_run.error.clone() {
-                Some(m) if !s.auto_run.toasted => {
+            match s.auto_run.error {
+                Some(e) if !s.auto_run.toasted => {
                     s.auto_run.toasted = true;
-                    Some(m)
+                    Some(e.message().to_string())
                 }
                 _ => None,
             }
@@ -523,6 +641,82 @@ mod tests {
         assert_eq!(s.settings.auto_backup.id, id);
         assert_eq!(own(&d.join("auto"), &id).len(), 2);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// #368: a data folder copied by hand to another place or computer carries the mark, and the
+    /// two installs would remove each other's backups: the mark is made again there, and the
+    /// copy's old backups are left alone. A mark from before the place was kept is adopted.
+    #[test]
+    fn a_copied_data_folder_gets_a_mark_of_its_own() {
+        let d = dir("copied");
+        let data = dir("copied-data");
+        let mut s = store_in(&d);
+        s.data_dir = Some(data.clone());
+        s.settings.auto_backup.id = ID.into();
+        // From 0.14.0 or earlier there is no place: the mark stays, and the place is noted.
+        take_job_on(&mut s, 1_000_000, &|| "mac-one")
+            .expect("due")
+            .run(1_000_000)
+            .ok();
+        s.auto_run.running = false;
+        assert_eq!(s.settings.auto_backup.id, ID);
+        assert!(!s.settings.auto_backup.home.is_empty());
+        // The same place and computer: the same mark.
+        s.settings.auto_backup.last = 0;
+        take_job_on(&mut s, 1_000_100, &|| "mac-one");
+        s.auto_run.running = false;
+        assert_eq!(s.settings.auto_backup.id, ID);
+        // Another computer (the folder was copied there): a new mark.
+        s.settings.auto_backup.last = 0;
+        take_job_on(&mut s, 1_000_200, &|| "mac-two");
+        s.auto_run.running = false;
+        assert_ne!(s.settings.auto_backup.id, ID);
+        assert!(valid_id(&s.settings.auto_backup.id));
+        // Another place on the same computer too.
+        let before = s.settings.auto_backup.id.clone();
+        s.data_dir = Some(data.join("moved"));
+        s.settings.auto_backup.last = 0;
+        take_job_on(&mut s, 1_000_300, &|| "mac-two");
+        assert_ne!(s.settings.auto_backup.id, before);
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// #368: the hardware UUID is read from what `ioreg` prints; and when the computer can't be
+    /// told, the mark is neither made again nor its place changed.
+    #[test]
+    fn the_computer_is_told_by_its_uuid_and_an_unknown_one_changes_nothing() {
+        let out = "+-o J314sAP  <class IOPlatformExpertDevice>\n    {\n      \"IOPlatformSerialNumber\" = \"X\"\n      \"IOPlatformUUID\" = \"1234-ABCD\"\n    }\n";
+        assert_eq!(platform_uuid(out).as_deref(), Some("1234-ABCD"));
+        assert_eq!(platform_uuid("nothing here"), None);
+
+        let d = dir("unknown-machine");
+        let data = dir("unknown-machine-data");
+        let mut s = store_in(&d);
+        s.data_dir = Some(data.clone());
+        s.settings.auto_backup.id = ID.into();
+        s.settings.auto_backup.home = home_of(&data, "mac-one");
+        let kept = s.settings.auto_backup.home.clone();
+        take_job_on(&mut s, 1_000_000, &|| "");
+        assert_eq!(s.settings.auto_backup.id, ID);
+        assert_eq!(s.settings.auto_backup.home, kept);
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// #368: the failure is kept as a kind, so the line follows the language in use.
+    #[test]
+    fn the_error_line_follows_the_language_it_is_shown_in() {
+        crate::i18n::set_language(crate::i18n::Language::English);
+        let en = AutoError::NotSaved.message();
+        crate::i18n::set_language(crate::i18n::Language::Portuguese);
+        let pt = AutoError::NotSaved.message();
+        crate::i18n::set_language(crate::i18n::Language::English);
+        assert_ne!(en, pt);
+        assert_ne!(
+            AutoError::NotSaved.message(),
+            AutoError::OldNotRemoved.message()
+        );
     }
 
     #[test]

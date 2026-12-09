@@ -1963,6 +1963,7 @@
 "deletes {}": "supprime {}"
 "With it: {}": "Avec lui : {}"
 "It stays, because it holds a folder you keep away from AI tools; it is now kept away from AI tools too.": "Il reste, car il contient un dossier que vous gardez à l’écart des outils d’IA ; il est désormais lui aussi gardé à l’écart des outils d’IA."
+"It stays, because it holds a snippet whose title or description matches one of your rules; it is now kept away from AI tools too.": "Il reste, car il contient un snippet dont le titre ou la description correspond à l’une de vos règles ; il est désormais lui aussi gardé à l’écart des outils d’IA."
 "Deny “{}”": "Refuser « {} »"
 "Allow": "Autoriser"
 "Allow “{}”": "Autoriser « {} »"
