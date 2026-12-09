@@ -378,7 +378,7 @@ pub(crate) fn check_store() -> Store {
     if let Some(mode) = crate::hooks::var("CLIPCRAFT_AI_TOOLS") {
         sample_ai_tools(&mut s, mode.trim());
     }
-    // Settings → Backup & import → Automatic backups (#328): `on` is on (weekly, keep 5, all three
+    // Settings → Backup & data → Automatic backups (#328): `on` is on (weekly, keep 5, all three
     // parts) with a last backup two days ago; `failed` is the same with the last one failed;
     // anything else leaves it off.
     if let Some(mode) = crate::hooks::var("CLIPCRAFT_AUTO_BACKUP") {

@@ -56,7 +56,7 @@ Privacy and access
   Exclusions         Apps · Don't save text like this · Skip one copy
   AI tools           (unchanged)
 Data and help
-  Backup & data      Back up · Restore · Import from another app · Export · Storage ·
+  Backup & data      Back up · Automatic backups (#328) · Restore · Import from another app · Export · Storage ·
                      Start over · History file (only when the history can't be read)
   Help               (unchanged)
   About              Updates now holds "Check for updates automatically"

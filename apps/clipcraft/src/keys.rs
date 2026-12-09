@@ -1435,7 +1435,7 @@ mod tests {
         assert_eq!(
             what_of(&on, plain_keys.clone()),
             Some("Paste as plain text"),
-            "where plain text lives when Advanced has ⇧⏎"
+            "where plain text lives when Shortcuts has ⇧⏎"
         );
         // Nothing else changes, and no key is listed twice.
         assert_eq!(on.len(), off.len() + 1);

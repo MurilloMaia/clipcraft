@@ -1,4 +1,4 @@
-//! Settings → Backup & import → Automatic backups (#328): the choices kept in `settings.json`
+//! Settings → Backup & data → Automatic backups (#328): the choices kept in `settings.json`
 //! under `auto_backup`.
 //!
 //! Off by default, on new installs and on upgrades alike. The key is left out of the file while

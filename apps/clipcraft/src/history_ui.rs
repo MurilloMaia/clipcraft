@@ -174,7 +174,7 @@ pub enum ListRow {
 pub enum PinsView {
     /// At the top, under a "Pinned" header.
     Top,
-    /// Under one line, "Pinned (7) ▸" (Settings → General → Pinned items): `total` pins, shown
+    /// Under one line, "Pinned (7) ▸" (Settings → History & clearing → Pinned items): `total` pins, shown
     /// (`open`) or not. When not open, `order` has no pinned items.
     Line { open: bool, total: usize },
 }
@@ -527,7 +527,7 @@ impl ShelfApp {
         // text field being edited), so fixing a typo never deletes an item.
         let del = take_delete_keys(ctx, history_search_id(), &self.history.search);
         let enter_ok = crate::keys::enter_for_list(ctx);
-        // Advanced: hold Alt/Option to delete, Shift to paste and delete. Taken before the plain
+        // Shortcuts (while choosing): hold Alt/Option to delete, Shift to paste and delete. Taken before the plain
         // Enter, which egui would match too (it ignores extra ⌥ and ⇧), and only while the
         // setting is on, so that otherwise ⌥⏎ and ⇧⏎ still use the item as before.
         let (alt_on, shift_on) = {
@@ -540,7 +540,7 @@ impl ShelfApp {
                 enter_ok && shift_on && i.consume_key(Modifiers::SHIFT, Key::Enter),
             )
         });
-        // ⇧⏎: use the item as plain text (#220). After the Advanced ⇧⏎ above, which has the key
+        // ⇧⏎: use the item as plain text (#220). After the ⇧⏎ paste-and-delete above, which has the key
         // while that setting is on; before the plain Enter below, which egui would also match.
         let plain_enter =
             enter_ok && ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::Enter));
@@ -2085,7 +2085,7 @@ mod tests {
     }
 
     /// History on the sample data with ⌥⏎ deleting and ⇧⏎ pasting and deleting (Settings →
-    /// Advanced), the sample picture selected, and "Sunset" typed in its Name field.
+    /// Shortcuts), the sample picture selected, and "Sunset" typed in its Name field.
     fn naming_the_picture() -> (egui::Context, ShelfApp, u64) {
         let ctx = egui::Context::default();
         let mut app = test_app(&ctx);
@@ -2498,7 +2498,7 @@ mod tests {
                 Some("formatted words"),
                 "shift_deletes {shift_deletes}"
             );
-            // Off: ⇧⏎ is "plain text". On: it is the Advanced "paste and delete", which uses the
+            // Off: ⇧⏎ is "plain text". On: it is the Shortcuts "paste and delete", which uses the
             // item as Enter does (here with its formatting).
             assert_eq!(
                 app.clipboard.last_rich.is_some(),
@@ -2508,7 +2508,7 @@ mod tests {
             assert_eq!(
                 clip_by_id(&app, id).is_none(),
                 shift_deletes,
-                "the Advanced setting keeps ⇧⏎: it deletes the item after pasting"
+                "the Shortcuts setting keeps ⇧⏎: it deletes the item after pasting"
             );
         }
         // Plain Enter follows the setting.

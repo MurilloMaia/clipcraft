@@ -1304,7 +1304,7 @@ impl ShelfApp {
             };
             (folders, colour, s.settings.last_transform)
         };
-        // ⇧⏎ is "Paste and delete" while that Advanced setting is on (#326): the plain-text item
+        // ⇧⏎ is "Paste and delete" while that Shortcuts setting is on (#326): the plain-text item
         // then carries no key hint, and ⇧⌘A, P is its key.
         let shift_deletes = self.store.lock_or_recover().settings.shift_paste_deletes;
         // Text that is not hidden can be pasted changed (#224); a colour also in its spellings.

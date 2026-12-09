@@ -228,7 +228,7 @@ pub struct Settings {
         skip_serializing_if = "crate::ai_tools::AiTools::is_default"
     )]
     pub ai_tools: crate::ai_tools::AiTools,
-    /// Settings → Backup & import → Automatic backups (#328, added in 0.14): off by default.
+    /// Settings → Backup & data → Automatic backups (#328, added in 0.14): off by default.
     /// Left out of the file while it is the default, so a settings file from before it is
     /// written back unchanged; an older build ignores the key. A part this build can't read reads
     /// as its default. Not carried over by a restore.

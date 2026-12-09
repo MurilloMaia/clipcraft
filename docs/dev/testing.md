@@ -138,7 +138,7 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
   waiting (it asks for three scopes) and four activity entries; `empty` is on with nobody paired,
   no request and no activity. Without the hook the page shows its default: off. Nothing is
   written: the sample data has no data folder.
-- `CLIPCRAFT_AUTO_BACKUP=on|failed` turns on Settings → Backup & import → Automatic backups
+- `CLIPCRAFT_AUTO_BACKUP=on|failed` turns on Settings → Backup & data → Automatic backups
   (#328), for `CLIPCRAFT_START_TAB=settings:data`: `on` is weekly, keep 5, everything ticked, with
   the last one two days ago; `failed` is the same with the last attempt failed. Without the hook
   the page shows its default: off. Nothing is written.

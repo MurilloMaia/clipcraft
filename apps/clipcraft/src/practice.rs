@@ -2297,7 +2297,7 @@ pub(crate) mod tests {
             "platform.rs",
             "pick_apps",
             1,
-            "only from the Exclude apps window (app_picker_ui)",
+            "only from the Exclusions window (app_picker_ui)",
         ),
         (
             "monitor.rs",
