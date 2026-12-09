@@ -1,0 +1,31 @@
+WEBVTT
+
+NOTE
+Descriptions textuelles du film de ClipCraft 0.14 (site/media/clipcraft-whats-new.mp4), en
+français. Le film n’a pas de son et le texte à l’écran est en anglais : ces repères disent ce qui
+apparaît, pour les technologies d’assistance qui lisent les pistes de description. Keep the times
+in step with clipcraft-whats-new.en.vtt (site/check.py compares them).
+
+00:00:00.000 --> 00:00:03.200
+ClipCraft 0.14. Désormais, vos outils d’IA peuvent l’utiliser aussi, selon vos règles.
+
+00:00:03.200 --> 00:00:10.000
+Connecter : un outil demande, vous choisissez ce qu’il peut faire. Un assistant est configuré pour lancer clipcraft-cli mcp. Dans les Réglages de ClipCraft, sous Outils d’IA, sa demande attend : lire les snippets, enregistrer des snippets, mettre du texte dans le presse-papiers. Lire l’historique passe de Jamais à Pendant 1 jour, et Approuver l’associe. Les outils d’IA sont désactivés au départ.
+
+00:00:10.000 --> 00:00:17.000
+Snippets : votre assistant les écrit. Quand on lui demande d’enregistrer une réponse sur les remboursements, l’assistant appelle snippet_create. Le snippet « Refund policy » apparaît en haut du dossier Replies dans ClipCraft, marqué IA.
+
+00:00:17.000 --> 00:00:25.000
+Historique : il retrouve ce que vous avez copié, vous collez. Quand on lui demande la commande de déploiement d’hier, l’assistant appelle history_search et clipboard_copy, et la commande remonte en haut de l’Historique. Dans un terminal, vous appuyez sur ⌘V et elle apparaît. ClipCraft ne tape jamais et n’appuie jamais sur une touche pour un outil.
+
+00:00:25.000 --> 00:00:32.000
+C’est vous qui décidez : les secrets ne sortent pas, une suppression attend votre accord. Un secret enregistré, un numéro de carte copié, un jeton et une copie venant d’une app exclue sont chacun marqués jamais partagés. Quand l’assistant demande de supprimer deux snippets, ClipCraft vous pose la question, avec Refuser sélectionné ; sans réponse en 30 secondes, c’est un refus. Après votre accord, Annuler les rend pendant quelques secondes.
+
+00:00:32.000 --> 00:00:36.000
+Activité : chaque appel est consigné. Les Réglages listent chaque appel : quel outil, quand, combien d’éléments et ce qu’il a cherché, jamais le texte des éléments.
+
+00:00:36.000 --> 00:00:42.000
+Également nouveau depuis la 0.8. Coller un par un, texte des images, fichiers copiés, garder la mise en forme, sauvegardes automatiques, un avis quand une copie devient temporaire, et cinq langues : anglais, portugais, espagnol, allemand et français.
+
+00:00:42.000 --> 00:00:46.000
+Pas de compte. Pas de synchronisation. Pas de télémétrie. ClipCraft : gratuit et open source, pour macOS, Windows et Linux.

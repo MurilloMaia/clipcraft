@@ -11,7 +11,9 @@
   var texts = document.body.dataset;
 
   // Guess the visitor's system from the browser, to name the right installer on the Download
-  // button and highlight its install steps. The button always links to the latest release.
+  // button and highlight its install steps. For macOS and Windows the button then downloads
+  // that installer (the link is written into the page by the build, from site/release.toml);
+  // Linux has two, so there, and without this file, it links to the latest release.
   function detectOs() {
     var uaData = navigator.userAgentData;
     var platform = ((uaData && uaData.platform) || navigator.platform || "").toLowerCase();
@@ -29,8 +31,8 @@
   }
 
   var labels = {
-    mac: { label: texts.downloadMac, note: texts.noteMac },
-    windows: { label: texts.downloadWindows, note: texts.noteWindows },
+    mac: { label: texts.downloadMac, note: texts.noteMac, url: texts.urlMac },
+    windows: { label: texts.downloadWindows, note: texts.noteWindows, url: texts.urlWindows },
     linux: { label: texts.downloadLinux, note: texts.noteLinux }
   };
 
@@ -41,7 +43,9 @@
     if (!info.label || !info.note) return;
     var label = document.getElementById("download-label");
     var note = document.getElementById("download-note");
+    var button = document.getElementById("download");
     if (label) label.textContent = info.label;
+    if (button && info.url) button.href = info.url;
     if (note) {
       note.textContent = info.note + " ";
       var other = document.createElement("a");
@@ -57,6 +61,8 @@
         var badge = document.createElement("span");
         badge.className = "badge";
         badge.textContent = texts.yourSystem;
+        // A space, so the heading is read "macOS Your system" and not as one word.
+        heading.appendChild(document.createTextNode(" "));
         heading.appendChild(badge);
       }
     }

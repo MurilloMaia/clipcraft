@@ -8,8 +8,8 @@
 
 # The page's title and descriptions, for search engines and link previews (plain text).
 meta.title = "ClipCraft: um gerenciador de área de transferência privado, feito para o teclado"
-meta.description = "O ClipCraft é um gerenciador de área de transferência gratuito e de código aberto para macOS, Windows e Linux. Histórico com busca, snippets com atalhos próprios e secrets guardados no cofre do seu sistema. Tudo fica no seu computador."
-meta.twitter_description = "Histórico com busca, snippets com atalhos próprios e secrets guardados no cofre do seu sistema. Tudo fica no seu computador."
+meta.description = "Gerenciador de área de transferência gratuito e aberto para macOS, Windows e Linux: histórico com busca, snippets, secrets no cofre do sistema e IA sob o seu controle."
+meta.twitter_description = "Histórico com busca, snippets com atalhos próprios, secrets guardados no cofre do seu sistema e ferramentas de IA só se você convidar. Tudo fica no seu computador."
 meta.image_alt = "ClipCraft: um gerenciador de área de transferência privado, feito para o teclado, para macOS, Windows e Linux, ao lado da tela Histórico"
 
 # The header: the skip link, the logo's name and the main menu.
@@ -19,7 +19,7 @@ nav.label = "Principal"
 nav.tour = "Tour"
 nav.privacy = "Privacidade"
 nav.install = "Instalar"
-nav.verify = "Verificar"
+nav.ai = "Ferramentas de IA"
 
 # The language menu, and the hint shown to a visitor whose browser asks for this language
 # while reading the page in another one: suggest.* is always shown in the language it offers.
@@ -32,10 +32,10 @@ suggest.dismiss = "Fechar"
 # The first screen.
 hero.eyebrow = "ClipCraft · um gerenciador de área de transferência privado, feito para o teclado"
 hero.title = "Copie uma vez. <em>Cole quando quiser.</em>"
-hero.lede = "Histórico com busca, snippets com atalhos próprios e secrets guardados no cofre do seu sistema. Para macOS, Windows e Linux. Tudo fica no seu computador."
+hero.lede = "Histórico com busca, snippets com atalhos próprios, secrets guardados no cofre do seu sistema e ferramentas de IA só se você convidar. Para macOS, Windows e Linux. Tudo fica no seu computador."
 hero.download = "Baixar"
 hero.github = "Ver no GitHub"
-hero.note = """Gratuito e de código aberto. Os instaladores para macOS, Windows e Linux estão na <a href="https://github.com/MurilloMaia/clipcraft/releases/latest">versão mais recente</a>."""
+hero.note = """Gratuito e de código aberto. ClipCraft {{@version}} para macOS, Windows e Linux: <a href="https://github.com/MurilloMaia/clipcraft/releases/latest">todos os downloads</a>."""
 
 # The film. Its words are on screen in English; film.s1 to film.s7 say what each scene shows.
 # site/media/clipcraft-film.<tag>.vtt says the same, shorter, as timed cues.
@@ -58,6 +58,47 @@ film.s6.title = "Secrets: cópias sensíveis somem sozinhas."
 film.s6.text = """Um número de cartão copiado é detectado e mascarado na hora, faz a contagem regressiva a partir de 60 segundos e some junto com uma senha copiada. Um secret salvo, "GitHub token", continua como um cadeado e um nome: o valor fica no cofre do seu sistema, não no histórico."""
 film.s7.title = "Sem conta. Sem sincronização. Sem telemetria."
 film.s7.text = "ClipCraft: gratuito e de código aberto, para macOS, Windows e Linux."
+# The 0.14 film, in its own section under the privacy statement. Its words are on screen in
+# English; whatsnew.s1 to whatsnew.s8 say what each scene shows, and
+# site/media/clipcraft-whats-new.<tag>.vtt says the same as timed cues.
+whatsnew.kicker = "Novo na 0.14"
+whatsnew.title = "Deixe suas ferramentas de IA usarem o ClipCraft, do seu jeito"
+whatsnew.lede = "Pelo MCP, o Model Context Protocol, um assistente num app de chat ou num editor de código pode ler e salvar seus snippets e, só se você permitir, buscar no seu histórico. Fica desligado até você ligar, cada ferramenta pede antes, e os secrets nunca saem."
+whatsnew.more = "Como conectar uma ferramenta: <a href=\"https://github.com/MurilloMaia/clipcraft#connect-an-ai-tool-mcp\">README</a> · o que uma ferramenta pode e não pode ver: <a href=\"https://github.com/MurilloMaia/clipcraft/blob/main/docs/user/privacy.md\">lógica de privacidade</a> (em inglês)"
+whatsnew.label = "O que há de novo no ClipCraft 0.14, em 46 segundos: ferramentas de IA, e mais desde a 0.8. O filme não tem som."
+whatsnew.track = "O que o filme mostra"
+whatsnew.fallback = "Assistir ao filme de 46 segundos (MP4)"
+whatsnew.caption = "As novidades, em 46 segundos. O filme não tem som; todo o texto dele aparece na tela, em inglês."
+whatsnew.summary = "Ler o que o filme mostra"
+whatsnew.s1.title = "ClipCraft 0.14."
+whatsnew.s1.text = "Agora suas ferramentas de IA também podem usá-lo, do seu jeito."
+whatsnew.s2.title = "Conectar: a ferramenta pede, você escolhe o que ela pode fazer."
+whatsnew.s2.text = "Um assistente é configurado para iniciar o clipcraft-cli mcp. Nos Ajustes do ClipCraft, em Ferramentas de IA, o pedido dele espera: ler snippets, salvar snippets, pôr texto na área de transferência. Ler o histórico passa de Nunca para Por 1 dia, e Aprovar faz o pareamento. As ferramentas de IA vêm desligadas."
+whatsnew.s3.title = "Snippets: seu assistente escreve."
+whatsnew.s3.text = "Pedido para salvar uma resposta sobre reembolsos, o assistente chama snippet_create. O snippet “Refund policy” aparece no topo da pasta Replies no ClipCraft, marcado como IA."
+whatsnew.s4.title = "Histórico: ele encontra o que você copiou, você cola."
+whatsnew.s4.text = "Pedido o comando de deploy de ontem, o assistente chama history_search e clipboard_copy, e o comando sobe para o topo do Histórico. Num terminal, você aperta ⌘V e ele aparece. O ClipCraft nunca digita nem aperta teclas por uma ferramenta."
+whatsnew.s5.title = "Você decide: secrets nunca saem, apagar espera o seu sim."
+whatsnew.s5.text = "Um secret salvo, um número de cartão copiado, um token e uma cópia de um app excluído aparecem como nunca compartilhados. Quando o assistente pede para apagar dois snippets, o ClipCraft pergunta a você, com Negar selecionado; sem resposta em 30 segundos, vale como Negar. Depois que você permite, Desfazer traz tudo de volta por alguns segundos."
+whatsnew.s6.title = "Atividade: toda chamada fica registrada."
+whatsnew.s6.text = "Os Ajustes listam cada chamada: qual ferramenta, quando, quantos itens e o que ela buscou, nunca o texto dos itens."
+whatsnew.s7.title = "Também novo desde a 0.8."
+whatsnew.s7.text = "Colar um a um, texto de imagens, arquivos copiados, manter a formatação, backups automáticos, um aviso quando uma cópia vira temporária, e cinco idiomas: inglês, português, espanhol, alemão e francês."
+whatsnew.s8.title = "Sem conta. Sem sincronização. Sem telemetria."
+whatsnew.s8.text = "ClipCraft: gratuito e de código aberto, para macOS, Windows e Linux."
+
+# Why ClipCraft: one paragraph and four short points, between the first screen and the tour.
+why.kicker = "Por que o ClipCraft"
+why.title = "Um gerenciador de área de transferência que sabe o que não guardar"
+why.lede = "Os gerenciadores de área de transferência clássicos guardam tudo o que você copia, inclusive senhas e números de cartão. O ClipCraft percebe o texto sensível e deixa que ele se apague sozinho, guarda os secrets com nome no cofre do próprio sistema e nunca envia nada do que você copia para lugar nenhum."
+why.p1.title = "Cópias sensíveis se apagam sozinhas."
+why.p1.text = "Senhas, números de cartão e chaves são percebidos na hora da cópia e nunca são gravados em disco."
+why.p2.title = "Os secrets ficam no cofre do sistema."
+why.p2.text = "Os arquivos do ClipCraft guardam um nome e um cadeado, nunca o valor."
+why.p3.title = "As mãos não saem do teclado."
+why.p3.text = "Um atalho abre o ClipCraft em qualquer app, e quase toda ação tem uma tecla."
+why.p4.title = "Ferramentas de IA, do seu jeito."
+why.p4.text = "Desligado até você ligar, com uma permissão para cada ferramenta e cada ação. Um secret nunca sai."
 
 # The tour: its heading, then one chapter each for Capture, Find, Paste, Snippets and Secrets.
 # *.alt describes a screenshot of the app; name its buttons as the app does in this language.
@@ -87,8 +128,8 @@ paste.alt = "O painel de detalhes de uma nota copiada, com os botões Colar e Ap
 paste.caption = "Cole onde você estava, ou apenas copie."
 snippets.name = "Snippets"
 snippets.title = "Texto que você reutiliza, com atalho próprio."
-snippets.text = "Textos e imagens reutilizáveis, em pastas. Cada pasta e cada snippet pode ter o seu atalho global, e os snippets podem preencher <code>{date}</code>, <code>{time}</code> e <code>{clipboard}</code>."
-snippets.fact1 = "Importe os seus snippets do Clipy no macOS."
+snippets.text = "Textos e imagens reutilizáveis, em pastas. Cada pasta e cada snippet pode ter o seu atalho global, e os snippets podem preencher <code>{date}</code>, <code>{time}</code>, <code>{clipboard}</code>, um valor que você digita antes (<code>{ask:Name}</code>) e o lugar onde o cursor fica (<code>{cursor}</code>)."
+snippets.fact1 = "Importe e exporte os seus snippets, ou traga-os do Clipy no macOS."
 snippets.alt = "A tela Snippets: pastas na barra lateral, a lista de snippets e o editor do snippet, com um campo para gravar o atalho dele"
 snippets.caption = "Snippets em pastas, cada um com o seu atalho."
 secrets.name = "Secrets"
@@ -116,6 +157,30 @@ privacy.c4.text = "Pause o salvamento com um único botão, ignore a próxima c�
 privacy.c5.title = "Um único acesso à rede, e você pode desligá-lo."
 privacy.c5.text = "Uma vez por dia o ClipCraft pergunta ao GitHub Releases se existe uma versão mais nova. O pedido leva só a versão do app e o nome do seu sistema operacional, nunca algo que você copiou (o GitHub vê o seu endereço IP, como em qualquer acesso à web). Desligue em Configurações → Privacidade e secrets."
 
+# What else the app does, as nine cards after the 0.14 film. Name each feature as the app
+# does in this language.
+more.kicker = "E mais"
+more.title = "O resto da caixa de ferramentas"
+more.lede = """Tudo isso vem no mesmo app. O <a href="https://github.com/MurilloMaia/clipcraft#features">README</a> tem os detalhes."""
+more.m1.title = "Colar um a um"
+more.m1.text = "Escolha vários itens e cole na ordem: cada colagem carrega o próximo, com um pequeno “2 de 5” na tela."
+more.m2.title = "Texto de imagens"
+more.m2.text = "Copie o texto de uma imagem e encontre uma imagem pelo texto que ela tem. A leitura é feita no seu computador, pelo reconhecedor do próprio sistema."
+more.m3.title = "Arquivos e formatação"
+more.m3.text = "Arquivos copiados no gerenciador de arquivos ficam guardados como caminhos, nunca o conteúdo. O texto copiado pode manter negrito, links e tabelas."
+more.m4.title = "Backup, restauração e importação"
+more.m4.text = "Faça backup em uma pasta que você escolhe, na hora ou com agendamento, e veja antes o que uma restauração vai mudar. Importe do Clipy, do Maccy e de arquivos de texto, CSV ou JSON."
+more.m5.title = "Regras de texto"
+more.m5.text = "Decida o que nunca é salvo, o que conta como sensível e o que nenhuma ferramenta de IA recebe: um catálogo (IBAN, CPF, telefones e mais) e padrões seus."
+more.m6.title = "Escondido enquanto você compartilha a tela"
+more.m6.text = "Uma opção mantém a janela e o pop-up fora de compartilhamentos e gravações de tela no macOS e no Windows."
+more.m7.title = "Um aviso quando uma cópia vira temporária"
+more.m7.text = "Ele diz só o tipo, como “Número de cartão”, e o tempo que falta, nunca o texto, e deixa você manter ou apagar na hora."
+more.m8.title = "Tours dentro do app"
+more.m8.text = "Um tour curto, que dá para pular, para cada recurso, em Configurações → Ajuda. Os tours sobre os seus itens usam itens de exemplo, então os seus dados nunca são tocados."
+more.m9.title = "Uma linha de comando para scripts"
+more.m9.text = "O <code>clipcraft-cli</code> pausa e retoma o salvamento, ignora uma cópia, limpa o histórico ou copia um item temporário. Ele nunca consegue ler o seu histórico nem os seus secrets."
+
 # Appearance, systems, accessibility.
 home.kicker = "Do seu jeito"
 home.title = "À vontade na sua área de trabalho"
@@ -127,21 +192,21 @@ home.f1.text = "Um app, três sistemas, em inglês, português (Brasil), espanho
 home.f2.title = "Acessível"
 home.f2.text = "Nomes para leitores de tela e um anel de foco visível em todos os controles, e uma opção de reduzir movimento que parte da escolha do seu sistema."
 home.f3.title = "Código aberto"
-home.f3.text = "Mais de 550 testes unitários no macOS, no Windows e no Linux, lints rigorosos e um design documentado."
+home.f3.text = "Cada mudança é testada no macOS, no Windows e no Linux, com lints rigorosos e um design documentado."
 
 # Install. Name a system's own buttons and settings as that system shows them in this language.
 install.lede = """Baixe o instalador para o seu sistema na <a href="https://github.com/MurilloMaia/clipcraft/releases/latest">versão mais recente</a>, ou <a href="https://github.com/MurilloMaia/clipcraft#build-from-source">compile a partir do código-fonte</a>."""
 install.warning = """<strong>O app para macOS é assinado apenas com o certificado do próprio projeto, não com um Apple Developer ID</strong> (<a href="https://github.com/MurilloMaia/clipcraft/issues/55">#55</a>), <strong>e o instalador para Windows ainda não tem assinatura de código</strong> (<a href="https://github.com/MurilloMaia/clipcraft/issues/56">#56</a>); por isso o seu sistema vai avisar você na primeira vez que os abrir. Os passos abaixo mostram como passar por esse aviso. Faça isso apenas com arquivos baixados da página Releases do ClipCraft, e <a href="#verify">verifique-os</a> antes."""
 install.mac.req = "macOS 11 Big Sur ou mais recente, Apple Silicon ou Intel."
-install.mac.step1 = "Baixe <code>ClipCraft_&lt;version&gt;_universal.dmg</code> e arraste o <strong>ClipCraft</strong> para <strong>Aplicativos</strong>."
+install.mac.step1 = """Baixe <a href="{{@dl_mac}}"><code>ClipCraft_{{@version}}_universal.dmg</code></a> ({{@mb_mac}} MB) e arraste o <strong>ClipCraft</strong> para <strong>Aplicativos</strong>."""
 install.mac.step2 = "Abra o app. O macOS avisa que não pode verificar se ele contém software malicioso, porque o app ainda não é notarizado. Clique em <strong>OK</strong>, depois vá em <strong>Ajustes do Sistema → Privacidade e Segurança</strong>, role para baixo e clique em <strong>Abrir Mesmo Assim</strong> ao lado de ClipCraft. (No macOS 14 e anteriores você também pode clicar no app com a tecla Control pressionada e escolher <strong>Abrir</strong>.)"
 install.mac.step3 = "Para que o ClipCraft cole por você, permita-o em <strong>Privacidade e Segurança → Acessibilidade</strong> quando ele pedir."
 install.mac.signed = """As versões são assinadas com o mesmo certificado do projeto (<a href="https://github.com/MurilloMaia/clipcraft/blob/main/docs/release/macos-signing.md#the-projects-release-identity">como conferir</a>), então o macOS deve manter as permissões de Acessibilidade e do Keychain entre as atualizações."""
 install.win.req = "Windows de 64 bits. Não precisa de direitos de administrador."
-install.win.step1 = "Baixe <code>ClipCraft_&lt;version&gt;_x64-setup.exe</code> e execute-o. Ele instala só para o seu usuário."
+install.win.step1 = """Baixe <a href="{{@dl_windows}}"><code>ClipCraft_{{@version}}_x64-setup.exe</code></a> ({{@mb_windows}} MB) e execute-o. Ele instala só para o seu usuário."""
 install.win.step2 = """Se o Microsoft Defender SmartScreen mostrar "O Windows protegeu o computador", clique em <strong>Mais informações</strong> e depois em <strong>Executar assim mesmo</strong>."""
 install.linux.req = "X11 ou Wayland, x86-64."
-install.linux.text = "Baixe o <code>.deb</code> (Debian, Ubuntu e derivados) ou o <code>.AppImage</code> (qualquer outro):"
+install.linux.text = """Baixe o <a href="{{@dl_deb}}"><code>.deb</code></a> (Debian, Ubuntu e derivados) ou o <a href="{{@dl_appimage}}"><code>.AppImage</code></a> (qualquer outro):"""
 install.linux.or = "ou"
 install.linux.note = "O ícone da bandeja usa StatusNotifierItem; o GNOME precisa da extensão AppIndicator. No Wayland, a lista de apps ignorados e os atalhos globais podem ser limitados."
 
@@ -152,7 +217,7 @@ verify.after = """O minisign deve responder "Signature and comment signature ver
 
 # The links into the repository.
 community.title = "Código aberto, feito às claras"
-community.lede = "Mais de 550 testes unitários no macOS, no Windows e no Linux, lints rigorosos, actions fixadas por SHA de commit e um design documentado. Contribuições são bem-vindas: relatos de bugs, traduções, correções e recursos."
+community.lede = "Cada mudança é testada no macOS, no Windows e no Linux, com lints rigorosos, actions fixadas por SHA de commit e um design documentado. Contribuições são bem-vindas: relatos de bugs, traduções, correções e recursos."
 community.readme.name = "README"
 community.readme.text = "Recursos, uso e todos os atalhos"
 community.changelog.name = "Changelog"
@@ -185,11 +250,11 @@ notfound.link = "Ir para a página inicial do ClipCraft"
 # What main.js shows (plain text): the Download button once it knows the visitor's system, the
 # Copy button on the commands, and the light/dark button.
 js.download_mac = "Baixar para macOS"
-js.note_mac = ".dmg universal para Apple Silicon e Intel, macOS 11 ou mais recente."
+js.note_mac = ".dmg universal para Apple Silicon e Intel, macOS 11 ou mais recente. Versão {{@version}}, {{@mb_mac}} MB."
 js.download_windows = "Baixar para Windows"
-js.note_windows = "Instalador de 64 bits (-setup.exe), sem precisar de direitos de administrador."
+js.note_windows = "Instalador de 64 bits (-setup.exe), sem precisar de direitos de administrador. Versão {{@version}}, {{@mb_windows}} MB."
 js.download_linux = "Baixar para Linux"
-js.note_linux = ".deb para Debian e Ubuntu, ou um .AppImage para qualquer outro."
+js.note_linux = ".deb para Debian e Ubuntu, ou um .AppImage para qualquer outro. Versão {{@version}}."
 js.other_systems = "Outros sistemas"
 js.your_system = "Seu sistema"
 js.copy = "Copiar"
