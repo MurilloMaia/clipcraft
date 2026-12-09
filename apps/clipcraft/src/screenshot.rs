@@ -207,6 +207,30 @@ fn sample_ai_tools(s: &mut Store, mode: &str) {
         &[(Scope::SnippetsRead, Grant::Until(now + 40 * 60))],
         ts,
     );
+    // How their file tools find their files (#358): one asks with the window after a refused
+    // folder, the other works in its app's folders.
+    {
+        use clipcraft_bridge::files::{FileMode, FileModeNote, RootRefusal};
+        let ids: Vec<(String, String)> = ai
+            .clients
+            .iter()
+            .map(|c| (c.name.clone(), c.id.clone()))
+            .collect();
+        for (name, id) in ids {
+            let note = if name == "Cursor" {
+                FileModeNote {
+                    mode: FileMode::Roots,
+                    refused: None,
+                }
+            } else {
+                FileModeNote {
+                    mode: FileMode::Window,
+                    refused: Some(RootRefusal::TooBroad),
+                }
+            };
+            s.ai_file_modes.insert(id, note);
+        }
+    }
     let _ = s.request_ai_pairing(
         "Claude Code",
         &[
