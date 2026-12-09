@@ -1,0 +1,295 @@
+//! Settings → Privacy & secrets: how sensitive text is spotted, the secrets count and the history export.
+
+use super::controls::*;
+use crate::app::ShelfApp;
+use crate::i18n::{t, tf};
+use crate::platform;
+use crate::store::{self, SensitiveAction};
+use crate::sync::LockExt;
+use crate::theme::{self as th, Step, Weight};
+use crate::tour_ui::TourAnchor;
+use crate::widgets::{self as w, Kind, checkbox};
+use eframe::egui::{self, RichText};
+
+/// "How ClipCraft spots sensitive text": three plain sentences, with the exact rules behind a
+/// second "Details" disclosure for those who want them. Closed by default, at the foot of
+/// Privacy.
+pub(super) fn how_it_works(ui: &mut egui::Ui) {
+    w::disclosure(
+        ui,
+        "privacy-how",
+        t("How ClipCraft spots sensitive text"),
+        false,
+        |ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            for line in [
+                "When you copy something that looks like a password, a card number or a key, ClipCraft hides it and deletes it after the time you set below.",
+                "These temporary items stay in memory only: they are never saved to disk.",
+                "A secret's value is kept in your system's vault, and ClipCraft shows only its name.",
+            ] {
+                note(ui, line);
+            }
+            w::disclosure(ui, "privacy-how-details", t("Details"), false, |ui| {
+                let para = |ui: &mut egui::Ui, title: &str, lines: &[&str]| {
+                    let pal = th::pal(ui.ctx());
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(t(title))
+                            .font(th::font_at(ui.ctx(), Step::Body, Weight::Medium))
+                            .color(pal.text_primary),
+                    );
+                    for l in lines {
+                        note(ui, &format!("•  {}", t(l)));
+                    }
+                };
+                para(
+                    ui,
+                    "1. Spotting sensitive text (each time you copy)",
+                    &[
+                        "Card number: only digits, spaces or dashes, 13–19 digits, and it passes the Luhn check-digit rule that real cards follow.",
+                        "Secret key: a private-key block, a 16+ character word starting with a known key prefix (sk-, ghp_, github_pat_, glpat-, xoxb-, AIza, AKIA…), or a login token (eyJ… with three dot-separated parts).",
+                        "Password-like: one word of 8–64 characters mixing at least 3 of lowercase, UPPERCASE, digits and symbols — but not a link, path, e-mail or code.",
+                        "macOS: password managers mark what they copy as confidential; Types decides what happens to it. Short-lived copies (one-time codes) are never saved.",
+                        "Text longer than 4096 characters is never checked. You can fix a wrong guess with “Make temporary” or “Keep it”.",
+                    ],
+                );
+                para(
+                    ui,
+                    "2. Temporary items",
+                    &[
+                        "They get a removal time = copy time + the time set below; a ring counts down and turns red in the last 10 seconds.",
+                        "Every half second the clipboard watcher removes expired items — even while the window is hidden — and wipes the clipboard if it still holds that text.",
+                        "They are never written to disk and stay hidden until you press Show; search only matches their type.",
+                    ],
+                );
+                para(
+                    ui,
+                    "3. Secrets",
+                    &[
+                        match th::os() {
+                            th::Os::Mac => {
+                                "The value goes into your macOS Keychain; ClipCraft keeps only the name."
+                            }
+                            th::Os::Windows => {
+                                "The value goes into Windows Credential Manager; ClipCraft keeps only the name."
+                            }
+                            th::Os::Gnome | th::Os::Kde => {
+                                "The value goes into your system keyring (Secret Service); ClipCraft keeps only the name."
+                            }
+                        },
+                        "In the history and the menu a secret shows as 🔒 name ••••••. Copying one never adds it to the history, and the clipboard is wiped after the time set below.",
+                        "A fingerprint (scrambled with a random key kept in ClipCraft's folder) lets copies of a secret be shown by name — without opening the vault when the app starts.",
+                    ],
+                );
+            });
+        },
+    );
+}
+
+/// "Export history…": write the saved text items (`Store::history_export`) to `path`. The
+/// store is locked only to build the file, not to write it.
+pub(crate) fn export_history(
+    store: &std::sync::Mutex<store::Store>,
+    path: &std::path::Path,
+) -> std::io::Result<()> {
+    let bytes = store.lock_or_recover().history_export()?;
+    crate::private::write(path, bytes)
+}
+
+impl ShelfApp {
+    /// After "Export history…": an error toast if it couldn't be written (as for the backup
+    /// and the snippets export).
+    pub(crate) fn history_exported(&mut self, ctx: &egui::Context, done: std::io::Result<()>) {
+        if let Err(e) = done {
+            self.toasts.error(
+                ctx,
+                t("Couldn't export the history. Try another folder."),
+                Some(e.to_string()),
+            );
+        }
+    }
+
+    pub(super) fn privacy(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
+        ui.add_space(8.0);
+        ui.add(
+            egui::Label::new(
+                RichText::new(t("New in ClipCraft: classic clipboard managers keep everything you copy. Here passwords, card numbers and keys can delete themselves, and anything can be kept as a named secret in your system's vault."))
+                    .font(body_font(ui))
+                    .color(th::pal(ui.ctx()).text_secondary),
+            )
+            .wrap(),
+        );
+
+        group(ui, "Temporary items");
+        row(ui, "Delete themselves after", |ui| {
+            ui.horizontal(|ui| {
+                w::slider_scope(ui, |ui| {
+                    ui.spacing_mut().slider_width = 160.0;
+                    ui.add(
+                        egui::Slider::new(&mut st.sensitive_ttl_secs, 10..=3600)
+                            .logarithmic(true)
+                            .show_value(false)
+                            .trailing_fill(true),
+                    )
+                });
+                th::field_scope(ui, |ui| {
+                    ui.spacing_mut().interact_size.x = 72.0;
+                    w::name_control(
+                        ui.add(
+                            egui::DragValue::new(&mut st.sensitive_ttl_secs)
+                                .range(10..=3600)
+                                .suffix(" s"),
+                        ),
+                        None,
+                    )
+                });
+            });
+        });
+        checkbox(
+            ui,
+            &mut st.clear_clipboard_on_expire,
+            "Also wipe them from the clipboard (and secrets you copy)",
+            None,
+        );
+        note(ui, "Temporary items are never written to disk.");
+
+        group(ui, "Passwords, cards, keys");
+        checkbox(
+            ui,
+            &mut st.detect_sensitive,
+            "Spot them automatically",
+            None,
+        );
+        nested(ui, st.detect_sensitive, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            radio_pick(
+                ui,
+                &mut st.sensitive_action,
+                SensitiveAction::Expire,
+                "Make them temporary",
+            );
+            radio_pick(
+                ui,
+                &mut st.sensitive_action,
+                SensitiveAction::Ignore,
+                "Don't record them at all",
+            );
+            radio_pick(
+                ui,
+                &mut st.sensitive_action,
+                SensitiveAction::Keep,
+                "Keep them, just hidden",
+            );
+        });
+        checkbox(
+            ui,
+            &mut st.mask_sensitive,
+            "Hide their contents until I press Show",
+            None,
+        );
+
+        let (place, count) = {
+            let s = self.store.lock_or_recover();
+            (s.vault.place(), s.secrets.len())
+        };
+        group(ui, "Secrets");
+        let place = t(place);
+        let pal = th::pal(ui.ctx());
+        ui.label(
+            RichText::new(if count == 1 {
+                tf("1 secret saved in {}", &[&place])
+            } else {
+                tf("{} secrets saved in {}", &[&count, &place])
+            })
+            .font(body_font(ui))
+            .color(pal.text_primary),
+        );
+        note(
+            ui,
+            "Use “Save to Secrets” on any item to keep it under a name. In the history and the menu it shows as 🔒 and its name only.",
+        );
+        if w::button_icon(
+            ui,
+            Kind::Secondary,
+            Some(crate::icons::Icon::Lock),
+            "Manage secrets…",
+        )
+        .clicked()
+        {
+            self.tab = crate::app::Tab::Secrets;
+        }
+
+        group(ui, "Screen sharing");
+        let can_hide = platform::capture_hiding_available();
+        anchored(ui, crate::tours::SettingKey::HideFromCapture, |ui| {
+            ui.add_enabled_ui(can_hide, |ui| {
+                checkbox(
+                    ui,
+                    &mut st.hide_from_capture,
+                    "Hide ClipCraft from screen sharing and recordings",
+                    None,
+                )
+            })
+            .inner
+        });
+        note(
+            ui,
+            if can_hide {
+                "The window and the pop-up don't show in screen sharing, recordings or your own screenshots."
+            } else {
+                "Not available on Linux: X11 and Wayland let any program that shares or records the screen see every window, and a window can't opt out."
+            },
+        );
+
+        group(ui, "Network");
+        anchored(ui, crate::tours::SettingKey::CheckUpdates, |ui| {
+            checkbox(
+                ui,
+                &mut st.check_updates,
+                "Check for updates automatically",
+                Some(
+                    "Once a day ClipCraft asks GitHub whether a newer version is out. It sends only its version and the name of your system, never what you copy. “Check for updates” in About and in the menu still works when this is off.",
+                ),
+            )
+        });
+
+        group(ui, "Your data");
+        let dir = self.store.lock_or_recover().data_dir.clone();
+        let where_ = dir
+            .map(|d| d.display().to_string())
+            .unwrap_or_else(|| "memory only (sample data)".into());
+        ui.add(
+            egui::Label::new(
+                RichText::new(where_)
+                    .font(th::font_at(ui.ctx(), Step::Mono, Weight::Regular))
+                    .color(pal.text_secondary),
+            )
+            .wrap(),
+        );
+        ui.horizontal(|ui| {
+            if w::button_icon(
+                ui,
+                Kind::Secondary,
+                Some(crate::icons::Icon::Export),
+                "Export history…",
+            )
+            .tour_anchor(crate::tour_ui::Anchor::SettingsRow(
+                crate::tours::SettingKey::ExportHistory,
+            ))
+            .clicked()
+                && !self.practising()
+                && let Some(path) = rfd::FileDialog::new()
+                    .set_file_name("history.json")
+                    .save_file()
+            {
+                let done = export_history(&self.store, &path);
+                self.history_exported(ui.ctx(), done);
+            }
+            if w::button(ui, Kind::Danger, "Clear history…").clicked() {
+                self.dialogs.confirm_clear = true;
+            }
+        });
+        ui.add_space(16.0);
+        how_it_works(ui);
+    }
+}
