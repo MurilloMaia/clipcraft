@@ -42,8 +42,15 @@ impl Drop for World {
     }
 }
 
+/// A `file:` URI as an MCP client writes it: `file:///a/b`, or `file:///C:/a/b` on Windows.
 fn uri(p: &std::path::Path) -> String {
-    format!("file://{}", p.display())
+    let s = p.display().to_string();
+    if cfg!(windows) {
+        let s = s.strip_prefix(r"\\?\").unwrap_or(&s).replace('\\', "/");
+        format!("file:///{s}")
+    } else {
+        format!("file://{s}")
+    }
 }
 
 fn roots_answer(uris: &[String]) -> Value {

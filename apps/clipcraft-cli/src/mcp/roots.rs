@@ -782,8 +782,16 @@ mod tests {
 
     // ---- the client's roots (#358)
 
+    /// A `file:` URI for `p` as an MCP client writes it: `file:///a/b` on Unix and
+    /// `file:///C:/a/b` on Windows (no `\\?\` prefix, forward slashes).
     fn uri(p: &Path) -> String {
-        format!("file://{}", p.display())
+        let s = p.display().to_string();
+        if cfg!(windows) {
+            let s = s.strip_prefix(r"\\?\").unwrap_or(&s).replace('\\', "/");
+            format!("file:///{s}")
+        } else {
+            format!("file://{s}")
+        }
     }
 
     #[test]
@@ -1041,7 +1049,7 @@ mod tests {
             ),
             (uri(&file), &w.data, RootRefusal::NotAFolder),
             (
-                format!("file://{}/../home", w.project.display()),
+                format!("{}/../home", uri(&w.project)),
                 &w.data,
                 RootRefusal::NotAFolder,
             ),
