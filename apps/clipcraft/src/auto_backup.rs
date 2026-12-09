@@ -192,31 +192,60 @@ pub struct Done {
     pub rotate_error: Option<std::io::Error>,
 }
 
-/// The name of this computer, as well as it can be told without a new dependency: used only to
-/// notice that a data folder was copied to another computer (#368), never shown or sent.
+/// Something that tells this computer from another, as well as it can be told without a new
+/// dependency: used only to notice that a data folder was copied to another computer (#368),
+/// hashed with the folder's path, never shown or sent. A stable id where the system has one
+/// (macOS: the hardware UUID; Linux: the machine id), not the host name, which macOS changes by
+/// itself when another computer on the network has it. Empty when it can't be told: then the
+/// mark is not checked against it (see [`take_job_on`]).
 fn machine_name() -> String {
     #[cfg(target_os = "windows")]
     return std::env::var("COMPUTERNAME").unwrap_or_default();
     #[cfg(target_os = "linux")]
-    return ["/proc/sys/kernel/hostname", "/etc/hostname"]
-        .iter()
-        .find_map(|p| std::fs::read_to_string(p).ok())
-        .unwrap_or_default()
-        .trim()
-        .to_string();
+    return [
+        "/etc/machine-id",
+        "/var/lib/dbus/machine-id",
+        "/proc/sys/kernel/hostname",
+        "/etc/hostname",
+    ]
+    .iter()
+    .filter_map(|p| std::fs::read_to_string(p).ok())
+    .map(|s| s.trim().to_string())
+    .find(|s| !s.is_empty())
+    .unwrap_or_default();
+    // A real program with an argument list (no shell), read once per run, on the clipboard
+    // watcher's thread with the store unlocked (`poll`).
     #[cfg(target_os = "macos")]
-    return std::process::Command::new("/usr/sbin/scutil")
-        .args(["--get", "LocalHostName"])
+    return std::process::Command::new("/usr/sbin/ioreg")
+        .args(["-rd1", "-c", "IOPlatformExpertDevice"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .output()
         .ok()
         .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .and_then(|o| platform_uuid(&String::from_utf8_lossy(&o.stdout)))
         .unwrap_or_default();
     #[allow(
         unreachable_code,
         reason = "the fallback for systems with no branch above; unreachable on the others"
     )]
     String::new()
+}
+
+/// The `IOPlatformUUID` in what `ioreg -rd1 -c IOPlatformExpertDevice` prints.
+#[cfg(any(target_os = "macos", test))]
+fn platform_uuid(ioreg: &str) -> Option<String> {
+    ioreg.lines().find_map(|l| {
+        let (_, v) = l.split_once("\"IOPlatformUUID\"")?;
+        let v = v.trim().strip_prefix('=')?.trim().trim_matches('"');
+        (!v.is_empty() && v.len() <= 64).then(|| v.to_string())
+    })
+}
+
+/// [`machine_name`], looked up once per run.
+fn machine() -> &'static str {
+    static MACHINE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    MACHINE.get_or_init(machine_name).as_str()
 }
 
 /// The fingerprint of where this install's data is and on which computer.
@@ -229,9 +258,6 @@ fn home_of(data_dir: &Path, machine: &str) -> String {
 
 /// If an automatic backup is due at `now`, take what it needs and mark it as running.
 pub fn take_job(store: &mut Store, now: u64) -> Option<Job> {
-    // Looked up once per run, and only when a backup is due (this is asked twice a second).
-    static MACHINE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    let machine = || MACHINE.get_or_init(machine_name).as_str();
     take_job_on(store, now, &machine)
 }
 
@@ -247,10 +273,14 @@ fn take_job_on<'m>(store: &mut Store, now: u64, machine: &dyn Fn() -> &'m str) -
     // made for: a folder copied by hand would otherwise share it, and the two installs would
     // remove each other's backups (#368). A mark from before 0.15.0 has no place yet: it is
     // adopted where it is.
+    // When the computer can't be told, nothing is checked or noted: a lookup that fails now and
+    // works later must not make a new mark (the old one's backups would never be rotated).
+    let machine = machine();
     let home = store
         .data_dir
         .as_deref()
-        .map(|d| home_of(d, machine()))
+        .filter(|_| !machine.is_empty())
+        .map(|d| home_of(d, machine))
         .unwrap_or_default();
     let (known, kept) = (
         valid_id(&store.settings.auto_backup.id),
@@ -261,7 +291,7 @@ fn take_job_on<'m>(store: &mut Store, now: u64, machine: &dyn Fn() -> &'m str) -
         store.settings.auto_backup.id = new_id();
         store.settings.auto_backup.home = home;
         store.touch();
-    } else if kept != home {
+    } else if kept != home && !home.is_empty() {
         store.settings.auto_backup.home = home;
         store.touch();
     }
@@ -326,6 +356,15 @@ fn set_error(store: &mut Store, error: AutoError) {
 /// one is due, on a thread of its own (a big history takes a moment to write).
 pub fn poll(store: &Arc<Mutex<Store>>, ctx: &eframe::egui::Context) {
     let now = crate::store::now_secs();
+    // The computer's id is looked up (once per run) here, with the store unlocked: it starts a
+    // program on macOS, and the window's thread must never wait on it.
+    let due = {
+        let s = store.lock_or_recover();
+        !s.auto_run.running && now >= s.auto_run.retry_at && s.settings.auto_backup.due(now)
+    };
+    if due {
+        let _ = machine();
+    }
     let job = {
         let mut s = store.lock_or_recover();
         take_job(&mut s, now)
@@ -639,6 +678,28 @@ mod tests {
         s.settings.auto_backup.last = 0;
         take_job_on(&mut s, 1_000_300, &|| "mac-two");
         assert_ne!(s.settings.auto_backup.id, before);
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// #368: the hardware UUID is read from what `ioreg` prints; and when the computer can't be
+    /// told, the mark is neither made again nor its place changed.
+    #[test]
+    fn the_computer_is_told_by_its_uuid_and_an_unknown_one_changes_nothing() {
+        let out = "+-o J314sAP  <class IOPlatformExpertDevice>\n    {\n      \"IOPlatformSerialNumber\" = \"X\"\n      \"IOPlatformUUID\" = \"1234-ABCD\"\n    }\n";
+        assert_eq!(platform_uuid(out).as_deref(), Some("1234-ABCD"));
+        assert_eq!(platform_uuid("nothing here"), None);
+
+        let d = dir("unknown-machine");
+        let data = dir("unknown-machine-data");
+        let mut s = store_in(&d);
+        s.data_dir = Some(data.clone());
+        s.settings.auto_backup.id = ID.into();
+        s.settings.auto_backup.home = home_of(&data, "mac-one");
+        let kept = s.settings.auto_backup.home.clone();
+        take_job_on(&mut s, 1_000_000, &|| "");
+        assert_eq!(s.settings.auto_backup.id, ID);
+        assert_eq!(s.settings.auto_backup.home, kept);
         let _ = std::fs::remove_dir_all(&d);
         let _ = std::fs::remove_dir_all(&data);
     }
