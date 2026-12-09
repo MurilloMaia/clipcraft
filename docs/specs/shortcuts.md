@@ -1,7 +1,7 @@
 # Shortcuts: one keymap, collision warnings, remapping (spec)
 
-Status: **decided (2026-12-08), partly built in 0.15.0** (#366). §10 says what was built, what
-was decided differently while building, and what is left. §2 to §9 are the design as it was
+Status: **decided (2026-12-08), built in 0.15.0** (#366, then #376). §10 says what was built,
+what was decided differently while building, and what is left (§10.5 is the second part). §2 to §9 are the design as it was
 approved.
 
 Written against `release/0.14.0` at `2c7e929` (0.13.1 plus the Settings split, #336). Every
@@ -1053,3 +1053,33 @@ The inventory (§2) was checked against `release/0.15.0` at `3c954ff` before bui
   for History's `⇧⏎` and the Vim keys, but only the migrated, always-on actions read the keymap.
 - Chords are by what the key types (egui's logical key) for in-app keys, as §6.3 says, and the
   global ones keep the library's own names.
+
+### 10.5 The second part (#376)
+
+Every screen is on the keymap now, so §10.2's "not migrated" rows no longer hold, and the
+`NotYet` reason is gone: an action is changeable (`Free`) or fixed for a reason a person is told
+(`Esc`, `Tab`, `Keys`, `TextKeys`, `System`, `Chooser`, `Follows`, `Setting`; the page lists them
+under "Fixed shortcuts" with the sentence for each). What was built, against the steps of §7:
+
+| Step | State |
+| --- | --- |
+| 4 Handling | **Done** for History, Snippets, Secrets, the whole pop-up, the sheets, the chooser, the paste queue and the tour card (and the "Undo delete" key). Each reads `keymap::take_in` / `take_with` / `pressed_in` with exact modifiers; a key kept from the defaults keeps where and when it works (`Delete` outside a text field, the pop-up's `⌥P`). The loose-key guard of #366's review (`drop_freed`) is removed with its test; each screen has a test that a remapped key works and the old one and its ghosts do not (`history_ui`, `snippets_ui`, `keys` for Snippets and Secrets, `popup`, `ask_ui`, `queue`, `tour_offer`). Q5 holds everywhere: `⇧⌘P` no longer pins, `⌥⏎` no longer uses an item, `⇧⌘Z` no longer undoes a delete. |
+| 2 Showing | **Done.** `keys::lines`, the strip, the reference, every `.hint_action(id)` badge, the menus, the pop-up's strip, the tour steps (`caps_for`) and the row numbers read the keymap. `theme::sc` with a key literal is left in the components gallery only. |
+| 3 Sentences | **Done** for the 22 translated sentences that carried a key: each takes it as `{}` from the keymap (`keymap::key_or_none`, `pair_or_none`, `quick_or_none`), and a removed key reads "(no key)" instead of leaving a hole. The Mac and non-Mac pairs of one sentence became one string, so the English text is the new key; `Return` is gone as a word. A second, key-less wording of each sentence was **not** written: "(no key)" stands for it. |
+| 6 The editor | The rest of the list: search by pressing keys ("Find by keys": it lists what has the chord, and says whether those meet), the filter (All, Changed, Not working), "Restore this group", a row's status when a global shortcut did not register (`HotkeysState::failed`), "Test it" for the global shortcuts (the press is heard and does not act), `⌘Z` for the page's Undo, the fixed shortcuts with their reasons, the Wayland note, and `←` `→` between the chips of a row. The chips are still one tab stop each, not one for the row. |
+| 8 Closing the door | **Done** except where noted. The ast-grep rule `no-raw-key` (`consume_key`, `consume_shortcut` and `key_pressed` outside `keymap.rs`, `shortcuts.rs`, `keys.rs`, `widgets.rs` and tests; a text row's own Enter and a control's own arrows say so on the line), §8 test 13 (`keys::tests::every_screen_lists_the_keys_of_its_registry_actions`, on every system), the README table checked against the defaults (`the_readme_lists_the_registrys_keys`) and the fuzz targets `chord` and `keymap` (`crates/clipcraft-keymap/fuzz`). `fuzz.yml` lists them (its own commit: a workflow change). |
+
+Registry changes this made: `list.quick` became nine actions (`list.quick_1` to `_9`, retired id
+`list.quick`), the Vim letters left `list.up` and friends for four fixed actions (`list.vim_*`: they
+follow the setting, so changing "Move up" does not drop them), `tour.stay` became `tour.stay_next`
+and `tour.stay_back`. A custom list keeps `when` and `only_in` for a chord the action had by
+default, and a chord's clash check uses the action's own `when` for it.
+
+**Bugs fixed first.** A Mac's recorder named a key by its place on a US keyboard while matching
+used what it types, so `⌘A` on AZERTY was recorded as `⌘Q`; both go by the same rule now
+(`shortcuts::event_key`, `mac_recorded_key`, tested with a layout fake). A shifted symbol (`⇧⌘1`,
+which the window reports as `!`) is folded onto its key and its Shift, so it fires. The older
+recorder and stored shortcuts say Super on Linux (P11).
+
+**Left for real hardware or later:** Q1 (the Linux default of "Open history"), S4 (the AltGr warning),
+a key-less second wording of each sentence, and one tab stop per row of chips.

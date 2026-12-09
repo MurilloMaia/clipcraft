@@ -1705,6 +1705,12 @@ pub fn x11_session() -> bool {
     false
 }
 
+/// Is this a Wayland session (Linux only)? There an app cannot take keys from other apps, so
+/// the shortcuts that work from any app are not available (Settings → Shortcuts says so).
+pub fn wayland_session() -> bool {
+    cfg!(target_os = "linux") && !x11_session()
+}
+
 /// A Wayland session, from `XDG_SESSION_TYPE` and `WAYLAND_DISPLAY`. Under Wayland the X11
 /// answer would only cover the older apps that run through XWayland, so it is not used at all.
 #[cfg_attr(

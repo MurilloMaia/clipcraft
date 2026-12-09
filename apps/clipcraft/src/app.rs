@@ -885,6 +885,13 @@ impl ShelfApp {
         if !self.undo_open(ctx) || self.recorder.key.is_some() || self.dialog_open() {
             return;
         }
+        // On the Shortcuts page, ⌘Z takes back the page's own last change first.
+        if self.tab == Tab::Settings
+            && self.settings.section == crate::settings_ui::Section::Shortcuts
+            && !self.keys.editor.undo.is_empty()
+        {
+            return;
+        }
         let (search_focused, search) = match (&self.popup.open, self.tab) {
             (Some(pp), _) => (
                 ctx.memory(|m| m.has_focus(crate::popup::popup_search_id())),

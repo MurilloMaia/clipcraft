@@ -51,6 +51,8 @@ pub enum RecKey {
     /// (`u8::MAX`: one more). Any chord can be heard here (`RecorderState::raw`); the keymap
     /// says whether it may be used.
     Keymap(&'static str, u8),
+    /// "Find by keys" on that page: it hears one chord to look up, saving nothing.
+    Find,
 }
 
 /// What a capture produced.
@@ -610,7 +612,7 @@ impl ShelfApp {
         // Only a row of Settings → Shortcuts hears every chord: the boxes for a global, folder or
         // snippet shortcut keep the rules of a global shortcut.
         RAW.store(
-            matches!(self.recorder.key, Some(RecKey::Keymap(..))),
+            matches!(self.recorder.key, Some(RecKey::Keymap(..) | RecKey::Find)),
             Ordering::Relaxed,
         );
         if self.recorder.key.is_none() {
