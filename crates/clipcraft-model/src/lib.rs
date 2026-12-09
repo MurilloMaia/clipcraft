@@ -26,6 +26,7 @@ pub mod files;
 #[cfg(any(fuzzing, test))]
 pub mod fuzz_api;
 pub mod hash;
+pub mod keymap_file;
 mod lang;
 pub mod rich;
 pub mod rules;

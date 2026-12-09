@@ -17,7 +17,7 @@
 //! [`HistoryState`]: crate::history_ui::HistoryState
 
 use crate::history_ui::history_search_id;
-use crate::keys::{ListKeys, clear_keys, list_may_take_edit_keys};
+use crate::keys::{ListKeys, list_may_take_edit_keys};
 use crate::platform;
 use crate::store::{self, ClipData, Store, hash_image, hash_text, now_secs};
 use crate::sync::LockExt;
@@ -256,6 +256,8 @@ pub struct ShelfApp {
     // The system around the window.
     pub(crate) hotkeys: crate::hotkeys::HotkeysState,
     pub(crate) recorder: crate::shortcuts::RecorderState,
+    /// What the keymap was last built from, and the Shortcuts page's own state (#366).
+    pub(crate) keys: crate::keymap::KeysState,
     pub(crate) window: crate::window::WindowState,
     pub(crate) shot: crate::screenshot::CheckRun,
     /// The tour being taken, and its card (`tour_ui`).
@@ -381,6 +383,7 @@ impl ShelfApp {
             popup: Default::default(),
             hotkeys: Default::default(),
             recorder: Default::default(),
+            keys: Default::default(),
             toasts: Default::default(),
             dialogs: Default::default(),
             window: Default::default(),
@@ -1850,6 +1853,8 @@ impl eframe::App for ShelfApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         crate::startup::first_frame();
         self.handle_global_hotkeys(ctx);
+        // Before the tray menu is rebuilt, so its Settings… accelerator is the key just set.
+        self.sync_keymap();
         self.handle_tray(ctx);
         self.handle_control(ctx);
         self.apply_capture_hiding();
@@ -1989,7 +1994,13 @@ impl eframe::App for ShelfApp {
             self.tours.observe(crate::tours::TourEvent::HintsShown);
         }
         self.tours.held = held;
+        self.sync_keymap();
         self.capture_recording(&ctx);
+        // The window's own keys come first, exactly, so a key given to one of them is not taken
+        // by a screen that still matches its keys loosely (the undo key's ⌘Z also takes ⇧⌘Z).
+        if self.popup.open.is_none() && !self.shot.gallery {
+            self.global_keys(&ctx);
+        }
         self.undo_keys(&ctx);
         self.transform_keys(&ctx);
         self.queue_frame(&ctx);
@@ -2014,7 +2025,6 @@ impl eframe::App for ShelfApp {
             return;
         }
         self.demo_toasts(&ctx);
-        self.global_keys(&ctx);
         // The shell (spec §5): the status bar under everything, the sidebar (or its rail) on the
         // left, the screen in what is left, then the status bar's button (last in Tab order)
         // and the shortcut strip over the content.
@@ -2094,47 +2104,47 @@ impl ShelfApp {
         if self.recorder.key.is_some() || self.dialog_open() || self.ask_open() {
             return;
         }
-        let am = Modifiers::ALT | Modifiers::COMMAND;
-        let (clear_mods, clear_key) = clear_keys();
-        let (left, right, up, down, pause, clear, settings, ctrl_tab_back, ctrl_tab) = ctx
-            .input_mut(|i| {
-                (
-                    i.consume_key(am, Key::ArrowLeft),
-                    i.consume_key(am, Key::ArrowRight),
-                    i.consume_key(am, Key::ArrowUp),
-                    i.consume_key(am, Key::ArrowDown),
-                    i.consume_key(am, Key::P),
-                    i.consume_key(clear_mods, clear_key),
-                    i.consume_key(Modifiers::COMMAND, Key::Comma),
-                    i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab),
-                    i.consume_key(Modifiers::CTRL, Key::Tab),
-                )
-            });
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Q)) && self.screenshot.is_none()
-        {
+        // Exact modifiers, from the keymap (#366): a changed key works, the old one does not, and
+        // `⌘P` is no longer also `⇧⌘P`.
+        use crate::keymap::take;
+        let left = take(ctx, "window.tab_prev");
+        let right = take(ctx, "window.tab_next");
+        let pause = take(ctx, "window.pause");
+        let clear = take(ctx, "window.clear");
+        let settings = take(ctx, "window.settings");
+        // The sections' keys belong to Settings: elsewhere they are not taken (⌘↑ ↓ are the
+        // lists' own there).
+        let (up, down) = if self.tab == Tab::Settings {
+            (
+                take(ctx, "settings.section_prev"),
+                take(ctx, "settings.section_next"),
+            )
+        } else {
+            (false, false)
+        };
+        if take(ctx, "window.quit") && self.screenshot.is_none() {
             self.window.quitting = true;
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
         let mut jump = None;
-        for (n, key) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4]
-            .iter()
-            .enumerate()
+        for (n, id) in [
+            "window.tab_1",
+            "window.tab_2",
+            "window.tab_3",
+            "window.tab_4",
+        ]
+        .iter()
+        .enumerate()
         {
-            if ctx.input_mut(|i| i.consume_key(am, *key)) {
+            if take(ctx, id) {
                 jump = Some(n);
             }
         }
-        if let Some(tab) = crate::shell::tab_after_keys(
-            self.tab,
-            jump,
-            left || ctrl_tab_back,
-            right || ctrl_tab,
-            settings,
-        ) {
+        if let Some(tab) = crate::shell::tab_after_keys(self.tab, jump, left, right, settings) {
             self.tab = tab;
             self.history.focus_search = true;
         }
-        if (up || down) && self.tab == Tab::Settings {
+        if up || down {
             self.settings.section = self.settings.section.step(if up { -1 } else { 1 });
         }
         if pause {
@@ -2146,6 +2156,31 @@ impl ShelfApp {
         if crate::keys::take_help_key(ctx) {
             self.open_help();
         }
+        // A key moved off one of these does nothing now, rather than reaching a screen that
+        // still matches its keys loosely (History's ⌘1 would take a freed ⌥⌘1).
+        let screen = match self.tab {
+            Tab::History => clipcraft_keymap::Scope::History,
+            Tab::Snippets => clipcraft_keymap::Scope::Snippets,
+            Tab::Secrets => clipcraft_keymap::Scope::Secrets,
+            Tab::Settings => clipcraft_keymap::Scope::Settings,
+        };
+        let mut ids = vec![
+            "window.tab_prev",
+            "window.tab_next",
+            "window.tab_1",
+            "window.tab_2",
+            "window.tab_3",
+            "window.tab_4",
+            "window.settings",
+            "window.help",
+            "window.pause",
+            "window.clear",
+            "window.quit",
+        ];
+        if self.tab == Tab::Settings {
+            ids.extend(["settings.section_prev", "settings.section_next"]);
+        }
+        crate::keymap::drop_freed(ctx, &ids, &[clipcraft_keymap::Scope::Window, screen]);
     }
 
     /// Is a dialog open on top of the window? (The shortcuts card never shows over one.)

@@ -172,6 +172,20 @@ pub fn restored_settings(
     let mut merged = now.clone();
     if let (Some(m), Some(b)) = (merged.as_object_mut(), backup.as_object()) {
         for (k, v) in b {
+            // The keymap is per system (#366): each system's map in the backup replaces this
+            // computer's map for that system, and a system the backup has none for keeps its
+            // own, so a backup from a Windows PC leaves this Mac's keys as they are.
+            if k == "keymap"
+                && let (Some(here), Some(theirs)) =
+                    (now.get("keymap").and_then(Value::as_object), v.as_object())
+            {
+                let mut both = here.clone();
+                for (system, map) in theirs {
+                    both.insert(system.clone(), map.clone());
+                }
+                m.insert(k.clone(), Value::Object(both));
+                continue;
+            }
             m.insert(k.clone(), v.clone());
         }
     }
@@ -904,6 +918,57 @@ mod rich_backup_tests {
         assert!(card.is_some_and(|c| c.sensitive.is_some() && c.rich.is_none()));
         assert!(s.clips.iter().any(|c| c.text() == Some("big one")));
         assert!(s.clips.iter().filter(|c| c.rich.is_some()).count() == 0);
+    }
+
+    /// #366: the keymap travels with a backup, per system: a backup made on another system
+    /// brings that system's map along without touching this system's keys, and a restore on the
+    /// same system brings the keys back.
+    #[test]
+    fn a_backup_carries_the_keymap_per_system() {
+        let os = crate::keymap::os();
+        let other = if os == clipcraft_keymap::Os::Mac {
+            clipcraft_keymap::Os::Windows
+        } else {
+            clipcraft_keymap::Os::Mac
+        };
+        let mut s = Store::empty(None);
+        let mut km = crate::keymap::build(&s.settings);
+        let key = clipcraft_keymap::Chord::parse("Ctrl+Alt+J", os).unwrap();
+        let change = km.set("window.pause", vec![key]);
+        crate::settings_ui::keymap_page::write_back(&mut s.settings, &km, &change);
+        let b = parse_backup(&crate::importer::backup_json(&s)).unwrap();
+        let raw = b.settings.as_ref().unwrap();
+        assert!(raw["keymap"][os.storage_name()]["window.pause"].is_array());
+        // Restored on a fresh install of the same system: the key comes with it.
+        let (new, _) = restored_settings(&Settings::default(), raw, 0, |_| 0).unwrap();
+        assert_eq!(crate::keymap::build(&new).chords("window.pause"), [key]);
+        // A backup from another system: this system's keys are what they were, the other
+        // system's map is kept for the day it is restored there.
+        let mut foreign = serde_json::to_value(&s.settings).unwrap();
+        foreign["keymap"] = serde_json::json!({
+            other.storage_name(): { "window.pause": ["Ctrl+Alt+K"] }
+        });
+        let (new, _) = restored_settings(&Settings::default(), &foreign, 0, |_| 0).unwrap();
+        assert_eq!(
+            crate::keymap::build(&new).chords("window.pause"),
+            crate::keymap::build(&Settings::default()).chords("window.pause"),
+            "the other system's keys do not apply here"
+        );
+        assert!(
+            serde_json::to_string(&new.keymap)
+                .unwrap()
+                .contains(other.storage_name()),
+            "and are kept"
+        );
+        // Restored over a computer whose own keys were changed: they stay, and the backup's map
+        // for the other system is added beside them.
+        let (new, _) = restored_settings(&s.settings, &foreign, 0, |_| 0).unwrap();
+        assert_eq!(crate::keymap::build(&new).chords("window.pause"), [key]);
+        assert!(
+            serde_json::to_string(&new.keymap)
+                .unwrap()
+                .contains(other.storage_name())
+        );
     }
 
     /// #367: a "Don't save" rule removed in Settings after the file was read is not written to a

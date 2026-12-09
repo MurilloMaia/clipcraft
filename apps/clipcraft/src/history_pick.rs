@@ -946,7 +946,7 @@ pub(crate) mod screen_tests {
         assert_eq!(app.history.picks.ids(), [ids[1]], "toggled off again");
     }
 
-    /// With text in the search box the toggle key (⇧Space on a Mac) is left to the text; an empty
+    /// With text in the search box the toggle key (⇧Space) is left to the text; an empty
     /// search box counts as the list.
     #[test]
     fn the_toggle_key_waits_while_the_search_has_text() {
@@ -965,12 +965,10 @@ pub(crate) mod screen_tests {
         frame_mods(&ctx, &mut app, 2.0, M::NONE, vec![]);
         app.history.selected = Some(ids[0]);
         press(&ctx, &mut app, &mut t, key, mods);
-        if cfg!(target_os = "macos") {
-            assert!(
-                app.history.picks.ids().is_empty(),
-                "text in the box: a typed space"
-            );
-        }
+        assert!(
+            app.history.picks.ids().is_empty(),
+            "text in the box: a typed space"
+        );
         let mut t2 = 3.0;
         press(&ctx, &mut app, &mut t2, egui::Key::Space, M::NONE);
         assert!(app.history.picks.len() <= 1, "Space alone never picks");

@@ -80,11 +80,14 @@ pub(super) fn popup_settings(ui: &mut egui::Ui, st: &mut store::Settings) -> boo
 
     anchored(ui, crate::tours::SettingKey::PopupShow, |ui| {
         group(ui, "Show");
+        // The key that toggles it is the keymap's (it can be changed in Shortcuts).
+        let preview_keys =
+            crate::keymap::shown("popup.preview").map(|k| crate::i18n::tf("Shortcut: {}", &[&k]));
         checkbox(
             ui,
             &mut st.popup_preview,
-            "Preview panel with details (⌃Space toggles it)",
-            None,
+            "Preview panel with details",
+            preview_keys.as_deref(),
         );
         checkbox(
             ui,

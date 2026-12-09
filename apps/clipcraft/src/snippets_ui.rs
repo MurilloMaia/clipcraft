@@ -3419,23 +3419,20 @@ mod tests {
         assert_eq!(app.snippets.picks.ids(), [ids[1]], "toggled off again");
     }
 
-    /// The toggle key doesn't toggle while the search box has the focus on a Mac, where ⇧Space
-    /// would type a space there; Space itself never does anything to the picks.
+    /// The toggle key doesn't toggle while the search box has the focus, on every system (⇧Space
+    /// types a space there; it was Ctrl+Space outside the Mac before Q3 of docs/specs/shortcuts.md);
+    /// Space itself never does anything to the picks.
     #[test]
     fn the_toggle_key_leaves_the_search_box_alone() {
         use egui::Modifiers as M;
         let ctx = crate::theme::a11y_check::context();
-        let (mut app, ids) = four(&ctx);
+        let (mut app, _) = four(&ctx);
         frame_mods(&ctx, &mut app, 1.0, M::NONE, vec![]);
         ctx.memory_mut(|m| m.request_focus(super::snippet_search_id()));
         frame_mods(&ctx, &mut app, 1.1, M::NONE, vec![]);
         let (mods, key) = crate::keys::toggle_keys();
         frame_mods(&ctx, &mut app, 1.2, M::NONE, vec![key_with(key, mods)]);
-        if cfg!(target_os = "macos") {
-            assert!(app.snippets.picks.ids().is_empty());
-        } else {
-            assert_eq!(app.snippets.picks.ids(), [ids[0]]);
-        }
+        assert!(app.snippets.picks.ids().is_empty());
         frame_mods(
             &ctx,
             &mut app,

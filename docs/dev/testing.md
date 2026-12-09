@@ -157,6 +157,13 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 - `CLIPCRAFT_OPEN_DIALOG=rules-search|rules-tags|rules-try` open the catalogue of the Text rules list (#369) with the words "tax brazil" ("fiscal brasil" in Portuguese) typed (the first row selected), with the tags Brazil and Tax ID chosen, or in "Try a text" with a made-up text that two rules find.
 - `CLIPCRAFT_OPEN_DIALOG=rules-catalogue|rules-form|rules-test` open the catalogue, the form for a new rule (filled with a pattern that matches too much, to show the warning) or "Test a text" (opened, with a text in it) of the Text rules list (#360). The `ignore-catalogue|ignore-form|ignore-test` names from when Exclusions had a list of its own still work and open the same list (the test text is a 6-digit code).
 - `CLIPCRAFT_SETTINGS_SCROLL=<points>` starts the Settings page that many points down, to picture a part below the first screen.
+- `CLIPCRAFT_KEYMAP=changed|listening|blocked|clash|advice|restore` shows Settings → Shortcuts
+  (`CLIPCRAFT_START_TAB=settings:shortcuts`) with a few shortcuts changed (Open history, Pause, Go
+  to tab 1 and Clear history without a key; #366). `listening` also has the box under Pause
+  recording; `blocked` has it refusing ⌘V (Ctrl+V); `clash` has the question for giving Pause's
+  keys to Open settings; `advice` the warning for a key the system uses (⌘H, Alt+Space or Alt+F2,
+  by system); `restore` the question *Restore defaults…* asks. Nothing is written. Add
+  `CLIPCRAFT_SIZE=900x1100` to see the groups.
 - `CLIPCRAFT_AUTO_BACKUP=on|failed` turns on Settings → Backup & data → Automatic backups
   (#328), for `CLIPCRAFT_START_TAB=settings:data`: `on` is weekly, keep 5, everything ticked, with
   the last one two days ago; `failed` is the same with the last attempt failed. Without the hook

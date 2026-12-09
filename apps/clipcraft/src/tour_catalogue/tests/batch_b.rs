@@ -180,7 +180,7 @@ pub(super) fn do_batch_b_step(ctx: &egui::Context, app: &mut ShelfApp, key: &str
         "undo" => press(ctx, app, Key::Z, Modifiers::COMMAND),
         // Clear history's keys, then Clear everything in the dialog.
         "clear-all" => {
-            let (mods, k) = crate::keys::clear_keys();
+            let (k, mods) = crate::keymap::tests::first_press("window.clear");
             press(ctx, app, k, mods);
             if app.dialogs.confirm_clear {
                 click_anchor(ctx, app, Anchor::ClearDialogEverything);

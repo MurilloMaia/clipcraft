@@ -570,6 +570,11 @@ pub(crate) fn check_store() -> Store {
     if crate::hooks::is_set("CLIPCRAFT_PAUSED") {
         s.paused = true;
     }
+    // Settings → Shortcuts (#366): `CLIPCRAFT_KEYMAP` with any value starts with a few shortcuts
+    // changed (the page's own states are `state_hooks`).
+    if crate::hooks::var("CLIPCRAFT_KEYMAP").is_some() {
+        crate::settings_ui::keymap_page::sample_changes(&mut s.settings);
+    }
     // Settings → Shortcuts "Hold ⇧ Shift to paste it and then delete it" on, so ⇧⏎'s help says "Paste and delete" (#326).
     if crate::hooks::is_set("CLIPCRAFT_SHIFT_DELETES") {
         s.settings.shift_paste_deletes = true;
@@ -837,6 +842,9 @@ impl ShelfApp {
         if crate::hooks::is_set("CLIPCRAFT_TEST_RECORD") {
             self.recorder.key = Some(RecKey::Action(HotAction::Secrets));
             self.recorder.alive = true;
+        }
+        if let Some(mode) = crate::hooks::var("CLIPCRAFT_KEYMAP") {
+            self.keymap_hook(mode.trim());
         }
         if crate::hooks::is_set("CLIPCRAFT_OPEN_POPUP") {
             // CLIPCRAFT_OPEN_POPUP=snippets opens it on the Snippets tab.
