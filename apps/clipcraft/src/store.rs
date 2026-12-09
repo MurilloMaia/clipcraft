@@ -5681,7 +5681,7 @@ pub(crate) mod tests {
             (TrayIconMark::AppMark, TrayIconMark::AppIcon),
             (TrayIconMark::AppIcon, TrayIconMark::AppMark),
         ] {
-            for mark in [other, TrayIconMark::ClipboardLines] {
+            for mark in [other, TrayIconMark::AppMarkTile] {
                 let mut settings = Settings::default();
                 settings.set_tray_icon_mark(mark, default);
                 assert_eq!(

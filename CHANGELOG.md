@@ -30,6 +30,16 @@ build-provenance attestation for every file.
   which rules, yours and the catalogue's, find a text you paste, and where. Nothing typed there is
   saved. It all works from the keyboard.
 
+### Changed
+- **The monochrome menu-bar mark is now a solid clipboard**, drawn larger: the clip sits in a notch
+  at the top, and the selected row (a check and a dash) and two text lines are cut out. Before, it
+  was a solid tile with the clipboard cut out; that tile stays in Settings → Menu bar as
+  *ClipCraft tile (monochrome)*.
+
+### Removed
+- **The lined, detailed and checked clipboard marks** are gone from Settings → Menu bar. A
+  setting that chose one now shows the ClipCraft mark.
+
 ## [0.14.0] - 2026-12-09
 
 ### Added
