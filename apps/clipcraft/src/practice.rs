@@ -2110,6 +2110,8 @@ pub(crate) mod tests {
     /// sure the guard covers it, and update the count.
     const GUARDED: &[(&str, &str, usize)] = &[
         ("ai_clipboard.rs", "ai_copy", 1),
+        // Connect an AI tool (#358): the Copy buttons of the guide.
+        ("ai_tools_ui.rs", "ai_guide", 1),
         ("app.rs", "pick_as", 0),
         // Backup & import (#217): choosing a file to read.
         ("data_ui.rs", "pick_restore", 1),
