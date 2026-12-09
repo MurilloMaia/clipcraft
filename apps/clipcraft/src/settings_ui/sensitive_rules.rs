@@ -114,7 +114,9 @@ impl SensitiveList<'_> {
     /// What a rule with this action does, in words, given the choices above the list.
     fn words(&self, action: RuleAction) -> String {
         match action {
-            RuleAction::AiOnly => t("not shared with AI tools").to_string(),
+            // "text": what is not shared is the copied text (the words beside it, "made temporary",
+            // agree with it), not the rule or a folder.
+            RuleAction::AiOnly => crate::i18n::tc("text", "not shared with AI tools").to_string(),
             RuleAction::Sensitive if !self.st.detect_sensitive => {
                 t("not applied while spotting is off").to_string()
             }

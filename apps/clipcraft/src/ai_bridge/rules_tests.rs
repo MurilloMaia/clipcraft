@@ -323,10 +323,8 @@ fn an_import_plan_does_not_count_a_match_against_withheld_text() {
         "a text that is in no snippet at all",
     ));
     assert_eq!((guess.add, guess.already_there), (1, 0));
-    assert_eq!(
-        (guess.add, guess.already_there),
-        (nowhere.add, nowhere.already_there)
-    );
+    // The whole reply, not only the counts: the two worlds answer alike.
+    assert_eq!(guess, nowhere);
     // An open snippet's text is still found as there already (the existing contract).
     let open = plan(one_snippet_file(
         "Plain",
@@ -450,4 +448,52 @@ fn the_text_of_a_kept_folders_snippet_is_never_filled_in_from_the_clipboard() {
             .unwrap()
     };
     assert!(super::history::shareable(&rig.store.lock_or_recover(), id).is_none());
+}
+
+/// No oracle on the folders kept away from AI tools (D7): a text a tool gave ClipCraft itself
+/// (here as a queue) is answered the same whether or not a kept snippet holds it, in the history
+/// and in {clipboard}. Otherwise a tool could put a guess on the clipboard and see whether it
+/// vanished.
+#[test]
+fn a_tools_own_text_is_answered_the_same_whether_or_not_a_kept_snippet_holds_it() {
+    let rig = rig();
+    let kept_text = "dinner at 8 with the neighbours";
+    let other = "lunch at 1 with the team";
+    {
+        let mut s = rig.store.lock_or_recover();
+        s.folders.push(Folder {
+            id: 60,
+            name: "Personal".into(),
+            enabled: true,
+            share_with_ai: false,
+            snippets: vec![sn(300, "Dinner", kept_text)],
+            ..Folder::default()
+        });
+        let ids = super::keep_all(&mut s, &[kept_text.to_string(), other.to_string()])
+            .expect("both kept");
+        assert_eq!(ids.len(), 2);
+    }
+    let shared = |text: &str| {
+        let s = rig.store.lock_or_recover();
+        let id = s
+            .clips
+            .iter()
+            .find(|c| matches!(&c.data, ClipData::Text(t) if t == text))
+            .map(|c| c.id)
+            .unwrap();
+        super::history::shareable(&s, id).is_some()
+    };
+    assert_eq!(shared(kept_text), shared(other));
+    assert!(shared(other));
+    let filled = |text: &str| match super::render(
+        &rig.store,
+        201,
+        &Default::default(),
+        Clip::On(Some(text)),
+    ) {
+        Ok(Reply::Rendered(r)) => r.unfilled.iter().all(|u| u != "clipboard"),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(filled(kept_text), filled(other));
+    assert!(filled(other));
 }

@@ -72,6 +72,10 @@ impl Gate {
                 }
             }
         }
+        // A text a tool gave itself (on the clipboard, in a queue) is the tool's own: it is never
+        // withheld for being a kept snippet's text, or the answer would tell the tool that a kept
+        // snippet holds its guess (no oracle, D7).
+        kept.retain(|t| !s.tool_texts.contains(t));
         Self {
             rules: RuleSet::new(&s.settings),
             ignore: Matcher::new(&sources),
@@ -111,6 +115,40 @@ impl Gate {
         } else {
             Verdict::Withheld(names)
         }
+    }
+}
+
+/// The texts AI tools gave ClipCraft themselves in this run (`clipboard_copy` with a text,
+/// `queue_load` with texts), by hash. The oldest go once there are [`ToolTexts::MAX`].
+#[derive(Debug, Default)]
+pub(crate) struct ToolTexts {
+    order: std::collections::VecDeque<u64>,
+    set: std::collections::HashSet<u64>,
+}
+
+impl ToolTexts {
+    const MAX: usize = 1 << 16;
+
+    fn key(text: &str) -> u64 {
+        crate::store::hash_text(text.trim())
+    }
+
+    /// A tool gave `text` itself.
+    pub(crate) fn note(&mut self, text: &str) {
+        let k = Self::key(text);
+        if !self.set.insert(k) {
+            return;
+        }
+        self.order.push_back(k);
+        if self.order.len() > Self::MAX
+            && let Some(old) = self.order.pop_front()
+        {
+            self.set.remove(&old);
+        }
+    }
+
+    pub(crate) fn contains(&self, text: &str) -> bool {
+        self.set.contains(&Self::key(text))
     }
 }
 

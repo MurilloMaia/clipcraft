@@ -159,6 +159,17 @@ fn a_copy_sees_only_the_first_4096_bytes() {
     let _ = rx.is_match(&wide, Scope::Copy);
 }
 
+/// `^…$` names the whole text: a copy longer than the window is not seen whole, so the `$` must
+/// not match where the window cuts it.
+#[test]
+fn an_anchored_rule_does_not_match_a_copy_the_window_cuts() {
+    let rx = m(&[r"^\d+$"]);
+    assert!(rx.is_match("1234567890", Scope::Copy));
+    let long = format!("{}x", "1".repeat(COPY_WINDOW_BYTES + 10));
+    assert!(!rx.is_match(&long, Scope::Copy), "not all digits");
+    assert!(!rx.is_match(&long, Scope::Anywhere));
+}
+
 #[test]
 fn a_list_reports_each_pattern_by_its_place_and_keeps_going_past_a_broken_one() {
     let rx = m(&["(", "alpha", "", "beta"]);

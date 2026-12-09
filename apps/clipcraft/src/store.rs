@@ -260,6 +260,10 @@ pub struct Store {
     ignore_rx_src: String,
     /// The sensitive-text rules, compiled, and the settings text they were built from.
     rules_cache: Option<(String, std::sync::Arc<crate::rules::RuleSet>)>,
+    /// The texts AI tools put on the clipboard or in the history themselves in this run (#360),
+    /// so that what a tool is told about them never depends on the folders kept away from AI
+    /// tools (`ai_bridge::withheld`). In memory only.
+    pub(crate) tool_texts: crate::ai_bridge::withheld::ToolTexts,
     /// Data files that are there but couldn't be read at start (permission denied, an I/O
     /// error), with the system's words: this session uses the defaults in their place and never
     /// writes them, so the next save can't replace what is in them.
@@ -343,6 +347,7 @@ impl Store {
             ignore_rx: clipcraft_text::rules::Matcher::new(&[]),
             ignore_rx_src: String::new(),
             rules_cache: None,
+            tool_texts: Default::default(),
             unreadable: Vec::new(),
             snippets_in_files: true,
             snippet_aside: Vec::new(),

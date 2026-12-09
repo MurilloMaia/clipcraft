@@ -229,12 +229,24 @@ impl Matcher {
 impl Slot {
     /// `regex` already matches `hay` somewhere. Does a match really count in `scope`?
     fn holds(&self, whole: &str, hay: &str, scope: Scope) -> bool {
+        // `^…$` names the whole text: a copy longer than the window is not seen whole, and the
+        // `$` would otherwise match where the window cuts it.
+        if scope == Scope::Copy && self.anchored && hay.len() < whole.len() {
+            return false;
+        }
         if self.check.is_none() && (scope == Scope::Anywhere || self.anchored) {
             return true;
         }
         if scope == Scope::Copy && !self.anchored && whole.contains('\n') {
             return false;
         }
+        // Counted once, not per match: a long one-line copy with many matches in its window
+        // would otherwise be walked once for each of them.
+        let total = if scope == Scope::Copy && !self.anchored {
+            whole.chars().count()
+        } else {
+            0
+        };
         self.regex.find_iter(hay).any(|m| {
             let end = match self.check {
                 Some(c) => match c.verify(hay, m.start(), m.end()) {
@@ -247,7 +259,7 @@ impl Slot {
                 return true;
             }
             let inside = hay[m.start()..end].chars().count();
-            whole.chars().count().saturating_sub(inside) <= COPY_OUTSIDE_CHARS
+            total.saturating_sub(inside) <= COPY_OUTSIDE_CHARS
         })
     }
 }

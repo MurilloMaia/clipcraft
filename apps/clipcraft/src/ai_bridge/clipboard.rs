@@ -352,6 +352,8 @@ pub(crate) fn keep_all(s: &mut Store, texts: &[String]) -> Result<Vec<u64>, Erro
     for text in texts {
         // A text the capture rules leave out is not queued, even if the history holds it
         // already: otherwise the answer would say whether a hidden item has that text.
+        // The tool's own text (#360): never withheld for being a kept snippet's text.
+        s.tool_texts.note(text);
         if left_out(s, text) {
             continue;
         }
