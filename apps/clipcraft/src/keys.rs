@@ -1518,8 +1518,10 @@ mod tests {
             ] {
                 let l = lines(screen, auto, false);
                 assert!(
-                    l.iter()
-                        .any(|(k, w)| k == "⏎" && *w == crate::i18n::t(enter)),
+                    l.iter().any(
+                        |(k, w)| Some(k) == crate::keymap::shown("list.use").as_ref()
+                            && *w == crate::i18n::t(enter)
+                    ),
                     "{screen:?}"
                 );
                 assert!(

@@ -2818,7 +2818,8 @@ mod tests {
                 lines[0].1,
                 crate::i18n::t(crate::app::enter_label(auto_paste))
             );
-            assert!(lines.iter().any(|(k, _)| k == "esc"));
+            let esc = crate::keymap::shown("list.escape").unwrap();
+            assert!(lines.iter().any(|(k, _)| *k == esc));
         }
     }
 
