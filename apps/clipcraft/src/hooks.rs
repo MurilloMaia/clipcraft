@@ -104,20 +104,12 @@ mod tests {
         ("app_picker.rs", "v"),
     ];
 
+    /// The app's source files (module folders included, test modules left out), named by
+    /// their path below `src/`.
     fn sources() -> Vec<(String, String)> {
-        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
-        let mut files: Vec<_> = std::fs::read_dir(dir)
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|e| e == "rs"))
-            .collect();
-        files.sort();
-        files
+        crate::i18n::coverage::app_files()
             .into_iter()
-            .map(|p| {
-                let name = p.file_name().unwrap().to_string_lossy().to_string();
-                (name, std::fs::read_to_string(&p).unwrap())
-            })
+            .map(|(name, p)| (name, std::fs::read_to_string(&p).unwrap()))
             .collect()
     }
 
