@@ -1987,7 +1987,7 @@
 "{} wants to make {} changes": "{} veut effectuer {} modifications"
 "Allow them all, deny them all, or answer one at a time. Open a change to see exactly what it would do.": "Autorisez tout, refusez tout, ou répondez un par un. Ouvrez une modification pour voir exactement ce qu’elle ferait."
 "Also allow this tool's changes for 10 minutes": "Autoriser aussi les modifications de cet outil pendant 10 minutes"
-"Snippet changes and imports, never deletions. Every change is still logged and can be undone. It ends when ClipCraft quits or you remove the tool, and you can end it in Settings.": "Modifications de snippets et imports, jamais les suppressions. Chaque modification reste journalisée et peut être annulée. Cela prend fin quand ClipCraft se ferme ou que vous retirez l’outil, et vous pouvez y mettre fin dans les Réglages."
+"Snippet changes only, never imports or deletions. Every change is still logged and can be undone. It ends when ClipCraft quits or you remove the tool, and you can end it in Settings.": "Seulement les modifications de snippets, jamais les imports ni les suppressions. Chaque modification reste journalisée et peut être annulée. Cela prend fin quand ClipCraft se ferme ou que vous retirez l’outil, et vous pouvez y mettre fin dans les Réglages."
 "No answer in {} s counts as Deny for each change. After you allow them all, one Undo takes them all back for a few seconds.": "Sans réponse en {} s, chaque modification est refusée. Une fois tout autorisé, un seul Annuler défait tout pendant quelques secondes."
 "Allow all ({})": "Tout autoriser ({})"
 "Deny all": "Tout refuser"

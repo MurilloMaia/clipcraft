@@ -1417,26 +1417,26 @@ fn one_undo_takes_back_everything_a_list_allowed() {
 }
 
 #[test]
-fn trust_covers_changes_and_imports_but_never_a_deletion() {
+fn trust_covers_changes_but_never_an_import_or_a_deletion() {
     let rig = Rig::new(&write_grants());
     long_wait(&rig);
     let now = now_secs();
     rig.store.lock_or_recover().ai_confirm.trust("c1", now);
-    // Asked of a trusted tool: through, with no question and no waiting.
-    for kind in [AskKind::Change, AskKind::Import] {
-        let r = writes::ask_window(&rig.store, draft_of("c1", kind, "x"), || {}).unwrap();
-        assert!(r.trusted && r.batch.is_some(), "{r:?}");
-        assert!(rig.store.lock_or_recover().ai_confirm.first().is_none());
-    }
-    // Another tool is asked. A deletion is asked even of the trusted tool.
+    // A change asked of a trusted tool: through, with no question and no waiting.
+    let r = writes::ask_window(&rig.store, draft_of("c1", AskKind::Change, "x"), || {}).unwrap();
+    assert!(r.trusted && r.batch.is_some(), "{r:?}");
+    assert!(rig.store.lock_or_recover().ai_confirm.first().is_none());
+    // Another tool is asked. An import and a deletion are asked even of the trusted tool.
     let other = ask_in_thread(&rig.store, draft_of("c2", AskKind::Change, "x"));
+    let import = ask_in_thread(&rig.store, draft_of("c1", AskKind::Import, "file"));
     let del = ask_in_thread(&rig.store, draft_of("c1", AskKind::Delete, "items"));
     assert_eq!(
         rig.store.lock_or_recover().ai_confirm.waiting_for_tests(),
-        2
+        3
     );
     rig.store.lock_or_recover().ai_confirm.answer_all(false);
     assert!(other.join().unwrap().is_err() && del.join().unwrap().is_err());
+    assert!(import.join().unwrap().is_err());
 }
 
 /// A snippet whose text a rule keeps from AI tools is asked about every time (spec §8): the

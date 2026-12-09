@@ -180,10 +180,12 @@ impl AskKind {
     }
 
     /// May the person's "allow this tool's changes for a while" cover it (#359)? Snippet
-    /// changes and imports only: `history_delete` and `snippet_delete` are never covered
-    /// (docs/dev/mcp.md decision 8).
+    /// changes only: an import, `history_delete` and `snippet_delete` are always asked
+    /// (docs/dev/mcp.md decision 8). An import is not covered because what it adds is a whole
+    /// file the tool wrote, and whether the person is asked must not depend on what is in it
+    /// (a file holding a saved secret's value would otherwise be the one that asks: an oracle).
     pub(crate) fn trustable(self) -> bool {
-        matches!(self, AskKind::Change | AskKind::Import)
+        matches!(self, AskKind::Change)
     }
 }
 

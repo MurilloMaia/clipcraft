@@ -456,14 +456,10 @@ pub(crate) fn prepare_import(
     stopped(&s, who, p)?;
     let plan = plan_import(&mut s, p)?;
     let adds = plan.report.add > 0 || plan.report.new_folders > 0;
-    // A file holding a saved secret's value is refused only after the person's yes, and that yes
-    // is always the person's: "allow this tool's changes for a while" never answers for it, or a
-    // trusted tool could guess at a secret with nobody seeing it (re-check of the 0.14.0 fixes).
-    let secret = holds_secret_values(&s, &plan.file);
-    let draft = (!p.dry_run && adds).then(|| Draft {
-        always_ask: secret,
-        ..import_draft(who, p, &plan.report)
-    });
+    // Every import is put to the person, trust or no trust (`AskKind::trustable`), so whether
+    // they are asked never depends on what the file holds; a saved secret's value in it is
+    // refused only after their yes (re-check of the 0.14.0 fixes).
+    let draft = (!p.dry_run && adds).then(|| import_draft(who, p, &plan.report));
     Ok((plan.report, draft))
 }
 
