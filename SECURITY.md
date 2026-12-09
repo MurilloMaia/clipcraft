@@ -57,7 +57,7 @@ What ClipCraft is designed to protect, and what it is not:
   release, carrying the app version and the operating system name. Certificates are always
   verified, redirects may not leave HTTPS, and the release-page button opens only
   `https://github.com/MurilloMaia/clipcraft/releases/…` links. It can be switched off in
-  Settings → Privacy & secrets. Details: [docs/user/updates.md](docs/user/updates.md).
+  Settings → About. Details: [docs/user/updates.md](docs/user/updates.md).
 - **A local control channel, for your account only.** While ClipCraft runs, `clipcraft-cli`
   reaches it over a Unix domain socket in the data folder (`control.sock`, mode 0600, in a
   folder only you can open) or, on Windows, a named pipe made for your account that refuses
@@ -73,7 +73,7 @@ What ClipCraft is designed to protect, and what it is not:
   and changes to the history each start on Never. ClipCraft makes a random 256-bit token for
   the tool and keeps only its SHA-256 hash in `settings.json`; the tool's copy is in
   `mcp-clients.json` in the data folder (mode 0600). No tool is ever given a secret's value,
-  a hidden or temporary item, a picture, a copy from an app in Exclude apps, or text that
+  a hidden or temporary item, a picture, a copy from an app in Exclusions, or text that
   looks like a password, a key or a card number. No tool presses the paste key or types into
   another program. Changing a snippet you wrote, importing a file and deleting history items
   ask you in ClipCraft first. Every call, refused ones too, is in an activity log

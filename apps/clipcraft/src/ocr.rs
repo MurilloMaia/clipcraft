@@ -5,7 +5,7 @@
 //! (`ocr_native`: Vision on macOS, Windows.Media.Ocr on Windows, the `tesseract` program on Linux
 //! when it is installed), never by a network service, and a picture never leaves the process but
 //! as bytes handed to that recogniser. Nothing is read unless the person asks ("Copy text") or
-//! turned on Settings → Types → "Find pictures by their text", which is off by default.
+//! turned on Settings → Content types → "Find pictures by their text", which is off by default.
 //!
 //! What this module owns, besides the [`Engine`] trait the tests fake:
 //! - the limits (a picture's size, how long one reading may take, how much text is kept);

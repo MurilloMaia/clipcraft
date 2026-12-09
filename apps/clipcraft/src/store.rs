@@ -128,7 +128,7 @@ pub fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// What happened to the last copy (shown in Settings → Exclude apps, and for a few seconds in
+/// What happened to the last copy (shown in Settings → Exclusions, and for a few seconds in
 /// the status bar).
 #[derive(Clone, Debug, Default)]
 pub struct LastCopy {
@@ -229,7 +229,7 @@ pub struct Store {
     pub copy_source: Option<AppRef>,
     /// Skip the next copy ("Ignore next copy" in the menu).
     pub ignore_next: bool,
-    /// What happened to the last copy (for the Exclude apps page).
+    /// What happened to the last copy (for the Exclusions page).
     pub last_copy: LastCopy,
     /// The newest copy the tray icon may react to (#232); not saved.
     pub copy_feedback: crate::feedback::Last,
@@ -1010,7 +1010,7 @@ impl Store {
 
     /// Does the history show this text as an item of its own: a text item that is neither hidden
     /// (sensitive) nor temporary? An MCP render (#315) hands the clipboard over only then, so a
-    /// copy the history never kept (from an app in Exclude apps, marked confidential or
+    /// copy the history never kept (from an app in Exclusions, marked confidential or
     /// short-lived by its app, made while saving was paused) is never handed over either.
     pub(crate) fn shows_text(&self, text: &str) -> bool {
         self.clips

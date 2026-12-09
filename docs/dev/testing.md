@@ -85,15 +85,18 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 ## Which screen and which state
 
 - `CLIPCRAFT_START_TAB=snippets|secrets|settings:<section>` opens that screen (`general`,
-  `appearance`, `popup`, `menu`, `types`, `exclude`, `shortcuts`, `privacy`, `aitools`, `data`, `advanced`,
-  `help`, `about`).
+  `appearance`, `popup`, `menu`, `shortcuts`, `history`, `types`, `pasting`, `privacy`, `exclude`,
+  `aitools`, `data`, `help`, `about`: the fourteen sections of
+  [docs/specs/settings-ia.md](../specs/settings-ia.md), where `types` is Content types, `exclude`
+  is Exclusions and `data` is Backup & data). `advanced`, a section until 0.13.0, still works and
+  opens Backup & data, where its reset went.
 - `CLIPCRAFT_FILTER=all|text|images|files|pinned|temporary|secrets` opens History on that filter.
 - `CLIPCRAFT_SEARCH=<text>` types it into the screen's search field.
 - `CLIPCRAFT_MARKS=1` turns on "Show spaces and line breaks at the ends" and adds a link with tracking parameters and texts with blanks at their ends; `CLIPCRAFT_SELECT=marks` selects the first of those.
 - `CLIPCRAFT_COLORS=1` adds colours in each spelling, with and without opacity, newest first, and turns on the hex-without-`#` and colour-name spellings; `CLIPCRAFT_SELECT=color` selects the first.
 - `CLIPCRAFT_SMART=1` adds a Unix time, an ISO date with an offset, a number, an email address with a name, a file path and a JSON text, newest first (#226); `CLIPCRAFT_SELECT=time|number|email|path|json` selects the first of that kind.
 - `CLIPCRAFT_FILES=1` adds a copied file and a copy of three files (#221), newest first; `CLIPCRAFT_SELECT=files` selects the first.
-- `CLIPCRAFT_SHIFT_DELETES=1` turns on Settings → Advanced "⇧⏎ pastes and deletes" (#326), so the key lists and Settings → Shortcuts say "Paste and delete" for ⇧⏎.
+- `CLIPCRAFT_SHIFT_DELETES=1` turns on Settings → Shortcuts "Hold ⇧ Shift to paste it and then delete it" (#326), so the key lists and Settings → Shortcuts say "Paste and delete" for ⇧⏎.
 - `CLIPCRAFT_RICH=1` adds a text that kept HTML and RTF and one that kept HTML only (#220), newest first; `CLIPCRAFT_SELECT=rich` selects the first.
 - `CLIPCRAFT_SELECT=text|image|temp|secret|color|link` opens History on the first item of that
   kind.
@@ -138,12 +141,12 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
   no request and no activity; `trust` is `on` with "Claude Desktop" allowed to save snippets and trusted
   for ten minutes (#359). The two tools also show how their file tools find files (#358: one by its app's folders, one with the file window after a refused folder). Without the hook the page shows its default: off. Nothing is
   written: the sample data has no data folder.
-- `CLIPCRAFT_AUTO_BACKUP=on|failed` turns on Settings → Backup & import → Automatic backups
+- `CLIPCRAFT_AUTO_BACKUP=on|failed` turns on Settings → Backup & data → Automatic backups
   (#328), for `CLIPCRAFT_START_TAB=settings:data`: `on` is weekly, keep 5, everything ticked, with
   the last one two days ago; `failed` is the same with the last attempt failed. Without the hook
   the page shows its default: off. Nothing is written.
 - `CLIPCRAFT_PASTE_BLOCKED=1|open` acts as if macOS has not allowed pasting (no Accessibility
-  permission), as after choosing an item without it: the History banner, Settings → General
+  permission), as after choosing an item without it: the History banner, Settings → Pasting
   (with "Paste automatically" on) and About show the "Not allowed to paste yet" texts (`open`:
   the banner opened by "Fix…").
 - `CLIPCRAFT_QUEUE=1` starts "Paste one by one" with the first five History items and moves to the
@@ -157,7 +160,7 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
   couldn't be created" banner.
 - `CLIPCRAFT_HISTORY=unreadable|newer` acts as if history.db couldn't be read, or was saved by
   a newer ClipCraft: the History banner with "Start fresh…", the start-up toast, and the
-  "History file" group in Settings → Advanced. Nothing is renamed: the sample data has no
+  "History file" group in Settings → Backup & data. Nothing is renamed: the sample data has no
   data folder.
 - `CLIPCRAFT_TOAST=success|info|error|undo` keeps a sample message of that kind showing.
 - `CLIPCRAFT_SHOW_HINTS=1` shows the shortcut badges and the strip, as while ⌘ / Ctrl is held.
@@ -177,10 +180,10 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
   "Save to Secrets" for the selected item when it is text, "Lower the history limit?",
   "Remove old items?", "ClipCraft is still running", "Change value…" and its "Replace the
   saved value?" question, "Set the old history aside and start fresh?", which needs
-  `CLIPCRAFT_HISTORY` too). `restore` and `import` open Settings → Backup & import's preview of a
+  `CLIPCRAFT_HISTORY` too). `restore` and `import` open Settings → Backup & data's preview of a
   made-up backup and of a made-up Maccy history; `unrecognized` opens "ClipCraft couldn't recognise this file"; `clipy-settings` opens
   "Bring Clipy's settings over" with made-up settings (it never reads Clipy's file; Settings →
-  Backup & import shows the button that opens it only on macOS when
+  Backup & data shows the button that opens it only on macOS when
   `Library/Preferences/com.clipy-app.Clipy.plist` exists in `HOME`, so point `HOME` at a
   temporary folder, never the real one); `CLIPCRAFT_START_TAB=settings:data` shows the section.
 - `CLIPCRAFT_CHANGE_SECRET=1|confirm` opens "Change value…" on the selected secret, with

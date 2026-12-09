@@ -474,7 +474,7 @@ pub(crate) fn note_image_copy(
 }
 
 /// Should a new copy be skipped? (excluded app, marked short-lived, or from another device)
-/// Also notes what happened, for the Exclude apps page. Returns (skip, confidential).
+/// Also notes what happened, for the Exclusions page. Returns (skip, confidential).
 fn decide(
     s: &mut Store,
     marks: &crate::platform::Marks,

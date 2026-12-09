@@ -1321,7 +1321,7 @@ pub fn set_hidden_from_capture(hide: bool) -> bool {
     }
 }
 
-/// Whether this computer can tell which app is in front (for Exclude apps and "copied from").
+/// Whether this computer can tell which app is in front (for Exclusions and "copied from").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(
     not(target_os = "linux"),

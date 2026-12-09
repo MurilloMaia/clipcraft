@@ -50,7 +50,7 @@ German *das Snippet*, *das Secret* (plural *die Snippets*, *die Secrets*).
 | cancel | cancelar | abbrechen | annuler | Maccy |
 | launch at login | abrir al iniciar sesión | beim Anmelden starten | lancer au démarrage | Maccy, Clipy de |
 | ignore (apps, types) | ignorar | ignorieren (Clipy de: ausschließen) | ignorer | Maccy, Clipy |
-| exclude apps (the tab) | ignorar apps | ignorierte Apps | apps ignorées | Maccy, Clipy |
+| Exclusions (the section; "Exclude apps" until 0.13) | qué ignorar | Ignorieren | à ignorer | the ignore word of Maccy and Clipy |
 | menu bar | barra de menús | Menüleiste | barre des menus | Maccy |
 | menu bar icon | icono de la barra de menús | Menüleistensymbol | icône du menu | Maccy |
 | pop-up | ventana emergente | Popup-Fenster | fenêtre / popup | Maccy |

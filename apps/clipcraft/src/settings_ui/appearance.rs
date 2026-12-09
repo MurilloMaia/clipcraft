@@ -509,6 +509,13 @@ pub(super) fn appearance(ui: &mut egui::Ui, st: &mut store::Settings) {
     if !effects {
         w::status(ui, StatusKind::Info, t("High contrast draws no effects."));
     }
+    // Not one of the theme's effects: it stays usable in High contrast.
+    checkbox(
+        ui,
+        &mut st.reduce_motion,
+        "Reduce motion (no moving background, pulses or slides)",
+        None,
+    );
 
     group(ui, "Layout");
     row(ui, "Density", |ui| {
@@ -557,12 +564,6 @@ pub(super) fn appearance(ui: &mut egui::Ui, st: &mut store::Settings) {
         ui,
         &mut st.show_marks,
         "Show spaces and line breaks at the ends",
-        None,
-    );
-    checkbox(
-        ui,
-        &mut st.reduce_motion,
-        "Reduce motion (no moving background, pulses or slides)",
         None,
     );
 }

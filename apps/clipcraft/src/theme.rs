@@ -767,7 +767,7 @@ pub(crate) fn ease_out(t: f32) -> f32 {
 
 // ------------------------------------------------------------------ motion
 
-/// "Reduce motion" (Settings → General) turns every animation into an instant change.
+/// "Reduce motion" (Settings → Appearance) turns every animation into an instant change.
 pub fn reduce_motion(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<bool>(Id::unique("reduce-motion")))
         .unwrap_or(false)

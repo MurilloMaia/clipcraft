@@ -56,10 +56,10 @@ static IMPORT_EXPORT_STEPS: [Step; 4] = [
         copy: |_| {
             StepCopy::new(
                 t("Your history, as a file"),
-                t("Settings → Privacy & secrets → Export history saves it as a file."),
+                t("Settings → Backup & data → Export history saves it as a file."),
             )
         },
-        setup: |app, ctx| app.settings_at(ctx, Section::Privacy),
+        setup: |app, ctx| app.settings_at(ctx, Section::Data),
         ..Step::BLANK
     },
     Step {
@@ -72,7 +72,7 @@ static IMPORT_EXPORT_STEPS: [Step; 4] = [
                 t("Restore factory settings offers Save a backup first."),
             )
         },
-        setup: |app, ctx| app.settings_at(ctx, Section::Advanced),
+        setup: |app, ctx| app.settings_at(ctx, Section::Data),
         ..Step::BLANK
     },
 ];
@@ -115,10 +115,10 @@ static UPDATES_STEPS: [Step; 2] = [
         copy: |_| {
             StepCopy::new(
                 t("Your choice"),
-                t("Turn the check off in Settings → Privacy & secrets."),
+                t("Turn the check off in Settings → About."),
             )
         },
-        setup: |app, ctx| app.settings_at(ctx, Section::Privacy),
+        setup: |app, ctx| app.settings_at(ctx, Section::About),
         ..Step::BLANK
     },
 ];
@@ -207,7 +207,7 @@ static RESET_STEPS: [Step; 3] = [
                 t("Choose to reset settings only, or more."),
             )
         },
-        setup: |app, ctx| app.settings_at(ctx, Section::Advanced),
+        setup: |app, ctx| app.settings_at(ctx, Section::Data),
         ..Step::BLANK
     },
     Step {
@@ -220,7 +220,7 @@ static RESET_STEPS: [Step; 3] = [
                 t("Save a backup first lets you bring things back later."),
             )
         },
-        setup: |app, ctx| app.settings_at(ctx, Section::Advanced),
+        setup: |app, ctx| app.settings_at(ctx, Section::Data),
         ..Step::BLANK
     },
     Step {
@@ -233,7 +233,7 @@ static RESET_STEPS: [Step; 3] = [
                 t("To erase everything, you type RESET. It can't be undone."),
             )
         },
-        setup: |app, ctx| app.settings_at(ctx, Section::Advanced),
+        setup: |app, ctx| app.settings_at(ctx, Section::Data),
         ..Step::BLANK
     },
 ];

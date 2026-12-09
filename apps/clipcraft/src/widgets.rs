@@ -424,6 +424,26 @@ pub fn section_heading(ui: &mut Ui, text: &str) -> Response {
     resp
 }
 
+/// A heading over a group of sidebar children (the Settings groups, docs/specs/settings-ia.md
+/// §2): `Caption` Medium in `text_tertiary`, 24 high, level with the children's icons. A label
+/// only: it takes no click and no focus. Shows `text` as given (callers translate).
+pub fn sidebar_heading(ui: &mut Ui, text: &str) -> Response {
+    let pal = th::pal(ui.ctx());
+    let (rect, resp) = ui.allocate_exact_size(
+        vec2(ui.available_width(), tok::SECTION_HEADER_H),
+        Sense::hover(),
+    );
+    let g = galley(ui, text, font(ui, Step::Caption, Weight::Medium));
+    text_at(
+        ui.painter(),
+        pos2(rect.left() + 12.0 + 16.0, rect.bottom() - 4.0 - g.size().y),
+        g,
+        pal.text_tertiary,
+    );
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, text));
+    resp
+}
+
 /// A section header with a 12-point chevron that turns as it opens (`openness` 0 shut to 1 open);
 /// clickable, 32 high. Shows `text` as given (callers translate). The disclosure of §4.16.
 pub fn disclosure_header(ui: &mut Ui, text: &str, openness: f32) -> Response {
@@ -1084,7 +1104,11 @@ fn menu_item_lead(
 
 /// A menu's group header: `Caption` Medium `text_tertiary`, 24 high. Translated.
 pub fn menu_header(ui: &mut Ui, text: &str) {
-    let text = crate::i18n::t(text);
+    menu_heading(ui, crate::i18n::t(text));
+}
+
+/// `menu_header` with its text shown as given.
+pub fn menu_heading(ui: &mut Ui, text: &str) {
     let pal = th::pal(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(
         vec2(ui.available_width(), tok::SECTION_HEADER_H),

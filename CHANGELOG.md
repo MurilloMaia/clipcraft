@@ -19,7 +19,7 @@ build-provenance attestation for every file.
 - **MCP: the person's time zone (#361).** `status`, `history_search` and `history_get` now carry
   `time_zone` (an IANA name such as `America/Sao_Paulo`, the zone `since` and `until` dates are
   read in), so a client can show the times it is given. Every time stays UTC.
-- **Automatic backups (#328).** Settings → Backup & import → *Automatic backups*, off until you
+- **Automatic backups (#328).** Settings → Backup & data → *Automatic backups*, off until you
   turn it on: choose how often (every day, week or month), how many to keep, and what goes in
   (snippets, settings, history; secrets never). Backups are the same files as *Back up now*, in
   an `auto` folder inside the backup folder, so Restore reads them (and says which parts a backup
@@ -54,6 +54,20 @@ build-provenance attestation for every file.
   names differ only in case) is refused with a request for the `folder_id`. `history_search` and `history_get` always send `source_app`, as
   `null` with a `source_app_reason` (`unknown` or `unnamed`) when the app has no name. A client
   that split `folder_path` on ` › ` should read `folder` instead.
+- **Settings is regrouped: fourteen sections under four headings.** The sidebar (and the section
+  menu of the narrow window) now reads App (General, Appearance, Pop-up, Menu bar or Tray menu,
+  Shortcuts), Copy and paste (History & clearing, Content types, Pasting), Privacy and access
+  (Privacy & secrets, Exclusions, AI tools) and Data and help (Backup & data, Help, About). Things
+  that were spread out are together: the history's limit, order, automatic deletion and "Clear
+  history…" with its two options are in **History & clearing**; paste automatically, formatting,
+  what goes between several items and `{cursor}` are in **Pasting**; confidential copies are in
+  Privacy & secrets; the ⌥ and ⇧ keys while choosing are in Shortcuts; "Check for updates
+  automatically" is in About beside the button; "Export history…" and "Restore factory
+  settings…" are in **Backup & data**. "Types" is now Content types, "Exclude apps" is Exclusions,
+  "Backup & import" is Backup & data, and Advanced is gone (everything in it moved). No setting
+  changed its meaning and `settings.json` is the same; the tours point at the new places, and
+  `CLIPCRAFT_START_TAB=settings:advanced` still works. The map is in
+  [docs/specs/settings-ia.md](docs/specs/settings-ia.md).
 - **Lower idle CPU.** While the clipboard has not changed, the watcher no longer reads it, decodes a
   picture on it or hashes it every half second: on macOS and Windows it skips the read when the
   system's change counter is the same (one full read at least every 30 s, and at once when a
@@ -66,6 +80,10 @@ build-provenance attestation for every file.
 - **The tray menu shows snippet folders as a tree.** A sub-folder was listed beside its parent as
   "Folder › Sub-folder". Now each folder is a menu named by its own name, holding its snippets
   and then its sub-folders as menus, in the order of the Snippets sidebar. (#365)
+- **A tour's card no longer jumps between two places.** When the row a step points at sat
+  where the card fitted beside it only at its shorter, docked height, the card moved beside
+  the row, grew, docked again, and so on every frame. The docked height no longer decides
+  where the next frame puts it.
 
 ## [0.13.1] - 2026-12-08
 

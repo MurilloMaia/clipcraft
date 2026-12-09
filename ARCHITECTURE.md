@@ -145,7 +145,7 @@ subfolders hold only tests. `color`, `link`, `selection` and `transform` are not
 | `sources.rs` | Import from other tools (#217), in `clipcraft-import` (`sources`) and re-exported here: one `ImportSource` per tool (Clipy, Maccy, text, CSV, JSON) that turns a file into `Parsed` (folders with snippets, history texts) and never panics; Maccy's database is read from a copy. `AppHost` is the app's answer to `Host` (`private::dir`). |
 | `transfer.rs` | `preview` and `apply`: what goes into the store from a `Parsed`, one set of rules for restore and import (snippets by `merge_folders`, history by `Store::import_text`), and the plan a dialog shows. |
 | `backup.rs` | Writing a backup (never over a file, read back before it is kept), `plan_restore` and `restore` (a safety backup first; additions only; settings laid over this computer's with its own kept). `parse_backup` is in `clipcraft-import`, re-exported here. |
-| `data_ui.rs` | Settings → Backup & import and its restore and import dialogs. |
+| `data_ui.rs` | Settings → Backup & data (backup, restore, import, export, the reset) and its restore and import dialogs. |
 | `clip_rich.rs` | The formatting beside a copied text (#220): reading the HTML (and, on macOS, RTF) from the clipboard and writing text and formatting back (AppKit on macOS, arboard's HTML elsewhere). The form itself, its caps and its row format are `Rich` in `clipcraft-model` (`rich`). |
 | `code.rs` | Language detection, syntax colours and the formatter for items shown as code (`Lang` itself is in `clipcraft-model`). |
 | `tours.rs` | In-app tours (docs/specs/tours.md), with no egui: the catalogue's types (`TourId`, `Tour`, `Step`, `Wait`, the `TourEvent`s a step waits for, `Trigger`), the pure state machine (`Run::apply`: an `Input` in, an `Effect` out), the offer rules (`may_offer`, `offer_now`), put-back (`SettingField`, `put_back`), and tour progress in `settings.json` (`ToursState`, `TourId`, `Progress`, read leniently record by record, are in `clipcraft-model` and re-exported here with `CATALOGUE_REV`; `Tour` implements `TourMeta` for it, and `record_effect` writes a run's outcome into it; `RETIRED` stays). A `Step` names its anchors, words, setup and Show me; nothing here draws. |
@@ -165,8 +165,8 @@ subfolders hold only tests. `color`, `link`, `selection` and `transform` are not
 | `transform_ui.rs`, `ask_ui.rs` | "Paste as ▸" (#224), and the sheet that asks for a snippet's `{ask:Label}` fields (#225). |
 | `popup.rs` | The quick pop-up (`PopupState`): the same window turned into a small borderless list. |
 | `snippets_ui.rs`, `secrets_ui.rs` | The Snippets and Secrets screens and their dialogs (`SnippetsState`, `SecretsState`). |
-| `settings_ui/` | The Settings screen, one module per section under a parent `mod.rs` (`SettingsState`, `Section::ALL`, `settings_tab`, which picks the section). Sections: `general`, `appearance` (also the theme cards and title-bar helpers), `popup`, `menu`, `types`, `exclude` (apps and ignore patterns), `shortcuts`, `privacy`, `advanced`. Shared: `controls` (form lines, drop-downs, number and text fields), `language` (the language drop-down), `lowering` (the "Lower the history limit?" question). `tests.rs` holds the cross-section tests (older settings files, controls through the accessibility tree); the other tests sit beside their code. |
-| `about_ui.rs` | The About section, with the update check UI. Backup & import is `data_ui.rs`, Help is `help_ui.rs`, AI tools `ai_tools_ui.rs`. |
+| `settings_ui/` | The Settings screen, one module per section under a parent `mod.rs` (`SettingsState`, `Section::ALL`, `SectionGroup`, `settings_tab`, which picks the section). The 14 sections sit under four sidebar headings ([docs/specs/settings-ia.md](docs/specs/settings-ia.md) says what is where): `general`, `appearance` (also the theme cards and title-bar helpers), `popup`, `menu`, `shortcuts`; `history` (limit, age, order, automatic deletion, Clear history), `types` (Content types), `pasting` (also the Formatting group); `privacy` (also Confidential copies), `exclude` (Exclusions: apps, ignore patterns, Skip one copy). Shared: `controls` (form lines, drop-downs, number and text fields), `language` (the language drop-down), `lowering` (the "Lower the history limit?" question). `tests.rs` holds the cross-section tests (older settings files, controls through the accessibility tree); the other tests sit beside their code. |
+| `about_ui.rs` | The About section, with the update check UI and its switch. Backup & data is `data_ui.rs`, Help is `help_ui.rs`, AI tools `ai_tools_ui.rs`. |
 | `ai_tools_ui.rs`, `ai_confirm_ui.rs` | Settings → AI tools (#314): the switch, the pairing requests, each paired tool's grants, the activity log; and the question a tool's change or deletion puts to the person. |
 | `onboarding.rs` | The welcome sheet, "ClipCraft is still running", and "Restore factory settings". |
 | `app_picker.rs` | "Choose apps" for the Exclude list (scans installed apps on a short-lived thread). |
@@ -461,7 +461,7 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   empty `-wal` as it closes) (#137). SQLite's `-shm` index holds no data and is rebuilt by any open.
 - **The way out: "Start fresh…" (#137).** While `history.db` is unreadable or newer
   (`Store::history_can_be_set_aside`, and never otherwise), History shows a Danger banner
-  with "Start fresh…" and Settings → Advanced a "History file" group. Both open a confirm
+  with "Start fresh…" and Settings → Backup & data a "History file" group. Both open a confirm
   (Cancel is the default) that names the new file. `Store::set_history_aside` drops any
   connection, renames `history.db` with its `-wal` and `-shm` to
   `history.db.unreadable-<secs>` (with the same endings; refused if any of those names is
@@ -850,7 +850,7 @@ also refuse it while `self.tours.acting` is on, and extend
 
 ## Text from pictures
 
-#227. "Copy text" in a picture's details reads the text in it, and Settings → Types → "Find
+#227. "Copy text" in a picture's details reads the text in it, and Settings → Content types → "Find
 pictures by their text" (off by default) reads new pictures in the background so the search
 finds them. All of it is on this computer: the reading is done by the system's own recogniser,
 never by a network service, and nothing is bundled.
@@ -887,7 +887,7 @@ never by a network service, and nothing is bundled.
 
 ## The update check
 
-`update.rs` (#74). If Settings → Privacy & secrets → "Check for updates automatically" is on, `update-schedule` wakes up regularly after
+`update.rs` (#74). If Settings → About → "Check for updates automatically" is on, `update-schedule` wakes up regularly after
 a start-up delay and checks once a day (`update::due`). "Check for updates" in About or the tray
 starts one check right away. A check is one HTTPS GET with `ureq` (native TLS on macOS and
 Windows, rustls on Linux) to this repository's GitHub Releases API. It has a 10 s timeout and

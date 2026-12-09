@@ -1,5 +1,7 @@
-//! Settings, split into the ten sections listed in the sidebar (spec §6.4): General,
-//! Appearance, Pop-up, Menu bar, Types, Exclude apps, Shortcuts, Privacy, Advanced and About.
+//! Settings, split into the fourteen sections listed in the sidebar under four headings
+//! (docs/specs/settings-ia.md): General, Appearance, Pop-up, Menu bar, Shortcuts; History &
+//! clearing, Content types, Pasting; Privacy & secrets, Exclusions, AI tools; Backup & data,
+//! Help, About.
 //!
 //! The Slate layout: no cards, a content column at most 600 wide, `Heading` group titles 24
 //! apart, rows at a 40-point pitch with a 200-point label column, helper text in `Label`
@@ -8,20 +10,21 @@
 //! frame's copy of the settings (`settings_tab` saves it when it changed).
 //!
 //! This module holds `SettingsState`, `Section` and `settings_tab`; each section has a module of
-//! its own (`general`, `appearance`, `popup`, `menu`, `types`, `exclude`, `shortcuts`, `privacy`,
-//! `advanced`; About, Data, AI tools and Help live in `about_ui.rs`, `data_ui.rs`,
+//! its own (`general`, `appearance`, `popup`, `menu`, `shortcuts`, `history`, `types`, `pasting`,
+//! `privacy`, `exclude`; About, Data, AI tools and Help live in `about_ui.rs`, `data_ui.rs`,
 //! `ai_tools_ui.rs` and `help_ui.rs`). `controls` has the form lines and fields they share,
 //! `language` the language drop-down, and `lowering` the question that a lower history limit or
 //! age raises.
 
-mod advanced;
 mod appearance;
 mod controls;
 mod exclude;
 mod general;
+mod history;
 mod language;
 mod lowering;
 mod menu;
+mod pasting;
 mod popup;
 mod privacy;
 mod shortcuts;
@@ -30,7 +33,7 @@ mod types;
 pub use appearance::{
     ThemeCard, TitleBarKey, apply_look_hooks, egui_theme, title_bar_key, title_bar_theme,
 };
-pub(crate) use controls::{body_font, dialog_body, group, note, pick_named, row};
+pub(crate) use controls::{anchored, body_font, dialog_body, group, note, pick_named, row};
 pub(crate) use language::{language_hook_id, language_select};
 #[cfg(test)]
 pub(crate) use lowering::Lowering;
@@ -38,17 +41,13 @@ pub(crate) use lowering::lowering_open;
 #[cfg(test)]
 pub(crate) use lowering::{ask_lowering, close_lowering};
 pub(crate) use menu::tray_icon_mark_name;
-// Used by a Unix-only test in `app.rs`.
-#[cfg(all(test, unix))]
 pub(crate) use privacy::export_history;
 
 use crate::app::ShelfApp;
 use crate::hotkeys::HotAction;
-use crate::i18n::t;
 use crate::store;
 use crate::sync::LockExt;
 use crate::theme::{self as th, Step, Weight};
-use crate::widgets as w;
 use appearance::*;
 use controls::*;
 use eframe::egui::{self, Margin, RichText, vec2};
@@ -103,36 +102,85 @@ pub enum Section {
     Appearance,
     Popup,
     Menu,
-    Types,
-    Exclude,
     Shortcuts,
+    /// How much history is kept, its order, and clearing it (docs/specs/settings-ia.md).
+    History,
+    /// "Content types": what is saved and what a text is read as.
+    Types,
+    /// What happens when an item is chosen: pasting, formatting, several items, snippets.
+    Pasting,
     Privacy,
+    /// "Exclusions": apps and text that are never saved.
+    Exclude,
     /// AI tools (MCP): pairing, grants and the activity log (#314).
     AiTools,
-    /// Backup, restore and import from other apps (#217).
+    /// "Backup & data": backup, restore, import from other apps (#217), export, storage, reset.
     Data,
-    Advanced,
     /// Tours and other help (docs/specs/tours.md §3.7), just before About.
     Help,
     About,
 }
 
+/// The headings the sections sit under in the sidebar and in the narrow layout's section menu
+/// (docs/specs/settings-ia.md §2). A heading is a label, never a stop.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum SectionGroup {
+    App,
+    Clipboard,
+    Privacy,
+    Data,
+}
+
+impl SectionGroup {
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            SectionGroup::App => crate::i18n::t("App"),
+            SectionGroup::Clipboard => crate::i18n::t("Copy and paste"),
+            SectionGroup::Privacy => crate::i18n::t("Privacy and access"),
+            SectionGroup::Data => crate::i18n::t("Data and help"),
+        }
+    }
+}
+
 impl Section {
-    pub const ALL: [Section; 13] = [
+    /// In the order the sidebar lists them: each heading's sections together.
+    pub const ALL: [Section; 14] = [
         Section::General,
         Section::Appearance,
         Section::Popup,
         Section::Menu,
-        Section::Types,
-        Section::Exclude,
         Section::Shortcuts,
+        Section::History,
+        Section::Types,
+        Section::Pasting,
         Section::Privacy,
+        Section::Exclude,
         Section::AiTools,
         Section::Data,
-        Section::Advanced,
         Section::Help,
         Section::About,
     ];
+
+    /// The heading this section sits under.
+    pub fn group(self) -> SectionGroup {
+        match self {
+            Section::General
+            | Section::Appearance
+            | Section::Popup
+            | Section::Menu
+            | Section::Shortcuts => SectionGroup::App,
+            Section::History | Section::Types | Section::Pasting => SectionGroup::Clipboard,
+            Section::Privacy | Section::Exclude | Section::AiTools => SectionGroup::Privacy,
+            Section::Data | Section::Help | Section::About => SectionGroup::Data,
+        }
+    }
+
+    /// The heading to draw above this section: Some for the first section of each group.
+    pub fn heading(self) -> Option<SectionGroup> {
+        let i = Section::ALL.iter().position(|s| *s == self)?;
+        let g = self.group();
+        (i == 0 || Section::ALL[i - 1].group() != g).then_some(g)
+    }
 
     /// The section before / after this one (wrapping around).
     pub fn step(self, delta: i32) -> Section {
@@ -141,8 +189,13 @@ impl Section {
         Section::ALL[((i + delta).rem_euclid(n)) as usize]
     }
 
-    /// For check pictures: "menu", "types", … (anything else gives General).
+    /// For check pictures: "menu", "types", … (anything else gives General). The names a
+    /// section had before it was renamed or merged keep working: "advanced" is Backup & data,
+    /// where its reset went.
     pub fn from_name(n: &str) -> Section {
+        if n.eq_ignore_ascii_case("advanced") {
+            return Section::Data;
+        }
         Section::ALL
             .into_iter()
             .find(|s| format!("{s:?}").eq_ignore_ascii_case(n))
@@ -161,13 +214,14 @@ impl Section {
                     crate::i18n::t("Tray menu")
                 }
             }
-            Section::Types => crate::i18n::t("Types"),
-            Section::Exclude => crate::i18n::t("Exclude apps"),
             Section::Shortcuts => crate::i18n::t("Shortcuts"),
+            Section::History => crate::i18n::t("History & clearing"),
+            Section::Types => crate::i18n::t("Content types"),
+            Section::Pasting => crate::i18n::t("Pasting"),
             Section::Privacy => crate::i18n::t("Privacy & secrets"),
+            Section::Exclude => crate::i18n::t("Exclusions"),
             Section::AiTools => crate::i18n::t("AI tools"),
-            Section::Data => crate::i18n::t("Backup & import"),
-            Section::Advanced => crate::i18n::t("Advanced"),
+            Section::Data => crate::i18n::t("Backup & data"),
             Section::Help => crate::i18n::t("Help"),
             Section::About => crate::i18n::t("About"),
         }
@@ -179,14 +233,15 @@ impl Section {
             Section::General => Icon::Gear,
             Section::Popup => Icon::Popup,
             Section::Menu => Icon::Menu,
+            Section::History => Icon::History,
             Section::Types => Icon::File,
+            Section::Pasting => Icon::Paste,
             Section::Exclude => Icon::Ban,
             Section::Appearance => Icon::Palette,
             Section::Shortcuts => Icon::Keyboard,
             Section::Privacy => Icon::Shield,
             Section::AiTools => Icon::Link,
             Section::Data => Icon::Export,
-            Section::Advanced => Icon::Wrench,
             Section::Help => Icon::Help,
             Section::About => Icon::Info,
         }
@@ -236,25 +291,17 @@ impl ShelfApp {
             )
             .show(ui, |ui| {
                 // The sections are in the sidebar (spec §5.1), or behind the section button in the
-                // narrow layout; the "NEW" badge moved from the list to the Privacy page title.
+                // narrow layout.
                 if self.shell.rail {
                     self.section_button(ui);
                     ui.add_space(8.0);
                 }
                 let pal = th::pal(ui.ctx());
-                let title = ui
-                    .horizontal(|ui| {
-                        let r = ui.label(
-                            RichText::new(self.settings.section.title())
-                                .font(th::font_at(ui.ctx(), Step::Title, Weight::SemiBold))
-                                .color(pal.text_primary),
-                        );
-                        if self.settings.section == Section::Privacy {
-                            w::badge(ui, t("NEW"), w::BadgeKind::New);
-                        }
-                        r
-                    })
-                    .inner;
+                let title = ui.label(
+                    RichText::new(self.settings.section.title())
+                        .font(th::font_at(ui.ctx(), Step::Title, Weight::SemiBold))
+                        .color(pal.text_primary),
+                );
                 th::paint_hint(
                     ui.ctx(),
                     title.rect.expand2(vec2(40.0, 0.0)),
@@ -299,6 +346,8 @@ impl ShelfApp {
                                 }
                                 ui.add_enabled_ui(!practising, |ui| match self.settings.section {
                                     Section::General => self.general(ui, &mut st),
+                                    Section::History => self.history(ui, &mut st),
+                                    Section::Pasting => self.pasting(ui, &mut st),
                                     Section::Appearance => appearance(ui, &mut st),
                                     Section::Popup => {
                                         if popup_settings(ui, &mut st) {
@@ -317,9 +366,8 @@ impl ShelfApp {
                                     Section::Privacy => self.privacy(ui, &mut st),
                                     Section::AiTools => self.ai_tools(ui, &mut st),
                                     Section::Data => self.data_section(ui, &mut st),
-                                    Section::Advanced => self.advanced(ui, &mut st),
                                     Section::Help => {}
-                                    Section::About => self.about(ui, ctx),
+                                    Section::About => self.about(ui, ctx, &mut st.check_updates),
                                 });
                                 // Room at the end while the shortcut strip covers the bottom (spec §5.3).
                                 crate::shell::pad_for_strip(ui);
