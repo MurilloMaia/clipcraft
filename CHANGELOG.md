@@ -125,6 +125,10 @@ build-provenance attestation for every file.
   setting it depends on changes). Linux reads as before. (#346)
 
 ### Fixed
+- **A folder kept away from AI tools stays kept when it is merged.** Restoring a backup or importing
+  your own snippets file merges a folder into one of the same name you already have; when the file's
+  folder was kept away from AI tools and yours was not, yours is now kept away too (its snippets
+  never become shared by the merge), and the preview and the result say so.
 - **AI tools cannot keep guessing a Secret through snippet writes.** `snippet_update` and
   `snippet_create` refuse a text that is the value of one of your Secrets, which told a tool its
   guess was right. After three such refusals ClipCraft takes no more snippet changes from that tool

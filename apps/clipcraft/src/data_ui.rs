@@ -131,6 +131,13 @@ fn snippet_lines(p: &Plan) -> Vec<String> {
     if s.skipped > 0 {
         v.push(tf("{} already here: left as they are.", &[&s.skipped]));
     }
+    if s.kept_now > 0 {
+        v.push(tn(
+            s.kept_now,
+            "{} folder you already have will be kept away from AI tools, as it is in the file.",
+            "{} folders you already have will be kept away from AI tools, as they are in the file.",
+        ));
+    }
     if s.file_shortcuts() > 0 {
         v.push(tn(
             s.file_shortcuts(),

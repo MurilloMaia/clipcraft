@@ -2122,3 +2122,7 @@
 "text|not shared with AI tools": "não compartilhado com ferramentas de IA"
 "Add the rule": "Adicionar a regra"
 "{} kept sending the value of one of your Secrets as a snippet's text. ClipCraft takes no more snippet changes from it until ClipCraft restarts.": "{} insistiu em enviar o valor de um dos seus Secrets como texto de um snippet. O ClipCraft não aceita mais mudanças de snippets dele até o ClipCraft reiniciar."
+"{} folder you already had is now kept away from AI tools, as it was in the file.": "{} pasta que você já tinha agora fica longe das ferramentas de IA, como estava no arquivo."
+"{} folders you already had are now kept away from AI tools, as they were in the file.": "{} pastas que você já tinha agora ficam longe das ferramentas de IA, como estavam no arquivo."
+"{} folder you already have will be kept away from AI tools, as it is in the file.": "{} pasta que você já tem vai ficar longe das ferramentas de IA, como está no arquivo."
+"{} folders you already have will be kept away from AI tools, as they are in the file.": "{} pastas que você já tem vão ficar longe das ferramentas de IA, como estão no arquivo."

@@ -2114,3 +2114,7 @@
 "text|not shared with AI tools": ""
 "Add the rule": ""
 "{} kept sending the value of one of your Secrets as a snippet's text. ClipCraft takes no more snippet changes from it until ClipCraft restarts.": ""
+"{} folder you already had is now kept away from AI tools, as it was in the file.": ""
+"{} folders you already had are now kept away from AI tools, as they were in the file.": ""
+"{} folder you already have will be kept away from AI tools, as it is in the file.": ""
+"{} folders you already have will be kept away from AI tools, as they are in the file.": ""
