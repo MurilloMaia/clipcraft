@@ -150,7 +150,7 @@ impl ShelfApp {
                 let b = w::dialog_buttons(ui, "Cancel", "Replace value", Kind::DangerFill, None);
                 // Cancel is the safe default (it has the focus: Enter or Space presses it).
                 crate::views::focus_once(ui, modal_id, &b.cancel);
-                if b.cancel.hint("", "esc").clicked() {
+                if b.cancel.hint_action("dialog.cancel").clicked() {
                     d.confirm = false;
                     crate::views::forget_focus(ui.ctx(), modal_id);
                 }
@@ -174,13 +174,14 @@ impl ShelfApp {
                 value_r.request_focus();
                 d.focus = false;
             }
+            // ast-grep-ignore: no-raw-key (Enter in a text row adds what was typed)
             let enter_in_field = value_r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let b = w::dialog_buttons(ui, "Cancel", "Save new value", Kind::Primary, None);
-            if b.cancel.hint("", "esc").clicked() {
+            if b.cancel.hint_action("dialog.cancel").clicked() {
                 keep_open = false;
             }
             let can = !d.value.is_empty();
-            if can && (b.confirm.hint("", "⏎").clicked() || enter_in_field) {
+            if can && (b.confirm.hint_action("dialog.press").clicked() || enter_in_field) {
                 d.confirm = true;
                 d.show = false;
             }
@@ -269,17 +270,18 @@ impl ShelfApp {
             // Enter saves only from the two fields (a single-line field gives up the focus on
             // Enter). On a button, Enter presses that button, so it never saves by surprise.
             let enter_in_field = (r.lost_focus() || value_r.lost_focus())
+                // ast-grep-ignore: no-raw-key (Enter in a text row adds what was typed)
                 && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if let Some((plain, detail)) = &d.error {
                 w::status(ui, w::StatusKind::Danger, plain);
                 help_line(ui, detail);
             }
             let b = w::dialog_buttons(ui, "Cancel", "Save", Kind::Primary, None);
-            if b.cancel.hint("", "esc").clicked() {
+            if b.cancel.hint_action("dialog.cancel").clicked() {
                 keep_open = false;
             }
             let can = !d.value.is_empty() && !d.name.trim().is_empty();
-            if can && (b.confirm.hint("", "⏎").clicked() || enter_in_field) {
+            if can && (b.confirm.hint_action("dialog.press").clicked() || enter_in_field) {
                 let res = crate::store::add_secret_in(&self.store, &d.name, &d.value);
                 match res {
                     Ok(id) => saved = Some(id),
@@ -524,7 +526,7 @@ impl ShelfApp {
                     );
                     w::empty_state(ui, Icon::Lock, t("No secrets yet"), &text, |ui| {
                         if w::button_icon(ui, Kind::Secondary, Some(Icon::Plus), "New secret")
-                            .hint("⌘", "N")
+                            .hint_action("secrets.new")
                             .clicked()
                         {
                             self.secrets.open_dialog(None, "", "");
@@ -600,7 +602,7 @@ impl ShelfApp {
                                 (ui.available_width() - new_w - 8.0).max(120.0),
                             );
                             if w::button_icon(ui, Kind::Secondary, Some(Icon::Plus), "New secret")
-                                .hint("⌘", "N")
+                                .hint_action("secrets.new")
                                 .clicked()
                             {
                                 self.secrets.open_dialog(None, "", "");
@@ -652,11 +654,11 @@ impl ShelfApp {
                                                     selected: on,
                                                 },
                                             );
-                                            if n < 9 {
+                                            if let Some(keys) = crate::keymap::quick(n + 1) {
                                                 th::paint_hint_in(
                                                     ui,
                                                     r.rect.shrink2(vec2(4.0, 6.0)),
-                                                    &th::sc("⌘", &(n + 1).to_string()),
+                                                    &keys,
                                                 );
                                             }
                                             if on && self.shell.scroll_to_sel {
@@ -741,7 +743,7 @@ impl ShelfApp {
                 "Pin in history"
             };
             if w::icon_button_with(ui, Icon::Pin, pin_name, pinned, false)
-                .hint("⌘", "P")
+                .hint_action("secrets.pin")
                 .on_hover_text(t(
                     "Pinned secrets stay at the top of the history and the menu, by name only",
                 ))
@@ -754,7 +756,7 @@ impl ShelfApp {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let asking = self.secrets.confirm_delete == Some(meta.id);
                 if crate::snippets_ui::delete_button(ui, "Delete secret", asking)
-                    .hint("⌘", "⌫")
+                    .hint_action("list.delete")
                     .clicked()
                 {
                     self.secrets.confirm_delete = if asking { None } else { Some(meta.id) };
@@ -811,7 +813,7 @@ impl ShelfApp {
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let (icon, label) = if shown.is_some() { (Icon::EyeOff, "Hide") } else { (Icon::Eye, "Show") };
-                            if w::button_icon(ui, Kind::Secondary, Some(icon), label).hint("⌘", "I").tour_anchor(Anchor::SecretShow).clicked() {
+                            if w::button_icon(ui, Kind::Secondary, Some(icon), label).hint_action("secrets.show").tour_anchor(Anchor::SecretShow).clicked() {
                                 self.toggle_secret_shown(ctx, meta.id);
                             }
                         });
@@ -912,7 +914,7 @@ impl ShelfApp {
                     ui,
                     Some(crate::icons::Icon::External),
                     "Open in Secrets",
-                    Some(&crate::theme::sc("⌘", "O")),
+                    crate::keymap::shown("history.open_secrets").as_deref(),
                     MenuFlags::default(),
                 )
                 .clicked()
@@ -974,7 +976,7 @@ impl ShelfApp {
                         crate::icons::Icon::Eye
                     };
                     if crate::widgets::button_icon(ui, Kind::Secondary, Some(icon), label)
-                        .hint("⌘", "I")
+                        .hint_action("secrets.show")
                         .on_hover_text(t(label))
                         .clicked()
                     {
@@ -1013,7 +1015,7 @@ impl ShelfApp {
                 self.delete_from_list(ctx, c.id);
             }
             if crate::widgets::text_button(ui, "Open in Secrets", None)
-                .hint("⌘", "O")
+                .hint_action("history.open_secrets")
                 .clicked()
             {
                 open = true;

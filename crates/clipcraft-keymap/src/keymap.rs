@@ -353,12 +353,21 @@ impl Keymap {
         let defaults = default_bound(slot.action, os);
         match list {
             Some(chords) if !same_chords(&defaults, &chords) => {
+                // A key the action had by default keeps where and when it works (Delete only
+                // while no field is being typed in, the pop-up's own ⌥P); a new key works
+                // wherever the action does.
                 slot.bound = chords
                     .iter()
-                    .map(|c| Bound {
-                        chord: *c,
-                        when: When::Always,
-                        only_in: None,
+                    .map(|c| {
+                        defaults
+                            .iter()
+                            .find(|d| d.chord == *c)
+                            .copied()
+                            .unwrap_or(Bound {
+                                chord: *c,
+                                when: When::Always,
+                                only_in: None,
+                            })
                     })
                     .collect();
                 slot.custom = Some(chords);
@@ -449,9 +458,17 @@ impl Keymap {
     /// Does `chord` trigger `id` in `state`? The four modifiers match exactly: `⌘P` is not
     /// `⇧⌘P`, so the order the code reads keys in no longer decides who wins (C1, C2).
     pub fn matches(&self, id: &str, chord: &Chord, state: &State) -> bool {
-        self.bound(id)
-            .iter()
-            .any(|b| b.chord == *chord && b.when.holds(state))
+        self.matches_in(id, chord, state, None)
+    }
+
+    /// [`Keymap::matches`] for a screen: a key that works in one of the action's places only
+    /// (the pop-up's `⌥P`, `⌥⌫`) counts when `scope` is that place.
+    pub fn matches_in(&self, id: &str, chord: &Chord, state: &State, scope: Option<Scope>) -> bool {
+        self.bound(id).iter().any(|b| {
+            b.chord == *chord
+                && b.when.holds(state)
+                && b.only_in.is_none_or(|only| Some(only) == scope)
+        })
     }
 
     /// Every action `chord` triggers in `state` when the screens in `active` are in front
@@ -522,6 +539,14 @@ impl Keymap {
         let Some(me) = self.slot(id) else {
             return report;
         };
+        // Where and when this action has the chord already (the pop-up's own ⌥P, ⌘Z only while no
+        // text is edited); a chord it does not have yet works wherever it does.
+        let mine = me.bound.iter().find(|b| b.chord == *chord);
+        let my_when = mine.map_or(When::Always, |b| b.when);
+        let my_scopes: &[Scope] = match mine.and_then(|b| b.only_in.as_ref()) {
+            Some(one) => std::slice::from_ref(one),
+            None => me.action.scopes,
+        };
         for other in self.slots.iter().filter(|s| s.action.id != id) {
             let mut overlapping = false;
             let mut found = false;
@@ -531,7 +556,7 @@ impl Keymap {
                     Some(one) => std::slice::from_ref(one),
                     None => other.action.scopes,
                 };
-                if sets_overlap(me.action.scopes, scopes) && When::Always.can_both(b.when) {
+                if sets_overlap(my_scopes, scopes) && my_when.can_both(b.when) {
                     overlapping = true;
                 }
             }

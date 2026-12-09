@@ -149,11 +149,26 @@ fn no_default_on_a_refused_key() {
                 if action.id == "popup.switch" {
                     continue;
                 }
+                // The lists' delete keys are a text field's too (⌘⌫ deletes a line): a list
+                // leaves them to the field while it has text in it (#60), as for ⌘Z below.
+                if action.id == "list.delete" {
+                    continue;
+                }
+                // ⌘Z undoes a delete only where no text is being edited, so it is no text key there.
+                if d.when == When::NotTyping {
+                    continue;
+                }
                 let refused = if global {
                     global_refusal(&chord)
                 } else {
                     in_app_refusal(os, &chord)
                 };
+                // A plain navigation key (↑, Enter, Shift+Space) is a default a person can get
+                // back with "Restore default" but cannot record: no text is typed with it.
+                let navigation = !global && !chord.has_real_modifier() && !chord.key.is_function();
+                if navigation && matches!(refused, Some(Why::PlainKey | Why::TextKey)) {
+                    continue;
+                }
                 assert_eq!(refused, None, "{os:?} {} {}", action.id, d.chord);
             }
         }
@@ -182,8 +197,8 @@ fn defaults_per_system() {
         ["Ctrl+Alt+↓", "Ctrl+Page Down"],
         "Q4: a second key for the sections where Ctrl+Alt+arrows are taken"
     );
-    assert_eq!(label(Os::Mac, "list.up"), ["↑", "⌃P", "K"]);
-    assert_eq!(label(Os::Linux, "list.up"), ["↑", "K"]);
+    assert_eq!(label(Os::Mac, "list.up"), ["↑", "⌃P"]);
+    assert_eq!(label(Os::Linux, "list.up"), ["↑"]);
     assert_eq!(label(Os::Linux, "global.secrets"), Vec::<String>::new());
     // Q3: the selection key is Shift+Space on every system.
     for os in Os::ALL {
@@ -222,12 +237,22 @@ fn modifiers_match_exactly() {
 fn a_binding_that_waits_for_a_setting_is_off_without_it() {
     let km = plain(Os::Linux);
     let k = c("K", Os::Linux);
-    assert!(!km.matches("list.up", &k, &State::default()));
+    assert!(!km.matches("list.vim_up", &k, &State::default()));
     let vim = State {
         vim_keys: true,
         ..State::default()
     };
-    assert!(km.matches("list.up", &k, &vim));
+    assert!(km.matches("list.vim_up", &k, &vim));
+    // The pop-up's own second key (`⌥P`) counts only where it works.
+    let alt_p = c("Alt+P", Os::Linux);
+    assert!(!km.matches("history.pin", &alt_p, &State::default()));
+    assert!(km.matches_in("history.pin", &alt_p, &State::default(), Some(Scope::Popup)));
+    assert!(!km.matches_in(
+        "history.pin",
+        &alt_p,
+        &State::default(),
+        Some(Scope::History)
+    ));
     let enter = c("Shift+Enter", Os::Linux);
     assert!(km.matches("history.paste_plain", &enter, &State::default()));
     assert!(!km.matches("history.paste_delete", &enter, &State::default()));
@@ -270,10 +295,9 @@ fn a_clash_across_scopes_is_found_and_a_shared_key_is_not_one() {
     assert_eq!(r.clashes.len(), 2, "the window meets both screens");
     // Secrets' pin and History's pin share ⌘P without clashing.
     let r = km.check("window.settings", &c("Cmd+P", Os::Mac));
-    assert!(
-        r.blocked.is_some(),
-        "{r:?}: ⌘P is History's, which cannot be taken yet"
-    );
+    assert_eq!(r.blocked, None, "{r:?}");
+    let names: Vec<&str> = r.clashes.iter().map(|o| o.id.as_str()).collect();
+    assert_eq!(names, ["history.pin", "secrets.pin"], "{r:?}");
     assert_eq!(
         km.check("window.settings", &c("Cmd+Z", Os::Mac)).blocked,
         Some(Why::TextKey)
@@ -294,12 +318,17 @@ fn a_free_key_is_free_and_says_so() {
 #[test]
 fn a_key_taken_by_something_that_cannot_change_blocks() {
     let km = plain(Os::Mac);
-    // ⌘F is Search in every list: not changeable yet, so it cannot be taken.
-    let r = km.check("window.pause", &c("Cmd+F", Os::Mac));
-    assert_eq!(r.blocked, Some(Why::TakenByFixed { name: "Search" }));
+    // ⌘Q is the system's on a Mac: it cannot be taken.
+    let r = km.check("window.pause", &c("Cmd+Q", Os::Mac));
+    assert_eq!(
+        r.blocked,
+        Some(Why::TakenByFixed {
+            name: "Quit ClipCraft"
+        })
+    );
     // Nothing that cannot be changed can be given keys at all.
     assert_eq!(
-        km.check("list.search", &c("Cmd+J", Os::Mac)).blocked,
+        km.check("list.escape", &c("Cmd+J", Os::Mac)).blocked,
         Some(Why::NotChangeable)
     );
     // ⌘Q is the system's on a Mac, changeable elsewhere.
@@ -414,7 +443,7 @@ fn nothing_changes_for_what_cannot_be_changed() {
     let mut km = plain(Os::Mac);
     let ch = km.set("window.quit", vec![c("Cmd+J", Os::Mac)]);
     assert!(ch.is_empty());
-    let ch = km.set("list.search", vec![c("Cmd+J", Os::Mac)]);
+    let ch = km.set("list.escape", vec![c("Cmd+J", Os::Mac)]);
     assert!(ch.is_empty());
     assert!(km.changed().is_empty());
 }
@@ -439,9 +468,9 @@ fn a_swap_that_would_clash_is_refused() {
     assert!(km.swap("window.tab_1", 0, two, "window.tab_2").is_some());
     assert_eq!(km.chords("window.tab_2"), [one]);
     // The key of something that cannot be changed is not swapped.
-    let mut km = plain(Os::Linux);
+    let mut km = plain(Os::Mac);
     assert!(
-        km.swap("window.tab_1", 0, c("Ctrl+F", Os::Linux), "list.search")
+        km.swap("window.tab_1", 0, c("Cmd+Q", Os::Mac), "window.quit")
             .is_none()
     );
     // Nor one with several owners, nor a chord with no old key to give.
@@ -537,16 +566,16 @@ fn a_refused_or_taken_key_in_the_file_does_not_work() {
 
 #[test]
 fn a_saved_key_for_a_fixed_action_is_ignored() {
-    let f = file(r#"{"macos":{"window.quit":["Cmd+J"],"list.search":["Cmd+J"]}}"#);
+    let f = file(r#"{"macos":{"window.quit":["Cmd+J"],"list.escape":["Cmd+J"]}}"#);
     let km = Keymap::new(Os::Mac, Desktop::Other, &f, &[]);
     assert_eq!(km.chords("window.quit"), km.default_chords("window.quit"));
-    assert_eq!(km.chords("list.search"), km.default_chords("list.search"));
+    assert_eq!(km.chords("list.escape"), km.default_chords("list.escape"));
     // A later version that can change them saved these keys: they are written back as read.
     let mut km = km;
     km.set("window.pause", vec![c("Alt+Cmd+J", Os::Mac)]);
     let out = serde_json::to_value(km.to_file(&f)).unwrap();
     assert_eq!(out["macos"]["window.quit"], serde_json::json!(["Cmd+J"]));
-    assert_eq!(out["macos"]["list.search"], serde_json::json!(["Cmd+J"]));
+    assert_eq!(out["macos"]["list.escape"], serde_json::json!(["Cmd+J"]));
     assert_eq!(
         out["macos"]["window.pause"],
         serde_json::json!(["Alt+Cmd+J"])
@@ -843,5 +872,20 @@ fn random_edits_stay_consistent_read_back_and_undo() {
             }
             assert!(km.changed().is_empty());
         }
+    }
+}
+
+/// Every action can be changed or is fixed for a reason a person is told: nothing is left as
+/// "can't be changed yet" (#376), and a screen reads its keys from the keymap for exactly the
+/// actions it lets be changed.
+#[test]
+fn no_action_waits_to_be_migrated() {
+    for a in ACTIONS {
+        assert_ne!(
+            a.remap,
+            Remap::Fixed(Fixed::NotYet),
+            "{} is still \"can't be changed yet\"",
+            a.id
+        );
     }
 }

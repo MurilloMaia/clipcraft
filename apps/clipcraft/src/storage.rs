@@ -427,7 +427,7 @@ impl ShelfApp {
                 t("Pinned items, snippets and secrets are never removed."),
             );
             let b = w::dialog_buttons(ui, "Cancel", "Remove", Btn::DangerFill, None);
-            let cancel_btn = th::Hint::hint(b.cancel, "", "esc");
+            let cancel_btn = th::Hint::hint_action(b.cancel, "dialog.cancel");
             crate::views::focus_once(ui, modal_id, &cancel_btn);
             cancel = cancel_btn.clicked();
             confirm = b.confirm.clicked() && !plan.ids.is_empty();

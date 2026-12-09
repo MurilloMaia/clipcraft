@@ -225,21 +225,11 @@ impl ShelfApp {
     /// The card's keys (§6.1): it never takes the focus on its own; F6 (and ⌥⌘T on a Mac)
     /// moves it in and back, Tab wraps inside it, and Esc from it is ×.
     fn offer_keys(&mut self, ctx: &egui::Context) {
-        if self.tours.offers.focus
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-        {
+        if self.tours.offers.focus && crate::keymap::take(ctx, "tour.leave") {
             self.answer_offer(ctx, Answer::NotNow);
             return;
         }
-        let mac = th::os() == th::Os::Mac;
-        let f6 = ctx.input_mut(|i| {
-            i.consume_key(egui::Modifiers::NONE, egui::Key::F6)
-                || (mac
-                    && i.consume_key(
-                        egui::Modifiers::ALT | egui::Modifiers::COMMAND,
-                        egui::Key::T,
-                    ))
-        });
+        let f6 = crate::keymap::take(ctx, "tour.card");
         let focused = ctx.memory(egui::Memory::focused);
         let in_card = self.offer_has_focus(ctx);
         let o = &mut self.tours.offers;
@@ -269,9 +259,9 @@ impl ShelfApp {
         let (tab, back_tab) = ctx.input_mut(|i| {
             (
                 focused == o.ids.last().copied()
-                    && i.consume_key(egui::Modifiers::NONE, egui::Key::Tab),
+                    && crate::keymap::take_in(i, "tour.stay_next", false),
                 focused == o.ids.first().copied()
-                    && i.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab),
+                    && crate::keymap::take_in(i, "tour.stay_back", false),
             )
         });
         let to = if tab {
@@ -555,7 +545,7 @@ fn draw_offer(
                         ui.spacing_mut().item_spacing.x = 8.0;
                         let go = w::button(ui, Kind::Primary, start);
                         let go = if focus_hint {
-                            th::Hint::hint(go, "", "⏎")
+                            th::Hint::hint_action(go, "dialog.press")
                         } else {
                             go
                         };
@@ -1362,5 +1352,40 @@ mod tests {
                 tour.key()
             );
         }
+    }
+
+    /// #366: the key to the card is the keymap's: given another key, F6 does nothing and that
+    /// key moves the focus in.
+    #[test]
+    fn a_remapped_card_key_reaches_the_card_and_f6_does_not() {
+        use crate::keymap::tests::{chord_press, remap_settings};
+        let (ctx, mut app) = new_install();
+        add_test_tour(&SECRETS);
+        app.tab = Tab::Secrets;
+        let mut st = app.store.lock_or_recover().settings.clone();
+        remap_settings(&mut st, &[("tour.card", "Mod+Alt+J")]);
+        app.store.lock_or_recover().settings = st;
+        frames(&ctx, &mut app, 3);
+        frame(&ctx, &mut app, vec![key(egui::Key::F6)]);
+        let (_, focused) = frame(&ctx, &mut app, Vec::new());
+        assert_ne!(
+            focused.as_deref(),
+            Some("Start tour"),
+            "F6 does nothing now"
+        );
+        let (k, mods) = chord_press("Mod+Alt+J");
+        frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: k,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: mods,
+            }],
+        );
+        let (_, focused) = frame(&ctx, &mut app, Vec::new());
+        assert_eq!(focused.as_deref(), Some("Start tour"));
     }
 }

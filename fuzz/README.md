@@ -32,6 +32,8 @@ Next to a crate:
 | `file_paths`     | `crates/clipcraft-model/fuzz` | the paths of a copy of files, one to a line: which are kept, split into folder and name, and the paste payload |
 | `import_snippets` | `crates/clipcraft-import/fuzz` | a snippets file someone imports: ClipCraft's export or backup, Clipy's XML (the reading) |
 | `import_sources`  | `crates/clipcraft-import/fuzz` | a backup, or a file from Clipy (XML), Maccy (database), text, CSV or JSON (the reading) |
+| `chord`           | `crates/clipcraft-keymap/fuzz` | any text, read as a shortcut (`Ctrl+Alt+K`, `CmdOrCtrl+Shift+Space`) on each system, written back in the stored and the shown form |
+| `keymap`          | `crates/clipcraft-keymap/fuzz` | the `keymap` field of `settings.json` from any version (unknown actions, bad values, clashes, too many keys), on each system: it builds, and writing it back and reading it again changes nothing |
 
 `import_snippets` and `import_sources` check what is read; what happens next needs the `Store`,
 so `merge_snippets` and `transfer_sources` stay in `fuzz/`, with their own copies of the seeds. The

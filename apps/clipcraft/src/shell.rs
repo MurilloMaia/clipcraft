@@ -388,7 +388,7 @@ pub fn nav_entries(m: &NavModel) -> Vec<NavEntry> {
                 }
                 let mut new = NavEntry::new(NavTarget::NewFolder, Icon::Plus, t("New folder"));
                 new.child = true;
-                new.hint = Some(th::sc("⇧⌘", "N"));
+                new.hint = crate::keymap::shown("snippets.new_folder");
                 out.push(new);
             }
             Tab::Secrets => {}
@@ -558,6 +558,7 @@ fn sidebar_fold_arrows(ui: &Ui) -> Option<u64> {
     } else {
         egui::Key::ArrowLeft
     };
+    // ast-grep-ignore: no-raw-key (the sidebar's own arrows move and fold its items)
     ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key))
         .then_some(fid)
 }
@@ -575,7 +576,9 @@ fn sidebar_arrows(ui: &Ui) {
     };
     let (up, down) = ctx.input_mut(|i| {
         (
+            // ast-grep-ignore: no-raw-key (the sidebar's own arrows)
             i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
+            // ast-grep-ignore: no-raw-key (the sidebar's own arrows)
             i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
         )
     });
@@ -987,14 +990,18 @@ pub fn status_left(
     if tab == Tab::Settings {
         return None;
     }
-    let mac = th::os_word(th::Word::Return) == "Return";
-    let hint = match (mac, auto_paste) {
-        (true, true) => t("↑ ↓ to move, Return to paste"),
-        (true, false) => t("↑ ↓ to move, Return to copy"),
-        (false, true) => t("↑ ↓ to move, Enter to paste"),
-        (false, false) => t("↑ ↓ to move, Enter to copy"),
-    };
-    Some((hint.to_string(), false))
+    let hint = crate::i18n::tf(
+        if auto_paste {
+            "{} to move, {} to paste"
+        } else {
+            "{} to move, {} to copy"
+        },
+        &[
+            &crate::keymap::pair_or_none("list.up", "list.down"),
+            &crate::keymap::key_or_none("list.use"),
+        ],
+    );
+    Some((hint, false))
 }
 
 /// How long the last-copy line stays in the status bar, in seconds.

@@ -712,7 +712,7 @@ impl ShelfApp {
                 }
             };
             let b = w::dialog_buttons(ui, "Cancel", ok_text, Kind::Primary, None);
-            let c = th::Hint::hint(b.cancel, "", "esc");
+            let c = th::Hint::hint_action(b.cancel, "dialog.cancel");
             crate::views::focus_once(ui, modal_id, &c);
             cancel = c.clicked();
             if b.confirm.clicked() {

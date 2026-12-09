@@ -270,7 +270,13 @@ pub(super) fn open_anywhere(c: &Ctx) -> StepCopy {
 pub(super) fn pick_one(c: &Ctx) -> StepCopy {
     StepCopy::new(
         t("Pick one"),
-        t("Use ↑ ↓ and press ⏎, or click an item. Nothing is pasted while you practise."),
+        &tf(
+            "Use {} and press {}, or click an item. Nothing is pasted while you practise.",
+            &[
+                &crate::keymap::pair_or_none("list.up", "list.down"),
+                &crate::keymap::key_or_none("list.use"),
+            ],
+        ),
     )
     .success(match c.pick {
         PickResult::Pastes => {

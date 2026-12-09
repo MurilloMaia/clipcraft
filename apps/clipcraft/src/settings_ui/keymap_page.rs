@@ -6,7 +6,8 @@
 //! `swap`, `take`, `restore`); this module hears the keys, asks, and writes the answer back
 //! into `Settings` (the six shortcuts that work from any app stay in their old fields).
 //!
-//! What is not on this page cannot be changed yet; it is listed below it, as before.
+//! Every shortcut that can be changed is on this page; the keys that are fixed for a reason (Esc,
+//! the text fields' own, the chooser's letters) are listed below it with the rest.
 
 use super::controls::*;
 use crate::app::ShelfApp;
@@ -586,6 +587,7 @@ impl ShelfApp {
                     }
                     if r.has_focus()
                         && ui.input(|i| {
+                            // ast-grep-ignore: no-raw-key (Delete and Backspace on a focused key chip remove it (the page's own control))
                             i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)
                         })
                     {

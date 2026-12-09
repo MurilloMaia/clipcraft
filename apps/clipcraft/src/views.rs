@@ -162,9 +162,13 @@ impl ShelfApp {
                             crate::widgets::toast_icon(&pal, crate::widgets::ToastLook::Deleted);
                         crate::widgets::toast_leading_icon(ui, icon, color);
                         crate::widgets::toast_text(ui, &label, None);
-                        if crate::widgets::text_button(ui, "Undo", Some(&th::sc("⌘", "Z")))
-                            .hint("⌘", "Z")
-                            .clicked()
+                        if crate::widgets::text_button(
+                            ui,
+                            "Undo",
+                            crate::keymap::shown("window.undo_delete").as_deref(),
+                        )
+                        .hint_action("window.undo_delete")
+                        .clicked()
                         {
                             undo = true;
                         }
@@ -342,7 +346,7 @@ pub fn set_aside_dialog_body(
     );
     let b =
         crate::widgets::dialog_buttons(ui, cancel, confirm, crate::widgets::Kind::Primary, None);
-    let cancel = crate::theme::Hint::hint(b.cancel, "", "esc");
+    let cancel = crate::theme::Hint::hint_action(b.cancel, "dialog.cancel");
     focus_once(ui, modal_id, &cancel);
     if cancel.clicked() {
         Some(false)
@@ -409,7 +413,7 @@ pub fn clear_dialog_body(
         crate::widgets::Kind::DangerFill,
         Some((extra, crate::widgets::Kind::Danger)),
     );
-    let cancel = crate::theme::Hint::hint(b.cancel, "", "esc");
+    let cancel = crate::theme::Hint::hint_action(b.cancel, "dialog.cancel");
     focus_once(ui, modal_id, &cancel);
     use crate::tour_ui::{Anchor, TourAnchor};
     let keep_pinned = b.confirm.tour_anchor(Anchor::ClearDialogKeepPinned);

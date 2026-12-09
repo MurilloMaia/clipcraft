@@ -388,7 +388,7 @@ impl DragState {
         let rows = view.rows;
         let mut dropped = None;
         if self.drag.is_some()
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+            && crate::keymap::take(&ctx, "list.escape")
             && let Some(d) = &mut self.drag
         {
             d.cancelled = true;

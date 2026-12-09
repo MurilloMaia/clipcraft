@@ -14,7 +14,7 @@ use crate::store::ClipData;
 use crate::sync::LockExt;
 use crate::theme::{self as th, Hint, Step, Weight};
 use crate::widgets::{self, Kind};
-use eframe::egui::{self, Modifiers, RichText, Ui, vec2};
+use eframe::egui::{self, RichText, Ui, vec2};
 
 /// What can be done with an item that is a list of copied files. None of them is the default
 /// action: Enter pastes the files.
@@ -91,9 +91,9 @@ pub fn found_text(f: &Found) -> String {
 /// after the colour keys, whose ⇧⌘R would otherwise also read as ⌘R.
 pub fn take_files_key(ctx: &egui::Context) -> Option<FileAction> {
     ctx.input_mut(|i| {
-        if i.consume_key(Modifiers::SHIFT | Modifiers::COMMAND, egui::Key::C) {
+        if crate::keymap::take_in(i, "files.copy_path", false) {
             Some(FileAction::CopyPath)
-        } else if i.consume_key(Modifiers::COMMAND, egui::Key::R) {
+        } else if crate::keymap::take_in(i, "files.reveal", false) {
             Some(FileAction::Reveal)
         } else {
             None
@@ -109,7 +109,7 @@ pub fn file_actions(ui: &mut Ui) -> Option<FileAction> {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(GAP, GAP);
         if widgets::button_icon(ui, Kind::Secondary, Some(Icon::Folder), "Reveal")
-            .hint("⌘", "R")
+            .hint_action("files.reveal")
             .on_hover_text(t(
                 "Show it in the file manager (the first file that is still there)",
             ))
@@ -118,7 +118,7 @@ pub fn file_actions(ui: &mut Ui) -> Option<FileAction> {
             act = Some(FileAction::Reveal);
         }
         if widgets::button_icon(ui, Kind::Secondary, Some(Icon::Copy), "Copy path")
-            .hint("⇧⌘", "C")
+            .hint_action("files.copy_path")
             .on_hover_text(t("Copy the path as text, one to a line for several files"))
             .clicked()
         {
@@ -249,6 +249,7 @@ impl ShelfApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eframe::egui::Modifiers;
 
     /// Check says what is there, a folder as a folder, and what is not as gone: no error.
     #[test]

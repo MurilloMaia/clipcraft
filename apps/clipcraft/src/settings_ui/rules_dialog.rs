@@ -321,11 +321,13 @@ pub(super) fn page(
             (Key::PageUp, -5),
         ];
         for (key, delta) in moves {
+            // ast-grep-ignore: no-raw-key (the catalogue's own list arrows)
             if ui.input_mut(|i| i.consume_key(Modifiers::NONE, key)) {
                 cat.selected = step(&keys, cat.selected.as_deref(), delta);
                 cat.scroll_to_selected = true;
             }
         }
+        // ast-grep-ignore: no-raw-key (Enter adds the selected rule from the search field)
         enter = ui.input(|i| i.key_pressed(Key::Enter));
     }
 
@@ -495,7 +497,7 @@ pub(super) fn page(
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let done = w::button(ui, Kind::Primary, "Done");
-            if done.clicked() || th::Hint::hint(done, "", "esc").clicked() {
+            if done.clicked() || th::Hint::hint_action(done, "dialog.cancel").clicked() {
                 action = Action::Done;
             }
         });
@@ -531,6 +533,7 @@ fn tag_chips(ui: &mut egui::Ui, cat: &mut Catalogue, chips: &[TagInfo]) {
                 let last = chips.len() - 1;
                 ui.input_mut(|inp| {
                     let mut go = |key, to: usize| {
+                        // ast-grep-ignore: no-raw-key (the tag chips' own arrows)
                         if inp.consume_key(Modifiers::NONE, key) {
                             focus_next = Some(to);
                         }

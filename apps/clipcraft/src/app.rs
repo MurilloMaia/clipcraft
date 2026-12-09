@@ -21,7 +21,7 @@ use crate::keys::{ListKeys, list_may_take_edit_keys};
 use crate::platform;
 use crate::store::{self, ClipData, Store, hash_image, hash_text, now_secs};
 use crate::sync::LockExt;
-use eframe::egui::{self, Key, Modifiers, ViewportCommand};
+use eframe::egui::{self, ViewportCommand};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -157,7 +157,7 @@ pub fn use_buttons(ui: &mut egui::Ui, auto_paste: bool) -> Option<How> {
     use crate::widgets::{Kind, button};
     let mut how = None;
     if button(ui, Kind::Primary, enter_label(auto_paste))
-        .hint("", "⏎")
+        .hint_action("list.use")
         .tour_anchor(crate::tour_ui::Anchor::DetailPaste)
         .clicked()
     {
@@ -166,7 +166,7 @@ pub fn use_buttons(ui: &mut egui::Ui, auto_paste: bool) -> Option<How> {
     let (label, second) = second_use(auto_paste);
     let r = button(ui, Kind::Secondary, label);
     let r = if auto_paste {
-        r.hint("⌘", "⏎")
+        r.hint_action("list.copy_only")
             .on_hover_text(crate::i18n::t("Copy it without pasting"))
     } else {
         r.on_hover_text(crate::i18n::t(
@@ -900,7 +900,7 @@ impl ShelfApp {
         if !list_may_take_edit_keys(ctx.text_edit_focused(), search_focused, search) {
             return;
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Z)) {
+        if ctx.input_mut(|i| crate::keymap::take_in(i, "window.undo_delete", false)) {
             self.undo_delete(ctx);
         }
     }
@@ -1996,8 +1996,8 @@ impl eframe::App for ShelfApp {
         self.tours.held = held;
         self.sync_keymap();
         self.capture_recording(&ctx);
-        // The window's own keys come first, exactly, so a key given to one of them is not taken
-        // by a screen that still matches its keys loosely (the undo key's ⌘Z also takes ⇧⌘Z).
+        // The window's own keys come first; every key matches exactly, so a key given to one of
+        // them is not also another's (⌘Z is not ⇧⌘Z).
         if self.popup.open.is_none() && !self.shot.gallery {
             self.global_keys(&ctx);
         }
@@ -2096,7 +2096,13 @@ impl ShelfApp {
             vim: self.store.lock_or_recover().settings.vim_keys,
             field_hidden: false,
         };
-        crate::keys::take_list_keys(ctx, id, search, nav)
+        let screen = match self.tab {
+            Tab::Snippets => crate::keys::KeyScreen::Snippets,
+            Tab::Secrets => crate::keys::KeyScreen::Secrets,
+            Tab::History => crate::keys::KeyScreen::History,
+            Tab::Settings => crate::keys::KeyScreen::Settings,
+        };
+        crate::keys::take_list_keys(ctx, screen, id, search, nav)
     }
 
     /// Shortcuts that work on every screen of the window.
@@ -2156,31 +2162,6 @@ impl ShelfApp {
         if crate::keys::take_help_key(ctx) {
             self.open_help();
         }
-        // A key moved off one of these does nothing now, rather than reaching a screen that
-        // still matches its keys loosely (History's ⌘1 would take a freed ⌥⌘1).
-        let screen = match self.tab {
-            Tab::History => clipcraft_keymap::Scope::History,
-            Tab::Snippets => clipcraft_keymap::Scope::Snippets,
-            Tab::Secrets => clipcraft_keymap::Scope::Secrets,
-            Tab::Settings => clipcraft_keymap::Scope::Settings,
-        };
-        let mut ids = vec![
-            "window.tab_prev",
-            "window.tab_next",
-            "window.tab_1",
-            "window.tab_2",
-            "window.tab_3",
-            "window.tab_4",
-            "window.settings",
-            "window.help",
-            "window.pause",
-            "window.clear",
-            "window.quit",
-        ];
-        if self.tab == Tab::Settings {
-            ids.extend(["settings.section_prev", "settings.section_next"]);
-        }
-        crate::keymap::drop_freed(ctx, &ids, &[clipcraft_keymap::Scope::Window, screen]);
     }
 
     /// Is a dialog open on top of the window? (The shortcuts card never shows over one.)
@@ -2214,7 +2195,7 @@ impl ShelfApp {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use eframe::egui::{pos2, vec2};
+    use eframe::egui::{Key, Modifiers, pos2, vec2};
 
     /// #27: the main button is named after what Enter does.
     #[test]
