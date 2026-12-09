@@ -1708,14 +1708,16 @@ mod tests {
             .filter(|b| **b)
             .count()
         };
+        // The messages name the key by its place in the list, not by its text: CodeQL takes any
+        // text that passes through a list named after the Secrets screen for a secret.
         for (screen, own) in [
             (KeyScreen::Secrets, &secrets[..]),
             (KeyScreen::Snippets, &snippets[..]),
         ] {
-            for (text, flag) in common.iter().chain(own) {
+            for (i, (text, flag)) in common.iter().chain(own).enumerate() {
                 let k = read(screen, text);
-                assert!(flag(&k), "{text} on {screen:?}");
-                assert_eq!(count(&k), 1, "{text} on {screen:?} did one thing");
+                assert!(flag(&k), "key {i} on {screen:?}");
+                assert_eq!(count(&k), 1, "key {i} on {screen:?} did one thing");
             }
         }
         // ⌘I and ⌘P are Secrets' only.

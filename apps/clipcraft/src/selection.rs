@@ -1192,6 +1192,7 @@ mod tests {
         app.use_snippets_joined(&ctx, &ids, How::CopyOnly);
         settle(&mut app, &ctx);
         let text = app.clipboard.last_text.clone().unwrap_or_default();
-        assert!(text.contains("a S") && text.contains("b S"), "{text}");
+        // No text in the message: the clipboard passes through the secrets path in other tests.
+        assert!(text.contains("a S") && text.contains("b S"));
     }
 }

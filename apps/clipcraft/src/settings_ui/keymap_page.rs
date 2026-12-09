@@ -1583,7 +1583,8 @@ mod tests {
             write_back(&mut st, &km, &change);
             let mut read = st.clone();
             let field = global_field(&mut read, id).unwrap().clone();
-            assert!(check_shortcut(&field).is_ok(), "{id}: {field}");
+            // The id only: CodeQL reads any field of `Settings` as possibly secret.
+            assert!(check_shortcut(&field).is_ok(), "{id}");
             // Named by what it types (typed by hand, or heard from the window): not saved.
             for text in ["Ctrl+Alt+Shift+Questionmark", "Ctrl+Alt+Question"] {
                 assert!(
