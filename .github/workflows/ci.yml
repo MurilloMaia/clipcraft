@@ -273,6 +273,10 @@ jobs:
           # 1 GB a job, could be read by no other pull request and pushed main's caches out of
           # the repository's 10 GB.
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          # Part of the cache key. Bump it to start from a fresh cache: main saves only when it
+          # finds no exact entry, so a change to what the job builds (the app-alone build
+          # above) would otherwise never reach the cache until Cargo.lock changes.
+          key: app-alone
       # Windows only: link the test binaries with the lld that ships with Rust instead of MSVC's
       # link.exe, which is slow on large binaries (#347). It is set here, after the cache
       # action, and not in the job's `env`, because rust-cache hashes every CARGO_* variable
@@ -299,6 +303,18 @@ jobs:
       - name: Build
         if: needs.changes.outputs.code == 'true' && (needs.changes.outputs.tested != 'true' || steps.cache.outputs.cache-hit != 'true')
         run: cargo build --locked --all-targets
+      # The process tests (apps/clipcraft-cli/tests) start the app, and first run
+      # `cargo build -p clipcraft` themselves. That build resolves the dependencies' features
+      # for the app alone, so it is another set of compiled crates than the one above
+      # (syn, egui, wgpu ...). Without this step they are compiled inside `Test`, about 340 s
+      # of its 430 s on Windows (#347), every run, because the cache never held them: a tree
+      # that passed in its pull request does not run `Test` on main. Built here, they are
+      # saved with the rest and the tests' own call finds them up to date. Linux compiles
+      # far fewer of them (45 s), and a build here does not spare that call (it rebuilds ring
+      # and the app when cargo runs it), so only Windows has the step.
+      - name: Build the app alone (what the process tests start)
+        if: needs.changes.outputs.code == 'true' && runner.os == 'Windows' && (needs.changes.outputs.tested != 'true' || steps.cache.outputs.cache-hit != 'true')
+        run: cargo build --locked -p clipcraft
       - name: Check (dependencies' metadata, for the cache only)
         if: needs.changes.outputs.code == 'true' && needs.changes.outputs.tested == 'true' && steps.cache.outputs.cache-hit != 'true'
         run: cargo check --locked --all-targets
@@ -306,10 +322,9 @@ jobs:
         if: needs.changes.outputs.code == 'true' && needs.changes.outputs.tested != 'true'
         # On every system in the matrix, so the macOS and Windows `cfg` code is linted too.
         run: cargo clippy --all-targets --locked -- -D warnings
-      - name: Test
-        if: needs.changes.outputs.code == 'true' && needs.changes.outputs.tested != 'true'
-        # Tests use their own temporary data folder (CLIPCRAFT_DATA_DIR), never real data.
-        run: cargo test --locked
+      # Before `Test`, not after it: `Test` runs the process tests, whose own `cargo build`
+      # changes what ring was built with, and any `cargo test` after it compiles ring, rustls,
+      # ureq and the app again (110 s on Linux). Here it finds the build above up to date.
       - name: Which app is in front, on a real X server (Linux)
         if: needs.changes.outputs.code == 'true' && needs.changes.outputs.tested != 'true' && runner.os == 'Linux'
         run: |
@@ -335,6 +350,10 @@ jobs:
           # shellcheck disable=SC2016 # the inner shell expands it, on purpose
           wait_for "xterm as the active window" sh -c 'xprop -id "$(xdotool getactivewindow)" WM_CLASS | grep -q XTerm'
           CLIPCRAFT_TEST_X11_FRONT=XTerm cargo test --locked reads_the_active_window -- --nocapture
+      - name: Test
+        if: needs.changes.outputs.code == 'true' && needs.changes.outputs.tested != 'true'
+        # Tests use their own temporary data folder (CLIPCRAFT_DATA_DIR), never real data.
+        run: cargo test --locked
 
   # The scripts the workflows decide with (which fuzz targets, the keyring check, a tree that
   # was already tested) have their own tests. Not a required check.
