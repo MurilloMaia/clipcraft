@@ -949,6 +949,26 @@ impl ShelfApp {
         self.history.reveal.clear();
     }
 
+    /// While the window stays hidden, free the pictures and app icons it held, in egui and on the
+    /// GPU (#348). eframe keeps calling `logic` for a hidden window but paints nothing, so the
+    /// GPU textures are freed here, straight through the renderer, instead of waiting for a
+    /// frame that does not come.
+    fn evict_media_while_hidden(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        if self.screenshot.is_some() {
+            return;
+        }
+        let ids = self.media.evict_if_hidden(ctx.input(|i| i.time));
+        if ids.is_empty() {
+            return;
+        }
+        if let Some(state) = frame.wgpu_render_state() {
+            let mut renderer = state.renderer.write();
+            for id in &ids {
+                renderer.free_texture(id);
+            }
+        }
+    }
+
     /// Mask what was shown once its time is up, or when the window loses the focus to another app.
     fn expire_reveals(&mut self, ctx: &egui::Context) {
         if self.secrets.revealed.is_none() && self.history.reveal.is_empty() {
@@ -1969,8 +1989,9 @@ impl eframe::App for ShelfApp {
         }
     }
 
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         crate::startup::first_frame();
+        self.evict_media_while_hidden(ctx, frame);
         self.handle_global_hotkeys(ctx);
         // Before the tray menu is rebuilt, so its Settings… accelerator is the key just set.
         self.sync_keymap();
@@ -2041,6 +2062,7 @@ impl eframe::App for ShelfApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.media.note_drawn(ctx.input(|i| i.time));
         // Once, when the window is first drawn (not while it starts hidden in the tray).
         if std::mem::take(&mut self.toasts.unreadable_note) {
             let note = {

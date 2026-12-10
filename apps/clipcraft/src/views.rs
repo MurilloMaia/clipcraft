@@ -17,7 +17,15 @@ pub(crate) struct Media {
     /// App icons by path (None = this system gave none), and how many may still load this frame.
     pub(crate) app_icons: HashMap<String, Option<egui::TextureHandle>>,
     pub(crate) icon_budget: usize,
+    /// When (egui's clock) a window was last drawn. While the window is hidden eframe runs no
+    /// egui pass, so this stops moving.
+    last_drawn: f64,
 }
+
+/// How long the window must stay hidden before the pictures and app icons held for it are let
+/// go (#348). Short enough that the memory comes back, long enough that a quick hide and show
+/// (the pop-up) never reloads anything.
+pub(crate) const EVICT_AFTER_HIDDEN_SECS: f64 = 30.0;
 
 /// The app path whose icon a row shows over its tile: only with the setting on, never for a
 /// secret, and only when the item has a source.
@@ -29,6 +37,25 @@ pub(crate) fn source_icon_path(on: bool, c: &Clip) -> Option<&str> {
 }
 
 impl Media {
+    /// A window was drawn at `now` (egui's clock): it is not hidden.
+    pub(crate) fn note_drawn(&mut self, now: f64) {
+        self.last_drawn = now;
+    }
+
+    /// Once no window has been drawn for [`EVICT_AFTER_HIDDEN_SECS`], let go of every picture and
+    /// app icon (they load again, a few per frame, the next time a list is drawn) and return the
+    /// ids of the textures that went, so the caller can free them on the GPU right away: egui
+    /// only does it in the next painted frame, and a hidden window paints none (#348).
+    pub(crate) fn evict_if_hidden(&mut self, now: f64) -> Vec<egui::TextureId> {
+        if now - self.last_drawn < EVICT_AFTER_HIDDEN_SECS {
+            return Vec::new();
+        }
+        let pictures = self.textures.drain().map(|(_, t)| t.id());
+        let icons = self.app_icons.drain().filter_map(|(_, t)| Some(t?.id()));
+        // The "this system gave none" answers go too: asked again on the next show.
+        pictures.chain(icons).collect()
+    }
+
     /// An app's icon (loaded a few per frame so long lists stay smooth).
     pub(crate) fn app_icon(
         &mut self,
@@ -1227,6 +1254,74 @@ mod pin_title_tests {
 
 #[cfg(test)]
 mod tests {
+    use super::{EVICT_AFTER_HIDDEN_SECS, Media};
+
+    fn media_with_textures(ctx: &egui::Context) -> Media {
+        let img = || egui::ColorImage::filled([2, 2], egui::Color32::WHITE);
+        let mut m = Media::default();
+        m.textures.insert(
+            1,
+            ctx.load_texture("t-1", img(), egui::TextureOptions::LINEAR),
+        );
+        m.app_icons.insert(
+            "/Applications/A.app".into(),
+            Some(ctx.load_texture("t-icon", img(), egui::TextureOptions::LINEAR)),
+        );
+        m.app_icons.insert("/Applications/None.app".into(), None);
+        m
+    }
+
+    /// #348: nothing is let go while a window is being drawn or soon after; once it has stayed
+    /// hidden for the timeout, every picture and icon goes, and the ids come back so the GPU
+    /// side can be freed too.
+    #[test]
+    fn media_is_kept_while_shown_and_let_go_after_the_hidden_timeout() {
+        let ctx = egui::Context::default();
+        let mut m = media_with_textures(&ctx);
+        m.note_drawn(100.0);
+        assert!(m.evict_if_hidden(100.0).is_empty());
+        assert!(
+            m.evict_if_hidden(100.0 + EVICT_AFTER_HIDDEN_SECS - 1.0)
+                .is_empty()
+        );
+        assert_eq!(m.textures.len(), 1, "kept");
+        assert_eq!(m.app_icons.len(), 2, "kept");
+
+        let ids = m.evict_if_hidden(100.0 + EVICT_AFTER_HIDDEN_SECS + 1.0);
+        assert_eq!(ids.len(), 2, "a picture and an icon");
+        assert!(m.textures.is_empty() && m.app_icons.is_empty());
+        assert!(
+            m.evict_if_hidden(1000.0).is_empty(),
+            "nothing is left to free"
+        );
+    }
+
+    /// #348: drawing again starts the wait again, and what loads after an eviction is kept.
+    #[test]
+    fn media_loads_again_after_an_eviction_and_the_wait_restarts_on_show() {
+        let ctx = egui::Context::default();
+        let mut m = media_with_textures(&ctx);
+        m.note_drawn(0.0);
+        assert!(!m.evict_if_hidden(EVICT_AFTER_HIDDEN_SECS + 1.0).is_empty());
+        // Shown again: a picture loads, and counts from the new time.
+        let again = ctx.load_texture(
+            "t-2",
+            egui::ColorImage::filled([2, 2], egui::Color32::BLACK),
+            egui::TextureOptions::LINEAR,
+        );
+        m.textures.insert(2, again);
+        m.note_drawn(500.0);
+        assert!(
+            m.evict_if_hidden(500.0 + EVICT_AFTER_HIDDEN_SECS - 1.0)
+                .is_empty()
+        );
+        assert_eq!(m.textures.len(), 1);
+        assert_eq!(
+            m.evict_if_hidden(500.0 + EVICT_AFTER_HIDDEN_SECS + 1.0)
+                .len(),
+            1
+        );
+    }
 
     /// The row's time slot, short and in the person's language (spec §4.3): "now", "32 s",
     /// "2 min", "3 h", "1 d", the number and its unit held together by a no-break space.

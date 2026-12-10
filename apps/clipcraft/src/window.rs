@@ -99,6 +99,11 @@ impl ShelfApp {
         }
         // Nothing stays shown for the next time the window opens.
         self.mask_all();
+        // A hidden window runs no frames: wake up once it has been hidden long enough to let go
+        // of its pictures (#348).
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(
+            crate::views::EVICT_AFTER_HIDDEN_SECS + 1.0,
+        ));
         let hide_dock = self
             .real_store()
             .lock_or_recover()

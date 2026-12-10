@@ -37,6 +37,12 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
   list of the window shows it too. The same setting (Settings → Pop-up, now worded for both)
   turns it on and off; secrets never show one (#383).
 
+### Changed
+- **Less memory while the window is hidden.** After the window has been hidden for 30 seconds,
+  ClipCraft lets go of the pictures and app icons it kept for the lists, in memory and on the
+  graphics card; they load again, a few at a time, the next time the window opens (#348). The
+  lists also stop rebuilding the names of secrets and pasted snippets on every frame (#384).
+
 ## [0.15.0] - 2026-12-09
 
 ### Added
