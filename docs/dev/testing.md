@@ -557,6 +557,18 @@ What a tested push still does, and why:
   read. The "Build and test" and "Minimum supported Rust" jobs restore it; when it has no
   entry for exactly these manifests and lockfiles they build (and `cargo check`) to fill
   it, without clippy or tests, and otherwise they do nothing. Either way they report success.
+  The tests in `apps/clipcraft-cli/tests/` start the app and first run `cargo build -p
+  clipcraft`, which resolves the dependencies' features for the app alone: other compiled
+  crates than `cargo build --all-targets` makes. On Windows the job builds them too
+  ("Build the app alone"), so they are in the cache; otherwise `Test` spent about 340 s of
+  its 430 s compiling them (#347). Changing what the job builds needs a new `key:` on its
+  cache action, because `main` saves only when it finds no exact entry.
+- **Why the tests are not split into parallel jobs, and why not nextest:** measured on the
+  hosted runners (#347), the whole Windows `Test` step takes about 72 s once nothing is
+  compiled in it, of which the 87 tour tests are about 43 s; `cargo nextest` took the same
+  time as `cargo test` there, and was slower on Linux (226 s against 121 s in one run, which
+  also recompiled ring and the app). A second job would pay a runner, an
+  archive and a checkout (over a minute) to save under 45 s.
 
 Checks that run only when their files change, each with a weekly run on `main` as the net:
 
