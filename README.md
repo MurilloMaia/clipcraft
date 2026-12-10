@@ -465,7 +465,8 @@ the same rule as below, so never anything "Read history" withholds):
 - **Undo** (⌘Z, or the toast) takes back what a tool saved or changed, for a few seconds (unless
   an Undo of your own is still offered: a tool never takes that away). While you take a practice
   tour, nothing is saved for a tool.
-- A tool may save at most 30 snippets in 10 minutes. Text with hidden or control characters, and
+- A tool that has made 30 snippets in the last 10 minutes is refused the next one until they are
+  older (a batch of up to 50, seen title by title, may go past 30; the call after it waits). Text with hidden or control characters, and
   the value of a saved secret, are refused. Every call is in the activity log (ids, never text).
 - **Several at once.** `snippets_create` saves 1 to 50 snippets in one call (each with the fields of
   `snippet_create`). It is all or nothing: if one is refused, none is saved and the tool is told

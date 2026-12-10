@@ -55,9 +55,10 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
   not an HTML element (`<role>`, `<task>`: what prompts for AI tools are written in), and as HTML
   only when it starts with a real HTML element. A language name ClipCraft does not know (in a
   history item, a snippet file, the settings or an AI tool's `lang`) now reads as plain text
-  instead of failing; Format only tidies spaces for XML. A ClipCraft older than this one cannot
-  read data that holds an item, a snippet or a default marked XML, so go back only after taking
-  XML off those.
+  instead of failing; Format only tidies spaces for XML. A copied text that looks like XML is now
+  detected as XML on its own, so history, snippets and settings can come to hold XML without you
+  choosing it; an older ClipCraft cannot read a history, a snippets file or settings that hold
+  it.
 
 ### Changed
 - **Less memory while the window is hidden.** After the window has been hidden for 30 seconds,
