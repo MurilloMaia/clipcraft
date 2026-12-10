@@ -1997,13 +1997,111 @@ fn a_saved_secrets_value_in_a_batch_is_refused_and_counts_as_a_guess() {
             item("pin", "4521", None),
         ]));
         assert_eq!(e.code, ErrorCode::Denied, "{n}");
-        assert!(e.message.contains("items[1]"), "{}", e.message);
+        // The refusal names no item: which one matched is not said.
+        assert!(!e.message.contains("items["), "{}", e.message);
         assert!(!e.message.contains("4521"));
     }
     // Stopped, as with `snippet_create`.
     let e = rig.error(batch(vec![item("fine", "fine text", None)]));
     assert!(e.message.contains("not taking snippet changes"));
     assert_eq!(rig.snippet_count(), snippets);
+}
+
+/// Two items that are secrets' values cost one strike, are answered with the one refusal, and the
+/// reply says nothing of the other items, valid or not (adversarial review of 0.16.0).
+#[test]
+fn a_batch_with_two_secret_values_costs_one_strike_and_names_no_item() {
+    let rig = Rig::new(&write_grants());
+    {
+        let mut s = rig.store.lock_or_recover();
+        s.add_secret("Door PIN", "4521").unwrap();
+        s.add_secret("Gate PIN", "7788").unwrap();
+    }
+    let e = rig.error(batch(vec![
+        item("bad\u{202e}title", "fine", None),
+        item("pin", "4521", None),
+        item("gate", "7788", None),
+    ]));
+    assert_eq!(e.code, ErrorCode::Denied);
+    assert!(
+        !e.message.contains("items[") && !e.message.contains("title"),
+        "{}",
+        e.message
+    );
+    // One strike: two more calls are answered, and only the one after them is stopped.
+    let again = |rig: &Rig| {
+        rig.error(batch(vec![
+            item("pin", "4521", None),
+            item("g", "7788", None),
+        ]))
+    };
+    assert!(again(&rig).message.contains("value of a secret"));
+    assert!(
+        !again(&rig).message.contains("not taking"),
+        "stopped too early"
+    );
+    assert!(
+        again(&rig).message.contains("not taking"),
+        "more than one strike per call"
+    );
+}
+
+/// The attack on `snippets_create`: 49 guesses and one invalid item per call, narrowing a hit by
+/// halving. The hits cost strikes and name no item, so before the tool's writes stop the value
+/// cannot be told from the other guesses of the chunk.
+#[test]
+fn guessing_a_four_digit_secret_in_batches_does_not_find_it_before_the_tool_is_stopped() {
+    let rig = Rig::new(&write_grants());
+    rig.store
+        .lock_or_recover()
+        .add_secret("Door PIN", "4521")
+        .unwrap();
+    // Some(true) when the chunk held the secret; None once the tool was stopped.
+    let probe = |guesses: &[u32]| -> Option<bool> {
+        let mut items: Vec<SnippetCreate> = guesses
+            .iter()
+            .map(|g| item("g", &format!("{g:04}"), None))
+            .collect();
+        items.push(item("bad\u{202e}", "x", None));
+        let e = rig.error(batch(items));
+        if e.message.contains("not taking snippet changes") {
+            return None;
+        }
+        Some(e.message.contains("value of a secret"))
+    };
+    let mut candidates: Vec<u32> = Vec::new();
+    let mut stopped = false;
+    'scan: for start in (0..10_000u32).step_by(49) {
+        let chunk: Vec<u32> = (start..(start + 49).min(10_000)).collect();
+        match probe(&chunk) {
+            None => {
+                stopped = true;
+                break 'scan;
+            }
+            Some(false) => {}
+            Some(true) => {
+                candidates = chunk;
+                // Halve: each hit is a strike.
+                while candidates.len() > 1 {
+                    let half = candidates[..candidates.len() / 2].to_vec();
+                    match probe(&half) {
+                        None => {
+                            stopped = true;
+                            break 'scan;
+                        }
+                        Some(true) => candidates = half,
+                        Some(false) => candidates = candidates[half.len()..].to_vec(),
+                    }
+                }
+                break 'scan;
+            }
+        }
+    }
+    assert!(stopped, "the tool was never stopped");
+    assert!(
+        candidates.len() > 1,
+        "the value was narrowed to {candidates:?}"
+    );
 }
 
 #[test]
