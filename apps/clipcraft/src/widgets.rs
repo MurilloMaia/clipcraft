@@ -2213,6 +2213,34 @@ pub struct RowSpec<'a> {
     pub time: Option<&'a str>,
     pub temporary: bool,
     pub selected: bool,
+    /// The picked-rows order (1, 2, 3…), a badge over the tile.
+    pub pick: Option<usize>,
+    /// The icon of the app the item came from, over the tile's corner (None: no source, no icon,
+    /// a secret, or the setting is off).
+    pub source_icon: Option<egui::TextureId>,
+    /// The caller paints a fill over the tile after the row (a thumbnail, a colour swatch), so it
+    /// calls `paint_row_marks` then; otherwise the row draws the marks itself.
+    pub marks_after_fill: bool,
+}
+
+/// What a row draws over its tile: the source app's icon in the corner (12 points, with a
+/// 1-point edge in the window colour), then the pick order in the middle. The row calls this
+/// itself unless `marks_after_fill`; then the caller does, after its fill, with the tile's rect.
+pub fn paint_row_marks(p: &egui::Painter, tile_rect: Rect, row: &RowSpec) {
+    let pal = th::pal(p.ctx());
+    if let Some(n) = row.pick {
+        crate::snippets_ui::paint_pick_badge(p, tile_rect.center(), n, &pal);
+    }
+    if let Some(tex) = row.source_icon {
+        let r = Rect::from_center_size(tile_rect.right_bottom() - vec2(3.0, 3.0), vec2(12.0, 12.0));
+        p.rect_filled(r.expand(1.0), cr(3), pal.window);
+        p.image(
+            tex,
+            r,
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            th::NO_TINT,
+        );
+    }
 }
 
 /// One list row (History, the pop-up, Snippets, Secrets): `[bar 3] [index 20] [tile 24] [title]
@@ -2350,6 +2378,9 @@ pub fn list_row_sensing(
     x += tok::ROW_INDEX_W + 8.0;
     if tile {
         kind_tile(&p, row_tile_rect(rect), row.icon, row.tile);
+    }
+    if tile && !row.marks_after_fill {
+        paint_row_marks(&p, row_tile_rect(rect), row);
     }
     x += tok::TILE + 8.0;
     // From the right: time 44, pin 12, badge.
@@ -2866,6 +2897,9 @@ fn state_column(ui: &mut Ui, pal: &Pal, name: &str, n: usize) {
                 time: None,
                 temporary: false,
                 selected: pressed,
+                pick: None,
+                source_icon: None,
+                marks_after_fill: false,
             },
         );
         sidebar_item(
@@ -3193,6 +3227,9 @@ fn gallery_rows(ui: &mut Ui, pal: &Pal) {
                 time: Some(&crate::i18n::tf("{} min", &[&10])),
                 temporary: false,
                 selected: false,
+                pick: None,
+                source_icon: None,
+                marks_after_fill: false,
             },
         );
         section_header(ui, "Recent");
@@ -3210,6 +3247,9 @@ fn gallery_rows(ui: &mut Ui, pal: &Pal) {
                 time: Some(&crate::i18n::tf("{} s", &[&32])),
                 temporary: false,
                 selected: true,
+                pick: None,
+                source_icon: None,
+                marks_after_fill: false,
             },
         );
         list_row(
@@ -3226,6 +3266,9 @@ fn gallery_rows(ui: &mut Ui, pal: &Pal) {
                 time: Some(&crate::i18n::tf("{} min", &[&2])),
                 temporary: false,
                 selected: false,
+                pick: None,
+                source_icon: None,
+                marks_after_fill: false,
             },
         );
         let focus = list_row(
@@ -3242,6 +3285,9 @@ fn gallery_rows(ui: &mut Ui, pal: &Pal) {
                 time: Some(&crate::i18n::tf("{} min", &[&4])),
                 temporary: false,
                 selected: false,
+                pick: None,
+                source_icon: None,
+                marks_after_fill: false,
             },
         );
         th::paint_focus_ring(ui.painter(), focus.rect, radius());
@@ -3259,6 +3305,9 @@ fn gallery_rows(ui: &mut Ui, pal: &Pal) {
                 time: Some(&crate::i18n::tf("{} s", &[&40])),
                 temporary: true,
                 selected: false,
+                pick: None,
+                source_icon: None,
+                marks_after_fill: false,
             },
         );
         list_row(
@@ -3275,6 +3324,9 @@ fn gallery_rows(ui: &mut Ui, pal: &Pal) {
                 time: None,
                 temporary: false,
                 selected: false,
+                pick: None,
+                source_icon: None,
+                marks_after_fill: false,
             },
         );
         skeleton_row(ui);
@@ -3534,6 +3586,9 @@ mod tests {
                     time: None,
                     temporary: false,
                     selected: true,
+                    pick: None,
+                    source_icon: None,
+                    marks_after_fill: false,
                 },
             );
             menu_item(

@@ -352,6 +352,9 @@ pub(super) fn appearance_preview(ui: &mut egui::Ui) {
                     time: Some("32 s"),
                     temporary: false,
                     selected: true,
+                    pick: None,
+                    source_icon: None,
+                    marks_after_fill: false,
                 },
                 w::RowSpec {
                     index: Some(2),
@@ -365,6 +368,9 @@ pub(super) fn appearance_preview(ui: &mut egui::Ui) {
                     time: Some(t("now")),
                     temporary: false,
                     selected: false,
+                    pick: None,
+                    source_icon: None,
+                    marks_after_fill: false,
                 },
                 w::RowSpec {
                     index: Some(3),
@@ -378,6 +384,9 @@ pub(super) fn appearance_preview(ui: &mut egui::Ui) {
                     time: Some("40 s"),
                     temporary: true,
                     selected: false,
+                    pick: None,
+                    source_icon: None,
+                    marks_after_fill: false,
                 },
             ];
             for r in &rows {

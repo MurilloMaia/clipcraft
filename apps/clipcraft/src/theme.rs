@@ -661,6 +661,9 @@ pub fn shadow(pal: &Pal, elev: ([i8; 2], u8)) -> Shadow {
     }
 }
 
+/// The tint that leaves a picture's own colours as they are (not a colour of the palette).
+pub const NO_TINT: Color32 = Color32::WHITE;
+
 pub fn alpha(c: Color32, a: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a)
 }

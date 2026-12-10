@@ -652,6 +652,9 @@ impl ShelfApp {
                                                     time: Some(&time),
                                                     temporary: false,
                                                     selected: on,
+                                                    pick: None,
+                                                    source_icon: None,
+                                                    marks_after_fill: false,
                                                 },
                                             );
                                             if let Some(keys) = crate::keymap::quick(n + 1) {
