@@ -3,7 +3,7 @@
 //!
 //! The reading comes in two steps, and the second is off unless the person turned it on:
 //! 1. The system's accessibility reading (`platform::read_selected_text`: Accessibility on
-//!    macOS, UI Automation on Windows, PRIMARY on Linux). No key is pressed and the clipboard
+//!    macOS, UI Automation on Windows, PRIMARY on Linux, only when the app in front is known). No key is pressed and the clipboard
 //!    is not touched.
 //! 2. The copy-key fallback (Settings → Pasting → Snippets): ClipCraft steps aside, presses
 //!    ⌘C / Ctrl+C in the app that comes back to the front, reads the copy and puts the
@@ -36,6 +36,9 @@ pub(crate) enum Gap {
     Confidential,
     /// macOS: Accessibility is not allowed for ClipCraft.
     NoPermission,
+    /// Linux: the app in front can't be told (Wayland, or no window information), so it can't
+    /// be checked against Exclusions and the selection is not read (#387).
+    UnknownApp,
     /// The clipboard holds a picture or files, which ClipCraft could not put back after a
     /// copy, so the fallback did not press the key.
     BusyClipboard,
@@ -57,6 +60,10 @@ impl Gap {
             }
             Gap::NoPermission => t(
                 "ClipCraft needs the Accessibility permission to read the selection, so {selection} is empty.",
+            )
+            .to_string(),
+            Gap::UnknownApp => t(
+                "ClipCraft can't tell which app is in front on this system, so it can't check Exclusions and did not read the selection. {selection} is empty.",
             )
             .to_string(),
             Gap::BusyClipboard => t(
@@ -110,6 +117,7 @@ pub(crate) fn plan(
         SelectionRead::Text(t) if !t.is_empty() => Step::Done(Found::Text(t)),
         SelectionRead::Secure => Step::Done(Found::Empty(Gap::Confidential)),
         SelectionRead::NoPermission => Step::Done(Found::Empty(Gap::NoPermission)),
+        SelectionRead::UnknownApp => Step::Done(Found::Empty(Gap::UnknownApp)),
         SelectionRead::Text(_) | SelectionRead::Nothing if copy_allowed => Step::NeedsCopy,
         SelectionRead::Text(_) | SelectionRead::Nothing => Step::Done(Found::Empty(Gap::Nothing)),
     }
@@ -692,6 +700,48 @@ mod tests {
             step(SelectionRead::Text("x".into()), false, true).0,
             Step::Done(Found::Text("x".into()))
         );
+    }
+
+    /// #387: the PRIMARY selection belongs to the system, so on Linux it is read only for an app
+    /// that is known and was checked against Exclusions; an unknown app gives its own gap.
+    #[test]
+    fn the_primary_selection_is_read_only_for_a_known_app() {
+        use crate::platform::primary_selection_read as read;
+        let asked = std::cell::Cell::new(false);
+        let unknown = read(None, || {
+            asked.set(true);
+            Some("secret".into())
+        });
+        assert_eq!(unknown, SelectionRead::UnknownApp);
+        assert!(!asked.get(), "the selection is not even read");
+        let t = target("app");
+        assert_eq!(
+            read(Some(&t), || Some("abc".into())),
+            SelectionRead::Text("abc".into())
+        );
+        assert_eq!(
+            read(Some(&t), || Some(String::new())),
+            SelectionRead::Nothing
+        );
+        assert_eq!(read(Some(&t), || None), SelectionRead::Nothing);
+
+        // What each case comes to, with the Exclusions check in front of it.
+        let mut s = Store::empty(None);
+        s.settings.excluded_apps.push(t.app.clone());
+        let run = |target: Option<&FrontTarget>| {
+            let mut f = Fake {
+                read: read(target, || Some("text".into())),
+                asked: Arc::default(),
+            };
+            plan(is_excluded(&s, target), true, target, &mut f)
+        };
+        assert_eq!(run(Some(&t)), Step::Done(Found::Empty(Gap::Excluded)));
+        assert_eq!(run(None), Step::Done(Found::Empty(Gap::UnknownApp)));
+        assert_eq!(
+            run(Some(&target("other"))),
+            Step::Done(Found::Text("text".into()))
+        );
+        assert!(!Gap::UnknownApp.message().is_empty());
     }
 
     #[test]

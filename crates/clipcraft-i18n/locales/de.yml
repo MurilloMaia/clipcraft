@@ -1633,6 +1633,7 @@
 "The text selected in the app you were in, read when the snippet is pasted. Empty when nothing is selected.": "Der Text, der in der App markiert ist, in der du warst; er wird beim Einfügen des Snippets gelesen. Leer, wenn nichts markiert ist."
 "No text is selected in the app in front, so {selection} is empty.": "In der vordersten App ist kein Text markiert, deshalb ist {selection} leer."
 "The app in front is excluded, so {selection} is empty.": "Die vorderste App wird ignoriert, deshalb ist {selection} leer."
+"ClipCraft can't tell which app is in front on this system, so it can't check Exclusions and did not read the selection. {selection} is empty.": "ClipCraft kann auf diesem System nicht erkennen, welche App vorne ist, kann die Ausnahmen daher nicht prüfen und hat die Auswahl nicht gelesen. {selection} ist leer."
 "The selection is marked confidential, so {selection} is empty.": "Die Markierung ist als vertraulich gekennzeichnet, deshalb ist {selection} leer."
 "ClipCraft needs the Accessibility permission to read the selection, so {selection} is empty.": "ClipCraft braucht die Bedienungshilfen-Berechtigung, um die Markierung zu lesen, deshalb ist {selection} leer."
 "The clipboard holds a picture or files, so ClipCraft did not press copy to read the selection. {selection} is empty.": "In der Zwischenablage liegt ein Bild oder liegen Dateien, deshalb hat ClipCraft zum Lesen der Markierung nicht kopiert. {selection} ist leer."

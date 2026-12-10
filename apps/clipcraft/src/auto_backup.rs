@@ -216,20 +216,59 @@ fn machine_name() -> String {
     // A real program with an argument list (no shell), read once per run, on the clipboard
     // watcher's thread with the store unlocked (`poll`).
     #[cfg(target_os = "macos")]
-    return std::process::Command::new("/usr/sbin/ioreg")
-        .args(["-rd1", "-c", "IOPlatformExpertDevice"])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| platform_uuid(&String::from_utf8_lossy(&o.stdout)))
-        .unwrap_or_default();
+    return {
+        let mut cmd = std::process::Command::new("/usr/sbin/ioreg");
+        cmd.args(["-rd1", "-c", "IOPlatformExpertDevice"]);
+        stdout_within(cmd, IOREG_DEADLINE)
+            .and_then(|out| platform_uuid(&out))
+            .unwrap_or_default()
+    };
     #[allow(
         unreachable_code,
         reason = "the fallback for systems with no branch above; unreachable on the others"
     )]
     String::new()
+}
+
+/// How long `ioreg` may take (#385): it normally answers in milliseconds, and the clipboard
+/// watcher's thread waits for it.
+#[cfg(target_os = "macos")]
+const IOREG_DEADLINE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Runs `cmd` (a real program, no shell) and returns what it printed if it exited successfully
+/// within `deadline`. A program that is still running then is killed and reaped, and the answer
+/// is `None`, like one that fails or can't be started.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn stdout_within(mut cmd: std::process::Command, deadline: std::time::Duration) -> Option<String> {
+    use std::io::Read as _;
+    use std::process::Stdio;
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut pipe = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    // The reader ends when the program closes its output, which killing it does too.
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        let _ = pipe.read_to_end(&mut out);
+        let _ = tx.send(out);
+    });
+    match rx.recv_timeout(deadline) {
+        Ok(out) => {
+            let status = child.wait().ok()?;
+            status
+                .success()
+                .then(|| String::from_utf8_lossy(&out).into_owned())
+        }
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            None
+        }
+    }
 }
 
 /// The `IOPlatformUUID` in what `ioreg -rd1 -c IOPlatformExpertDevice` prints.
@@ -702,6 +741,30 @@ mod tests {
         assert_eq!(s.settings.auto_backup.home, kept);
         let _ = std::fs::remove_dir_all(&d);
         let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// #385: a program that hangs cannot hold the caller past the deadline, and one that answers
+    /// in time is read.
+    #[cfg(unix)]
+    #[test]
+    fn a_slow_program_is_given_up_on_and_a_fast_one_is_read() {
+        use std::time::{Duration, Instant};
+        let mut slow = std::process::Command::new("/bin/sleep");
+        slow.arg("30");
+        let start = Instant::now();
+        let got = stdout_within(slow, Duration::from_millis(200));
+        assert_eq!(got, None);
+        assert!(start.elapsed() < Duration::from_secs(10));
+
+        let mut fast = std::process::Command::new("/bin/echo");
+        fast.arg("hello");
+        assert_eq!(
+            stdout_within(fast, Duration::from_secs(30)).as_deref(),
+            Some("hello\n")
+        );
+
+        let missing = std::process::Command::new("/nonexistent/clipcraft-test");
+        assert_eq!(stdout_within(missing, Duration::from_secs(1)), None);
     }
 
     /// #368: the failure is kept as a kind, so the line follows the language in use.

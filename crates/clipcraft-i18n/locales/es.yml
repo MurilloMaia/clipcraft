@@ -1634,6 +1634,7 @@
 "The text selected in the app you were in, read when the snippet is pasted. Empty when nothing is selected.": "El texto seleccionado en la app en la que estabas, leído al pegar el snippet. Vacío si no hay nada seleccionado."
 "No text is selected in the app in front, so {selection} is empty.": "No hay texto seleccionado en la app en primer plano, así que {selection} queda vacío."
 "The app in front is excluded, so {selection} is empty.": "La app en primer plano está excluida, así que {selection} queda vacío."
+"ClipCraft can't tell which app is in front on this system, so it can't check Exclusions and did not read the selection. {selection} is empty.": "ClipCraft no puede saber qué app está al frente en este sistema, así que no puede comprobar las Exclusiones y no leyó la selección. {selection} queda vacío."
 "The selection is marked confidential, so {selection} is empty.": "La selección está marcada como confidencial, así que {selection} queda vacío."
 "ClipCraft needs the Accessibility permission to read the selection, so {selection} is empty.": "ClipCraft necesita el permiso de Accesibilidad para leer la selección, así que {selection} queda vacío."
 "The clipboard holds a picture or files, so ClipCraft did not press copy to read the selection. {selection} is empty.": "El portapapeles contiene una imagen o archivos, así que ClipCraft no pulsó copiar para leer la selección. {selection} queda vacío."
