@@ -1,10 +1,28 @@
-# Push a tag like v0.8.0 (the version in Cargo.toml, with a `## [0.8.0]` section in
-# CHANGELOG.md) to build every installer and PUBLISH a GitHub release with them (#73: the
-# app's update check reads this repository's public Releases). A tag with a pre-release
-# part (v0.8.0-rc.1) is published as a pre-release, which `releases/latest` skips.
+# The installers are built ONCE, here, on main, and the tag only publishes them (#356).
 #
-# Release assets. The in-app updater (#75) picks its download by these exact names, so they
-# are part of the app's contract: change them only together with apps/clipcraft/src/update.rs.
+#   release commit  a push to main whose commit changes `version` in the root Cargo.toml
+#     (scripts/ci-release-commit.sh), or a run started by hand on main (workflow_dispatch, to
+#     replace the draft of the version in Cargo.toml). This workflow builds every installer
+#     (macOS signed through the `release` environment, Windows, .deb, AppImage), makes
+#     SHA256SUMS.txt, its minisign signature and the build-provenance attestation in the same
+#     run, and creates or replaces a DRAFT release v<version> with all the files, whose target
+#     is this commit's full SHA. Nothing is public yet.
+#   tag v<version>  publish.yml checks that the tag's commit, the draft's target commit and
+#     `version` agree, and publishes the draft. It builds and attests nothing.
+#
+# A draft release has no tag yet. GitHub makes one, at the draft's target (this commit, never a
+# branch name that can move), only when a draft is published without one; pushing the tag first
+# makes publish.yml publish the draft under that tag.
+#
+# A push to main that does not change `version` is not a release: ci.yml and macos.yml build
+# unsigned installers as checks (artifacts, 14 days), and this workflow stops after its first
+# job. A tag with a pre-release part (v0.8.0-rc.1) is published as a pre-release, which
+# `releases/latest` skips (#73: the app's update check reads this repository's public
+# Releases).
+#
+# Release assets (scripts/release-assets.sh lists them). The in-app updater (#75) picks its
+# download by these exact names, so they are part of the app's contract: change them only
+# together with apps/clipcraft/src/update.rs.
 #
 #   ClipCraft_<version>_universal.dmg     macOS 11+, Apple Silicon and Intel
 #   ClipCraft_<version>_x64-setup.exe     Windows x86_64, NSIS per-user installer
@@ -18,10 +36,11 @@
 #
 # The app (every version after 0.8.1) installs an update only when SHA256SUMS.txt.minisig is valid for
 # one of the public keys built into it (apps/clipcraft/src/update_install.rs, SIGNING_KEYS), so every release
-# must have it: the publish job fails without it. Check by hand with
+# must have it: the `draft` job fails without it. Check by hand with
 #   minisign -Vm SHA256SUMS.txt -P RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg
 # The private key is the secret MINISIGN_SECRET_KEY (password MINISIGN_PASSWORD) of the
-# `release` environment, which only `v*` tags can use. See docs/user/updates.md.
+# `release` environment, which only main can use and where the owner approves each use
+# (docs/release/packaging.md). See docs/user/updates.md.
 #
 # <version> is the tag without its "v". Where to find them:
 #   latest:   https://api.github.com/repos/MurilloMaia/clipcraft/releases/latest
@@ -32,69 +51,99 @@
 #                                         below (OpenSSF Scorecard looks for the .intoto.jsonl
 #                                         suffix); not covered by SHA256SUMS.txt, ignored by the app
 #
-# Every installer also gets a signed build-provenance attestation (Sigstore, through GitHub):
+# Every installer also gets a signed build-provenance attestation (Sigstore, through GitHub),
+# made by the run that built the files (this one), so it names the real builder:
 #   gh attestation verify ClipCraft_<version>_universal.dmg --repo MurilloMaia/clipcraft
 # or, offline, against the release's own copy of it:
 #   gh attestation verify ClipCraft_<version>_universal.dmg --repo MurilloMaia/clipcraft \
 #     --bundle clipcraft-<version>.intoto.jsonl
 #
 # macOS: the app is signed with the project's self-signed release identity (the secrets of the
-# `release` environment; package.yml fails the release without them), so every release has the
+# `release` environment; package.yml fails the build without them), so every release has the
 # same designated requirement and macOS can keep its permissions across updates. It is not a
 # Developer ID and not notarized yet (#55): Gatekeeper still warns on first open. The Windows
 # installer is unsigned (#56).
 name: Release
 
 on:
+  # Only a push that touches the root Cargo.toml can change `version`; `plan` below decides.
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths: [Cargo.toml]
+  # Builds the draft again from the current main (to replace a draft whose files were built from
+  # an earlier commit of the same version). Refused anywhere but main.
+  workflow_dispatch:
 
-# Read-only token by default; only the `publish` job gets more.
+# Read-only token by default; only the `draft` job gets more.
 permissions:
   contents: read
 
-# One release run per tag; never cancel a release that is half done.
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
-  check:
-    name: Check the tag is on main and matches Cargo.toml
+  plan:
+    name: Is this a release commit?
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:
-      version: ${{ steps.v.outputs.version }}
+      release: ${{ steps.plan.outputs.release }}
+      version: ${{ steps.plan.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
-      # Only commits that reached main are released: a tag pushed on any other commit (a
-      # branch, a fork's pull request fetched locally) stops here.
-      - name: Check the tagged commit is on main
+          # The parent, to see whether the commit changed `version`.
+          fetch-depth: 2
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
-          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
-            echo "::error::Tag $GITHUB_REF_NAME points to $GITHUB_SHA, which is not on main"
-            exit 1
+          set -euo pipefail
+          if [[ "$EVENT" == "workflow_dispatch" ]]; then
+            if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+              echo "::error::A release is built from main only, not from $GITHUB_REF"
+              exit 1
+            fi
+            release=true
+          else
+            release="$(scripts/ci-release-commit.sh "$GITHUB_SHA")"
           fi
-      - id: v
-        run: |
-          version=$(scripts/version.sh)
-          tag="${GITHUB_REF_NAME#v}"
-          if [[ "$tag" != "$version" ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match the version in Cargo.toml ($version)"
-            exit 1
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          if [[ "$release" != "true" ]]; then
+            echo "Not a release commit (\`version\` is the same as in its parent): nothing to build."
+            exit 0
           fi
+          version="$(scripts/version.sh)"
+          tag="v$version"
           if ! grep -q "^## \[$version\]" CHANGELOG.md; then
             echo "::error::CHANGELOG.md has no '## [$version]' section"
             exit 1
           fi
+          # A published release is never replaced. (A draft is not visible to this read-only
+          # token; the `draft` job looks for it with its own.)
+          if out="$(gh release view "$tag" --repo "$REPO" --json isDraft -q .isDraft 2>&1)"; then
+            echo "::error::Release $tag exists already (draft: $out). A published version is never built again: use a new version."
+            exit 1
+          elif [[ "$out" != *"release not found"* ]]; then
+            echo "::error::Could not look up release $tag: $out"
+            exit 1
+          fi
+          # A tag that already exists must be on this very commit: tags are never moved.
+          tag_lines="$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")"
+          if [[ -n "$tag_lines" ]]; then
+            # The peeled line of an annotated tag (the commit) comes last.
+            tag_commit="$(awk '{ sha = $1 } END { print sha }' <<< "$tag_lines")"
+            if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+              echo "::error::Tag $tag exists and points to $tag_commit, not to this commit ($GITHUB_SHA)"
+              exit 1
+            fi
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Release commit for $version: $GITHUB_SHA"
 
   package:
-    needs: check
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
     # `./` until actionlint knows the newer `$/` self-repository form zizmor asks for.
     uses: ./.github/workflows/package.yml # zizmor: ignore[self-repository]
     with:
@@ -102,8 +151,9 @@ jobs:
       release: true
     # Only the signing secrets, by name (no `secrets: inherit`). MACOS_SIGNING_P12_* exist only
     # in the `release` environment: this job can't enter an environment, so here they resolve to
-    # empty, and package.yml's macOS job, which enters `release` for release builds, receives
-    # the environment's values. The APPLE_* (Developer ID, #55) don't exist yet.
+    # empty, and package.yml's macOS job, which enters `release` for release builds (and waits
+    # there for the owner's approval), receives the environment's values. The APPLE_* (Developer
+    # ID, #55) don't exist yet.
     secrets:
       MACOS_SIGNING_P12_BASE64: ${{ secrets.MACOS_SIGNING_P12_BASE64 }}
       MACOS_SIGNING_P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
@@ -114,19 +164,26 @@ jobs:
       APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
       APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
 
-  publish:
-    name: Publish the GitHub release
-    needs: [check, package]
+  draft:
+    name: Sign, attest and draft the GitHub release
+    needs: [plan, package]
+    if: needs.plan.outputs.release == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    # Holds the minisign release key; its deployment policy lets only `v*` tags in.
+    # Holds the minisign release key. Its deployment policy lets only main in, and it asks the
+    # owner to approve each run.
     environment: release
+    # One job at a time per version, and publish.yml (same group: the tag's name) waits for it;
+    # never cancel one that is half done.
+    concurrency:
+      group: release-v${{ needs.plan.outputs.version }}
+      cancel-in-progress: false
     permissions:
-      contents: write # create the release and upload its assets
+      contents: write # create the draft release and upload its assets
       id-token: write # sign the provenance attestation (Sigstore)
       attestations: write # store the attestation with the repository
     env:
-      VERSION: ${{ needs.check.outputs.version }}
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -201,6 +258,8 @@ jobs:
             exit 1
           fi
           cat release/SHA256SUMS.txt.minisig
+      # The files attested are the ones this run's jobs built and downloaded above, so the
+      # attestation names this workflow as their builder. publish.yml attests nothing.
       - name: Attest build provenance
         id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -225,30 +284,76 @@ jobs:
           # One JSON object per line, each a Sigstore bundle.
           jq -e . "release/clipcraft-${VERSION}.intoto.jsonl" > /dev/null
           wc -c "release/clipcraft-${VERSION}.intoto.jsonl"
+      - name: Check the files are exactly a release's files
+        run: |
+          set -euo pipefail
+          if [[ "$(find release -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort)" != "$(scripts/release-assets.sh "$VERSION")" ]]; then
+            echo "::error::release/ does not hold exactly the files of a release:"
+            find release -mindepth 1 -maxdepth 1 -printf '%f\n'
+            exit 1
+          fi
       - name: Release notes from CHANGELOG.md
         run: scripts/changelog-section.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
-      - name: Publish the release
+      # A DRAFT only: nobody (and no app) sees it until publish.yml publishes it. A draft has no
+      # tag yet, so its target is this commit's full SHA, which is what publish.yml compares
+      # with the tag's commit; GitHub makes the tag from it only if a draft is published
+      # without one, and never from a branch name that moves. A draft of the same version is
+      # filled again (all its files replaced); a published release is never changed.
+      - name: Create or replace the draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="$GITHUB_REF_NAME"
-          pre=()
-          latest=(--latest)
-          if [[ "$VERSION" == *-* ]]; then pre=(--prerelease); latest=(--latest=false); fi
-          # Upload everything to a draft first and publish it last, so nobody (and no app) ever
-          # sees a release with missing assets. This also works with immutable releases on.
-          # A draft left by a failed earlier run of this tag is filled again; a published
-          # release is never changed.
-          if [[ "$(gh release view "$tag" --json isDraft -q .isDraft 2>/dev/null)" == "true" ]]; then
-            gh release upload "$tag" release/* --clobber
-            gh release edit "$tag" --title "ClipCraft $VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${pre[@]}"
+          set -euo pipefail
+          tag="v$VERSION"
+          is_pre=false
+          if [[ "$VERSION" == *-* ]]; then is_pre=true; fi
+          if out="$(gh release view "$tag" --json isDraft -q .isDraft 2>&1)"; then
+            state="$out"
+          elif [[ "$out" == *"release not found"* ]]; then
+            state=none
           else
-            gh release create "$tag" release/* \
-              --draft \
-              --verify-tag \
-              --title "ClipCraft $VERSION" \
-              --notes-file "$RUNNER_TEMP/notes.md" \
-              "${pre[@]}"
+            echo "::error::Could not look up release $tag: $out"
+            exit 1
           fi
-          gh release edit "$tag" --draft=false "${latest[@]}"
-          gh release view "$tag" --json url,assets -q '.url, (.assets[] | "  " + .name)'
+          case "$state" in
+            true)
+              echo "Replacing the files of the draft $tag"
+              gh release view "$tag" --json assets -q '.assets[].name' | while IFS= read -r name; do
+                gh release delete-asset "$tag" "$name" --yes
+              done
+              gh release upload "$tag" release/*
+              gh release edit "$tag" \
+                --target "$GITHUB_SHA" \
+                --title "ClipCraft $VERSION" \
+                --notes-file "$RUNNER_TEMP/notes.md" \
+                --prerelease="$is_pre"
+              ;;
+            none)
+              gh release create "$tag" release/* \
+                --draft \
+                --target "$GITHUB_SHA" \
+                --title "ClipCraft $VERSION" \
+                --notes-file "$RUNNER_TEMP/notes.md" \
+                --prerelease="$is_pre"
+              ;;
+            *)
+              echo "::error::Release $tag is published already and is never changed"
+              exit 1
+              ;;
+          esac
+          # What was stored is what publish.yml will ask for.
+          view="$(gh release view "$tag" --json isDraft,targetCommitish,assets)"
+          if [[ "$(jq -r .isDraft <<< "$view")" != "true" ]]; then
+            echo "::error::$tag is not a draft"
+            exit 1
+          fi
+          if [[ "$(jq -r .targetCommitish <<< "$view")" != "$GITHUB_SHA" ]]; then
+            echo "::error::The draft's target is $(jq -r .targetCommitish <<< "$view"), not $GITHUB_SHA"
+            exit 1
+          fi
+          if [[ "$(jq -r '[.assets[].name] | sort | .[]' <<< "$view")" != "$(scripts/release-assets.sh "$VERSION")" ]]; then
+            echo "::error::The draft does not have exactly the files of a release:"
+            jq -r '.assets[].name' <<< "$view"
+            exit 1
+          fi
+          echo "Draft $tag is ready. Push the tag $tag on this commit to publish it."

@@ -12,7 +12,7 @@ https://api.github.com/repos/MurilloMaia/clipcraft/releases/latest
 ```
 
 The URL is the `RELEASES_URL` constant in `apps/clipcraft/src/update.rs`, so it can move later. The app
-reads `tag_name` (`vX.Y.Z`, as `.github/workflows/release.yml` creates it), `html_url` and
+reads `tag_name` (`vX.Y.Z`, as `.github/workflows/release.yml` drafts it and `.github/workflows/publish.yml` publishes it), `html_url` and
 `body` (the release notes). It compares the tag as semver with the running version
 (`CARGO_PKG_VERSION`):
 
@@ -231,14 +231,14 @@ installer and its checksum alike. Two public keys are built into the app
 
 | Key | Key id | Public key | Where the private key is |
 |---|---|---|---|
-| Primary | `794848951FA622E5` | `RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg` | GitHub Actions environment `release` (deployment policy: `v*` tags only), secrets `MINISIGN_SECRET_KEY` (the password-protected key file) and `MINISIGN_PASSWORD` |
+| Primary | `794848951FA622E5` | `RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg` | GitHub Actions environment `release` (deployment policy: `main` only, with the owner as required reviewer), secrets `MINISIGN_SECRET_KEY` (the password-protected key file) and `MINISIGN_PASSWORD` |
 | Backup | `4A655DD8107DC728` | `RWQox30Q2F1lSkzWNQfbSnnGWaqg94y7F84rs9FcUaS9A/yeAxxniHTE` | offline only, with its password, never on GitHub or on a machine that builds releases |
 
-The publish job of `.github/workflows/release.yml` writes the key to a file under
+The `draft` job of `.github/workflows/release.yml` (it runs on the release commit on `main`, after the owner approves the `release` environment) writes the key to a file under
 `$RUNNER_TEMP` (mode 0600), signs with the password on stdin and the trusted comment
 `timestamp:<unix> file:SHA256SUMS.txt version:<version>`, deletes the key file, checks the
 signature with the primary public key (and that the app has that key), and only then uploads
-`SHA256SUMS.txt.minisig` with the other assets. If signing fails the release isn't published:
+`SHA256SUMS.txt.minisig` with the other assets, to a draft release that `publish.yml` publishes when the tag is pushed. If signing fails there is no draft and nothing is published:
 copies newer than 0.8.1 refuse to install an update without the signature. (0.8.0 and 0.8.1
 don't know about it and ignore the extra file.)
 

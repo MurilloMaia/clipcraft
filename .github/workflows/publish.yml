@@ -1,0 +1,136 @@
+# Push a tag like v0.16.0 to PUBLISH the draft release release.yml made for that version (#356).
+# Nothing is built, signed or attested here: the files in the draft are the ones release.yml
+# built on main, signed with the release key (after the owner approved it) and attested in that
+# same run. The tag only says "this one": the draft is published when
+#
+#   - the tagged commit is on main,
+#   - `version` in Cargo.toml at the tagged commit is the tag without its "v", and
+#     CHANGELOG.md has a `## [<version>]` section,
+#   - a DRAFT release exists for the tag, whose target is the tagged commit (release.yml sets
+#     it to the full SHA of the release commit), and
+#   - the draft has exactly the files of a release (scripts/release-assets.sh), all uploaded.
+#
+# Any other case fails without publishing anything, with the reason in the log; fix it, or run
+# release.yml again on main, and re-run this workflow. Pushing the tag before the draft is
+# complete is therefore harmless: re-run this run when release.yml has finished.
+#
+# The tag exists when the draft is published, so GitHub uses it and makes no tag of its own.
+# Publishing the draft by hand on GitHub ("Publish release") before pushing a tag makes GitHub
+# create the tag at the draft's target, the release commit; this run (if the tag push starts
+# one) then finds the release published, repeats the checks, and changes nothing.
+# A tag with a pre-release part (v0.16.0-rc.1) is published as a pre-release, which
+# `releases/latest` skips. The assets and what they are for: the comment at the top of
+# release.yml.
+name: Publish release
+
+on:
+  push:
+    tags: ["v*"]
+
+# Read-only token by default; only the `publish` job gets more.
+permissions:
+  contents: read
+
+# One run per tag, and the same group as release.yml's `draft` job for that version, so a draft
+# that is being filled is never published half done. Never cancelled half way.
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the tag is on main and matches Cargo.toml
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Only commits that reached main are released: a tag pushed on any other commit (a
+      # branch, a fork's pull request fetched locally) stops here.
+      - name: Check the tagged commit is on main
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "::error::Tag $GITHUB_REF_NAME points to $GITHUB_SHA, which is not on main"
+            exit 1
+          fi
+      - id: v
+        run: |
+          version=$(scripts/version.sh)
+          tag="${GITHUB_REF_NAME#v}"
+          if [[ "$tag" != "$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the version in Cargo.toml ($version)"
+            exit 1
+          fi
+          if ! grep -q "^## \[$version\]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## [$version]' section"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: Publish the draft release
+    needs: check
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # see the draft (a read-only token cannot) and publish it
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the draft is the one built from this commit
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if out="$(gh release view "$tag" --json isDraft,targetCommitish,assets 2>&1)"; then
+            view="$out"
+          elif [[ "$out" == *"release not found"* ]]; then
+            echo "::error::There is no release for $tag. release.yml makes the draft when the release commit reaches main (or when it is run by hand on main); re-run this run once it has."
+            exit 1
+          else
+            echo "::error::Could not look up release $tag: $out"
+            exit 1
+          fi
+          target="$(jq -r .targetCommitish <<< "$view")"
+          if [[ "$target" != "$GITHUB_SHA" ]]; then
+            echo "::error::The release for $tag was built from $target, but the tag points to $GITHUB_SHA. Tag the commit release.yml built, or run release.yml on main again and re-run this run."
+            exit 1
+          fi
+          if [[ "$(jq -r '[.assets[].name] | sort | .[]' <<< "$view")" != "$(scripts/release-assets.sh "$VERSION")" ]]; then
+            echo "::error::The release for $tag does not have exactly these files:"
+            scripts/release-assets.sh "$VERSION"
+            echo "It has:"
+            jq -r '.assets[].name' <<< "$view"
+            exit 1
+          fi
+          if [[ "$(jq -r '[.assets[] | select(.state != "uploaded" or .size <= 0)] | length' <<< "$view")" != "0" ]]; then
+            echo "::error::A file of the release for $tag is not completely uploaded (release.yml may still be running)"
+            exit 1
+          fi
+          echo "draft=$(jq -r .isDraft <<< "$view")" >> "$GITHUB_OUTPUT"
+      - name: Publish the release
+        if: steps.draft.outputs.draft == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          latest=(--latest)
+          if [[ "$VERSION" == *-* ]]; then latest=(--latest=false); fi
+          # The tag exists (this run is its push), so the release is made public under it and
+          # GitHub makes no tag of its own.
+          gh release edit "$tag" --draft=false "${latest[@]}"
+          gh release view "$tag" --json url,assets -q '.url, (.assets[] | "  " + .name)'
+      - name: Already published
+        if: steps.draft.outputs.draft != 'true'
+        run: echo "Release $GITHUB_REF_NAME is published already (by hand?); the checks above passed and nothing was changed."

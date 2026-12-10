@@ -522,7 +522,8 @@ reuses that result instead of building and testing the same files again.
 | Docs-only push to `main` | The required jobs report success without building; CodeQL analyses only the workflows. |
 | Weekly | Every fuzz target (Wednesday), CodeQL for Rust and the workflows (Thursday), the keyring check (Tuesday), macOS build, tests and `.dmg` (Monday), Scorecard, the advisories check. |
 | By hand (`workflow_dispatch`) | The whole workflow, nothing skipped. |
-| Tag `v<version>` | `release.yml` only: it builds, signs and publishes the installers from nothing. |
+| Push to `main` that changes `version` (the release commit) | The usual checks, but no unsigned installers: `release.yml` builds, signs and attests them once and drafts the release (the owner approves the `release` environment). |
+| Tag `v<version>` | `publish.yml` only: it checks that the tag, the draft release's commit and `version` agree, and publishes the draft. It builds nothing. |
 
 **"Already tested"** is decided by `scripts/ci-tree-tested.sh` in the first job of `ci.yml`,
 `codeql.yml` and `macos.yml`, with the run's read-only token. It answers yes only when all of
