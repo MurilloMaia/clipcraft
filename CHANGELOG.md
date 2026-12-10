@@ -37,6 +37,11 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
   list of the window shows it too. The same setting (Settings → Pop-up, now worded for both)
   turns it on and off; secrets never show one (#383).
 
+### Fixed
+- **A stuck `ioreg` can no longer stop the clipboard watcher (macOS).** The computer's id for
+  automatic backups is read with `ioreg`, which is now given 2 seconds and then stopped; an
+  answer that does not come is treated like an unreadable id (#385).
+
 ## [0.15.0] - 2026-12-09
 
 ### Added
