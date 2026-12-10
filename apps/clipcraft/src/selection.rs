@@ -407,6 +407,19 @@ pub(crate) enum Then {
         transform: Option<clipcraft_text::transform::Transform>,
         answers: Option<Vec<(String, String)>>,
     },
+    /// Several History items pasted together, some linked to snippets (#386).
+    ClipsJoined {
+        ids: Vec<u64>,
+        how: How,
+        transform: Option<clipcraft_text::transform::Transform>,
+        answers: Option<Vec<(String, String)>>,
+    },
+    /// The linked item of the paste queue whose turn it is (#386).
+    Queue {
+        id: u64,
+        content: String,
+        answers: Option<Vec<(String, String)>>,
+    },
 }
 
 /// A reading in progress.
@@ -613,6 +626,24 @@ impl ShelfApp {
                 answers.as_deref(),
                 text.as_deref(),
             ),
+            Then::ClipsJoined {
+                ids,
+                how,
+                transform,
+                answers,
+            } => self.use_clips_joined_filled(
+                ctx,
+                &ids,
+                how,
+                transform,
+                answers.as_deref(),
+                text.as_deref(),
+            ),
+            Then::Queue {
+                id,
+                content,
+                answers,
+            } => self.queue_expanded(ctx, id, &content, answers.as_deref(), text.as_deref()),
         }
     }
 }

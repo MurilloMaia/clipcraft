@@ -2149,7 +2149,9 @@ pub(crate) mod tests {
         // queue's item.
         ("queue.rs", "clear_queue_clipboard", 1),
         // Several History items pasted together (#223): the same.
-        ("history_pick.rs", "use_clips_joined_as", 1),
+        ("history_pick.rs", "use_clips_joined_as", 0),
+        ("history_pick.rs", "use_clips_joined_with", 0),
+        ("history_pick.rs", "use_clips_joined_filled", 1),
         // Link actions (#222): opening the browser and the clipboard copy.
         ("app.rs", "use_link", 2),
         // Copy or paste a colour as HEX, RGB or HSL (#219): its clipboard write.
@@ -2302,6 +2304,12 @@ pub(crate) mod tests {
             "put_secret",
             1,
             "reached only through `pick` and the paste queue, which pretends in practice mode",
+        ),
+        (
+            "queue.rs",
+            "queue_put_expanded",
+            1,
+            "reached only through the paste queue, which pretends in practice mode",
         ),
         (
             "app.rs",

@@ -65,6 +65,13 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 - **A stuck `ioreg` can no longer stop the clipboard watcher (macOS).** The computer's id for
   automatic backups is read with `ioreg`, which is now given 2 seconds and then stopped; an
   answer that does not come is treated like an unreadable id (#385).
+- **Paste together and Paste one by one fill in an item pasted from a snippet when its turn
+  comes.** Such an item (#373) used to go as the text it was stored with, so `{date}`,
+  `{clipboard}` and `{selection}` were stale and its fields never asked. Now, as when it is
+  pasted alone, its fields are asked at its turn (together: one sheet for all of them, and Esc
+  pastes nothing; one by one: when the queue reaches it, and Esc leaves the queue where it was)
+  and the placeholders are filled then. An item whose snippet was deleted still goes as stored,
+  and a queue an AI tool starts still puts every item as stored (#386).
 
 ## [0.15.0] - 2026-12-09
 
