@@ -1387,6 +1387,14 @@ fn plan_batch(
 ) -> Result<Vec<CreatePlan>, ErrorBody> {
     // The limits the wire checked, once more where the data is changed.
     p.check().map_err(|e| bad(e.to_string()))?;
+    // A text that is a saved secret's value is the answer, before anything else is looked at and
+    // whatever else is wrong with the batch: the first one stops the checking, and the reply is
+    // that refusal alone, naming no item and saying nothing of the others. The call counts as
+    // one guess (`prepare`), so a batch cannot test many values for one strike, nor hide a
+    // secret among invalid items to get an answer without one.
+    if p.items.iter().any(|i| s.find_secret(&i.content).is_some()) {
+        return Err(refuse(SECRET_VALUE));
+    }
     let mut plans = Vec::with_capacity(p.items.len());
     let mut refused: Vec<(usize, ErrorBody)> = Vec::new();
     for (i, item) in p.items.iter().enumerate() {
@@ -1777,7 +1785,7 @@ pub(crate) fn prepare(
     let prepared = prepare_locked(&s, &who, command);
     // A text that is a saved secret's value is refused, which tells the tool its guess was
     // right: counted, and a tool that keeps guessing gets no more writes (`SECRET_GUESSES`).
-    // (In a batch the refusal names the item, so the message only holds the text.)
+    // (A batch is answered with that refusal alone, whichever items matched: one strike.)
     if matches!(&prepared, Err(e) if e.message.contains(SECRET_VALUE)) {
         s.ai_confirm.note_secret_refusal(&who);
     }

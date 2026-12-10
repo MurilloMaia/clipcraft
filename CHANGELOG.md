@@ -55,9 +55,10 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
   not an HTML element (`<role>`, `<task>`: what prompts for AI tools are written in), and as HTML
   only when it starts with a real HTML element. A language name ClipCraft does not know (in a
   history item, a snippet file, the settings or an AI tool's `lang`) now reads as plain text
-  instead of failing; Format only tidies spaces for XML. A ClipCraft older than this one cannot
-  read data that holds an item, a snippet or a default marked XML, so go back only after taking
-  XML off those.
+  instead of failing; Format only tidies spaces for XML. A copied text that looks like XML is now
+  detected as XML on its own, so history, snippets and settings can come to hold XML without you
+  choosing it; an older ClipCraft cannot read a history, a snippets file or settings that hold
+  it.
 
 ### Changed
 - **Less memory while the window is hidden.** After the window has been hidden for 30 seconds,
@@ -66,7 +67,7 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
   lists also stop rebuilding the names of secrets and pasted snippets on every frame (#384).
 
 ### Fixed
-- **`{selection}` on Linux now respects Exclusions → Apps (#387).** The primary selection belongs to the system, so text selected in an excluded app could reach a snippet. It is now read only when the app in front is known (X11) and not excluded, like on macOS and Windows. Where the app can't be told (Wayland), nothing is read: `{selection}` is empty and a message says why, and the privacy notes say so.
+- **`{selection}` on Linux checks Exclusions → Apps against the app in front (#387).** The primary selection belongs to the system, so text selected in an excluded app could reach a snippet. When you choose a snippet, ClipCraft now looks up the app in front at that moment (X11) and reads the selection only if that app is known and not excluded. Where the app can't be told (Wayland), nothing is read: `{selection}` is empty and a message says why. This does not cover text selected in an excluded app and read while another app is in front: the primary selection is still the system's, as the privacy notes say.
 - **A stuck `ioreg` can no longer stop the clipboard watcher (macOS).** The computer's id for
   automatic backups is read with `ioreg`, which is now given 2 seconds and then stopped; an
   answer that does not come is treated like an unreadable id (#385).

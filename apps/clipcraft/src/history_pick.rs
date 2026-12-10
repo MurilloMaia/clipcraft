@@ -306,6 +306,11 @@ impl ShelfApp {
             );
             return;
         }
+        // Into a field of ClipCraft's own window only a set that is all plain text goes in; with
+        // a picture, files, a secret or a hidden item among them, the joined text is only copied
+        // and the notice says so (#382). Set every time, so a stale answer never stays.
+        let declined = paste && self.own_field_active() && !self.all_plain_text(ids);
+        self.popup.own_declined = declined;
         // Each item pasted from a snippet is filled in now, as it is when pasted alone; a
         // snippet that is gone leaves its stored text.
         let current = self.clipboard_text_now();
@@ -358,10 +363,11 @@ impl ShelfApp {
                 }
             }
             self.after_use(ctx, paste, 0);
-            if let Some(msg) = plan.left_out_message() {
+            if !declined && let Some(msg) = plan.left_out_message() {
                 self.toasts.info(ctx, msg);
             }
         } else {
+            self.popup.own_declined = false;
             self.toasts.clipboard_error(ctx);
         }
         if self.popup.open.is_some() {

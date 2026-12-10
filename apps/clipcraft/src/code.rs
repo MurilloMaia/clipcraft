@@ -276,10 +276,55 @@ fn first_element(t: &str) -> Option<&str> {
         if !after.chars().next().is_some_and(is_name_start) {
             return None;
         }
+        // A real XML name, then an opening tag that is well formed up to its `>`: what text
+        // like `<https://x/>`, `<john@x.com>` or a generic's `<T extends Foo>` is not.
         let end = after
-            .find(|c: char| c.is_whitespace() || matches!(c, '>' | '/' | '='))
+            .find(|c: char| !is_name_char(c))
             .unwrap_or(after.len());
-        return Some(&after[..end]);
+        let name = &after[..end];
+        return valid_open_tag(&after[end..], is_html_element(name)).then_some(name);
+    }
+}
+
+fn is_name_char(c: char) -> bool {
+    is_name_start(c) || c.is_ascii_digit() || matches!(c, '.' | '-')
+}
+
+/// What follows an element's name: `>`, `/>`, or attributes (`name="value"`, `name='value'`; a
+/// bare `name` only in an HTML element, as in `<input disabled>`) up to one of those.
+fn valid_open_tag(mut rest: &str, bare_attributes: bool) -> bool {
+    loop {
+        if rest.starts_with('>') || rest.starts_with("/>") {
+            return true;
+        }
+        // An attribute needs room between it and what came before.
+        let trimmed = rest.trim_start();
+        if trimmed.len() == rest.len() {
+            return false;
+        }
+        rest = trimmed;
+        if rest.starts_with('>') || rest.starts_with("/>") {
+            return true;
+        }
+        let end = rest.find(|c: char| !is_name_char(c)).unwrap_or(rest.len());
+        if end == 0 || !rest.starts_with(is_name_start) {
+            return false;
+        }
+        rest = rest[end..].trim_start();
+        let Some(value) = rest.strip_prefix('=') else {
+            if bare_attributes {
+                continue;
+            }
+            return false;
+        };
+        let value = value.trim_start();
+        let Some(quote) = value.chars().next().filter(|q| matches!(q, '"' | '\'')) else {
+            return false;
+        };
+        let Some(close) = value[1..].find(quote) else {
+            return false;
+        };
+        rest = &value[close + 2..];
     }
 }
 
@@ -918,6 +963,21 @@ mod tests {
             detect("<div><my-widget>w</my-widget></div>"),
             Some(Lang::Html)
         );
+        // Text that starts with `<` but not with a tag (#381 review): a link in angle brackets,
+        // an address in a quoted mail, a generic's type parameters.
+        for text in [
+            "<https://example.com/>",
+            "<https://example.com/> and </more>",
+            "<john@example.com> wrote:\n> hi\n</quote>",
+            "<T extends Foo>(x: T) => <Bar/>",
+        ] {
+            assert_ne!(detect(text), Some(Lang::Xml), "{text}");
+            assert_ne!(detect(text), Some(Lang::Html), "{text}");
+        }
+        // A bare attribute is fine in an HTML element only; names may hold digits, dots, dashes.
+        assert_eq!(detect("<input disabled>x</input>"), Some(Lang::Html));
+        assert_eq!(detect("<a.b-c1 x='1'/>"), Some(Lang::Xml));
+        assert_eq!(detect("<ns:item id = \"1\">x</ns:item>"), Some(Lang::Xml));
         // An angle bracket in prose, or an opening tag nothing closes, is not markup.
         assert_eq!(detect("<role> is what the prompt starts with"), None);
         assert_eq!(detect("1 < 2 and 3 > 2 </ok>"), None);

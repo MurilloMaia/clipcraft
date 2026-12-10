@@ -35,7 +35,8 @@ pub(crate) struct PopupState {
     /// The text field of ClipCraft's own window that had the focus as the pop-up opened: a pick
     /// goes into it (#382, `own_paste`).
     pub(crate) own: Option<crate::own_paste::Field>,
-    /// The picks in hand are not all text: a pick into a field is only copied.
+    /// The picks in hand are not all plain text: a pick into a field is only copied. Set by the
+    /// joined paste, taken by `queue_own_insert`.
     pub(crate) own_declined: bool,
     /// What the pick left for that field: the text, and how far back the cursor goes.
     pub(crate) own_insert: Option<(String, usize)>,

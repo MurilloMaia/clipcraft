@@ -155,6 +155,9 @@ enum Resume {
 struct Ready {
     id: u64,
     text: String,
+    /// Its fields were asked or `{selection}` was read for it, so the text waits for the paste
+    /// as it is. Any other item is filled in again when it is pasted (#386).
+    asked: bool,
     /// How far the caret goes back after pasting it (`{cursor}`).
     back: usize,
 }
@@ -166,6 +169,9 @@ pub struct QueueState {
     /// Every item is put as stored (a queue an AI tool started).
     stored: bool,
     ready: Option<Ready>,
+    /// The last text the person copied themselves while the queue ran: what `{clipboard}` is
+    /// (never what the queue put there itself, which also takes the clipboard's place).
+    theirs: Option<String>,
     /// An item is waiting for its fields or `{selection}`, and what to do when it has them.
     waiting: Option<Resume>,
     put: Option<Put>,
@@ -276,6 +282,10 @@ impl ShelfApp {
             self.toasts.info(ctx, t("Practice: nothing was pasted"));
             return;
         }
+        // A sheet for another snippet's fields is open: it stays, and this press does nothing.
+        if self.dialogs.ask.is_some() {
+            return;
+        }
         let have: Vec<u64> = {
             let s = self.store.lock_or_recover();
             ids.iter()
@@ -333,6 +343,7 @@ impl ShelfApp {
     /// for an item pasted from a snippet, filled in now (#386). A sheet for its fields or a
     /// reading of `{selection}` is `Waiting`: it goes on as `resume` says when it is done.
     fn queue_load(&mut self, ctx: &egui::Context, resume: Resume) -> Loaded {
+        self.queue_note_theirs();
         let gone: Vec<u64> = {
             let s = self.store.lock_or_recover();
             let Some(q) = &self.queue.queue else {
@@ -374,6 +385,18 @@ impl ShelfApp {
         Loaded::Yes
     }
 
+    /// Remember the clipboard's text when it is not one the queue put there: it is what the
+    /// person copied, and the queue is about to take its place.
+    fn queue_note_theirs(&mut self) {
+        let Some(now) = self.clipboard_text_now() else {
+            return;
+        };
+        let own = matches!(self.queue.put, Some(Put::Text(h)) if hash_text(&now) == h);
+        if !own {
+            self.queue.theirs = Some(now);
+        }
+    }
+
     /// The turn of item `id`, which stands for the snippet whose text is `content`.
     fn queue_turn(
         &mut self,
@@ -383,7 +406,9 @@ impl ShelfApp {
         resume: Resume,
     ) -> Loaded {
         // Asked for already (the sheet or the reading is done): the text waits for the paste.
-        if let Some(r) = self.queue.ready.clone().filter(|r| r.id == id) {
+        // Any other item is filled in when it is pasted, so `{time}` and `{clipboard}` are
+        // those of that moment, not of the moment it was loaded onto the clipboard (#386).
+        if let Some(r) = self.queue.ready.clone().filter(|r| r.id == id && r.asked) {
             return if self.queue_put_expanded(ctx, &r.text) {
                 Loaded::Yes
             } else {
@@ -497,11 +522,9 @@ impl ShelfApp {
             return false;
         }
         // What you copied yourself, not what the queue put there.
-        let mine = self.queue.put;
-        let clip = self.clipboard_text_now().filter(|t| match mine {
-            Some(Put::Text(h)) => hash_text(t) != h,
-            _ => true,
-        });
+        self.queue_note_theirs();
+        let clip = self.queue.theirs.clone();
+        let needs = crate::turn::needs(content);
         let out = crate::turn::expand(content, clip.as_deref(), selection, answers.unwrap_or(&[]));
         let cursor_on = self.store.lock_or_recover().settings.snippet_cursor;
         let back = if cursor_on {
@@ -515,6 +538,7 @@ impl ShelfApp {
         self.queue.ready = Some(Ready {
             id,
             text: out.text,
+            asked: !needs.asks.is_empty() || needs.selection,
             back,
         });
         true
@@ -526,7 +550,7 @@ impl ShelfApp {
             self.toasts.clipboard_error(ctx);
             return false;
         }
-        self.queue.put = Some(Put::Text(self.store.lock_or_recover().last_seen));
+        self.queue.put = Some(Put::Text(hash_text(text)));
         true
     }
 
@@ -565,6 +589,17 @@ impl ShelfApp {
         // The last paste key has not landed yet: another press now would paste the wrong item.
         if self.queue.later.is_some() || self.queue.waiting.is_some() {
             return;
+        }
+        // Another snippet's sheet is open: the press is ignored, and the sheet is not replaced
+        // by this item's (#386).
+        if self.dialogs.ask.is_some() {
+            return;
+        }
+        // A pop-up that came from a field of ClipCraft's own window is closed first, with its
+        // field forgotten: the queue pastes into the app in front, and nothing may be put into
+        // the field when that pop-up is closed later (#382).
+        if paste && self.own_field_active() {
+            self.dismiss_popup(ctx);
         }
         let now = ctx.input(|i| i.time);
         if paste {

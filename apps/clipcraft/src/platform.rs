@@ -1106,6 +1106,26 @@ pub fn remembered_front() -> Option<FrontTarget> {
     crate::sync::LockExt::lock_or_recover(&REMEMBERED_FRONT).clone()
 }
 
+/// The app `{selection}` is read from, and checked against Exclusions (#387). On macOS and
+/// Windows it is the app remembered from before ClipCraft. On Linux the primary selection
+/// belongs to the system, so the check must be about the app in front at this moment: a fresh
+/// look (`fresh`), and when the system cannot tell (`None`) no app at all, never the one
+/// remembered from earlier, which may not be in front any more. When ClipCraft itself is in
+/// front (its pop-up or window) the app before it is the one meant, on every system.
+pub(crate) fn selection_target(
+    linux: bool,
+    fresh: impl FnOnce() -> Option<FrontTarget>,
+    remembered: Option<FrontTarget>,
+) -> Option<FrontTarget> {
+    if !linux {
+        return remembered;
+    }
+    match fresh() {
+        Some(t) if is_self(&t.app) => remembered,
+        other => other,
+    }
+}
+
 /// What reading the selection of the app in front found (#375).
 #[derive(Debug, PartialEq, Eq)]
 pub enum SelectionRead {

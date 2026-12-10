@@ -491,7 +491,15 @@ impl ShelfApp {
             // switched to it. With ClipCraft in front this keeps the app remembered before it.
             crate::platform::note_front();
         }
-        let target = crate::platform::remembered_front();
+        let target = if real {
+            crate::platform::selection_target(
+                cfg!(target_os = "linux"),
+                crate::platform::frontmost_target,
+                crate::platform::remembered_front(),
+            )
+        } else {
+            crate::platform::remembered_front()
+        };
         let (excluded, copy_allowed) = {
             let s = self.store.lock_or_recover();
             (
@@ -730,6 +738,48 @@ mod tests {
         assert_eq!(
             step(SelectionRead::Text("x".into()), false, true).0,
             Step::Done(Found::Text("x".into()))
+        );
+    }
+
+    /// #387 (review of 0.16.0): on Linux the app checked against Exclusions is the one in front
+    /// when the snippet is chosen, looked up then; when that lookup fails there is no app, and
+    /// the app remembered from earlier is not used in its place. Elsewhere the remembered app is
+    /// the one, and the fresh lookup is not made.
+    #[test]
+    fn linux_uses_a_fresh_front_app_and_never_a_stale_one() {
+        use crate::platform::selection_target;
+        let old = target("old");
+        let now = target("now");
+        // Linux, the lookup works: the app in front now, whatever was remembered.
+        assert_eq!(
+            selection_target(true, || Some(now.clone()), Some(old.clone())),
+            Some(now.clone())
+        );
+        // Linux, the lookup fails: no app (the reading then says the app is unknown).
+        assert_eq!(selection_target(true, || None, Some(old.clone())), None);
+        // Other systems: the remembered app, with no lookup.
+        let looked = std::cell::Cell::new(false);
+        let got = selection_target(
+            false,
+            || {
+                looked.set(true);
+                Some(now.clone())
+            },
+            Some(old.clone()),
+        );
+        assert_eq!(got, Some(old.clone()));
+        assert!(!looked.get());
+        // ClipCraft itself in front (its pop-up): the app before it is the one meant.
+        let mut own = target("own");
+        own.app.name = "ClipCraft".into();
+        assert_eq!(
+            selection_target(true, || Some(own.clone()), Some(old.clone())),
+            Some(old)
+        );
+        // And what an unknown app comes to: nothing is read.
+        assert_eq!(
+            crate::platform::primary_selection_read(None, || Some("x".into())),
+            SelectionRead::UnknownApp
         );
     }
 
