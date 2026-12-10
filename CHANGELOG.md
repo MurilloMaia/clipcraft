@@ -31,6 +31,8 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-10
+
 ### Added
 - **AI tools can save several snippets in one call (#380).** With "Save snippets", a tool has
   `snippets_create`: 1 to 50 snippets, each with the fields of `snippet_create`, checked together
