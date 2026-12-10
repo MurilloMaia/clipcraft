@@ -14,6 +14,12 @@
 //! queue puts on the clipboard is remembered as seen, so none of it is saved as a new History
 //! item, and when the queue ends the clipboard is cleared if it still holds the queue's item.
 //!
+//! An item pasted from a snippet (#373) is that snippet when its turn comes (#386), as when it
+//! is pasted alone: it asks for its fields (a sheet; Esc leaves the queue where it was) and
+//! fills in `{date}`, `{clipboard}` and `{selection}` then, not when the queue was started
+//! (`crate::turn`). A snippet that is gone leaves the stored text. A queue an AI tool started
+//! puts every item as stored.
+//!
 //! The queue itself (`PasteQueue`) is plain data and functions, tested without a window.
 
 use crate::app::ShelfApp;
@@ -119,10 +125,49 @@ enum Later {
 /// see `monitor::paste_into_front_app`).
 const PASTE_SETTLE_SECS: f64 = 1.0;
 
+/// What `queue_load` did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Loaded {
+    /// The item is on the clipboard (or its turn is later: see [`Resume::Preload`]).
+    Yes,
+    /// A sheet or a reading of `{selection}` is under way; it goes on by itself.
+    Waiting,
+    /// Nothing to load, or the clipboard refused it.
+    No,
+}
+
+/// What goes on once an item that had to wait (for its fields or `{selection}`) is ready.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Resume {
+    /// The queue was just started: the rest of `start_queue`.
+    Start,
+    /// Next moved to it: nothing more, it is on the clipboard.
+    Next,
+    /// The paste shortcut: paste it now.
+    Paste,
+    /// Right after the last paste landed. The turn is the next press, so an item that has to
+    /// ask or read the selection is left for it.
+    Preload,
+}
+
+/// The filled-in text of the current linked item, until the queue moves on.
+#[derive(Clone, Debug)]
+struct Ready {
+    id: u64,
+    text: String,
+    /// How far the caret goes back after pasting it (`{cursor}`).
+    back: usize,
+}
+
 /// The running queue, if any.
 #[derive(Default)]
 pub struct QueueState {
     pub(crate) queue: Option<PasteQueue>,
+    /// Every item is put as stored (a queue an AI tool started).
+    stored: bool,
+    ready: Option<Ready>,
+    /// An item is waiting for its fields or `{selection}`, and what to do when it has them.
+    waiting: Option<Resume>,
     put: Option<Put>,
     /// What to do and when (egui seconds). While set, new presses wait: the paste key of the
     /// last one has not landed yet.
@@ -215,7 +260,17 @@ impl ShelfApp {
     /// order). The first goes on the clipboard now; the window steps aside as it does after any
     /// copy, so the next paste lands in the app you were using.
     pub(crate) fn start_queue(&mut self, ctx: &egui::Context, ids: &[u64]) {
-        use crate::i18n::{t, tf};
+        self.start_queue_as(ctx, ids, false);
+    }
+
+    /// `start_queue` for an AI tool: every item goes on the clipboard as stored, never filled
+    /// in from a snippet (nothing is asked or read on its behalf).
+    pub(crate) fn start_queue_stored(&mut self, ctx: &egui::Context, ids: &[u64]) {
+        self.start_queue_as(ctx, ids, true);
+    }
+
+    fn start_queue_as(&mut self, ctx: &egui::Context, ids: &[u64], stored: bool) {
+        use crate::i18n::t;
         if self.practising() {
             // Pretends, as every paste does in a tour.
             self.toasts.info(ctx, t("Practice: nothing was pasted"));
@@ -238,15 +293,22 @@ impl ShelfApp {
         if self.queue.active() {
             self.stop_queue(ctx, false);
         }
-        let total = queue.place().1;
         self.queue = QueueState {
             queue: Some(queue),
+            stored,
             ..QueueState::default()
         };
-        if !self.queue_load(ctx) {
-            self.queue = QueueState::default();
-            return;
+        match self.queue_load(ctx, Resume::Start) {
+            Loaded::No => self.queue = QueueState::default(),
+            Loaded::Waiting => {}
+            Loaded::Yes => self.queue_started(ctx),
         }
+    }
+
+    /// The first item is on the clipboard: show the indicator, turn the shortcut on.
+    fn queue_started(&mut self, ctx: &egui::Context) {
+        use crate::i18n::tf;
+        let total = self.queue.queue.as_ref().map_or(0, |q| q.place().1);
         self.queue.place = self.indicator_place(ctx);
         self.hotkeys.queue_active = true;
         self.apply_hotkeys();
@@ -267,13 +329,14 @@ impl ShelfApp {
         }
     }
 
-    /// Put the current item on the clipboard (dropping items deleted meanwhile). False when
-    /// there is nothing to load or the clipboard refused it.
-    fn queue_load(&mut self, ctx: &egui::Context) -> bool {
+    /// Put the current item on the clipboard (dropping items deleted meanwhile): as stored, or,
+    /// for an item pasted from a snippet, filled in now (#386). A sheet for its fields or a
+    /// reading of `{selection}` is `Waiting`: it goes on as `resume` says when it is done.
+    fn queue_load(&mut self, ctx: &egui::Context, resume: Resume) -> Loaded {
         let gone: Vec<u64> = {
             let s = self.store.lock_or_recover();
             let Some(q) = &self.queue.queue else {
-                return false;
+                return Loaded::No;
             };
             q.ids
                 .iter()
@@ -287,10 +350,18 @@ impl ShelfApp {
             q.drop_missing(|id| !gone.contains(&id));
         }
         let Some(id) = self.queue.queue.as_ref().and_then(PasteQueue::current) else {
-            return false;
+            return Loaded::No;
         };
+        let linked = if self.queue.stored {
+            None
+        } else {
+            self.linked_text_of(id)
+        };
+        if let Some(l) = linked {
+            return self.queue_turn(ctx, id, &l.content, resume);
+        }
         if !self.put_clip(ctx, id) {
-            return false;
+            return Loaded::No;
         }
         let s = self.store.lock_or_recover();
         self.queue.put = s.clips.iter().find(|c| c.id == id).map(|c| {
@@ -300,7 +371,172 @@ impl ShelfApp {
                 Put::Text(s.last_seen)
             }
         });
+        Loaded::Yes
+    }
+
+    /// The turn of item `id`, which stands for the snippet whose text is `content`.
+    fn queue_turn(
+        &mut self,
+        ctx: &egui::Context,
+        id: u64,
+        content: &str,
+        resume: Resume,
+    ) -> Loaded {
+        // Asked for already (the sheet or the reading is done): the text waits for the paste.
+        if let Some(r) = self.queue.ready.clone().filter(|r| r.id == id) {
+            return if self.queue_put_expanded(ctx, &r.text) {
+                Loaded::Yes
+            } else {
+                Loaded::No
+            };
+        }
+        let needs = crate::turn::needs(content);
+        let waits = !needs.asks.is_empty() || needs.selection;
+        if waits && resume == Resume::Preload {
+            return Loaded::Yes;
+        }
+        if !needs.asks.is_empty() {
+            if self.screenshot.is_none() {
+                crate::platform::show(ctx);
+            }
+            self.queue.waiting = Some(resume);
+            self.dialogs.ask = Some(crate::ask_ui::AskSheet::new(
+                needs.asks,
+                crate::ask_ui::AskJob::Queue {
+                    id,
+                    content: content.to_string(),
+                },
+                false,
+            ));
+            return Loaded::Waiting;
+        }
+        if needs.selection {
+            self.queue.waiting = Some(resume);
+            if self.queue_read_selection(ctx, id, content, None) {
+                return Loaded::Waiting;
+            }
+            self.queue.waiting = None;
+        }
+        // Nothing to ask or read: fill in at once.
+        if self.queue_fill(ctx, id, content, None, None) {
+            Loaded::Yes
+        } else {
+            Loaded::No
+        }
+    }
+
+    /// The fields are answered (`answers`): read `{selection}` if it is used, then fill in.
+    pub(crate) fn queue_filled(
+        &mut self,
+        ctx: &egui::Context,
+        id: u64,
+        content: &str,
+        answers: Option<&[(String, String)]>,
+    ) {
+        if !(crate::turn::needs(content).selection
+            && self.queue_read_selection(ctx, id, content, answers))
+        {
+            self.queue_expanded(ctx, id, content, answers, None);
+        }
+    }
+
+    /// Start reading `{selection}` for item `id`. False when nothing can be read.
+    fn queue_read_selection(
+        &mut self,
+        ctx: &egui::Context,
+        id: u64,
+        content: &str,
+        answers: Option<&[(String, String)]>,
+    ) -> bool {
+        self.start_selection(
+            ctx,
+            crate::selection::Then::Queue {
+                id,
+                content: content.to_string(),
+                answers: answers.map(<[_]>::to_vec),
+            },
+            true,
+        )
+    }
+
+    /// Item `id` is filled in (`selection`: what was read, if anything): put it on the
+    /// clipboard and go on as the item was waiting for.
+    pub(crate) fn queue_expanded(
+        &mut self,
+        ctx: &egui::Context,
+        id: u64,
+        content: &str,
+        answers: Option<&[(String, String)]>,
+        selection: Option<&str>,
+    ) {
+        let resume = self.queue.waiting;
+        let ok = self.queue_fill(ctx, id, content, answers, selection);
+        if resume.is_none() {
+            return;
+        }
+        match (ok, resume) {
+            (false, _) => self.stop_queue(ctx, false),
+            (true, Some(Resume::Start)) => self.queue_started(ctx),
+            (true, Some(Resume::Paste)) => self.queue_next(ctx, true),
+            _ => {}
+        }
+    }
+
+    /// Fill in item `id` and put it on the clipboard, ready for its paste. False when the
+    /// clipboard refused it or the item is not the current one any more.
+    fn queue_fill(
+        &mut self,
+        ctx: &egui::Context,
+        id: u64,
+        content: &str,
+        answers: Option<&[(String, String)]>,
+        selection: Option<&str>,
+    ) -> bool {
+        self.queue.waiting = None;
+        if self.queue.queue.as_ref().and_then(PasteQueue::current) != Some(id) {
+            return false;
+        }
+        // What you copied yourself, not what the queue put there.
+        let mine = self.queue.put;
+        let clip = self.clipboard_text_now().filter(|t| match mine {
+            Some(Put::Text(h)) => hash_text(t) != h,
+            _ => true,
+        });
+        let out = crate::turn::expand(content, clip.as_deref(), selection, answers.unwrap_or(&[]));
+        let cursor_on = self.store.lock_or_recover().settings.snippet_cursor;
+        let back = if cursor_on {
+            crate::placeholders::usable_back(out.back)
+        } else {
+            0
+        };
+        if !self.queue_put_expanded(ctx, &out.text) {
+            return false;
+        }
+        self.queue.ready = Some(Ready {
+            id,
+            text: out.text,
+            back,
+        });
         true
+    }
+
+    /// Put a filled-in item's text on the clipboard, and remember it as the queue's.
+    fn queue_put_expanded(&mut self, ctx: &egui::Context, text: &str) -> bool {
+        if !self.set_clipboard_text(text, false) {
+            self.toasts.clipboard_error(ctx);
+            return false;
+        }
+        self.queue.put = Some(Put::Text(self.store.lock_or_recover().last_seen));
+        true
+    }
+
+    /// The item is pasted or passed: it counts as a use of its snippet, and what was filled in
+    /// for it is forgotten.
+    fn queue_used(&mut self, id: Option<u64>) {
+        self.queue.ready = None;
+        if let Some(id) = id.filter(|_| !self.queue.stored) {
+            self.store.lock_or_recover().count_linked_use(id);
+        }
     }
 
     /// Where the indicator goes: the bottom centre of the screen the pointer is on.
@@ -327,22 +563,30 @@ impl ShelfApp {
             return;
         }
         // The last paste key has not landed yet: another press now would paste the wrong item.
-        if self.queue.later.is_some() {
+        if self.queue.later.is_some() || self.queue.waiting.is_some() {
             return;
         }
         let now = ctx.input(|i| i.time);
         if paste {
             // Whatever was copied meanwhile, the item to paste is the queue's.
-            if !self.queue_load(ctx) {
-                self.stop_queue(ctx, false);
-                return;
+            match self.queue_load(ctx, Resume::Paste) {
+                Loaded::No => {
+                    self.stop_queue(ctx, false);
+                    return;
+                }
+                // Its fields are asked: it is pasted when they are answered.
+                Loaded::Waiting => return,
+                Loaded::Yes => {}
             }
+            let current = self.queue.queue.as_ref().and_then(PasteQueue::current);
+            let back = self.queue.ready.as_ref().map_or(0, |r| r.back);
             self.clipboard.paste_blocked = false;
-            self.after_use(ctx, true, 0);
+            self.after_use(ctx, true, back);
             if self.clipboard.paste_blocked {
                 // Without the system permission nothing was pasted: stay on this item.
                 return;
             }
+            self.queue_used(current);
             let on_last = self.queue.queue.as_ref().is_some_and(PasteQueue::on_last);
             self.queue.later = Some((
                 now + PASTE_SETTLE_SECS,
@@ -352,10 +596,12 @@ impl ShelfApp {
                 q.advance();
             }
         } else {
+            let current = self.queue.queue.as_ref().and_then(PasteQueue::current);
+            self.queue_used(current);
             let step = self.queue.queue.as_mut().map(PasteQueue::advance);
             match step {
                 Some(Advance::Next) => {
-                    if !self.queue_load(ctx) {
+                    if self.queue_load(ctx, Resume::Next) == Loaded::No {
                         self.stop_queue(ctx, false);
                     }
                 }
@@ -432,13 +678,28 @@ impl ShelfApp {
             self.stop_queue(ctx, false);
             return;
         }
+        // The sheet for a linked item's fields was closed (Esc) and nothing is being read: a
+        // queue that had not started is dropped, one that had stays on the same item.
+        if let Some(resume) = self.queue.waiting
+            && self.dialogs.ask.is_none()
+            && !self.clipboard.selection.busy()
+        {
+            self.queue.waiting = None;
+            if resume == Resume::Start {
+                self.queue = QueueState::default();
+                return;
+            }
+        }
+        if self.queue.waiting == Some(Resume::Start) {
+            return;
+        }
         let now = ctx.input(|i| i.time);
         if let Some((at, what)) = self.queue.later {
             if now >= at {
                 self.queue.later = None;
                 match what {
                     Later::Load => {
-                        if !self.queue_load(ctx) {
+                        if self.queue_load(ctx, Resume::Preload) == Loaded::No {
                             self.stop_queue(ctx, false);
                             return;
                         }

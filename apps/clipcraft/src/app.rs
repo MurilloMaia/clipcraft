@@ -1809,7 +1809,7 @@ impl ShelfApp {
     }
 
     /// The text on the system clipboard now, for `{clipboard}`.
-    fn clipboard_text_now(&mut self) -> Option<String> {
+    pub(crate) fn clipboard_text_now(&mut self) -> Option<String> {
         #[cfg(test)]
         if let Some(text) = &self.clipboard.holds {
             return Some(text.clone());
@@ -1837,13 +1837,12 @@ impl ShelfApp {
     ) {
         let current = self.clipboard_text_now();
         let cursor_on = self.store.lock_or_recover().settings.snippet_cursor;
-        let env = crate::placeholders::Env {
-            clipboard: current.as_deref(),
+        let out = crate::turn::expand(
+            content,
+            current.as_deref(),
             selection,
-            now: store::local_datetime(store::now_secs()),
-            answers: answers.unwrap_or(&[]),
-        };
-        let out = crate::placeholders::expand(content, &env);
+            answers.unwrap_or(&[]),
+        );
         // The caret moves only when the paste is made for you, and the setting allows it.
         let back = if paste && cursor_on {
             crate::placeholders::usable_back(out.back)
