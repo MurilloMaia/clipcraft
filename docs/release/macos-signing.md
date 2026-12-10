@@ -52,9 +52,11 @@ How releases use it:
 
 - The private key and its `.p12` never leave the maintainer's Mac and the GitHub
   **`release` environment**, whose secrets `MACOS_SIGNING_P12_BASE64` (the `.p12`, base64 on
-  one line) and `MACOS_SIGNING_P12_PASSWORD` are handed only to deployments from `v*` tags.
+  one line) and `MACOS_SIGNING_P12_PASSWORD` are handed only to deployments from `main`, which
+  the owner approves one by one (packaging.md, "One-time setup of the `release` environment").
   Only the macOS job of `.github/workflows/package.yml` enters that environment, and only when
-  `release.yml` calls it; CI builds from main stay ad-hoc and never see the secrets.
+  `release.yml` calls it for a release commit; other CI builds from main stay ad-hoc and never
+  see the secrets.
 - `scripts/package-macos.sh` imports the `.p12` into a temporary keychain under
   `$RUNNER_TEMP` with a random password, before building, and fails unless the identity in it
   has exactly the pinned SHA-1. It signs by that SHA-1 from that keychain only
@@ -232,8 +234,9 @@ Gatekeeper check (`spctl`).
 
 ## In GitHub Actions
 
-The release workflow (`.github/workflows/release.yml`) runs the same script through
-`package.yml`. Today it signs with the project's release identity: the `release`
+The release workflow (`.github/workflows/release.yml`, on the release commit on `main`; see
+[packaging.md](packaging.md#how-a-release-works-356)) runs the same script through
+`package.yml`, and the owner approves the `release` environment for that job. Today it signs with the project's release identity: the `release`
 environment's `MACOS_SIGNING_P12_BASE64` and `MACOS_SIGNING_P12_PASSWORD` (see above). A
 release fails if no signing identity is available, rather than shipping an ad-hoc app.
 

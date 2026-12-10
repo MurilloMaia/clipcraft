@@ -1,6 +1,6 @@
 # Builds the installers for all three systems. Called by ci.yml (ad-hoc signed, on main) and
-# by release.yml (macOS signed with the project's self-signed identity from the `release`
-# environment, docs/release/macos-signing.md). Can also be started by hand (workflow_dispatch) to get
+# by release.yml (on the release commit on main: macOS signed with the project's self-signed
+# identity from the `release` environment, docs/release/macos-signing.md). Can also be started by hand (workflow_dispatch) to get
 # ad-hoc signed installers from any branch.
 name: Package
 
@@ -35,7 +35,7 @@ on:
         default: true
     # Passed one by one by release.yml (never `secrets: inherit`). All optional here.
     # MACOS_SIGNING_P12_*: the project's self-signed release identity. They exist only as
-    # secrets of the `release` environment (deployments from `v*` tags only), so only the macOS
+    # secrets of the `release` environment (deployments from main only, each approved by the owner), so only the macOS
     # job below, which enters that environment for release builds, ever gets their values.
     # APPLE_*: a Developer ID, not set up yet (#55).
     secrets:
@@ -73,7 +73,9 @@ jobs:
     timeout-minutes: 60
     if: ${{ format('{0}', inputs.macos) != 'false' }}
     # Release builds only: the environment that holds MACOS_SIGNING_P12_*. Its deployment
-    # policy allows `v*` tags only. An empty name (ci.yml, workflow_dispatch) is no environment.
+    # policy allows main only, and the owner approves each use (this job waits for that while
+    # the Windows and Linux jobs run). An empty name (ci.yml, workflow_dispatch) is no
+    # environment.
     environment: ${{ inputs.release && 'release' || '' }}
     env:
       # Same as `minimum-system-version` in apps/clipcraft/Cargo.toml, for both architectures (rustc's own
@@ -87,7 +89,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
           targets: aarch64-apple-darwin,x86_64-apple-darwin
@@ -202,7 +204,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -274,7 +276,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

@@ -126,6 +126,6 @@ signature by one of the two public keys built into the app (the release key abov
 offline backup), for that file and that version. Someone who can upload or replace release
 files but doesn't have the private key (for example with a stolen GitHub session or token)
 can't get an update installed that way. The private key lives only in a GitHub Actions
-environment that only `v*` tag runs of the release workflow can use, and the backup is kept
+environment that only runs of the release workflow on `main` can use, each approved by the owner, and the backup is kept
 offline. How the keys are kept and rotated is in
 [docs/user/updates.md](docs/user/updates.md#release-signing-keys).

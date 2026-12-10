@@ -4,15 +4,30 @@ All notable changes to ClipCraft are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-To release: move the notes from "Unreleased" under a new version heading, set the same
-`version` in the root `Cargo.toml` (`[workspace.package]`) and in `CITATION.cff` (with
-`date-released`), refresh `Cargo.lock`, `fuzz/Cargo.lock` and `crates/*/fuzz/Cargo.lock` (`cargo update --workspace`,
-and the same with `--manifest-path fuzz/Cargo.toml` and each `crates/*/fuzz/Cargo.toml`: the workspace
-crates carry the version), commit, and push a
-tag `v<version>`. The release workflow builds
-the installers and publishes them as a GitHub release, with a signed `SHA256SUMS.txt` and a
-build-provenance attestation for every file. Once it is published, set its version, date and
-installers in `site/release.toml`, so the website's download links move to it.
+To release (#356: the installers are built once, on `main`, and the tag only publishes them;
+[docs/release/packaging.md](docs/release/packaging.md) has the details and the one-time setup):
+
+1. In the version's pull request, move the notes from "Unreleased" under a new version heading,
+   set the same `version` in the root `Cargo.toml` (`[workspace.package]`) and in `CITATION.cff`
+   (with `date-released`), refresh `Cargo.lock`, `fuzz/Cargo.lock` and `crates/*/fuzz/Cargo.lock`
+   (`cargo update --workspace`, and the same with `--manifest-path fuzz/Cargo.toml` and each
+   `crates/*/fuzz/Cargo.toml`: the workspace crates carry the version). The version change is
+   the last commit of the pull request, and the pull request is squash-merged.
+2. The merge into `main` is the release commit (the push that changes `version`). The **Release**
+   workflow (`release.yml`) builds every installer once, makes `SHA256SUMS.txt`, its minisign
+   signature and the build-provenance attestations in that run, and keeps them in a **draft**
+   release `v<version>`. GitHub asks you to approve the `release` environment twice in that run
+   (Actions → the run → Review deployments): first for the macOS signing job, which waits from
+   the start, and again for the job that signs the checksums, once the builds are done.
+3. Look at the draft (files, notes), and install it if you like. To build it again from a later
+   commit of `main`, run **Release** by hand on `main` (it replaces the draft's files); a
+   published version is never built again.
+4. Push the tag on the release commit: `git tag v<version> <commit> && git push origin
+   v<version>`. The **Publish release** workflow (`publish.yml`) checks that the tag's commit,
+   the draft's commit and `version` agree (and that the changelog has the section), and
+   publishes the draft. It builds nothing. If anything differs it fails and publishes nothing.
+5. Once it is published, set its version, date and installers in `site/release.toml`, so the
+   website's download links move to it.
 
 ## [Unreleased]
 

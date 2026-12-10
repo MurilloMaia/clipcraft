@@ -1,14 +1,15 @@
 # macOS, best effort. Kept out of `CI` on purpose: GitHub's macOS arm64 runners are often too
 # busy to take a job, which then ends "not acquired by Runner of type hosted" with no step run,
 # and such a job fails the whole workflow run even with `continue-on-error` (CI run
-# 47119509065). Nothing here is a required check. A release still builds and signs the .dmg
-# strictly through release.yml.
+# 47119509065). Nothing here is a required check. A release builds and signs the .dmg strictly
+# through release.yml, on the release commit (the push to main that changes `version`, #356),
+# for which this workflow builds no .dmg of its own.
 #
 # When it runs (#347):
 # - a pull request that changes macOS code (the `paths` below): build, clippy and tests;
-# - a push to main that changes code: the unsigned .dmg, every time (with ci.yml's installers,
-#   the only place a package is built before a release tag), and build, clippy and tests only
-#   when the tree is not known to have passed in its pull request (scripts/ci-tree-tested.sh,
+# - a push to main that changes code, except the release commit: the unsigned .dmg, every time
+#   (with ci.yml's installers, the only place a package is built before a release), and
+#   build, clippy and tests only when the tree is not known to have passed in its pull request (scripts/ci-tree-tested.sh,
 #   as in ci.yml);
 # - every week and by hand: everything.
 name: macOS (best effort)
@@ -68,6 +69,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
       tested: ${{ steps.tested.outputs.tested }}
+      release: ${{ steps.release.outputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -90,6 +92,16 @@ jobs:
           fi
           [ "$code" = false ] || code=true
           echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Is this the release commit?
+        id: release
+        # As in ci.yml: release.yml builds its signed .dmg, so none is built here for it.
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          release="$(scripts/ci-release-commit.sh "$SHA")" || release=false
+          [ "$release" = true ] || release=false
+          echo "release=$release" >> "$GITHUB_OUTPUT"
       - name: Already tested in its pull request?
         id: tested
         # Only for a push to main; everywhere else the output stays empty, which is "no".
@@ -127,7 +139,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
           components: clippy
@@ -151,7 +163,8 @@ jobs:
     needs: [changes, test]
     if: >-
       ${{ !cancelled() && github.event_name != 'pull_request' && needs.changes.result == 'success' &&
-      needs.changes.outputs.code == 'true' && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
+      needs.changes.outputs.code == 'true' && needs.changes.outputs.release != 'true' &&
+      (needs.test.result == 'success' || needs.test.result == 'skipped') }}
     # `./` until actionlint knows the newer `$/` self-repository form zizmor asks for.
     uses: ./.github/workflows/package.yml # zizmor: ignore[self-repository]
     with:
