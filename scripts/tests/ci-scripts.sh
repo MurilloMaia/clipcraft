@@ -211,7 +211,7 @@ fuzz "$every" crates/clipcraft-not-there/src/lib.rs
 fuzz "" docs/dev/testing.md scripts/version.sh assets/icon.png
 if command -v cargo > /dev/null; then
   fuzz "fuzz" apps/clipcraft/src/app.rs
-  fuzz "fuzz" fuzz/fuzz_targets/minisig.rs
+  fuzz "fuzz" fuzz/fuzz_targets/history_search.rs
   fuzz "fuzz" crates/clipcraft-search/src/lib.rs
   fuzz "apps/clipcraft-cli/fuzz" apps/clipcraft-cli/src/main.rs
   fuzz "crates/clipcraft-color/fuzz" crates/clipcraft-color/fuzz/Cargo.lock

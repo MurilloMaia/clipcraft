@@ -29,6 +29,7 @@ clipcraft-search = { path = "crates/clipcraft-search" }
 clipcraft-selection = { path = "crates/clipcraft-selection" }
 clipcraft-snippets = { path = "crates/clipcraft-snippets" }
 clipcraft-text = { path = "crates/clipcraft-text" }
+clipcraft-update = { path = "crates/clipcraft-update" }
 
 # Local dates (#83): the system time zone, read through the OS on macOS and Windows.
 jiff = "1.0.3"

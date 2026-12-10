@@ -493,7 +493,7 @@ authorization point are the `clipcraft-bridge` crate; the app's half is `apps/cl
 
 `cargo test --locked` from the repository root runs every workspace member: the app's tests
 (`apps/clipcraft`), those of `clipcraft-cli` (`apps/clipcraft-cli`, with its two-process tests in `tests/`),
-and those of `crates/clipcraft-color`, `-text`, `-model`, `-import` and `-bridge` (which also run their fuzz seeds, as `clipcraft-cli` does),
+and those of `crates/clipcraft-color`, `-text`, `-model`, `-import`, `-update` and `-bridge` (which also run their fuzz seeds, as `clipcraft-cli` does),
 `clipcraft-selection`, `clipcraft-snippets`, `clipcraft-search` and `clipcraft-i18n`, which need no window. One member alone: `cargo test --locked -p clipcraft-text`.
 Tests that read repository files (`docs/dev/testing.md`, `crates/clipcraft-i18n/locales/`, `crates/clipcraft-i18n/i18n/template.yml`,
 `fuzz/corpus/`, `scripts/package-macos.sh`) find them from the app's folder as `../../<path>`.

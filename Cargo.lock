@@ -788,6 +788,7 @@ dependencies = [
  "clipcraft-selection",
  "clipcraft-snippets",
  "clipcraft-text",
+ "clipcraft-update",
  "core-foundation 0.10.1",
  "core-graphics 0.25.0",
  "dirs 7.0.0",
@@ -800,7 +801,6 @@ dependencies = [
  "jiff",
  "keyring",
  "minisign",
- "minisign-verify",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -811,7 +811,6 @@ dependencies = [
  "resvg",
  "rfd",
  "rusqlite",
- "semver",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -940,6 +939,20 @@ version = "0.16.0"
 dependencies = [
  "jiff",
  "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "clipcraft-update"
+version = "0.16.0"
+dependencies = [
+ "base64",
+ "clipcraft-model",
+ "http",
+ "minisign",
+ "minisign-verify",
+ "semver",
  "serde",
  "serde_json",
 ]
