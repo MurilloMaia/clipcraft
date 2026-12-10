@@ -38,6 +38,7 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
   turns it on and off; secrets never show one (#383).
 
 ### Fixed
+- **`{selection}` on Linux now respects Exclusions → Apps (#387).** The primary selection belongs to the system, so text selected in an excluded app could reach a snippet. It is now read only when the app in front is known (X11) and not excluded, like on macOS and Windows. Where the app can't be told (Wayland), nothing is read: `{selection}` is empty and a message says why, and the privacy notes say so.
 - **A stuck `ioreg` can no longer stop the clipboard watcher (macOS).** The computer's id for
   automatic backups is read with `ioreg`, which is now given 2 seconds and then stopped; an
   answer that does not come is treated like an unreadable id (#385).

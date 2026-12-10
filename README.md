@@ -58,7 +58,7 @@ account and no server.
   (also `{date:long}`, `{date+7d}`), `{clipboard}`, the text selected in the app you were in
   (`{selection}`), a value you type first (`{ask:Name}`) and where the cursor ends up
   (`{cursor}`). `{selection}` is read through the system's accessibility reading (the primary
-  selection on Linux); an optional setting, off by default, can press copy in apps that share
+  selection on Linux X11; on Wayland the app in front is not known, so it is left empty); an optional setting, off by default, can press copy in apps that share
   nothing. It is empty for an excluded app or a password field, and never filled for an AI
   tool. Import and export them, or bring them over from
   [Clipy](https://github.com/Clipy/Clipy) on macOS.
