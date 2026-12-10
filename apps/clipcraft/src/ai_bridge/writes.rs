@@ -1133,22 +1133,14 @@ pub(super) fn path_of(s: &Store, folder: u64) -> String {
 
 // ---------------------------------------------------------------------------- checks
 
-fn parse_lang(tag: &str) -> Result<Option<Lang>, ErrorBody> {
+/// A language tag (or name, in any case) as a language. `plain`, and a tag ClipCraft does not
+/// know, are plain text (None): a tool that names a language this build lacks still saves its
+/// snippet, and the snippet reads as plain text, as an unknown stored language does.
+fn parse_lang(tag: &str) -> Option<Lang> {
     let t = tag.trim();
-    if t.eq_ignore_ascii_case(LANG_PLAIN) {
-        return Ok(None);
-    }
     Lang::ALL
         .into_iter()
         .find(|l| l.tag().eq_ignore_ascii_case(t) || l.name().eq_ignore_ascii_case(t))
-        .map(Some)
-        .ok_or_else(|| {
-            let tags: Vec<&str> = Lang::ALL.iter().map(|l| l.tag()).collect();
-            bad(format!(
-                "`lang` is one of: {}, or \"{LANG_PLAIN}\"",
-                tags.join(", ")
-            ))
-        })
 }
 
 /// A title as one line.
@@ -1225,7 +1217,7 @@ fn plan_create(s: &Store, who: &Who, p: &SnippetCreate, now: u64) -> Result<Crea
     if let Some(d) = &p.description {
         check_visible("description", d)?;
     }
-    let lang = p.lang.as_deref().map(parse_lang).transpose()?.flatten();
+    let lang = p.lang.as_deref().and_then(parse_lang);
     let target = resolve_folder(s, p.folder.as_deref())?;
     check_folder_room(s, &target)?;
     check_rate(s, who, now)?;
@@ -1442,7 +1434,7 @@ fn plan_update(s: &Store, who: &Who, p: &SnippetUpdate) -> Result<UpdatePlan, Er
         }
     }
     if let Some(l) = &p.lang {
-        let lang = parse_lang(l)?;
+        let lang = parse_lang(l);
         if lang != sn.lang {
             let name = |l: Option<Lang>| {
                 l.map_or_else(|| LANG_PLAIN.to_string(), |l| l.name().to_string())

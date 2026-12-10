@@ -37,6 +37,16 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
   list of the window shows it too. The same setting (Settings → Pop-up, now worded for both)
   turns it on and off; secrets never show one (#383).
 
+- **Show as code knows XML (#381).** XML is a language of its own in the Language menu, with
+  colours for tags, attributes and their values, comments, CDATA, `<?xml ?>` declarations and
+  entities. Text is read as XML when it opens with an `<?xml` declaration or when its first tag is
+  not an HTML element (`<role>`, `<task>`: what prompts for AI tools are written in), and as HTML
+  only when it starts with a real HTML element. A language name ClipCraft does not know (in a
+  history item, a snippet file, the settings or an AI tool's `lang`) now reads as plain text
+  instead of failing; Format only tidies spaces for XML. A ClipCraft older than this one cannot
+  read data that holds an item, a snippet or a default marked XML, so go back only after taking
+  XML off those.
+
 ### Changed
 - **Less memory while the window is hidden.** After the window has been hidden for 30 seconds,
   ClipCraft lets go of the pictures and app icons it kept for the lists, in memory and on the

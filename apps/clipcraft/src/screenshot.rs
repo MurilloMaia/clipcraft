@@ -706,6 +706,17 @@ pub(crate) fn check_store() -> Store {
             c.lang = Some(crate::code::Lang::Json);
         }
     }
+    // XML shown as code (#381): a prompt written in custom tags, as an AI tool is given one.
+    // `CLIPCRAFT_SELECT=xml` selects it.
+    if crate::hooks::is_set("CLIPCRAFT_XML") {
+        s.add_text(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Review prompt -->\n<prompt id=\"7\" lang='en'>\n  <role>You are a careful reviewer.</role>\n  <task priority=\"high\">Check the diff &amp; list the risks.</task>\n  <code><![CDATA[if a < b && c { run(); }]]></code>\n  <constraints/>\n</prompt>"
+                .to_string(),
+        );
+        if let Some(c) = s.clips.first_mut() {
+            c.lang = Some(crate::code::Lang::Xml);
+        }
+    }
     // Copied files (#221): one file and a copy of three, newest first (nothing is read from
     // them). `CLIPCRAFT_SELECT=files` selects the first.
     if crate::hooks::is_set("CLIPCRAFT_FILES") {
@@ -969,6 +980,7 @@ impl ShelfApp {
             "files" => c.files().is_some(),
             "rich" => c.is_formatted(),
             "json" => c.sensitive.is_none() && c.lang == Some(crate::code::Lang::Json),
+            "xml" => c.sensitive.is_none() && c.lang == Some(crate::code::Lang::Xml),
             "marks" => {
                 c.sensitive.is_none() && c.text().is_some_and(|t| crate::marks::split(t).any())
             }
