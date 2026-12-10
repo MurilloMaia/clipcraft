@@ -960,7 +960,7 @@ impl ShelfApp {
         if self.screenshot.is_some() {
             return;
         }
-        let ids = self.media.evict_if_hidden(ctx.input(|i| i.time));
+        let ids = self.media.evict_if_hidden(std::time::Instant::now());
         if self.media.eviction_pending() {
             // Look again shortly: a window that is only idle draws that frame and stays as it is.
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(
@@ -2090,7 +2090,7 @@ impl eframe::App for ShelfApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        self.media.note_drawn(ctx.input(|i| i.time));
+        self.media.note_drawn(std::time::Instant::now());
         // Once, when the window is first drawn (not while it starts hidden in the tray).
         if std::mem::take(&mut self.toasts.unreadable_note) {
             let note = {
