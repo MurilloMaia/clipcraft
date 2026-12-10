@@ -90,6 +90,13 @@ pub fn parse_size(v: &str) -> Option<[f32; 2]> {
 
 impl ShelfApp {
     pub(crate) fn hide_window(&mut self, ctx: &egui::Context) {
+        // A pop-up that came from a field of this window and is still open when something asks
+        // to hide the window (a close request, a hotkey, a copy that hides): the pop-up is
+        // dismissed, nothing goes into the field later, and the window hides as it always does.
+        // A pick into the field does not get here: it never asks to hide (#382).
+        if self.own_field_active() {
+            self.forget_own_field();
+        }
         // The window itself going away (closed, or Esc), not the pop-up stepping aside.
         if self.popup.open.is_none() {
             self.tours.observe(crate::tours::TourEvent::WindowHidden);
@@ -99,6 +106,11 @@ impl ShelfApp {
         }
         // Nothing stays shown for the next time the window opens.
         self.mask_all();
+        // A hidden window runs no frames: wake up once it has been hidden long enough to let go
+        // of its pictures (#348).
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(
+            crate::views::EVICT_AFTER_HIDDEN_SECS + 1.0,
+        ));
         let hide_dock = self
             .real_store()
             .lock_or_recover()

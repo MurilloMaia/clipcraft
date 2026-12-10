@@ -1,0 +1,1 @@
+{"v":1,"id":38,"client":{"name":"t"},"auth":{"client_id":"c1","token":"t"},"method":"snippets_create","params":{"items":[{"title":"A","content":"a","folder":"X/Y"},{"title":"B","content":"b","lang":"plain"}]}}

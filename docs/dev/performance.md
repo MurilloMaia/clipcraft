@@ -131,6 +131,33 @@ ClipCraft's own code holds little of this: the egui context about 1 MB, the app 
 0.1 MB. The GPU memory stays the same with the window shown, hidden, or started with
 `--hidden`.
 
+## Letting go of memory while the window is hidden (#348)
+
+eframe 0.37 keeps calling `App::logic` for a hidden window but runs no egui pass and paints
+nothing, so the lists' `ui` code does not run. `Media` (`views.rs`) notes the time of the last
+drawn frame on a real monotonic clock (`std::time::Instant`: egui's own `input.time` only moves in
+a drawn pass, and `Context::run_logic` leaves it alone, so it stands still while the window is
+hidden); 30 s (`EVICT_AFTER_HIDDEN_SECS`) after it, `ShelfApp::evict_media_while_hidden`
+drops every picture texture and app icon, and frees them on the GPU at once through
+`Frame::wgpu_render_state()` (egui would free them only in the next painted frame, which a hidden
+window does not have). They load again, a few per frame, when the window is shown. `hide_window`
+asks for a wake-up after the timeout so the eviction does not wait for another event.
+The eviction only runs where a hidden window gets `logic` without a `ui` pass, which is how
+eframe 0.37 treats a hidden window on macOS. If a window hidden to the tray on Windows or Linux
+still gets full `ui` passes, it counts as drawn and nothing is evicted there; this has not been
+checked on those systems.
+
+What stays: the font atlas and the egui texture of the interface, and the wgpu surface with its
+`CAMetalLayer` drawables. eframe does not hand the app its `egui_wgpu::winit::Painter`, whose
+`set_window(id, None)` is the only call that drops surfaces (it is not reachable from `App`, and
+`eframe` re-creates the surface on the next redraw), so the 4.4 MB of drawables cannot be
+released without dropping and recreating the window. That is the part of #348 still open.
+
+To measure this: empty data folder, window hidden, `footprint -p <pid>` at 20 s (before the
+timeout) and at 60 s (after it), three runs each, on a build with and without the change. With
+an empty history there are no pictures, so little changes; fill the history with a few dozen
+PNGs and scroll the list (app icons on) before hiding to see the difference.
+
 ## Already tried, without a gain
 
 | Change | Result |

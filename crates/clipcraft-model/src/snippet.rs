@@ -74,7 +74,7 @@ pub struct Snippet {
     #[serde(default)]
     pub uses: u32,
     /// Shown as code in this language (None: plain text).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::lenient_lang")]
     pub lang: Option<Lang>,
     /// What this snippet is for (optional). The quick pop-up shows it in a side panel after
     /// the selection rests on the snippet for a moment.

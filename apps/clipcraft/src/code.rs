@@ -37,11 +37,8 @@ pub fn detect(text: &str) -> Option<Lang> {
             Lang::Shell
         });
     }
-    if first.starts_with("<!doctype")
-        || first.starts_with("<html")
-        || (t.starts_with('<') && has("</") && has(">"))
-    {
-        return Some(Lang::Html);
+    if let Some(l) = detect_markup(t, &lower) {
+        return Some(l);
     }
     let sql_start = [
         "select ",
@@ -116,6 +113,256 @@ pub fn detect(text: &str) -> Option<Lang> {
     None
 }
 
+/// The names of the HTML elements (the WHATWG HTML Standard's index of elements, plus a few
+/// obsolete ones pages still use), in lower case and sorted, for `binary_search`. A tag that is
+/// not here (`<role>`, `<task>`, `<my-widget>`) is not HTML.
+const HTML_ELEMENTS: &[&str] = &[
+    "a",
+    "abbr",
+    "acronym",
+    "address",
+    "applet",
+    "area",
+    "article",
+    "aside",
+    "audio",
+    "b",
+    "base",
+    "basefont",
+    "bdi",
+    "bdo",
+    "big",
+    "blockquote",
+    "body",
+    "br",
+    "button",
+    "canvas",
+    "caption",
+    "center",
+    "cite",
+    "code",
+    "col",
+    "colgroup",
+    "data",
+    "datalist",
+    "dd",
+    "del",
+    "details",
+    "dfn",
+    "dialog",
+    "dir",
+    "div",
+    "dl",
+    "dt",
+    "em",
+    "embed",
+    "fieldset",
+    "figcaption",
+    "figure",
+    "font",
+    "footer",
+    "form",
+    "frame",
+    "frameset",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "head",
+    "header",
+    "hgroup",
+    "hr",
+    "html",
+    "i",
+    "iframe",
+    "img",
+    "input",
+    "ins",
+    "kbd",
+    "label",
+    "legend",
+    "li",
+    "link",
+    "main",
+    "map",
+    "mark",
+    "marquee",
+    "menu",
+    "meta",
+    "meter",
+    "nav",
+    "noframes",
+    "noscript",
+    "object",
+    "ol",
+    "optgroup",
+    "option",
+    "output",
+    "p",
+    "param",
+    "picture",
+    "pre",
+    "progress",
+    "q",
+    "rp",
+    "rt",
+    "ruby",
+    "s",
+    "samp",
+    "script",
+    "search",
+    "section",
+    "select",
+    "slot",
+    "small",
+    "source",
+    "span",
+    "strike",
+    "strong",
+    "style",
+    "sub",
+    "summary",
+    "sup",
+    "table",
+    "tbody",
+    "td",
+    "template",
+    "textarea",
+    "tfoot",
+    "th",
+    "thead",
+    "time",
+    "title",
+    "tr",
+    "track",
+    "tt",
+    "u",
+    "ul",
+    "var",
+    "video",
+    "wbr",
+];
+
+fn is_html_element(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    HTML_ELEMENTS.binary_search(&lower.as_str()).is_ok()
+}
+
+/// The name of the first element in markup text, skipping comments, CDATA, processing
+/// instructions and a doctype.
+fn first_element(t: &str) -> Option<&str> {
+    let mut rest = t;
+    loop {
+        rest = rest.trim_start();
+        let after = rest.strip_prefix('<')?;
+        let skip = |rest: &'_ str, close: &str| rest.find(close).map(|k| k + close.len());
+        let jump = if after.starts_with("!--") {
+            skip(rest, "-->")
+        } else if after.starts_with("![CDATA[") {
+            skip(rest, "]]>")
+        } else if after.starts_with('?') {
+            skip(rest, "?>")
+        } else if after.starts_with('!') {
+            skip(rest, ">")
+        } else {
+            None
+        };
+        if let Some(j) = jump {
+            rest = &rest[j..];
+            continue;
+        }
+        if !after.chars().next().is_some_and(is_name_start) {
+            return None;
+        }
+        // A real XML name, then an opening tag that is well formed up to its `>`: what text
+        // like `<https://x/>`, `<john@x.com>` or a generic's `<T extends Foo>` is not.
+        let end = after
+            .find(|c: char| !is_name_char(c))
+            .unwrap_or(after.len());
+        let name = &after[..end];
+        return valid_open_tag(&after[end..], is_html_element(name)).then_some(name);
+    }
+}
+
+fn is_name_char(c: char) -> bool {
+    is_name_start(c) || c.is_ascii_digit() || matches!(c, '.' | '-')
+}
+
+/// What follows an element's name: `>`, `/>`, or attributes (`name="value"`, `name='value'`; a
+/// bare `name` only in an HTML element, as in `<input disabled>`) up to one of those.
+fn valid_open_tag(mut rest: &str, bare_attributes: bool) -> bool {
+    loop {
+        if rest.starts_with('>') || rest.starts_with("/>") {
+            return true;
+        }
+        // An attribute needs room between it and what came before.
+        let trimmed = rest.trim_start();
+        if trimmed.len() == rest.len() {
+            return false;
+        }
+        rest = trimmed;
+        if rest.starts_with('>') || rest.starts_with("/>") {
+            return true;
+        }
+        let end = rest.find(|c: char| !is_name_char(c)).unwrap_or(rest.len());
+        if end == 0 || !rest.starts_with(is_name_start) {
+            return false;
+        }
+        rest = rest[end..].trim_start();
+        let Some(value) = rest.strip_prefix('=') else {
+            if bare_attributes {
+                continue;
+            }
+            return false;
+        };
+        let value = value.trim_start();
+        let Some(quote) = value.chars().next().filter(|q| matches!(q, '"' | '\'')) else {
+            return false;
+        };
+        let Some(close) = value[1..].find(quote) else {
+            return false;
+        };
+        rest = &value[close + 2..];
+    }
+}
+
+/// Markup is XML when it opens with an `<?xml` declaration, or when its first element is not an
+/// HTML element (`<role>`, `<task>`, a feed's `<rss>`: what AI prompts and config files use);
+/// HTML when that element is one (`<div>`, `<p>`) or the text opens with `<!doctype html` or
+/// `<html`. The first element decides, so an XML prompt that mentions `<b>` inside stays XML and
+/// a page with a custom element inside a `<div>` stays HTML. `lower` is `t` in lower case.
+fn detect_markup(t: &str, lower: &str) -> Option<Lang> {
+    let t = t.trim_start_matches('\u{feff}');
+    if lower.trim_start_matches('\u{feff}').starts_with("<?xml") {
+        return Some(Lang::Xml);
+    }
+    let html_doctype = lower
+        .strip_prefix("<!doctype")
+        .is_some_and(|rest| rest.trim_start().starts_with("html"));
+    if html_doctype || lower.starts_with("<html") {
+        return Some(Lang::Html);
+    }
+    if !t.starts_with('<') {
+        return None;
+    }
+    let root = first_element(t)?;
+    // Something that closes: a prose line that merely starts with "<b" is not markup.
+    if !(lower.contains("</") || lower.contains("/>")) || !lower.contains('>') {
+        return None;
+    }
+    Some(if is_html_element(root) {
+        Lang::Html
+    } else {
+        Lang::Xml
+    })
+}
+
+fn is_name_start(c: char) -> bool {
+    c.is_ascii_alphabetic() || c == '_' || c == ':' || !c.is_ascii() && c.is_alphabetic()
+}
+
 // ------------------------------------------------------------------ highlighting
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -132,6 +379,9 @@ pub enum Tok {
 
 /// Split code into colored pieces. Every byte of the input is in exactly one piece.
 pub fn tokenize(code: &str, lang: Lang) -> Vec<(Tok, std::ops::Range<usize>)> {
+    if lang == Lang::Xml {
+        return tokenize_xml(code);
+    }
     let b = code.as_bytes();
     let n = b.len();
     let mut out: Vec<(Tok, std::ops::Range<usize>)> = Vec::new();
@@ -263,6 +513,125 @@ pub fn tokenize(code: &str, lang: Lang) -> Vec<(Tok, std::ops::Range<usize>)> {
         }
         push(Tok::Plain, i..j);
         i = j;
+    }
+    out
+}
+
+/// XML: tags and their names (keyword), attribute names (key), attribute values and CDATA
+/// (string), comments, processing instructions and doctypes and entities (constant), and the
+/// angle brackets, slashes and `=` (punctuation). Text between tags stays plain. Every byte is in
+/// exactly one piece, and an unclosed construct runs to the end of the text.
+fn tokenize_xml(code: &str) -> Vec<(Tok, std::ops::Range<usize>)> {
+    use std::ops::Range;
+    let n = code.len();
+    let mut out: Vec<(Tok, Range<usize>)> = Vec::new();
+    fn push(out: &mut Vec<(Tok, Range<usize>)>, tok: Tok, r: Range<usize>) {
+        if r.is_empty() {
+            return;
+        }
+        match out.last_mut() {
+            Some((t, last)) if *t == tok && last.end == r.start => last.end = r.end,
+            _ => out.push((tok, r)),
+        }
+    }
+    // The end of a construct that closes with `close` (or the end of the text).
+    let until = |from: usize, close: &str| {
+        code[from..]
+            .find(close)
+            .map_or(n, |k| from + k + close.len())
+    };
+    // The end of the run of characters starting at `from` that satisfy `keep`.
+    let run = |from: usize, keep: &dyn Fn(char) -> bool| {
+        code[from..]
+            .char_indices()
+            .find(|&(_, c)| !keep(c))
+            .map_or(n, |(k, _)| from + k)
+    };
+    let name_char =
+        |c: char| !(c.is_whitespace() || matches!(c, '<' | '>' | '/' | '=' | '"' | '\''));
+    let mut i = 0;
+    while i < n {
+        let rest = &code[i..];
+        if rest.starts_with("<!--") {
+            let end = until(i + 4, "-->");
+            push(&mut out, Tok::Comment, i..end);
+            i = end;
+        } else if rest.starts_with("<![CDATA[") {
+            let end = until(i + 9, "]]>");
+            push(&mut out, Tok::Str, i..end);
+            i = end;
+        } else if rest.starts_with("<?") {
+            let end = until(i + 2, "?>");
+            push(&mut out, Tok::Constant, i..end);
+            i = end;
+        } else if rest.starts_with("<!") {
+            let end = until(i + 2, ">");
+            push(&mut out, Tok::Constant, i..end);
+            i = end;
+        } else if rest.starts_with('<')
+            && rest[1..]
+                .strip_prefix('/')
+                .unwrap_or(&rest[1..])
+                .chars()
+                .next()
+                .is_some_and(is_name_start)
+        {
+            // A tag: `<` or `</`, the name, then attributes up to `>` or `/>`.
+            let open = if rest.starts_with("</") { 2 } else { 1 };
+            push(&mut out, Tok::Punct, i..i + open);
+            let name_end = run(i + open, &name_char);
+            push(&mut out, Tok::Keyword, i + open..name_end);
+            i = name_end;
+            while i < n {
+                let rest = &code[i..];
+                let Some(c) = rest.chars().next() else { break };
+                let len = c.len_utf8();
+                if rest.starts_with("/>") {
+                    push(&mut out, Tok::Punct, i..i + 2);
+                    i += 2;
+                    break;
+                } else if c == '>' {
+                    push(&mut out, Tok::Punct, i..i + 1);
+                    i += 1;
+                    break;
+                } else if c == '<' {
+                    break; // an unclosed tag: the next one starts here
+                } else if c == '"' || c == '\'' {
+                    let end = code[i + 1..].find(c).map_or(n, |k| i + 1 + k + 1);
+                    push(&mut out, Tok::Str, i..end);
+                    i = end;
+                } else if c == '=' || c == '/' {
+                    push(&mut out, Tok::Punct, i..i + len);
+                    i += len;
+                } else if c.is_whitespace() {
+                    let end = run(i, &|c: char| c.is_whitespace());
+                    push(&mut out, Tok::Plain, i..end);
+                    i = end;
+                } else {
+                    let end = run(i, &name_char).max(i + len);
+                    push(&mut out, Tok::Key, i..end);
+                    i = end;
+                }
+            }
+        } else if let Some(after) = rest.strip_prefix('&') {
+            // An entity: `&amp;`, `&#10;`, `&#x1F;`; a lone `&` is plain.
+            let body = after
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '#'))
+                .unwrap_or(after.len());
+            if body > 0 && body <= 10 && after[body..].starts_with(';') {
+                push(&mut out, Tok::Constant, i..i + body + 2);
+                i += body + 2;
+            } else {
+                push(&mut out, Tok::Plain, i..i + 1);
+                i += 1;
+            }
+        } else {
+            // Text up to the next `<` or `&` (at least one character, so a lone `<` is plain).
+            let first = rest.chars().next().map_or(1, char::len_utf8);
+            let end = rest[first..].find(['<', '&']).map_or(n, |k| i + first + k);
+            push(&mut out, Tok::Plain, i..end);
+            i = end;
+        }
     }
     out
 }
@@ -552,6 +921,159 @@ mod tests {
         assert_eq!(detect("<div class=\"a\">hi</div>"), Some(Lang::Html));
         assert_eq!(detect("Meeting notes: move the review to Thursday."), None);
         assert_eq!(detect("Don't forget the milk"), None);
+    }
+
+    #[test]
+    fn xml_is_told_from_html_by_the_declaration_and_the_element_names() {
+        // A declaration, whatever follows.
+        assert_eq!(
+            detect("<?xml version=\"1.0\"?>\n<div>x</div>"),
+            Some(Lang::Xml)
+        );
+        // Tags that are not HTML elements: what AI prompts are written in.
+        for text in [
+            "<role>You are a reviewer.</role>\n<task>Check the diff.</task>",
+            "<constraints>\n  <rule>Be brief.</rule>\n</constraints>",
+            "<rss version=\"2.0\"><channel/></rss>",
+            "<my-widget>x</my-widget>",
+            "<empty-element />",
+            "<!-- note --><config><a b=\"1\"/></config>",
+        ] {
+            assert_eq!(detect(text), Some(Lang::Xml), "{text}");
+        }
+        // Real HTML elements, as a document or as a fragment.
+        for text in [
+            "<!DOCTYPE html>\n<html><body><p>hi</p></body></html>",
+            "<!doctype html>",
+            "<html lang=\"en\">",
+            "<div class=\"a\">hi</div>",
+            "<p>One</p>\n<p>Two</p>",
+            "<DIV>shout</DIV>",
+            "<ul><li>a</li></ul>",
+            "<br/>",
+        ] {
+            assert_eq!(detect(text), Some(Lang::Html), "{text}");
+        }
+        // Mixed: the first element decides.
+        assert_eq!(
+            detect("<instructions>Use <code>x</code> and <b>y</b>.</instructions>"),
+            Some(Lang::Xml)
+        );
+        assert_eq!(
+            detect("<div><my-widget>w</my-widget></div>"),
+            Some(Lang::Html)
+        );
+        // Text that starts with `<` but not with a tag (#381 review): a link in angle brackets,
+        // an address in a quoted mail, a generic's type parameters.
+        for text in [
+            "<https://example.com/>",
+            "<https://example.com/> and </more>",
+            "<john@example.com> wrote:\n> hi\n</quote>",
+            "<T extends Foo>(x: T) => <Bar/>",
+        ] {
+            assert_ne!(detect(text), Some(Lang::Xml), "{text}");
+            assert_ne!(detect(text), Some(Lang::Html), "{text}");
+        }
+        // A bare attribute is fine in an HTML element only; names may hold digits, dots, dashes.
+        assert_eq!(detect("<input disabled>x</input>"), Some(Lang::Html));
+        assert_eq!(detect("<a.b-c1 x='1'/>"), Some(Lang::Xml));
+        assert_eq!(detect("<ns:item id = \"1\">x</ns:item>"), Some(Lang::Xml));
+        // An angle bracket in prose, or an opening tag nothing closes, is not markup.
+        assert_eq!(detect("<role> is what the prompt starts with"), None);
+        assert_eq!(detect("1 < 2 and 3 > 2 </ok>"), None);
+    }
+
+    #[test]
+    fn the_html_element_list_is_sorted_and_lower_case() {
+        assert!(HTML_ELEMENTS.windows(2).all(|w| w[0] < w[1]));
+        assert!(HTML_ELEMENTS.iter().all(|e| {
+            e.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        }));
+        for e in ["div", "H1", "Table", "svg-not"] {
+            assert_eq!(is_html_element(e), e != "svg-not", "{e}");
+        }
+    }
+
+    /// The text of the pieces of one kind.
+    fn pieces(code: &str, lang: Lang, kind: Tok) -> Vec<&str> {
+        tokenize(code, lang)
+            .into_iter()
+            .filter(|(t, _)| *t == kind)
+            .map(|(_, r)| &code[r])
+            .collect()
+    }
+
+    #[test]
+    fn xml_tokens_tell_tags_attributes_values_comments_and_entities_apart() {
+        let code = "<?xml version=\"1.0\"?>\n<!DOCTYPE note>\n<!-- c -->\n<note id=\"7\" lang='en' flag>\n  Tom &amp; Jerry &#38; co &lt;3\n  <![CDATA[<raw> & text]]>\n  <br/>\n</note>";
+        let x = Lang::Xml;
+        assert_eq!(pieces(code, x, Tok::Keyword), ["note", "br", "note"]);
+        assert_eq!(pieces(code, x, Tok::Key), ["id", "lang", "flag"]);
+        assert_eq!(
+            pieces(code, x, Tok::Str),
+            ["\"7\"", "'en'", "<![CDATA[<raw> & text]]>"]
+        );
+        assert_eq!(pieces(code, x, Tok::Comment), ["<!-- c -->"]);
+        assert_eq!(
+            pieces(code, x, Tok::Constant),
+            [
+                "<?xml version=\"1.0\"?>",
+                "<!DOCTYPE note>",
+                "&amp;",
+                "&#38;",
+                "&lt;"
+            ]
+        );
+        // Text between tags is plain, and a quote there is not a string.
+        let tokens = tokenize("<a>it's \"q\"</a>", x);
+        assert!(
+            tokens
+                .iter()
+                .any(|(t, r)| *t == Tok::Plain && "<a>it's \"q\"</a>"[r.clone()].contains("it's"))
+        );
+        assert!(!tokens.iter().any(|(t, _)| *t == Tok::Str));
+    }
+
+    #[test]
+    fn xml_tokens_cover_any_text_even_when_it_is_broken() {
+        for code in [
+            "",
+            "<",
+            "</",
+            "a < b && c > d &",
+            "<a",
+            "<a b=\"unclosed",
+            "<a b='x'",
+            "<a <b>c</b>",
+            "<!-- never closed",
+            "<![CDATA[ never",
+            "<?xml",
+            "<!DOCTYPE",
+            "&;&#;&verylongentityname;",
+            "<é ç=\"ü\">ö &é; </é>",
+            "<a b=>/ = />",
+        ] {
+            let toks = tokenize(code, Lang::Xml);
+            let mut at = 0;
+            for (_, r) in &toks {
+                assert_eq!(r.start, at, "gap in {code:?}");
+                assert!(code.is_char_boundary(r.end), "{code:?}");
+                at = r.end;
+            }
+            assert_eq!(at, code.len(), "not covered: {code:?}");
+        }
+        // An unclosed comment colors to the end, nothing after it escapes.
+        let code = "<a/><!-- x <b>";
+        assert_eq!(pieces(code, Lang::Xml, Tok::Comment), ["<!-- x <b>"]);
+    }
+
+    #[test]
+    fn xml_has_no_formatter_of_its_own_and_only_tidies() {
+        assert_eq!(
+            format("<a>  \n\n\n\n<b/>   \n</a>\n", Lang::Xml, 2).unwrap(),
+            "<a>\n\n<b/>\n</a>"
+        );
     }
 
     #[test]

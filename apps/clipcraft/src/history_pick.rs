@@ -190,21 +190,113 @@ impl ShelfApp {
             }
             return;
         }
+        self.use_clips_joined_with(ctx, ids, how, transform, None);
+    }
+
+    /// The plan of `ids` for a joined paste, and the separator.
+    fn clips_plan(
+        &self,
+        ids: &[u64],
+        transform: Option<clipcraft_text::transform::Transform>,
+    ) -> (JoinPlan, JoinSeparator) {
+        let s = self.store.lock_or_recover();
+        let mut plan = join_plan(&s.clips, ids);
+        if transform.is_some() {
+            plan.texts
+                .retain(|(id, _)| s.clips.iter().any(|c| c.id == *id && c.sensitive.is_none()));
+            plan.concealed = false;
+        }
+        (plan, s.settings.join_separator)
+    }
+
+    /// An item pasted from a snippet is that snippet when its turn comes, as when it is pasted
+    /// alone (#386): the fields of all such items are asked first, in one sheet (Esc: nothing
+    /// is pasted), then `{selection}` is read, then `use_clips_joined_filled` joins them.
+    /// `answers`: what the sheet gave.
+    pub(crate) fn use_clips_joined_with(
+        &mut self,
+        ctx: &egui::Context,
+        ids: &[u64],
+        how: How,
+        transform: Option<clipcraft_text::transform::Transform>,
+        answers: Option<&[(String, String)]>,
+    ) {
+        if self.practising() {
+            return;
+        }
+        let (plan, _) = self.clips_plan(ids, transform);
+        let linked: Vec<crate::turn::Linked> = {
+            let s = self.store.lock_or_recover();
+            plan.texts
+                .iter()
+                .filter_map(|(id, _)| s.linked_text_snippet(*id))
+                .collect()
+        };
+        if !linked.is_empty() {
+            let paste = match how {
+                How::Use => self.store.lock_or_recover().settings.auto_paste,
+                How::CopyOnly => false,
+                How::Paste => true,
+            };
+            if answers.is_none() {
+                let labels = crate::turn::asks_of(linked.iter().map(|l| l.content.as_str()));
+                if !labels.is_empty() {
+                    self.dialogs.ask = Some(crate::ask_ui::AskSheet::new(
+                        labels,
+                        crate::ask_ui::AskJob::ClipsJoined {
+                            ids: ids.to_vec(),
+                            how,
+                            transform,
+                        },
+                        paste,
+                    ));
+                    return;
+                }
+            }
+            let wants_selection = linked
+                .iter()
+                .any(|l| crate::turn::needs(&l.content).selection);
+            if wants_selection && self.own_field_active() {
+                // Going into a field of ClipCraft's own window: no other app's selection is
+                // read, `{selection}` is empty and the paste says so, as for one snippet (#382).
+                self.popup.own_selection_note = true;
+            } else if wants_selection
+                && self.start_selection(
+                    ctx,
+                    crate::selection::Then::ClipsJoined {
+                        ids: ids.to_vec(),
+                        how,
+                        transform,
+                        answers: answers.map(<[_]>::to_vec),
+                    },
+                    paste,
+                )
+            {
+                return;
+            }
+        }
+        self.use_clips_joined_filled(ctx, ids, how, transform, answers, None);
+    }
+
+    /// `use_clips_joined_with`, once the answers and `{selection}` are known.
+    pub(crate) fn use_clips_joined_filled(
+        &mut self,
+        ctx: &egui::Context,
+        ids: &[u64],
+        how: How,
+        transform: Option<clipcraft_text::transform::Transform>,
+        answers: Option<&[(String, String)]>,
+        selection: Option<&str>,
+    ) {
+        if self.practising() {
+            return;
+        }
         let paste = match how {
             How::Use => self.store.lock_or_recover().settings.auto_paste,
             How::CopyOnly => false,
             How::Paste => true,
         };
-        let (plan, sep) = {
-            let s = self.store.lock_or_recover();
-            let mut plan = join_plan(&s.clips, ids);
-            if transform.is_some() {
-                plan.texts
-                    .retain(|(id, _)| s.clips.iter().any(|c| c.id == *id && c.sensitive.is_none()));
-                plan.concealed = false;
-            }
-            (plan, s.settings.join_separator)
-        };
+        let (mut plan, sep) = self.clips_plan(ids, transform);
         if plan.texts.is_empty() {
             self.toasts.info(
                 ctx,
@@ -213,6 +305,30 @@ impl ShelfApp {
                 ),
             );
             return;
+        }
+        // Into a field of ClipCraft's own window only a set that is all plain text goes in; with
+        // a picture, files, a secret or a hidden item among them, the joined text is only copied
+        // and the notice says so (#382). Set every time, so a stale answer never stays.
+        let declined = paste && self.own_field_active() && !self.all_plain_text(ids);
+        self.popup.own_declined = declined;
+        // Each item pasted from a snippet is filled in now, as it is when pasted alone; a
+        // snippet that is gone leaves its stored text.
+        let current = self.clipboard_text_now();
+        let mut filled: Vec<(u64, crate::turn::Linked, String)> = Vec::new();
+        {
+            let s = self.store.lock_or_recover();
+            for (id, text) in &mut plan.texts {
+                if let Some(l) = s.linked_text_snippet(*id) {
+                    let out = crate::turn::expand(
+                        &l.content,
+                        current.as_deref(),
+                        selection,
+                        answers.unwrap_or(&[]),
+                    );
+                    text.clone_from(&out.text);
+                    filled.push((*id, l, out.text));
+                }
+            }
         }
         let mut text = plan.joined(sep);
         if let Some(t) = transform {
@@ -225,7 +341,9 @@ impl ShelfApp {
             // Before the clipboard is written: using an item remembers it as the last one seen.
             let mut s = self.store.lock_or_recover();
             for (id, _) in &plan.texts {
-                s.mark_used(*id);
+                if !filled.iter().any(|(clip, ..)| clip == id) {
+                    s.mark_used(*id);
+                }
             }
         }
         self.history.flash = plan
@@ -233,11 +351,23 @@ impl ShelfApp {
             .last()
             .map(|(id, _)| (*id, ctx.input(|i| i.time)));
         if self.set_clipboard_text(&text, plan.concealed) {
+            {
+                // As using the snippet alone does: it counts as used, and the paste is kept
+                // (not one whose `{clipboard}` took in a text ClipCraft does not keep itself).
+                let mut s = self.store.lock_or_recover();
+                for (_, l, t) in filled.iter().rev() {
+                    s.count_snippet_use(l.id);
+                    if s.paste_may_be_kept(&l.content, current.as_deref()) {
+                        s.record_snippet_paste(l.id, t.clone());
+                    }
+                }
+            }
             self.after_use(ctx, paste, 0);
-            if let Some(msg) = plan.left_out_message() {
+            if !declined && let Some(msg) = plan.left_out_message() {
                 self.toasts.info(ctx, msg);
             }
         } else {
+            self.popup.own_declined = false;
             self.toasts.clipboard_error(ctx);
         }
         if self.popup.open.is_some() {

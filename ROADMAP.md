@@ -1,6 +1,6 @@
 # ClipCraft roadmap
 
-**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.15.0 (2026-12-09). **Last updated:** 2026-12-09.
+**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.16.0 (2026-12-10). **Last updated:** 2026-12-10.
 
 The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the [project board](https://github.com/users/MurilloMaia/projects/3), where each item has a Priority (P0 to P3, or Maintenance). This file is the readable summary of it. What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). The design and usability review that started the work is [docs/archive/ux-review-2026-11.md](docs/archive/ux-review-2026-11.md); the "Slate" interface is in [docs/wireframes/](docs/wireframes/README.md) and [docs/specs/slate.md](docs/specs/slate.md).
 
@@ -14,16 +14,15 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 ## Open work
 
-### 0.16.0: planned
+### 0.17.0: planned
 
-| Issue | What |
-|---|---|
-| [#347](https://github.com/MurilloMaia/clipcraft/issues/347) | CI: measure rust-lld on Windows once `main` has its cache, then a parallel job for the tour tests (77% of test time), nextest, the Defender exclusion |
+Not planned yet. What is left of [#348](https://github.com/MurilloMaia/clipcraft/issues/348) (the window's GPU surface, about 4 MB, kept while hidden; eframe gives no supported way to drop it) stays open below.
 
 ### P2
 
 | Issue | What | Effort |
 |---|---|---|
+| [#348](https://github.com/MurilloMaia/clipcraft/issues/348) | Baseline memory: the window's GPU surface while hidden (pictures and icons are already let go in 0.16.0) | M |
 
 ### P3: backlog
 
@@ -65,6 +64,7 @@ Releases ([CHANGELOG.md](CHANGELOG.md) has the full notes):
 
 | Version | Date | What |
 |---|---|---|
+| 0.16.0 | 2026-12-10 | A pop-up opened from a ClipCraft field pastes into that field; AI tools can save up to 50 snippets in one call (`snippets_create`, one question, one Undo); XML in Show as code, and unknown languages read as plain text; linked snippets filled in at their turn when pasting several or one by one; the source app's icon in History too; pictures and app icons let go while the window stays hidden; `{selection}` on Linux checked against Exclusions; installers built once on `main` and published by the tag; faster CI; fixes from the 0.16.0 review |
 | 0.15.0 | 2026-12-09 | Every shortcut can be changed (Settings → Shortcuts, with clash warnings and the right keys on any keyboard layout), a `{selection}` placeholder for snippets, pasted snippets kept in the history and pasting as the snippet again, a gallery of AI apps with setup for each, a bigger text-rule catalogue with tags, search and "Try a text", a solid-clipboard menu-bar mark, and fixes from the 0.14.0 and 0.15.0 reviews |
 | 0.14.0 | 2026-12-09 | AI tools: setup without folders and a guide in Settings, approve several changes at once and trust a tool for a while, delete snippets (always asking), folders kept away from AI tools, sensitive-text rules (CPF, CNPJ, IBAN, phone, your own) in one Text rules list with Don't save, Sensitive and AI only; Settings regrouped under four headings; automatic backups; a notice and a tray clock when a copy becomes temporary; tray folders as a tree; lower idle CPU |
 | 0.13.1 | 2026-12-08 | Everything in 0.13.0 (tagged, never published), plus a new default menu-bar and tray icon (a monochrome ClipCraft mark on macOS, the colour ClipCraft icon on Windows and Linux), and a picker of marks (#344) |

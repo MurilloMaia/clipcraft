@@ -1291,3 +1291,88 @@ fn a_pasted_snippet_moved_into_a_kept_folder_and_deleted_stays_out_of_view() {
         Some("locker 12")
     );
 }
+
+/// #380: `snippets_create` follows the rule of `snippet_create` for a folder kept away from AI
+/// tools: naming one (by path, by id, or a path under one) is answered exactly as for a folder
+/// that is not there, the question and the answer included, and the kept folders do not change.
+#[test]
+fn a_batch_into_a_kept_folder_is_answered_as_if_the_folder_were_not_there() {
+    use clipcraft_bridge::write::SnippetsCreate;
+    for folder in [
+        None,
+        Some("Personal"),
+        Some("personal"),
+        Some("500"),
+        Some("Personal/Kids"),
+        Some("510"),
+        Some("Support/Cousins"),
+        Some("520"),
+        Some("Empty and kept"),
+        Some("Only a kept child/Kept child"),
+        Some("41"),
+    ] {
+        let (a, b, _) = worlds();
+        let kept_before = kept_state(&a);
+        let command = Command::SnippetsCreate(SnippetsCreate {
+            items: vec![
+                SnippetCreate {
+                    title: "First".into(),
+                    content: "one".into(),
+                    folder: folder.map(str::to_string),
+                    description: None,
+                    lang: None,
+                },
+                SnippetCreate {
+                    title: "Second".into(),
+                    content: "two".into(),
+                    folder: None,
+                    description: None,
+                    lang: None,
+                },
+            ],
+        });
+        let mut answers = Vec::new();
+        let mut questions = Vec::new();
+        for rig in [&a, &b] {
+            let draft = {
+                let s = rig.store.lock_or_recover();
+                let who = Who {
+                    id: "c1".into(),
+                    name: "Tool 1".into(),
+                    paired_at: 0,
+                };
+                writes::prepare_for_test(&s, &who, &command)
+            };
+            questions.push(format!("{draft:?}"));
+            let asked = rig.person_answers(true);
+            answers.push(format!("{:?}", rig.call(command.clone()).outcome));
+            asked.join().unwrap();
+        }
+        assert_eq!(answers[0], answers[1], "{folder:?}");
+        assert_eq!(questions[0], questions[1], "{folder:?}");
+        assert!(
+            answers[0].contains("SnippetsSaved"),
+            "{folder:?}: {}",
+            answers[0]
+        );
+        assert_eq!(visible_state(&a), visible_state(&b), "{folder:?}");
+        assert_eq!(
+            kept_state(&a),
+            kept_before,
+            "{folder:?} changed a kept folder"
+        );
+        // What was made went to a folder the tool may know of.
+        let s = a.store.lock_or_recover();
+        for title in ["First", "Second"] {
+            let home = s
+                .folders
+                .iter()
+                .find(|f| f.snippets.iter().any(|sn| sn.title == title))
+                .unwrap();
+            assert!(
+                !crate::folder_tree::kept_from_ai(&s.folders, home.id),
+                "{folder:?}"
+            );
+        }
+    }
+}

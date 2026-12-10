@@ -52,13 +52,14 @@ account and no server.
   reaching for. It keeps 50 items by default and up to 10,000.
 - **Quick pop-up from any app.** Press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>V</kbd>
   (<kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd> on Windows and Linux), type a few letters,
-  press <kbd>Enter</kbd>, and the item is pasted into the app you were in.
+  press <kbd>Enter</kbd>, and the item is pasted into the app you were in (or, from a text field
+  of ClipCraft's own window, into that field).
 - **Snippets.** Reusable text and pictures in folders. Each folder and each snippet can have
   its own global shortcut and a description, and snippets can fill in `{date}`, `{time}`
   (also `{date:long}`, `{date+7d}`), `{clipboard}`, the text selected in the app you were in
   (`{selection}`), a value you type first (`{ask:Name}`) and where the cursor ends up
   (`{cursor}`). `{selection}` is read through the system's accessibility reading (the primary
-  selection on Linux); an optional setting, off by default, can press copy in apps that share
+  selection on Linux X11; on Wayland the app in front is not known, so it is left empty); an optional setting, off by default, can press copy in apps that share
   nothing. It is empty for an excluded app or a password field, and never filled for an AI
   tool. Import and export them, or bring them over from
   [Clipy](https://github.com/Clipy/Clipy) on macOS.
@@ -464,8 +465,14 @@ the same rule as below, so never anything "Read history" withholds):
 - **Undo** (⌘Z, or the toast) takes back what a tool saved or changed, for a few seconds (unless
   an Undo of your own is still offered: a tool never takes that away). While you take a practice
   tour, nothing is saved for a tool.
-- A tool may save at most 30 snippets in 10 minutes. Text with hidden or control characters, and
+- A tool that has made 30 snippets in the last 10 minutes is refused the next one until they are
+  older (a batch of up to 50, seen title by title, may go past 30; the call after it waits). Text with hidden or control characters, and
   the value of a saved secret, are refused. Every call is in the activity log (ids, never text).
+- **Several at once.** `snippets_create` saves 1 to 50 snippets in one call (each with the fields of
+  `snippet_create`). It is all or nothing: if one is refused, none is saved and the tool is told
+  which. Unlike a single snippet it **asks you once** for the whole batch: ClipCraft lists every
+  snippet's folder and title, **Deny** is selected, Esc denies, and no answer in 30 seconds is a no.
+  One Undo takes the whole batch back, and the activity log has one row.
 
 ### Paste one by one
 

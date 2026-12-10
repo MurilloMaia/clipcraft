@@ -27,6 +27,15 @@ pub(crate) enum AskJob {
         /// A "Paste as" transform (#224) the joined text goes through.
         transform: Option<clipcraft_text::transform::Transform>,
     },
+    /// Several History items pasted together, some of them linked to snippets (#386): one
+    /// sheet for the fields of all of them.
+    ClipsJoined {
+        ids: Vec<u64>,
+        how: How,
+        transform: Option<clipcraft_text::transform::Transform>,
+    },
+    /// The linked item of the paste queue whose turn it is (#386).
+    Queue { id: u64, content: String },
 }
 
 /// The sheet while it is open.
@@ -125,6 +134,16 @@ impl ShelfApp {
                 transform,
             } => {
                 self.use_snippets_joined_as(ctx, ids, *how, *transform, Some(&answers));
+            }
+            AskJob::ClipsJoined {
+                ids,
+                how,
+                transform,
+            } => {
+                self.use_clips_joined_with(ctx, ids, *how, *transform, Some(&answers));
+            }
+            AskJob::Queue { id, content } => {
+                self.queue_filled(ctx, *id, content, Some(&answers));
             }
         }
     }

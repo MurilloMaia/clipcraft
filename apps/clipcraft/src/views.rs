@@ -8,6 +8,7 @@ use crate::sync::LockExt;
 use eframe::egui::{self, Align2, RichText, Sense, vec2};
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::time::Instant;
 
 /// Pictures handed to egui: history and snippet pictures, and app icons.
 #[derive(Default)]
@@ -17,9 +18,69 @@ pub(crate) struct Media {
     /// App icons by path (None = this system gave none), and how many may still load this frame.
     pub(crate) app_icons: HashMap<String, Option<egui::TextureHandle>>,
     pub(crate) icon_budget: usize,
+    /// When (a real, monotonic clock: egui's own time only moves in a drawn pass, and a hidden
+    /// window runs none) a window was last drawn. `None` until the first look, which starts
+    /// the count, so a window that begins hidden in the tray is let go of too.
+    last_drawn: Option<Instant>,
+    /// The timeout had passed at the last `logic` call with no frame drawn since. An idle
+    /// window that is still on screen also draws nothing, so the eviction waits for a second
+    /// `logic` call with no frame in between before it believes the window is hidden.
+    hidden_candidate: bool,
+}
+
+/// How long after the first sign of a hidden window `logic` looks again to confirm it.
+pub(crate) const EVICT_CONFIRM_SECS: f64 = 1.0;
+
+/// How long the window must stay hidden before the pictures and app icons held for it are let
+/// go (#348). Short enough that the memory comes back, long enough that a quick hide and show
+/// (the pop-up) never reloads anything.
+pub(crate) const EVICT_AFTER_HIDDEN_SECS: f64 = 30.0;
+
+/// The app path whose icon a row shows over its tile: only with the setting on, never for a
+/// secret, and only when the item has a source.
+pub(crate) fn source_icon_path(on: bool, c: &Clip) -> Option<&str> {
+    if !on || c.secret_id().is_some() {
+        return None;
+    }
+    c.source.as_ref().map(|a| a.path.as_str())
 }
 
 impl Media {
+    /// A window was drawn at `now`: it is not hidden.
+    pub(crate) fn note_drawn(&mut self, now: Instant) {
+        self.last_drawn = Some(now);
+        self.hidden_candidate = false;
+    }
+
+    /// Whether the eviction is waiting to confirm the window is hidden: the caller asks for a
+    /// repaint [`EVICT_CONFIRM_SECS`] later, which a shown window draws and a hidden one doesn't.
+    pub(crate) fn eviction_pending(&self) -> bool {
+        self.hidden_candidate
+    }
+
+    /// Once no window has been drawn for [`EVICT_AFTER_HIDDEN_SECS`], let go of every picture and
+    /// app icon (they load again, a few per frame, the next time a list is drawn) and return the
+    /// ids of the textures that went, so the caller can free them on the GPU right away: egui
+    /// only does it in the next painted frame, and a hidden window paints none (#348).
+    pub(crate) fn evict_if_hidden(&mut self, now: Instant) -> Vec<egui::TextureId> {
+        let last = *self.last_drawn.get_or_insert(now);
+        if now.saturating_duration_since(last).as_secs_f64() < EVICT_AFTER_HIDDEN_SECS {
+            self.hidden_candidate = false;
+            return Vec::new();
+        }
+        // An idle window on screen draws nothing either; a frame drawn before the next look
+        // (`note_drawn`) clears this, so only a window that stays undrawn loses its pictures.
+        if !self.hidden_candidate {
+            self.hidden_candidate = true;
+            return Vec::new();
+        }
+        self.hidden_candidate = false;
+        let pictures = self.textures.drain().map(|(_, t)| t.id());
+        let icons = self.app_icons.drain().filter_map(|(_, t)| Some(t?.id()));
+        // The "this system gave none" answers go too: asked again on the next show.
+        pictures.chain(icons).collect()
+    }
+
     /// An app's icon (loaded a few per frame so long lists stay smooth).
     pub(crate) fn app_icon(
         &mut self,
@@ -47,6 +108,18 @@ impl Media {
         });
         self.app_icons.insert(path.to_string(), tex.clone());
         tex
+    }
+
+    /// The icon of the app a history item came from, for the row widget: nothing when the
+    /// setting is off, for a secret, with no known source, or while the system gives none.
+    pub(crate) fn source_icon(
+        &mut self,
+        ctx: &egui::Context,
+        on: bool,
+        c: &Clip,
+    ) -> Option<egui::TextureId> {
+        let path = source_icon_path(on, c)?;
+        self.app_icon(ctx, path).map(|t| t.id())
     }
 
     /// A history item's or snippet's picture, at most 640 pixels across (made the first time).
@@ -1206,6 +1279,171 @@ mod pin_title_tests {
 
 #[cfg(test)]
 mod tests {
+    use super::{EVICT_AFTER_HIDDEN_SECS, Media};
+    use std::time::{Duration, Instant};
+
+    fn media_with_textures(ctx: &egui::Context) -> Media {
+        let img = || egui::ColorImage::filled([2, 2], egui::Color32::WHITE);
+        let mut m = Media::default();
+        m.textures.insert(
+            1,
+            ctx.load_texture("t-1", img(), egui::TextureOptions::LINEAR),
+        );
+        m.app_icons.insert(
+            "/Applications/A.app".into(),
+            Some(ctx.load_texture("t-icon", img(), egui::TextureOptions::LINEAR)),
+        );
+        m.app_icons.insert("/Applications/None.app".into(), None);
+        m
+    }
+
+    /// A drawn pass through egui's real `run_ui`.
+    fn draw(ctx: &egui::Context, mut f: impl FnMut()) {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |_ui| f());
+        out.textures_delta.clear();
+    }
+
+    /// A fixed start and seconds after it, so a test drives the clock.
+    fn at(base: Instant, secs: f64) -> Instant {
+        base + Duration::from_secs_f64(secs)
+    }
+
+    /// #348: nothing is let go while a window is being drawn or soon after; once it has stayed
+    /// hidden for the timeout, every picture and icon goes, and the ids come back so the GPU
+    /// side can be freed too.
+    #[test]
+    fn media_is_kept_while_shown_and_let_go_after_the_hidden_timeout() {
+        let ctx = egui::Context::default();
+        let mut m = media_with_textures(&ctx);
+        let t0 = Instant::now();
+        m.note_drawn(t0);
+        assert!(m.evict_if_hidden(t0).is_empty());
+        assert!(
+            m.evict_if_hidden(at(t0, EVICT_AFTER_HIDDEN_SECS - 1.0))
+                .is_empty()
+        );
+        assert_eq!(m.textures.len(), 1, "kept");
+        assert_eq!(m.app_icons.len(), 2, "kept");
+
+        // The first look past the timeout only marks it; the second, with no frame drawn in
+        // between, lets go.
+        assert!(
+            m.evict_if_hidden(at(t0, EVICT_AFTER_HIDDEN_SECS + 1.0))
+                .is_empty()
+        );
+        assert!(m.eviction_pending());
+        let ids = m.evict_if_hidden(at(t0, EVICT_AFTER_HIDDEN_SECS + 2.0));
+        assert_eq!(ids.len(), 2, "a picture and an icon");
+        assert!(!m.eviction_pending());
+        assert!(m.textures.is_empty() && m.app_icons.is_empty());
+        assert!(
+            m.evict_if_hidden(at(t0, 1000.0)).is_empty(),
+            "nothing is left to free"
+        );
+    }
+
+    /// #348: drawing again starts the wait again, and what loads after an eviction is kept.
+    #[test]
+    fn media_loads_again_after_an_eviction_and_the_wait_restarts_on_show() {
+        let ctx = egui::Context::default();
+        let mut m = media_with_textures(&ctx);
+        let t0 = Instant::now();
+        m.note_drawn(t0);
+        assert!(
+            m.evict_if_hidden(at(t0, EVICT_AFTER_HIDDEN_SECS + 1.0))
+                .is_empty()
+        );
+        assert!(
+            !m.evict_if_hidden(at(t0, EVICT_AFTER_HIDDEN_SECS + 2.0))
+                .is_empty()
+        );
+        // Shown again: a picture loads, and counts from the new time.
+        let again = ctx.load_texture(
+            "t-2",
+            egui::ColorImage::filled([2, 2], egui::Color32::BLACK),
+            egui::TextureOptions::LINEAR,
+        );
+        m.textures.insert(2, again);
+        let t1 = at(t0, 500.0);
+        m.note_drawn(t1);
+        assert!(
+            m.evict_if_hidden(at(t1, EVICT_AFTER_HIDDEN_SECS - 1.0))
+                .is_empty()
+        );
+        assert_eq!(m.textures.len(), 1);
+        assert!(
+            m.evict_if_hidden(at(t1, EVICT_AFTER_HIDDEN_SECS + 1.0))
+                .is_empty()
+        );
+        assert_eq!(
+            m.evict_if_hidden(at(t1, EVICT_AFTER_HIDDEN_SECS + 2.0))
+                .len(),
+            1
+        );
+    }
+
+    /// #348: a window left open and idle draws nothing for a while too. When a frame comes
+    /// (a copy arrives), `logic` runs before the frame is drawn: that look must not take the
+    /// pictures of a window that is on screen.
+    #[test]
+    fn an_idle_window_on_screen_keeps_its_pictures() {
+        let ctx = egui::Context::default();
+        let mut m = media_with_textures(&ctx);
+        let t0 = Instant::now();
+        m.note_drawn(t0);
+        // Idle for a minute, then a frame: `logic` looks first, then the frame is drawn.
+        assert!(m.evict_if_hidden(at(t0, 60.0)).is_empty());
+        m.note_drawn(at(t0, 60.0));
+        // The confirming look a second later finds a window that was drawn.
+        assert!(m.evict_if_hidden(at(t0, 61.0)).is_empty());
+        assert!(!m.eviction_pending());
+        assert_eq!(m.textures.len(), 1);
+        assert_eq!(m.app_icons.len(), 2);
+        // The same after another long idle spell.
+        assert!(m.evict_if_hidden(at(t0, 200.0)).is_empty());
+        m.note_drawn(at(t0, 200.0));
+        assert!(m.evict_if_hidden(at(t0, 201.0)).is_empty());
+        assert_eq!(m.textures.len(), 1);
+    }
+
+    /// #348, through egui's real calls: a hidden window gets `Context::run_logic` only, which
+    /// does not move egui's input time, so the eviction must run on a real clock. A drawn pass
+    /// (`run_ui`) is followed by hidden `run_logic` calls with the clock past the timeout.
+    #[test]
+    fn a_hidden_window_that_only_runs_logic_is_evicted_on_the_real_clock() {
+        let ctx = egui::Context::default();
+        let mut m = media_with_textures(&ctx);
+        let t0 = Instant::now();
+        draw(&ctx, || m.note_drawn(t0));
+        let mut freed = 0;
+        for secs in [10.0, 31.0, 32.0, 33.0] {
+            let now = at(t0, secs);
+            let _ = ctx.run_logic(&egui::RawInput::default(), |_| {
+                freed += m.evict_if_hidden(now).len();
+            });
+        }
+        assert_eq!(freed, 2, "the picture and the icon went");
+        assert!(m.textures.is_empty() && m.app_icons.is_empty());
+    }
+
+    /// #348, through egui's real calls: an idle window that is on screen runs `logic` and then
+    /// `ui` in the same pass; it keeps its pictures however long it sat idle.
+    #[test]
+    fn a_visible_idle_window_running_logic_then_ui_keeps_its_pictures() {
+        let ctx = egui::Context::default();
+        let mut m = media_with_textures(&ctx);
+        let t0 = Instant::now();
+        draw(&ctx, || m.note_drawn(t0));
+        for secs in [40.0, 41.0, 100.0, 101.0] {
+            let now = at(t0, secs);
+            let _ = ctx.run_logic(&egui::RawInput::default(), |_| {
+                assert!(m.evict_if_hidden(now).is_empty());
+            });
+            draw(&ctx, || m.note_drawn(now));
+        }
+        assert_eq!(m.textures.len(), 1);
+        assert_eq!(m.app_icons.len(), 2);
+    }
 
     /// The row's time slot, short and in the person's language (spec §4.3): "now", "32 s",
     /// "2 min", "3 h", "1 d", the number and its unit held together by a no-break space.
@@ -1226,6 +1464,42 @@ mod tests {
         set_language(Language::English);
     }
     use eframe::egui;
+
+    /// #383: both lists (pop-up and History) ask for a source-app icon through the same call:
+    /// only with the setting on, never for a secret, and only for an item with a known source.
+    #[test]
+    fn source_icon_is_asked_for_only_when_on_known_and_not_a_secret() {
+        let mut s = crate::store::Store::empty(None);
+        s.add_text("from an app".into());
+        s.add_text("from nowhere".into());
+        s.add_secret_ref(77);
+        let app = crate::store::AppRef {
+            name: "Notes".into(),
+            id: "com.example.notes".into(),
+            path: "/Applications/Notes.app".into(),
+        };
+        let mut clips = s.clips.clone();
+        for c in &mut clips {
+            if c.text() != Some("from nowhere") {
+                c.source = Some(app.clone());
+            }
+        }
+        let by = |f: &dyn Fn(&crate::store::Clip) -> bool| clips.iter().find(|c| f(c)).unwrap();
+        let known = by(&|c| c.text() == Some("from an app"));
+        let unknown = by(&|c| c.text() == Some("from nowhere"));
+        let secret = by(&|c| c.secret_id().is_some());
+        assert_eq!(
+            super::source_icon_path(true, known),
+            Some(app.path.as_str())
+        );
+        assert_eq!(super::source_icon_path(false, known), None, "setting off");
+        assert_eq!(super::source_icon_path(true, unknown), None, "no source");
+        assert_eq!(
+            super::source_icon_path(true, secret),
+            None,
+            "a secret never shows an app"
+        );
+    }
 
     /// #41: a screen reader hears a row's title, "Hidden item" for a masked one (not even its
     /// masked form) and only the name of a secret.

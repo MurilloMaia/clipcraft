@@ -1,0 +1,2 @@
+snippets_create
+{"items":"not a list"}

@@ -81,6 +81,7 @@ impl Authorizer for LocalUser {
             | Command::HistoryGet { .. }
             | Command::HistoryRecent
             | Command::SnippetCreate(_)
+            | Command::SnippetsCreate(_)
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_)
             | Command::SnippetDelete(_)
@@ -182,6 +183,7 @@ mod tests {
                 description: None,
                 lang: None,
             }),
+            Command::SnippetsCreate(crate::write::SnippetsCreate { items: Vec::new() }),
         ] {
             assert!(matches!(
                 LocalUser { headless: true }.authorize(&caller, &c),

@@ -165,6 +165,7 @@ pub struct Settings {
     /// Mark copied text as code when it looks like code.
     pub code_auto_detect: bool,
     /// The language used by "Show as code" (None: guess it from the text).
+    #[serde(deserialize_with = "crate::lenient_lang")]
     pub code_default_lang: Option<Lang>,
     /// Spaces per level for the standard formatter.
     pub code_indent: usize,

@@ -8,7 +8,8 @@ use crate::headless::HeadlessExecutor;
 use clipcraft_bridge::auth::Transport;
 use clipcraft_bridge::protocol::{ClientInfo, Request, Response, decode_response, encode_request};
 use clipcraft_bridge::write::{
-    MAX_CONTENT_CHARS, Saved, SnippetCreate, SnippetFromHistory, SnippetUpdate,
+    MAX_CONTENT_CHARS, Saved, SnippetCreate, SnippetFromHistory, SnippetUpdate, SnippetsCreate,
+    SnippetsSaved,
 };
 use clipcraft_model::ai_tools::Grant;
 use clipcraft_model::{Folder, Lang, Origin, Snippet};
@@ -508,15 +509,37 @@ fn the_limits_of_a_field_are_the_bridges() {
         // `encode_request` writes what it is given; the decoder refuses it.
         assert!(!answer.outcome.is_ok());
     }
-    let e = rig.error(Command::SnippetCreate(SnippetCreate {
-        title: "t".into(),
-        content: "c".into(),
-        folder: None,
-        description: None,
-        lang: Some("klingon".into()),
+}
+
+/// `xml` is a language a tool can name (by tag or by name, in any case); a language this build
+/// does not know is plain text, and the snippet is still made.
+#[test]
+fn xml_is_a_language_and_an_unknown_one_is_plain_text() {
+    let rig = Rig::new(&write_grants());
+    let create = |lang: &str| {
+        let saved = rig.saved(Command::SnippetCreate(SnippetCreate {
+            title: format!("t {lang}"),
+            content: "<role>x</role>".into(),
+            folder: None,
+            description: None,
+            lang: Some(lang.into()),
+        }));
+        rig.snippet(saved.id).unwrap().1.lang
+    };
+    assert_eq!(create("xml"), Some(Lang::Xml));
+    assert_eq!(create("XML"), Some(Lang::Xml));
+    assert_eq!(create("klingon"), None);
+    // Updating to an unknown language takes the language off, as `plain` does.
+    let saved = rig.saved(Command::SnippetUpdate(SnippetUpdate {
+        lang: Some("xml".into()),
+        ..update(101)
     }));
-    assert_eq!(e.code, ErrorCode::BadRequest);
-    assert!(e.message.contains("lang"), "{}", e.message);
+    assert_eq!(rig.snippet(saved.id).unwrap().1.lang, Some(Lang::Xml));
+    rig.saved(Command::SnippetUpdate(SnippetUpdate {
+        lang: Some("zz".into()),
+        ..update(101)
+    }));
+    assert_eq!(rig.snippet(101).unwrap().1.lang, None);
 }
 
 // ---- update
@@ -685,14 +708,10 @@ fn an_update_that_is_wrong_asks_no_one() {
         }));
         assert_eq!(e.code, ErrorCode::NotFound, "{id}");
     }
-    // A folder that cannot be, a language that is not one, hidden characters.
+    // A folder that cannot be, hidden characters.
     for u in [
         SnippetUpdate {
             folder: Some("A/B/C".into()),
-            ..update(100)
-        },
-        SnippetUpdate {
-            lang: Some("zz".into()),
             ..update(100)
         },
         SnippetUpdate {
@@ -1694,4 +1713,447 @@ fn the_trust_the_dialog_offers_is_ten_minutes() {
     let ui = include_str!("../ai_confirm_ui.rs");
     assert!(ui.contains("for 10 minutes"));
     let _ = Verdict::No;
+}
+
+// ---- several snippets in one call (#380)
+
+fn item(title: &str, content: &str, folder: Option<&str>) -> SnippetCreate {
+    SnippetCreate {
+        title: title.into(),
+        content: content.into(),
+        folder: folder.map(str::to_string),
+        description: None,
+        lang: None,
+    }
+}
+
+fn batch(items: Vec<SnippetCreate>) -> Command {
+    Command::SnippetsCreate(SnippetsCreate { items })
+}
+
+fn tool_one() -> Who {
+    Who {
+        id: "c1".into(),
+        name: "Tool 1".into(),
+        paired_at: 0,
+    }
+}
+
+impl Rig {
+    fn saved_batch(&self, command: Command) -> SnippetsSaved {
+        match self.call(command).outcome {
+            Ok(Reply::SnippetsSaved(s)) => s,
+            other => panic!("not saved: {other:?}"),
+        }
+    }
+
+    fn folder_count(&self) -> usize {
+        self.store
+            .lock_or_recover()
+            .folders
+            .iter()
+            .filter(|f| !f.loose)
+            .count()
+    }
+}
+
+#[test]
+fn a_batch_is_saved_whole_after_one_question_in_the_order_given() {
+    let rig = Rig::new(&write_grants());
+    let (snippets, folders) = (rig.snippet_count(), rig.folder_count());
+    let asked = rig.person_answers(true);
+    let saved = rig.saved_batch(batch(vec![
+        item("First", "one", Some("Prompts")),
+        SnippetCreate {
+            lang: Some("sh".into()),
+            description: Some("d".into()),
+            ..item("Second", "two", Some("Prompts/Mail"))
+        },
+        item("Third", "three", Some("Support")),
+        item("Fourth", "four", Some("prompts")),
+    ]));
+    // One question for all four.
+    assert_eq!(asked.join().unwrap(), 1);
+    assert_eq!(saved.items.len(), 4);
+    assert_eq!(rig.snippet_count(), snippets + 4);
+    // "Prompts" and "Prompts/Mail" are the only new folders, each made once, though two items
+    // name Prompts (one of them in another case).
+    assert_eq!(saved.created_folders, 2);
+    assert_eq!(rig.folder_count(), folders + 2);
+    let paths: Vec<&str> = saved.items.iter().map(|i| i.folder_path.as_str()).collect();
+    assert_eq!(paths, ["Prompts", "Prompts/Mail", "Support", "Prompts"]);
+    assert_eq!(saved.items[0].folder_id, saved.items[3].folder_id);
+    let titles: Vec<String> = saved
+        .items
+        .iter()
+        .map(|i| rig.snippet(i.id).unwrap().1.title)
+        .collect();
+    assert_eq!(titles, ["First", "Second", "Third", "Fourth"]);
+    // Every one is marked as made by the tool, with the fields it gave.
+    for i in &saved.items {
+        let o = rig.snippet(i.id).unwrap().1.origin.unwrap();
+        assert!(o.is_ai() && !o.edited);
+        assert_eq!(o.client_id, "c1");
+    }
+    let second = rig.snippet(saved.items[1].id).unwrap().1;
+    assert_eq!(
+        (second.lang, second.description.as_str()),
+        (Some(Lang::Shell), "d")
+    );
+}
+
+#[test]
+fn a_batch_is_one_row_in_the_log_with_the_count_and_ids_and_never_a_text() {
+    let rig = Rig::new(&write_grants());
+    let asked = rig.person_answers(true);
+    let saved = rig.saved_batch(batch(vec![
+        item(
+            "Secret-ish title",
+            "private body text",
+            Some("Hidden folder"),
+        ),
+        item("Another", "second body", None),
+    ]));
+    asked.join().unwrap();
+    let log = rig.log();
+    let rows: Vec<_> = log.iter().filter(|e| e.tool == "snippets_create").collect();
+    assert_eq!(rows.len(), 1, "one row for the whole call");
+    let row = rows[0];
+    assert_eq!((row.client_id.as_str(), row.count), ("c1", 2));
+    assert_eq!(row.ids, [saved.items[0].id, saved.items[1].id]);
+    assert!(!row.refused);
+    let text = format!("{log:?}");
+    for word in ["Secret-ish", "private body", "Hidden folder", "second body"] {
+        assert!(!text.contains(word), "{word} in {text}");
+    }
+}
+
+#[test]
+fn the_question_lists_the_whole_batch_and_is_never_covered_by_trust() {
+    let rig = Rig::new(&write_grants());
+    let s = rig.store.lock_or_recover();
+    let command = batch(vec![
+        item("Review", "a", Some("Prompts")),
+        item("Reply", "b", Some("Support")),
+    ]);
+    let draft = writes::prepare_for_test(&s, &tool_one(), &command)
+        .unwrap()
+        .expect("a batch always asks");
+    assert_eq!(draft.kind, AskKind::CreateSnippets);
+    assert_eq!(draft.client_id, "c1");
+    let fact = |what: &str| {
+        draft
+            .facts
+            .iter()
+            .find(|f| f.what == what)
+            .unwrap()
+            .text
+            .clone()
+    };
+    assert_eq!(fact("Snippets to add"), "2");
+    assert_eq!(fact("New folders"), "1");
+    assert_eq!(
+        fact("Titles and folders"),
+        "Prompts › Review\nSupport › Reply"
+    );
+    // Trust for a while covers snippet changes only, never a batch; but it can sit in a list.
+    assert!(draft.always_ask && !draft.kind.trustable() && draft.kind.joins_batch());
+}
+
+#[test]
+fn one_bad_item_refuses_the_whole_batch_and_every_bad_item_is_named_by_its_index() {
+    let rig = Rig::new(&write_grants());
+    let (snippets, folders) = (rig.snippet_count(), rig.folder_count());
+    let e = rig.error(batch(vec![
+        item("Fine", "ok", Some("New folder for it")),
+        item("Zero\u{200B}width", "ok", None),
+        item("Fine too", "ok", Some("Support")),
+        item("Bad text", "hidden\u{202E}text", None),
+        // An unknown language is plain text since #381, not a refusal: this item is bad for
+        // its folder only.
+        SnippetCreate {
+            lang: Some("klingon".into()),
+            ..item("Bad folder", "ok", Some("a/b/c"))
+        },
+    ]));
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    for index in ["items[1]", "items[3]", "items[4]"] {
+        assert!(e.message.contains(index), "{index} in {}", e.message);
+    }
+    assert!(!e.message.contains("items[0]") && !e.message.contains("items[2]"));
+    assert!(e.message.contains("Nothing was saved"), "{}", e.message);
+    // Nothing was asked, saved or made, not even the folder of the good item before the bad one.
+    assert!(rig.store.lock_or_recover().ai_confirm.first().is_none());
+    assert_eq!(
+        (rig.snippet_count(), rig.folder_count()),
+        (snippets, folders)
+    );
+}
+
+#[test]
+fn a_folder_that_cannot_be_used_refuses_the_batch_as_snippet_create_would_refuse_it() {
+    let rig = Rig::new(&write_grants());
+    let single = rig.error(create("t", "c", Some("a/b/c")));
+    let in_batch = rig.error(batch(vec![
+        item("t", "c", None),
+        item("t", "c", Some("a/b/c")),
+    ]));
+    assert_eq!(single.code, in_batch.code);
+    assert!(in_batch.message.contains("items[1]") && in_batch.message.contains(&single.message));
+    // A folder that is switched off is refused alike.
+    let off = rig.error(batch(vec![item("t", "c", Some("Off"))]));
+    assert!(off.message.contains("items[0]") && off.message.contains("switched off"));
+}
+
+#[test]
+fn an_empty_batch_and_one_over_the_cap_are_refused_with_a_clear_error() {
+    let rig = Rig::new(&write_grants());
+    let snippets = rig.snippet_count();
+    for items in [0, 51] {
+        let e = rig.error(batch(vec![item("t", "c", None); items]));
+        assert_eq!(e.code, ErrorCode::BadRequest, "{items}");
+        assert!(e.message.contains("from 1 to 50"), "{}", e.message);
+    }
+    // Where the data is changed the limits hold too, whatever the wire said.
+    let over = batch(vec![item("t", "c", None); 51]);
+    assert!(apply_write(&rig.store, &tool_one(), &over, true).is_err());
+    assert_eq!(rig.snippet_count(), snippets);
+}
+
+#[test]
+fn fifty_items_are_saved_and_the_limit_of_new_snippets_stops_the_next_call() {
+    let rig = Rig::new(&write_grants());
+    let items = (0..50)
+        .map(|n| item(&format!("Snippet {n}"), &format!("text {n}"), Some("Bulk")))
+        .collect();
+    let asked = rig.person_answers(true);
+    let saved = rig.saved_batch(batch(items));
+    asked.join().unwrap();
+    assert_eq!(saved.items.len(), 50, "a batch may go past the limit of 30");
+    // The tool has now made more than the limit in the window: the next one, a single snippet
+    // or another batch, is told to wait, and nothing is asked.
+    for command in [
+        create("one more", "text", None),
+        batch(vec![item("one more", "text", None)]),
+    ] {
+        let e = rig.error(command);
+        assert_eq!(e.code, ErrorCode::Busy);
+    }
+    assert!(rig.store.lock_or_recover().ai_confirm.first().is_none());
+}
+
+#[test]
+fn no_from_the_person_or_no_answer_saves_nothing_and_is_a_refused_row() {
+    let rig = Rig::new(&write_grants());
+    let (snippets, folders) = (rig.snippet_count(), rig.folder_count());
+    let no = rig.person_answers(false);
+    let e = rig.error(batch(vec![
+        item("a", "a", Some("Prompts")),
+        item("b", "b", None),
+    ]));
+    no.join().unwrap();
+    assert_eq!(e.code, ErrorCode::Denied);
+    assert!(e.message.contains("nothing was saved"), "{}", e.message);
+    // No answer in time is a no.
+    let e = rig.error(batch(vec![item("a", "a", None)]));
+    assert_eq!(e.code, ErrorCode::Denied);
+    assert_eq!(
+        (rig.snippet_count(), rig.folder_count()),
+        (snippets, folders)
+    );
+    let log = rig.log();
+    let rows: Vec<_> = log.iter().filter(|e| e.tool == "snippets_create").collect();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| r.refused && r.count == 0));
+}
+
+#[test]
+fn a_batch_changes_nothing_without_the_persons_yes() {
+    let rig = Rig::new(&write_grants());
+    let snippets = rig.snippet_count();
+    let e = apply_write(
+        &rig.store,
+        &tool_one(),
+        &batch(vec![item("a", "a", None)]),
+        false,
+    )
+    .err()
+    .unwrap();
+    assert_eq!(e.code, ErrorCode::Denied);
+    assert_eq!(rig.snippet_count(), snippets);
+}
+
+#[test]
+fn a_saved_secrets_value_in_a_batch_is_refused_and_counts_as_a_guess() {
+    let rig = Rig::new(&write_grants());
+    rig.store
+        .lock_or_recover()
+        .add_secret("Door PIN", "4521")
+        .unwrap();
+    let snippets = rig.snippet_count();
+    for n in 0..writes::SECRET_GUESSES {
+        let e = rig.error(batch(vec![
+            item("fine", "fine text", None),
+            item("pin", "4521", None),
+        ]));
+        assert_eq!(e.code, ErrorCode::Denied, "{n}");
+        // The refusal names no item: which one matched is not said.
+        assert!(!e.message.contains("items["), "{}", e.message);
+        assert!(!e.message.contains("4521"));
+    }
+    // Stopped, as with `snippet_create`.
+    let e = rig.error(batch(vec![item("fine", "fine text", None)]));
+    assert!(e.message.contains("not taking snippet changes"));
+    assert_eq!(rig.snippet_count(), snippets);
+}
+
+/// Two items that are secrets' values cost one strike, are answered with the one refusal, and the
+/// reply says nothing of the other items, valid or not (adversarial review of 0.16.0).
+#[test]
+fn a_batch_with_two_secret_values_costs_one_strike_and_names_no_item() {
+    let rig = Rig::new(&write_grants());
+    {
+        let mut s = rig.store.lock_or_recover();
+        s.add_secret("Door PIN", "4521").unwrap();
+        s.add_secret("Gate PIN", "7788").unwrap();
+    }
+    let e = rig.error(batch(vec![
+        item("bad\u{202e}title", "fine", None),
+        item("pin", "4521", None),
+        item("gate", "7788", None),
+    ]));
+    assert_eq!(e.code, ErrorCode::Denied);
+    assert!(
+        !e.message.contains("items[") && !e.message.contains("title"),
+        "{}",
+        e.message
+    );
+    // One strike: two more calls are answered, and only the one after them is stopped.
+    let again = |rig: &Rig| {
+        rig.error(batch(vec![
+            item("pin", "4521", None),
+            item("g", "7788", None),
+        ]))
+    };
+    assert!(again(&rig).message.contains("value of a secret"));
+    assert!(
+        !again(&rig).message.contains("not taking"),
+        "stopped too early"
+    );
+    assert!(
+        again(&rig).message.contains("not taking"),
+        "more than one strike per call"
+    );
+}
+
+/// The attack on `snippets_create`: 49 guesses and one invalid item per call, narrowing a hit by
+/// halving. The hits cost strikes and name no item, so before the tool's writes stop the value
+/// cannot be told from the other guesses of the chunk.
+#[test]
+fn guessing_a_four_digit_secret_in_batches_does_not_find_it_before_the_tool_is_stopped() {
+    let rig = Rig::new(&write_grants());
+    rig.store
+        .lock_or_recover()
+        .add_secret("Door PIN", "4521")
+        .unwrap();
+    // Some(true) when the chunk held the secret; None once the tool was stopped.
+    let probe = |guesses: &[u32]| -> Option<bool> {
+        let mut items: Vec<SnippetCreate> = guesses
+            .iter()
+            .map(|g| item("g", &format!("{g:04}"), None))
+            .collect();
+        items.push(item("bad\u{202e}", "x", None));
+        let e = rig.error(batch(items));
+        if e.message.contains("not taking snippet changes") {
+            return None;
+        }
+        Some(e.message.contains("value of a secret"))
+    };
+    let mut candidates: Vec<u32> = Vec::new();
+    let mut stopped = false;
+    'scan: for start in (0..10_000u32).step_by(49) {
+        let chunk: Vec<u32> = (start..(start + 49).min(10_000)).collect();
+        match probe(&chunk) {
+            None => {
+                stopped = true;
+                break 'scan;
+            }
+            Some(false) => {}
+            Some(true) => {
+                candidates = chunk;
+                // Halve: each hit is a strike.
+                while candidates.len() > 1 {
+                    let half = candidates[..candidates.len() / 2].to_vec();
+                    match probe(&half) {
+                        None => {
+                            stopped = true;
+                            break 'scan;
+                        }
+                        Some(true) => candidates = half,
+                        Some(false) => candidates = candidates[half.len()..].to_vec(),
+                    }
+                }
+                break 'scan;
+            }
+        }
+    }
+    assert!(stopped, "the tool was never stopped");
+    assert!(
+        candidates.len() > 1,
+        "the value was narrowed to {candidates:?}"
+    );
+}
+
+#[test]
+fn a_batch_that_fails_half_way_is_taken_back_whole() {
+    let rig = Rig::new(&write_grants());
+    let (snippets, folders) = (rig.snippet_count(), rig.folder_count());
+    let mut s = rig.store.lock_or_recover();
+    // Plans that were fine when checked; the last names a folder that cannot be made now.
+    let specs = ["Prompts", "Prompts/Mail", "a/b/c"];
+    let e = writes::commit_batch_for_test(&mut s, &tool_one(), &specs)
+        .err()
+        .unwrap();
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    drop(s);
+    assert_eq!(
+        (rig.snippet_count(), rig.folder_count()),
+        (snippets, folders),
+        "the snippets and the folders made for the first two are gone"
+    );
+}
+
+#[test]
+fn undo_takes_the_whole_batch_and_the_folders_made_for_it_out_in_one_step() {
+    let rig = Rig::new(&write_grants());
+    let (snippets, folders) = (rig.snippet_count(), rig.folder_count());
+    let who = tool_one();
+    let command = batch(vec![
+        item("a", "a", Some("Prompts")),
+        item("b", "b", Some("Prompts/Mail")),
+        item("c", "c", Some("Support")),
+    ]);
+    let (reply, change) = apply_write(&rig.store, &who, &command, true).unwrap();
+    let Reply::SnippetsSaved(saved) = reply else {
+        panic!("not a batch reply");
+    };
+    assert_eq!(saved.items.len(), 3);
+    let change = change.expect("Undo is offered");
+    assert_eq!(change.added(), Some(3));
+    assert_eq!(change.count(), 1, "one step");
+    assert_eq!(rig.snippet_count(), snippets + 3);
+    assert!(rig.store.lock_or_recover().undo_ai_change(change));
+    assert_eq!(
+        (rig.snippet_count(), rig.folder_count()),
+        (snippets, folders)
+    );
+    // One the person deleted meanwhile does not stop the rest from being undone.
+    let (_, change) = apply_write(&rig.store, &who, &command, true).unwrap();
+    let first = match &change {
+        Some(AiChange::Added { snippets, .. }) => snippets[0],
+        _ => panic!(),
+    };
+    rig.store.lock_or_recover().remove_snippet(first);
+    assert!(rig.store.lock_or_recover().undo_ai_change(change.unwrap()));
+    assert_eq!(rig.snippet_count(), snippets);
 }

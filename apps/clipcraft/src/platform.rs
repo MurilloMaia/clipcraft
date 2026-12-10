@@ -1106,6 +1106,26 @@ pub fn remembered_front() -> Option<FrontTarget> {
     crate::sync::LockExt::lock_or_recover(&REMEMBERED_FRONT).clone()
 }
 
+/// The app `{selection}` is read from, and checked against Exclusions (#387). On macOS and
+/// Windows it is the app remembered from before ClipCraft. On Linux the primary selection
+/// belongs to the system, so the check must be about the app in front at this moment: a fresh
+/// look (`fresh`), and when the system cannot tell (`None`) no app at all, never the one
+/// remembered from earlier, which may not be in front any more. When ClipCraft itself is in
+/// front (its pop-up or window) the app before it is the one meant, on every system.
+pub(crate) fn selection_target(
+    linux: bool,
+    fresh: impl FnOnce() -> Option<FrontTarget>,
+    remembered: Option<FrontTarget>,
+) -> Option<FrontTarget> {
+    if !linux {
+        return remembered;
+    }
+    match fresh() {
+        Some(t) if is_self(&t.app) => remembered,
+        other => other,
+    }
+}
+
 /// What reading the selection of the app in front found (#375).
 #[derive(Debug, PartialEq, Eq)]
 pub enum SelectionRead {
@@ -1128,14 +1148,41 @@ pub enum SelectionRead {
         allow(dead_code, reason = "only macOS asks for a permission to read")
     )]
     NoPermission,
+    /// Linux: the app in front is not known (Wayland, or no window information), so it can't be
+    /// checked against Exclusions and the PRIMARY selection is not read (#387).
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(dead_code, reason = "only Linux reads a selection the system owns")
+    )]
+    UnknownApp,
+}
+
+/// The PRIMARY selection on Linux, read only for an app that is known (#387). The selection
+/// belongs to the system, not to an app, so what was selected in an app listed in Exclusions
+/// could otherwise reach a snippet; the caller has already checked `target` against Exclusions,
+/// and without a target that check is impossible, so nothing is read. `primary` is asked only
+/// for a known app.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn primary_selection_read(
+    target: Option<&FrontTarget>,
+    primary: impl FnOnce() -> Option<String>,
+) -> SelectionRead {
+    if target.is_none() {
+        return SelectionRead::UnknownApp;
+    }
+    match primary() {
+        Some(t) if !t.is_empty() => SelectionRead::Text(t),
+        _ => SelectionRead::Nothing,
+    }
 }
 
 /// The text selected in `target`, through the system's accessibility reading: no key is pressed
 /// and the clipboard is not touched.
 /// * macOS: `AXSelectedText` of the app's focused element (Accessibility).
 /// * Windows: the UI Automation text selection of the focused element.
-/// * Linux: the PRIMARY selection, which holds what was last selected (X11, and Wayland where
-///   the compositor offers primary selection).
+/// * Linux: the PRIMARY selection, which holds what was last selected, read only when the app
+///   in front is known (X11 with window information), so Exclusions can be applied to it. On
+///   Wayland the app is not known and nothing is read (#387).
 ///
 /// Slow or stuck apps are why callers read on their own thread (`selection.rs`).
 pub fn read_selected_text(target: Option<&FrontTarget>) -> SelectionRead {
@@ -1149,11 +1196,7 @@ pub fn read_selected_text(target: Option<&FrontTarget>) -> SelectionRead {
     }
     #[cfg(target_os = "linux")]
     {
-        let _ = target;
-        return match crate::linux_clip::primary_text() {
-            Some(t) if !t.is_empty() => SelectionRead::Text(t),
-            _ => SelectionRead::Nothing,
-        };
+        return primary_selection_read(target, crate::linux_clip::primary_text);
     }
     #[allow(
         unreachable_code,

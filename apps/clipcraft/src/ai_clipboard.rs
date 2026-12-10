@@ -145,7 +145,7 @@ impl ShelfApp {
             ids
         };
         // The first item goes on the clipboard; the person pastes and moves on themselves.
-        self.start_queue(ctx, &ids);
+        self.start_queue_stored(ctx, &ids);
         let Some(items) = self.queue.queue.as_ref().map(|q| q.place().1) else {
             return Err(ErrorBody::new(
                 ErrorCode::Failed,
@@ -570,7 +570,12 @@ mod tests {
         let seen: std::collections::BTreeSet<&str> = seen.iter().map(|(_, n)| n.as_str()).collect();
         // And the way in is what it should be: these functions are all that were followed from
         // the tools' own code, a short list the person can read.
-        for expected in ["ai_copy", "ai_queue", "start_queue", "set_clipboard_text"] {
+        for expected in [
+            "ai_copy",
+            "ai_queue",
+            "start_queue_stored",
+            "set_clipboard_text",
+        ] {
             assert!(
                 seen.contains(expected),
                 "{expected} was not followed: {seen:?}"

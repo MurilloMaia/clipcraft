@@ -68,7 +68,7 @@ pub(super) fn popup_settings(ui: &mut egui::Ui, st: &mut store::Settings) -> boo
     checkbox(
         ui,
         &mut st.popup_app_icons,
-        "The icon of the app each item came from",
+        "The icon of the app each item came from, in the pop-up and in History",
         None,
     );
     checkbox(

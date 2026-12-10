@@ -1,5 +1,6 @@
 //! What the MCP server says to the app to save, change and delete snippets (#316, #362), and the
-//! app's answer: `snippet_create`, `snippet_update`, `snippet_from_history` and `snippet_delete`.
+//! app's answer: `snippet_create`, `snippets_create`, `snippet_update`, `snippet_from_history`
+//! and `snippet_delete`.
 //!
 //! Plain data with its serde and the limits of its fields, like [`crate::ai`]. Whether a caller
 //! may write, whether the person must say yes first, and what a folder path means are the app's
@@ -73,6 +74,44 @@ impl SnippetCreate {
             MAX_DESCRIPTION_CHARS,
         )?;
         check_optional("lang", self.lang.as_ref(), MAX_LANG_CHARS)
+    }
+}
+
+/// `snippets_create` takes at most this many items (#380).
+pub const MAX_SNIPPETS_CREATE_ITEMS: usize = 50;
+/// All the `content` of one `snippets_create` together, in characters: fifty full-size snippets
+/// would not fit one request, and the person is asked about what the batch holds.
+pub const MAX_SNIPPETS_CREATE_CHARS: usize = 500_000;
+
+/// `snippets_create`'s parameters (#380): several snippets in one call, saved all or none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnippetsCreate {
+    /// The snippets, in order; each is what `snippet_create` takes.
+    pub items: Vec<SnippetCreate>,
+}
+
+impl SnippetsCreate {
+    /// From 1 to [`MAX_SNIPPETS_CREATE_ITEMS`] items, each within the limits of `snippet_create`;
+    /// the error names the item (counting from 0) and the field that is wrong.
+    pub fn check(&self) -> Result<(), LimitError> {
+        if self.items.is_empty() || self.items.len() > MAX_SNIPPETS_CREATE_ITEMS {
+            return Err(LimitError(format!(
+                "`items` has from 1 to {MAX_SNIPPETS_CREATE_ITEMS} items"
+            )));
+        }
+        let mut chars = 0usize;
+        for (i, item) in self.items.iter().enumerate() {
+            item.check()
+                .map_err(|e| LimitError(format!("items[{i}]: {}", e.0)))?;
+            chars = chars.saturating_add(item.content.chars().count());
+        }
+        if chars > MAX_SNIPPETS_CREATE_CHARS {
+            return Err(LimitError(format!(
+                "the `content` of all the items together is longer than {MAX_SNIPPETS_CREATE_CHARS} characters; send fewer items"
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -196,6 +235,14 @@ pub struct SnippetsDeleted {
     pub folders: u32,
 }
 
+/// What `snippets_create` did (#380): one [`Saved`] per item, in the order given, and how many
+/// folders were made in all. Ids and where, never the text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SnippetsSaved {
+    pub items: Vec<Saved>,
+    pub created_folders: u32,
+}
+
 /// What a write did: ids and where, never the text.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Saved {
@@ -267,6 +314,33 @@ mod tests {
             ..create()
         };
         assert!(at_the_limit.check().is_ok());
+    }
+
+    #[test]
+    fn a_batch_create_has_from_one_to_fifty_items_that_each_pass_the_single_checks() {
+        let batch = |n: usize| SnippetsCreate {
+            items: vec![create(); n],
+        };
+        assert!(batch(1).check().is_ok());
+        assert!(batch(MAX_SNIPPETS_CREATE_ITEMS).check().is_ok());
+        assert!(batch(0).check().is_err(), "nothing to save");
+        assert!(batch(MAX_SNIPPETS_CREATE_ITEMS + 1).check().is_err());
+        // An item that is wrong is named by its index, counting from 0.
+        let mut items = vec![create(); 3];
+        items[2].title = " ".into();
+        let e = SnippetsCreate { items }.check().unwrap_err();
+        assert!(e.0.starts_with("items[2]: "), "{}", e.0);
+        // The texts together stay within one request.
+        let big = SnippetCreate {
+            content: "x".repeat(MAX_CONTENT_CHARS),
+            ..create()
+        };
+        let many = SnippetsCreate {
+            items: vec![big; MAX_SNIPPETS_CREATE_ITEMS],
+        };
+        assert!(many.check().is_err());
+        assert!(serde_json::from_str::<SnippetsCreate>(r#"{"items":[],"x":1}"#).is_err());
+        assert!(serde_json::from_str::<SnippetsCreate>(r#"{"items":[{"title":"a"}]}"#).is_err());
     }
 
     #[test]

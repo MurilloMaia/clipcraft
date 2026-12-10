@@ -446,3 +446,343 @@ fn a_snippet_that_takes_in_a_clipboard_clipcraft_does_not_keep_is_not_kept_eithe
     app.use_snippet_id(&ctx, ids[1], false);
     assert!(items(&app).contains(&("plain".to_string(), Some(ids[1]))));
 }
+
+/// #384: the names the lists show are rebuilt only after the store changed, and a rename or a
+/// delete still shows the next time they are asked for.
+#[test]
+fn linked_titles_are_rebuilt_only_after_a_change() {
+    let (ctx, mut app, ids) = setup(&["Hi {ask:Name}"]);
+    app.use_snippet_id(&ctx, ids[0], false);
+    ask(&mut app, 0, "Zoë");
+    app.ask_finish(&ctx);
+    let owner = std::sync::Arc::as_ptr(&app.store) as usize;
+    let refresh = |app: &mut ShelfApp| {
+        let store = app.store.clone();
+        let s = store.lock_or_recover();
+        app.secrets.refresh_names(owner, &s);
+    };
+    refresh(&mut app);
+    let first = app.secrets.names_builds;
+    assert_eq!(
+        app.secrets.names.get(&ids[0]).map(String::as_str),
+        Some("Name 0")
+    );
+    for _ in 0..5 {
+        refresh(&mut app);
+    }
+    assert_eq!(
+        app.secrets.names_builds, first,
+        "nothing changed: no rebuild"
+    );
+
+    {
+        let mut s = app.store.lock_or_recover();
+        if let Some(sn) = s.snippet_mut(ids[0]) {
+            sn.title = "Renamed".into();
+        }
+        s.touch();
+    }
+    refresh(&mut app);
+    assert!(app.secrets.names_builds > first, "a change rebuilds");
+    assert_eq!(
+        app.secrets.names.get(&ids[0]).map(String::as_str),
+        Some("Renamed")
+    );
+
+    let built = app.secrets.names_builds;
+    app.store.lock_or_recover().remove_snippet(ids[0]);
+    refresh(&mut app);
+    assert!(app.secrets.names_builds > built);
+    assert!(
+        !app.secrets.names.contains_key(&ids[0]),
+        "a deleted one is gone"
+    );
+}
+
+// ---- Paste together and one by one expand a linked item at its turn (#386) ----
+
+/// The History item that points to snippet `sid` (the newest one).
+fn item_of(app: &ShelfApp, sid: u64) -> u64 {
+    let s = app.store.lock_or_recover();
+    s.clips
+        .iter()
+        .find(|c| c.snippet.is_some_and(|r| r.id() == sid))
+        .map(|c| c.id)
+        .unwrap()
+}
+
+/// A plain History item.
+fn plain_item(app: &ShelfApp, text: &str) -> u64 {
+    let mut s = app.store.lock_or_recover();
+    s.add_text(text.to_string());
+    s.clips.iter().find(|c| c.text() == Some(text)).unwrap().id
+}
+
+/// Paste snippet `sid` once (answering `answer` for its one field, if it has one), so that
+/// History holds an item that points to it.
+fn paste_once(ctx: &egui::Context, app: &mut ShelfApp, sid: u64, answer: &str) -> u64 {
+    app.use_snippet_id(ctx, sid, false);
+    if app.ask_open() {
+        ask(app, 0, answer);
+        app.ask_finish(ctx);
+    }
+    item_of(app, sid)
+}
+
+#[test]
+fn one_by_one_asks_a_linked_item_for_its_field_at_its_turn() {
+    let (ctx, mut app, ids) = setup(&["Hi {ask:Name}"]);
+    let linked = paste_once(&ctx, &mut app, ids[0], "Zoë");
+    let plain = plain_item(&app, "plain");
+    let uses = |app: &ShelfApp| app.store.lock_or_recover().snippet(ids[0]).unwrap().1.uses;
+    let before = uses(&app);
+
+    // The linked item comes first: it asks before anything is on the clipboard.
+    let writes = app.clipboard.writes;
+    app.start_queue(&ctx, &[linked, plain]);
+    assert!(app.ask_open(), "its field is asked when its turn comes");
+    assert_eq!(app.clipboard.writes, writes, "nothing is copied before");
+    assert!(
+        !app.hotkeys.queue_active,
+        "the queue starts after the answer"
+    );
+    ask(&mut app, 0, "Ana");
+    app.ask_finish(&ctx);
+    assert_eq!(app.clipboard.last_text.as_deref(), Some("Hi Ana"));
+    assert!(app.hotkeys.queue_active);
+
+    app.queue_next(&ctx, false);
+    assert_eq!(app.clipboard.last_text.as_deref(), Some("plain"));
+    assert_eq!(uses(&app), before + 1, "it counts as a use of the snippet");
+    assert_eq!(
+        items(&app).iter().filter(|(t, _)| t == "Hi Ana").count(),
+        0,
+        "the queue keeps nothing in the history"
+    );
+}
+
+#[test]
+fn a_linked_item_later_in_the_queue_is_asked_when_it_is_reached() {
+    let (ctx, mut app, ids) = setup(&["Hi {ask:Name}"]);
+    let linked = paste_once(&ctx, &mut app, ids[0], "Zoë");
+    let plain = plain_item(&app, "plain");
+    app.start_queue(&ctx, &[plain, linked]);
+    assert!(!app.ask_open(), "not at the start");
+    assert_eq!(app.clipboard.last_text.as_deref(), Some("plain"));
+    app.queue_next(&ctx, false);
+    assert!(app.ask_open(), "at its turn");
+    ask(&mut app, 0, "Ana");
+    app.ask_finish(&ctx);
+    assert_eq!(app.clipboard.last_text.as_deref(), Some("Hi Ana"));
+}
+
+#[test]
+fn closing_the_sheet_leaves_a_running_queue_and_drops_one_not_started() {
+    let (ctx, mut app, ids) = setup(&["Hi {ask:Name}"]);
+    let linked = paste_once(&ctx, &mut app, ids[0], "Zoë");
+    let plain = plain_item(&app, "plain");
+    app.start_queue(&ctx, &[plain, linked]);
+    app.queue_next(&ctx, false);
+    assert!(app.ask_open());
+    app.dialogs.ask = None; // Esc
+    run_frame(&ctx, &mut app);
+    assert!(app.queue.active(), "a running queue stays");
+    app.stop_queue(&ctx, false);
+
+    app.start_queue(&ctx, &[linked, plain]);
+    assert!(app.ask_open());
+    app.dialogs.ask = None; // Esc
+    run_frame(&ctx, &mut app);
+    assert!(
+        !app.queue.active(),
+        "a queue that had not started is dropped"
+    );
+    assert!(!app.hotkeys.queue_active);
+}
+
+#[test]
+fn one_by_one_fills_placeholders_at_the_turn_not_at_the_start() {
+    let (ctx, mut app, ids) = setup(&["got {clipboard}"]);
+    app.clipboard.holds = Some("first".into());
+    // A paste that took in a clipboard ClipCraft does not keep is not kept either.
+    plain_item(&app, "first");
+    let linked = paste_once(&ctx, &mut app, ids[0], "");
+    let plain = plain_item(&app, "plain");
+    app.start_queue(&ctx, &[plain, linked]);
+    // Copied after the queue was started, before its turn.
+    app.clipboard.holds = Some("second".into());
+    app.queue_next(&ctx, false);
+    assert_eq!(app.clipboard.last_text.as_deref(), Some("got second"));
+}
+
+/// #386 (review of 0.16.0): a linked item without fields is filled in when it is pasted, not
+/// when it was put on the clipboard, so what was copied in between is what `{clipboard}` is.
+#[test]
+fn the_paste_shortcut_fills_a_linked_item_when_it_is_pasted() {
+    let (ctx, mut app, ids) = setup(&["got {clipboard}"]);
+    app.clipboard.holds = Some("first".into());
+    plain_item(&app, "first");
+    let linked = paste_once(&ctx, &mut app, ids[0], "");
+    let plain = plain_item(&app, "plain");
+    app.start_queue(&ctx, &[plain, linked]);
+    app.queue_next(&ctx, false);
+    assert_eq!(app.clipboard.last_text.as_deref(), Some("got first"));
+    // Copied after the item was loaded, before it is pasted.
+    app.clipboard.holds = Some("second".into());
+    app.queue_next(&ctx, true);
+    assert_eq!(app.clipboard.last_text.as_deref(), Some("got second"));
+}
+
+/// #386: `{clipboard}` is what the person last copied themselves, also when the clipboard holds
+/// what the queue put there by the time of the paste.
+#[test]
+fn clipboard_in_a_queue_is_what_the_person_copied_not_what_the_queue_put() {
+    let (ctx, mut app, ids) = setup(&["got {clipboard}"]);
+    app.clipboard.holds = Some("first".into());
+    plain_item(&app, "first");
+    let linked = paste_once(&ctx, &mut app, ids[0], "");
+    let plain = plain_item(&app, "plain");
+    app.clipboard.holds = Some("mine".into());
+    app.start_queue(&ctx, &[plain, linked]);
+    // The queue's own put now holds the clipboard's place.
+    app.clipboard.holds = app.clipboard.last_text.clone();
+    app.queue_next(&ctx, false);
+    assert_eq!(app.clipboard.last_text.as_deref(), Some("got mine"));
+    app.clipboard.holds = app.clipboard.last_text.clone();
+    app.queue_next(&ctx, true);
+    assert_eq!(
+        app.clipboard.last_text.as_deref(),
+        Some("got mine"),
+        "the queue's own text is not what {{clipboard}} reads"
+    );
+}
+
+/// #386: a queue's hotkey or start while another snippet's sheet is open does not replace that
+/// sheet with its own; the press is ignored and the first sheet still answers its own snippet.
+#[test]
+fn an_open_sheet_is_not_replaced_by_the_queue() {
+    let (ctx, mut app, ids) = setup(&["Hi {ask:Name}", "Bye {ask:Town}"]);
+    let linked = paste_once(&ctx, &mut app, ids[0], "Zoë");
+    let other = paste_once(&ctx, &mut app, ids[1], "Rio");
+    let plain = plain_item(&app, "plain");
+    app.start_queue(&ctx, &[plain, linked, other]);
+    assert!(app.queue.active());
+    // A sheet of another snippet opens (its pick), then the queue is pressed to step on.
+    app.use_snippet_id(&ctx, ids[1], false);
+    assert!(app.ask_open());
+    let labels = app.dialogs.ask.as_ref().unwrap().labels.clone();
+    app.queue_next(&ctx, false);
+    app.queue_next(&ctx, true);
+    assert!(app.ask_open());
+    assert_eq!(app.dialogs.ask.as_ref().unwrap().labels, labels);
+    assert_eq!(
+        app.queue
+            .queue
+            .as_ref()
+            .map(super::queue::PasteQueue::place),
+        Some((1, 3)),
+        "the queue did not move"
+    );
+    // Starting another one is ignored too.
+    app.stop_queue(&ctx, false);
+    app.start_queue(&ctx, &[linked, other]);
+    assert!(!app.queue.active());
+    assert_eq!(app.dialogs.ask.as_ref().unwrap().labels, labels);
+}
+
+#[test]
+fn the_paste_shortcut_asks_first_and_pastes_when_answered() {
+    let (ctx, mut app, ids) = setup(&["Hi {ask:Name}"]);
+    let linked = paste_once(&ctx, &mut app, ids[0], "Zoë");
+    let plain = plain_item(&app, "plain");
+    app.start_queue(&ctx, &[linked, plain]);
+    ask(&mut app, 0, "Ana");
+    app.ask_finish(&ctx);
+    app.queue_next(&ctx, true);
+    assert!(!app.ask_open(), "its answers are used, not asked again");
+    assert_eq!(app.clipboard.last_text.as_deref(), Some("Hi Ana"));
+    assert_eq!(
+        app.queue
+            .queue
+            .as_ref()
+            .map(super::queue::PasteQueue::place),
+        Some((2, 2))
+    );
+}
+
+#[test]
+fn a_queue_an_ai_tool_started_puts_the_stored_text() {
+    let (ctx, mut app, ids) = setup(&["Hi {ask:Name}"]);
+    let linked = paste_once(&ctx, &mut app, ids[0], "Zoë");
+    let plain = plain_item(&app, "plain");
+    app.start_queue_stored(&ctx, &[linked, plain]);
+    assert!(!app.ask_open(), "nothing is asked on a tool's behalf");
+    assert_eq!(app.clipboard.last_text.as_deref(), Some("Hi Zoë"));
+}
+
+#[test]
+fn a_deleted_snippets_item_goes_as_stored_in_a_queue_and_together() {
+    let (ctx, mut app, ids) = setup(&["Hi {ask:Name}"]);
+    let linked = paste_once(&ctx, &mut app, ids[0], "Zoë");
+    let plain = plain_item(&app, "plain");
+    app.store.lock_or_recover().remove_snippet(ids[0]);
+    app.start_queue(&ctx, &[linked, plain]);
+    assert!(!app.ask_open());
+    assert_eq!(app.clipboard.last_text.as_deref(), Some("Hi Zoë"));
+    app.stop_queue(&ctx, false);
+    app.use_clips_joined(&ctx, &[linked, plain], How::CopyOnly);
+    assert!(!app.ask_open());
+    assert_eq!(app.clipboard.last_text.as_deref(), Some("Hi Zoë\nplain"));
+}
+
+#[test]
+fn together_expands_each_linked_item_in_order_and_asks_once() {
+    let (ctx, mut app, ids) = setup(&["A {ask:Name}", "B {ask:Name} {ask:Town}"]);
+    let a = paste_once(&ctx, &mut app, ids[0], "x");
+    app.use_snippet_id(&ctx, ids[1], false);
+    ask(&mut app, 0, "y");
+    ask(&mut app, 1, "z");
+    app.ask_finish(&ctx);
+    let b = item_of(&app, ids[1]);
+    let plain = plain_item(&app, "mid");
+
+    app.use_clips_joined(&ctx, &[a, plain, b], How::CopyOnly);
+    let labels = app.dialogs.ask.as_ref().unwrap().labels.clone();
+    assert_eq!(labels, ["Name", "Town"], "one sheet, each field once");
+    ask(&mut app, 0, "Ana");
+    ask(&mut app, 1, "Rio");
+    app.ask_finish(&ctx);
+    assert_eq!(
+        app.clipboard.last_text.as_deref(),
+        Some("A Ana\nmid\nB Ana Rio"),
+        "in the order picked, plain items as they are"
+    );
+}
+
+#[test]
+fn cancelling_the_sheet_pastes_nothing_together() {
+    let (ctx, mut app, ids) = setup(&["A {ask:Name}"]);
+    let a = paste_once(&ctx, &mut app, ids[0], "x");
+    let plain = plain_item(&app, "mid");
+    let writes = app.clipboard.writes;
+    app.use_clips_joined(&ctx, &[plain, a], How::Paste);
+    assert!(app.ask_open());
+    app.dialogs.ask = None; // Esc
+    assert_eq!(app.clipboard.writes, writes, "nothing was copied or pasted");
+}
+
+#[test]
+fn together_without_a_linked_item_is_as_before() {
+    let (ctx, mut app, _) = setup(&["unused"]);
+    let one = plain_item(&app, "one");
+    let two = plain_item(&app, "two");
+    app.use_clips_joined(&ctx, &[one, two], How::CopyOnly);
+    assert!(!app.ask_open());
+    assert_eq!(app.clipboard.last_text.as_deref(), Some("one\ntwo"));
+}
+
+/// One frame, with the queue's own per-frame work.
+fn run_frame(ctx: &egui::Context, app: &mut ShelfApp) {
+    let mut out = ctx.run_ui(egui::RawInput::default(), |ui| app.queue_frame(ui.ctx()));
+    out.textures_delta.clear();
+}

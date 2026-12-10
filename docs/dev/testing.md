@@ -101,6 +101,7 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 - `CLIPCRAFT_SMART=1` adds a Unix time, an ISO date with an offset, a number, an email address with a name, a file path and a JSON text, newest first (#226); `CLIPCRAFT_SELECT=time|number|email|path|json` selects the first of that kind.
 - `CLIPCRAFT_FILES=1` adds a copied file and a copy of three files (#221), newest first; `CLIPCRAFT_SELECT=files` selects the first.
 - `CLIPCRAFT_SHIFT_DELETES=1` turns on Settings → Shortcuts "Hold ⇧ Shift to paste it and then delete it" (#326), so the key lists and Settings → Shortcuts say "Paste and delete" for ⇧⏎.
+- `CLIPCRAFT_XML=1` adds a prompt written in custom XML tags, shown as XML code (#381); `CLIPCRAFT_SELECT=xml` selects it.
 - `CLIPCRAFT_RICH=1` adds a text that kept HTML and RTF and one that kept HTML only (#220), newest first; `CLIPCRAFT_SELECT=rich` selects the first.
 - `CLIPCRAFT_SNIPPET_ITEMS=1` adds two items pasted from the first two sample snippets and one whose snippet no longer exists (#373), newest first; `CLIPCRAFT_SELECT=snippet` selects the first of the pasted ones and `CLIPCRAFT_SELECT=snippet-gone` the plain one.
 - `CLIPCRAFT_SELECT=text|image|temp|secret|color|link` opens History on the first item of that
@@ -142,7 +143,8 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 - `CLIPCRAFT_AI_CONFIRM=1` shows the question an AI tool's change of a snippet puts to the person
   (#316): Deny has the focus, the text changes and the snippet moves to another folder.
   `CLIPCRAFT_AI_CONFIRM=import` shows the question for adding the snippets of a file, and
-  `CLIPCRAFT_AI_CONFIRM=delete` the one for deleting history items (#319).
+  `CLIPCRAFT_AI_CONFIRM=delete` the one for deleting history items (#319), and
+  `CLIPCRAFT_AI_CONFIRM=create` the one for `snippets_create`, a batch of new snippets (#380).
   `CLIPCRAFT_AI_CONFIRM=batch` shows four changes from one tool as one list (#359), with the
   "Also allow this tool's changes for 10 minutes" checkbox.
   `CLIPCRAFT_AI_CONFIRM=snippets` shows the question for deleting two snippets, `folder` the one

@@ -358,7 +358,7 @@ fn sample_ai_snippets(s: &mut Store) {
 /// another folder; `import` is the snippets of a file; `delete` is history items; `batch` is
 /// four changes from one tool as one list. `snippets` (#362) is the deletion of two snippets,
 /// `folder` the deletion of a folder with its snippets and sub-folder, `deletions` three deletions
-/// from one tool as one list.
+/// from one tool as one list. `create` (#380) is a batch of new snippets from `snippets_create`.
 fn sample_ai_confirm(s: &mut Store, what: &str) {
     use crate::ai_bridge::{AskKind, ChangeLine, Draft, Fact};
     let draft = match what.trim() {
@@ -415,6 +415,38 @@ fn sample_ai_confirm(s: &mut Store, what: &str) {
                 block: false,
             })
             .into(),
+            ..Draft::default()
+        },
+        "create" => Draft {
+            kind: AskKind::CreateSnippets,
+            client: "Claude Desktop".into(),
+            client_id: "c1".into(),
+            title: "5 snippets".into(),
+            facts: vec![
+                Fact {
+                    what: "Snippets to add",
+                    text: "5".into(),
+                    block: false,
+                },
+                Fact {
+                    what: "New folders",
+                    text: "1".into(),
+                    block: false,
+                },
+                Fact {
+                    what: "Titles and folders",
+                    text: [
+                        "Prompts › Review a pull request",
+                        "Prompts › Explain this error",
+                        "Prompts › Write release notes",
+                        "Prompts › Summarise a thread",
+                        "Python › Parse CSV",
+                    ]
+                    .join("\n"),
+                    block: true,
+                },
+            ],
+            always_ask: true,
             ..Draft::default()
         },
         "snippets" => delete_snippets_draft("Parse CSV", "Python › io", 2),
@@ -706,6 +738,17 @@ pub(crate) fn check_store() -> Store {
             c.lang = Some(crate::code::Lang::Json);
         }
     }
+    // XML shown as code (#381): a prompt written in custom tags, as an AI tool is given one.
+    // `CLIPCRAFT_SELECT=xml` selects it.
+    if crate::hooks::is_set("CLIPCRAFT_XML") {
+        s.add_text(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Review prompt -->\n<prompt id=\"7\" lang='en'>\n  <role>You are a careful reviewer.</role>\n  <task priority=\"high\">Check the diff &amp; list the risks.</task>\n  <code><![CDATA[if a < b && c { run(); }]]></code>\n  <constraints/>\n</prompt>"
+                .to_string(),
+        );
+        if let Some(c) = s.clips.first_mut() {
+            c.lang = Some(crate::code::Lang::Xml);
+        }
+    }
     // Copied files (#221): one file and a copy of three, newest first (nothing is read from
     // them). `CLIPCRAFT_SELECT=files` selects the first.
     if crate::hooks::is_set("CLIPCRAFT_FILES") {
@@ -969,6 +1012,7 @@ impl ShelfApp {
             "files" => c.files().is_some(),
             "rich" => c.is_formatted(),
             "json" => c.sensitive.is_none() && c.lang == Some(crate::code::Lang::Json),
+            "xml" => c.sensitive.is_none() && c.lang == Some(crate::code::Lang::Xml),
             "marks" => {
                 c.sensitive.is_none() && c.text().is_some_and(|t| crate::marks::split(t).any())
             }

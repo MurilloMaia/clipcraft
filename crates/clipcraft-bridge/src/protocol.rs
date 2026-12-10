@@ -22,7 +22,8 @@ use crate::files::{
 };
 use crate::history::{DEFAULT_GET_CHARS, HistoryBody, HistoryPage, HistorySearch, check_max_chars};
 use crate::write::{
-    Saved, SnippetCreate, SnippetDelete, SnippetFromHistory, SnippetUpdate, SnippetsDeleted,
+    Saved, SnippetCreate, SnippetDelete, SnippetFromHistory, SnippetUpdate, SnippetsCreate,
+    SnippetsDeleted, SnippetsSaved,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -120,6 +121,9 @@ pub enum Command {
     HistoryRecent,
     /// Save a new snippet, marked as made by the calling AI tool (#316).
     SnippetCreate(SnippetCreate),
+    /// Save several new snippets in one call, all or none (#380). The person is asked once for
+    /// the whole batch; it is one Undo step.
+    SnippetsCreate(SnippetsCreate),
     /// Change a snippet. One the calling tool did not make waits for the person's yes in the app.
     SnippetUpdate(SnippetUpdate),
     /// Save a history item's text as a snippet, marked as made by the calling AI tool. Needs
@@ -333,6 +337,7 @@ impl Command {
             Command::HistoryGet { .. } => "history_get",
             Command::HistoryRecent => "history_recent",
             Command::SnippetCreate(_) => "snippet_create",
+            Command::SnippetsCreate(_) => "snippets_create",
             Command::SnippetUpdate(_) => "snippet_update",
             Command::SnippetFromHistory(_) => "snippet_from_history",
             Command::SnippetDelete(_) => "snippet_delete",
@@ -367,6 +372,7 @@ impl Command {
                 Some(Scope::HistoryRead)
             }
             Command::SnippetCreate(_)
+            | Command::SnippetsCreate(_)
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_)
             | Command::SnippetDelete(_)
@@ -432,6 +438,7 @@ impl Command {
             Command::HistorySearch(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::HistoryGet { id, max_chars } => json!({ "id": id, "max_chars": max_chars }),
             Command::SnippetCreate(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
+            Command::SnippetsCreate(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::SnippetUpdate(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::SnippetFromHistory(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
             Command::SnippetDelete(p) => serde_json::to_value(p).unwrap_or_else(|_| json!({})),
@@ -555,6 +562,12 @@ impl Command {
                 p.check()
                     .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
                 Ok(Command::SnippetCreate(p))
+            }
+            "snippets_create" => {
+                let p: SnippetsCreate = parse(method, text)?;
+                p.check()
+                    .map_err(|e| (ErrorCode::BadRequest, e.to_string()))?;
+                Ok(Command::SnippetsCreate(p))
             }
             "snippet_update" => {
                 let p: SnippetUpdate = parse(method, text)?;
@@ -779,6 +792,8 @@ pub enum Reply {
     HistoryItem(HistoryBody),
     /// `snippet_create`, `snippet_update` and `snippet_from_history`: which snippet, and where.
     Saved(Saved),
+    /// `snippets_create` (#380): which snippets, and where, in the order given.
+    SnippetsSaved(SnippetsSaved),
     /// `snippets_export`: the file's text and what it holds.
     Exported(Exported),
     /// `snippets_import`: the plan, or what was added.
@@ -1196,6 +1211,24 @@ mod tests {
                 description: None,
                 lang: None,
             }),
+            Command::SnippetsCreate(SnippetsCreate {
+                items: vec![
+                    SnippetCreate {
+                        title: "A \u{1F511}".into(),
+                        content: "one\n".into(),
+                        folder: Some("Prompts/Mail".into()),
+                        description: None,
+                        lang: Some("plain".into()),
+                    },
+                    SnippetCreate {
+                        title: "B".into(),
+                        content: "two".into(),
+                        folder: None,
+                        description: Some("d".into()),
+                        lang: None,
+                    },
+                ],
+            }),
             Command::SnippetUpdate(SnippetUpdate {
                 id: 9,
                 title: None,
@@ -1400,6 +1433,16 @@ mod tests {
                 folder: vec!["DevOps".into(), "K8s".into()],
                 created_folders: 1,
             }),
+            Reply::SnippetsSaved(SnippetsSaved {
+                items: vec![Saved {
+                    id: 8,
+                    folder_id: 2,
+                    folder_path: "DevOps".into(),
+                    folder: vec!["DevOps".into()],
+                    created_folders: 0,
+                }],
+                created_folders: 0,
+            }),
             Reply::Approved { count: 1 },
         ];
         for reply in replies {
@@ -1575,6 +1618,7 @@ mod tests {
                     Some(Scope::HistoryRead)
                 }
                 Command::SnippetCreate(_)
+                | Command::SnippetsCreate(_)
                 | Command::SnippetUpdate(_)
                 | Command::SnippetFromHistory(_)
                 | Command::SnippetDelete(_)
@@ -1787,6 +1831,20 @@ mod tests {
             params_error("snippet_create", r#"{"title":"t","content":"c","id":1}"#),
             bad
         );
+        // `snippets_create`: a list of 1 to 50 items, each as `snippet_create` wants it.
+        let item = r#"{"title":"t","content":"c"}"#;
+        let items51 = format!("[{}]", vec![item; 51].join(","));
+        for params in [
+            r"{}",
+            r#"{"items":[]}"#,
+            r#"{"items":[{"title":"t"}]}"#,
+            r#"{"items":[{"title":"","content":"c"}]}"#,
+            r#"{"items":[{"title":"t","content":"c","id":1}]}"#,
+            r#"{"items":[{"title":"t","content":"c"}],"all":true}"#,
+            &format!(r#"{{"items":{items51}}}"#),
+        ] {
+            assert_eq!(params_error("snippets_create", params), bad, "{params}");
+        }
         assert_eq!(params_error("snippet_update", r#"{"id":1}"#), bad);
         assert_eq!(params_error("snippet_update", r#"{"title":"t"}"#), bad);
         assert_eq!(
