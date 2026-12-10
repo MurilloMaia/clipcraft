@@ -657,6 +657,39 @@ fn clipboard_in_a_queue_is_what_the_person_copied_not_what_the_queue_put() {
     );
 }
 
+/// #386: a queue's hotkey or start while another snippet's sheet is open does not replace that
+/// sheet with its own; the press is ignored and the first sheet still answers its own snippet.
+#[test]
+fn an_open_sheet_is_not_replaced_by_the_queue() {
+    let (ctx, mut app, ids) = setup(&["Hi {ask:Name}", "Bye {ask:Town}"]);
+    let linked = paste_once(&ctx, &mut app, ids[0], "Zoë");
+    let other = paste_once(&ctx, &mut app, ids[1], "Rio");
+    let plain = plain_item(&app, "plain");
+    app.start_queue(&ctx, &[plain, linked, other]);
+    assert!(app.queue.active());
+    // A sheet of another snippet opens (its pick), then the queue is pressed to step on.
+    app.use_snippet_id(&ctx, ids[1], false);
+    assert!(app.ask_open());
+    let labels = app.dialogs.ask.as_ref().unwrap().labels.clone();
+    app.queue_next(&ctx, false);
+    app.queue_next(&ctx, true);
+    assert!(app.ask_open());
+    assert_eq!(app.dialogs.ask.as_ref().unwrap().labels, labels);
+    assert_eq!(
+        app.queue
+            .queue
+            .as_ref()
+            .map(super::queue::PasteQueue::place),
+        Some((1, 3)),
+        "the queue did not move"
+    );
+    // Starting another one is ignored too.
+    app.stop_queue(&ctx, false);
+    app.start_queue(&ctx, &[linked, other]);
+    assert!(!app.queue.active());
+    assert_eq!(app.dialogs.ask.as_ref().unwrap().labels, labels);
+}
+
 #[test]
 fn the_paste_shortcut_asks_first_and_pastes_when_answered() {
     let (ctx, mut app, ids) = setup(&["Hi {ask:Name}"]);

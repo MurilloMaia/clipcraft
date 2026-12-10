@@ -282,6 +282,10 @@ impl ShelfApp {
             self.toasts.info(ctx, t("Practice: nothing was pasted"));
             return;
         }
+        // A sheet for another snippet's fields is open: it stays, and this press does nothing.
+        if self.dialogs.ask.is_some() {
+            return;
+        }
         let have: Vec<u64> = {
             let s = self.store.lock_or_recover();
             ids.iter()
@@ -584,6 +588,11 @@ impl ShelfApp {
         }
         // The last paste key has not landed yet: another press now would paste the wrong item.
         if self.queue.later.is_some() || self.queue.waiting.is_some() {
+            return;
+        }
+        // Another snippet's sheet is open: the press is ignored, and the sheet is not replaced
+        // by this item's (#386).
+        if self.dialogs.ask.is_some() {
             return;
         }
         // A pop-up that came from a field of ClipCraft's own window is closed first, with its
