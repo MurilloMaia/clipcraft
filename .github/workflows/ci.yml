@@ -259,6 +259,23 @@ jobs:
         if: needs.changes.outputs.code == 'true'
         with:
           persist-credentials: false
+      # Windows only: keep Defender's real-time scan off the folders cargo writes to all the
+      # time (#347). The hosted runner's user is an administrator; if Defender cannot be
+      # configured the job goes on, only slower. Runs before the cache is restored, which also
+      # writes thousands of files.
+      - name: Exclude the build folders from Defender (Windows)
+        if: needs.changes.outputs.code == 'true' && runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WORKSPACE: ${{ github.workspace }}
+        run: |
+          $paths = @($env:WORKSPACE, (Join-Path $HOME '.cargo'), (Join-Path $HOME '.rustup'))
+          try {
+            Add-MpPreference -ExclusionPath $paths -ExclusionProcess 'cargo.exe', 'rustc.exe', 'rust-lld.exe', 'link.exe', 'build-script-build.exe' -ErrorAction Stop
+            Write-Output "Excluded from Defender: $($paths -join ', ')"
+          } catch {
+            Write-Output "::warning::Could not exclude the build folders from Defender: $($_.Exception.Message)"
+          }
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: needs.changes.outputs.code == 'true'
         with:
@@ -299,6 +316,15 @@ jobs:
       - name: Build
         if: needs.changes.outputs.code == 'true' && (needs.changes.outputs.tested != 'true' || steps.cache.outputs.cache-hit != 'true')
         run: cargo build --locked --all-targets
+      # The process tests (apps/clipcraft-cli/tests) start the app, and first run
+      # `cargo build -p clipcraft` themselves. That build resolves the dependencies' features
+      # for the app alone, so it is another set of compiled crates than the one above
+      # (syn, ring, egui, wgpu ...): without this step it compiles them inside `Test`, about
+      # 340 s on Windows and 45 s on Linux, every run, because the cache never holds them.
+      # Built here it is saved with the rest, and the tests' own call finds it up to date.
+      - name: Build the app alone (what the process tests start)
+        if: needs.changes.outputs.code == 'true' && (needs.changes.outputs.tested != 'true' || steps.cache.outputs.cache-hit != 'true')
+        run: cargo build --locked -p clipcraft
       - name: Check (dependencies' metadata, for the cache only)
         if: needs.changes.outputs.code == 'true' && needs.changes.outputs.tested == 'true' && steps.cache.outputs.cache-hit != 'true'
         run: cargo check --locked --all-targets
