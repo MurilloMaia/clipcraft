@@ -16,7 +16,17 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 ### 0.17.0: planned
 
-Not planned yet. What is left of [#348](https://github.com/MurilloMaia/clipcraft/issues/348) (the window's GPU surface, about 4 MB, kept while hidden; eframe gives no supported way to drop it) stays open below.
+Built on `release/0.17.0`, one change at a time, in this order ([milestone](https://github.com/MurilloMaia/clipcraft/milestone/17)):
+
+| Order | Issue | What | Effort |
+|---|---|---|---|
+| 1 | [#399](https://github.com/MurilloMaia/clipcraft/issues/399) | The updater's checks as a crate (`clipcraft-update`), with their fuzz targets next to it; move only | M |
+| 2 | [#398](https://github.com/MurilloMaia/clipcraft/issues/398), PR 1 | One detail panel: the shared parts move into `detail.rs`, no pixel changes | L |
+| 3 | [#337](https://github.com/MurilloMaia/clipcraft/issues/337) | Split the Snippets UI into focused modules, so the panel work lands in them | M |
+| 4 | [#398](https://github.com/MurilloMaia/clipcraft/issues/398), PRs 2 and 3 | The snippet panel takes the shared anatomy; History and the pop-up line up with it | L |
+| 5 | [#303](https://github.com/MurilloMaia/clipcraft/issues/303), [#304](https://github.com/MurilloMaia/clipcraft/issues/304) | Homebrew tap and winget, updated by the release workflow (the owner creates the tap, the fork and their tokens) | S + S |
+
+0.17.0 is also the first release that carries the installers under names without the version (#396), so the website's links can follow `releases/latest` (#397). What is left of [#348](https://github.com/MurilloMaia/clipcraft/issues/348) (the window's GPU surface, about 4 MB, kept while hidden; eframe gives no supported way to drop it) stays open below.
 
 ### P2
 
@@ -28,8 +38,6 @@ Not planned yet. What is left of [#348](https://github.com/MurilloMaia/clipcraft
 
 | Issue | What | Effort |
 |---|---|---|
-| [#303](https://github.com/MurilloMaia/clipcraft/issues/303) | Homebrew: a project tap updated by the release workflow | S |
-| [#304](https://github.com/MurilloMaia/clipcraft/issues/304) | winget: publish ClipCraft and update it from the release workflow | S |
 | [#305](https://github.com/MurilloMaia/clipcraft/issues/305) | Linux packages: AUR (`clipcraft-bin`), and evaluate Flathub | M |
 | [#306](https://github.com/MurilloMaia/clipcraft/issues/306) | Launch plan: checklist and ready-to-post texts | S |
 | [#339](https://github.com/MurilloMaia/clipcraft/issues/339) | Validate UI density, typography and window sizes | L |
@@ -42,7 +50,6 @@ Not planned yet. What is left of [#348](https://github.com/MurilloMaia/clipcraft
 
 | Issue | What | Effort |
 |---|---|---|
-| [#337](https://github.com/MurilloMaia/clipcraft/issues/337) | Split the Snippets UI into focused modules | M |
 | [#338](https://github.com/MurilloMaia/clipcraft/issues/338) | Split `Store`'s internals while keeping the `Store` facade | L |
 | [#78](https://github.com/MurilloMaia/clipcraft/issues/78) | Dependency Dashboard (Renovate's own tracking issue) | |
 
