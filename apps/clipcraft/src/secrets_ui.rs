@@ -24,6 +24,12 @@ pub(crate) struct SecretsState {
     /// Every secret's name by id, copied from the store as History is drawn: its search and
     /// its rows find and show a secret by name.
     pub(crate) names: std::collections::HashMap<u64, String>,
+    /// Which store, at which version, `names` was built from (#384): it is rebuilt only when
+    /// either changes, not every frame.
+    names_key: Option<(usize, u64)>,
+    /// How many times `names` was rebuilt, for the tests.
+    #[cfg(test)]
+    pub(crate) names_builds: u32,
     /// The search box's text.
     pub(crate) search: String,
     /// The secret whose value is shown, with the value (masked again after `REVEAL_SECS`).
@@ -34,6 +40,30 @@ pub(crate) struct SecretsState {
     pub(crate) dialog: Option<SecretDraft>,
     /// The secret waiting for its "Delete?" to be answered.
     pub(crate) confirm_delete: Option<u64>,
+}
+
+impl SecretsState {
+    /// Bring `names` up to date with `store` (the secrets' names and the titles of the snippets
+    /// history items point to). Every change to a secret, a snippet or the history goes through
+    /// `Store::touch`, which bumps `version`, so the names are rebuilt only after one;
+    /// `owner` tells stores apart (practice mode swaps the store).
+    pub(crate) fn refresh_names(&mut self, owner: usize, store: &store::Store) {
+        let key = (owner, store.version);
+        if self.names_key == Some(key) {
+            return;
+        }
+        self.names = store
+            .secrets
+            .iter()
+            .map(|x| (x.id, x.name.clone()))
+            .collect();
+        self.names.extend(store.linked_snippet_titles());
+        self.names_key = Some(key);
+        #[cfg(test)]
+        {
+            self.names_builds += 1;
+        }
+    }
 }
 
 pub struct SecretDraft {
