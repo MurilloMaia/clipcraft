@@ -39,7 +39,7 @@ pub mod update;
 
 pub use app_ref::AppRef;
 pub use clip::{Clip, ClipData, OcrFailure, Sensitive, SnippetRef, default_picture_name};
-pub use lang::Lang;
+pub use lang::{Lang, lenient_lang};
 pub use rich::Rich;
 pub use settings::{
     ClearEvery, ConfidentialAction, Highlight, OpenMode, PopupPosition, SearchMode,

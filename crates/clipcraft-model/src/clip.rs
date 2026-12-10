@@ -80,7 +80,7 @@ pub struct Clip {
     #[serde(default)]
     pub source: Option<AppRef>,
     /// Shown as code in this language (None: plain text).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::lenient_lang")]
     pub lang: Option<Lang>,
     /// Its place among the pinned items once they were put in order by hand (#228): 1 is the
     /// first; 0 (not saved at all): no place yet, so it goes after the placed ones. Added after

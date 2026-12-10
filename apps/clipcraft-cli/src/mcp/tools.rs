@@ -153,8 +153,8 @@ pub struct SnippetCreateInput {
     #[schemars(length(max = 500))]
     pub description: Option<String>,
     /// To show it as code: `py`, `js`, `ts`, `json`, `sql`, `sh`, `rs`, `go`, `java`, `c`,
-    /// `c++`, `c#`, `swift`, `kt`, `php`, `rb`, `html`, `css`, `yaml`, `toml` or `md`. Leave out
-    /// for plain text.
+    /// `c++`, `c#`, `swift`, `kt`, `php`, `rb`, `html`, `xml`, `css`, `yaml`, `toml` or `md`. Leave
+    /// out for plain text; a tag ClipCraft does not know is plain text too.
     #[schemars(length(max = 16))]
     pub lang: Option<String>,
 }

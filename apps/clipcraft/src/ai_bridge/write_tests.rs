@@ -508,15 +508,37 @@ fn the_limits_of_a_field_are_the_bridges() {
         // `encode_request` writes what it is given; the decoder refuses it.
         assert!(!answer.outcome.is_ok());
     }
-    let e = rig.error(Command::SnippetCreate(SnippetCreate {
-        title: "t".into(),
-        content: "c".into(),
-        folder: None,
-        description: None,
-        lang: Some("klingon".into()),
+}
+
+/// `xml` is a language a tool can name (by tag or by name, in any case); a language this build
+/// does not know is plain text, and the snippet is still made.
+#[test]
+fn xml_is_a_language_and_an_unknown_one_is_plain_text() {
+    let rig = Rig::new(&write_grants());
+    let create = |lang: &str| {
+        let saved = rig.saved(Command::SnippetCreate(SnippetCreate {
+            title: format!("t {lang}"),
+            content: "<role>x</role>".into(),
+            folder: None,
+            description: None,
+            lang: Some(lang.into()),
+        }));
+        rig.snippet(saved.id).unwrap().1.lang
+    };
+    assert_eq!(create("xml"), Some(Lang::Xml));
+    assert_eq!(create("XML"), Some(Lang::Xml));
+    assert_eq!(create("klingon"), None);
+    // Updating to an unknown language takes the language off, as `plain` does.
+    let saved = rig.saved(Command::SnippetUpdate(SnippetUpdate {
+        lang: Some("xml".into()),
+        ..update(101)
     }));
-    assert_eq!(e.code, ErrorCode::BadRequest);
-    assert!(e.message.contains("lang"), "{}", e.message);
+    assert_eq!(rig.snippet(saved.id).unwrap().1.lang, Some(Lang::Xml));
+    rig.saved(Command::SnippetUpdate(SnippetUpdate {
+        lang: Some("zz".into()),
+        ..update(101)
+    }));
+    assert_eq!(rig.snippet(101).unwrap().1.lang, None);
 }
 
 // ---- update
@@ -685,14 +707,10 @@ fn an_update_that_is_wrong_asks_no_one() {
         }));
         assert_eq!(e.code, ErrorCode::NotFound, "{id}");
     }
-    // A folder that cannot be, a language that is not one, hidden characters.
+    // A folder that cannot be, hidden characters.
     for u in [
         SnippetUpdate {
             folder: Some("A/B/C".into()),
-            ..update(100)
-        },
-        SnippetUpdate {
-            lang: Some("zz".into()),
             ..update(100)
         },
         SnippetUpdate {
