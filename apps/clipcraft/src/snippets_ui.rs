@@ -15,7 +15,7 @@ use crate::sync::LockExt;
 use crate::theme::{self as th, Hint, Step, Weight, tok};
 use crate::toast::ToastKind;
 use crate::tour_ui::{Anchor, TourAnchor};
-use crate::widgets::{self as w, Kind, RowSpec, StatusKind, TileKind};
+use crate::widgets::{self as w, Kind, RowSpec, StatusKind, TileKind, field_label, name_field};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Layout, Margin, Panel, Rect, RichText, Sense,
     Stroke, pos2, vec2,
@@ -241,35 +241,6 @@ pub(crate) fn delete_button(ui: &mut egui::Ui, name: &str, asking: bool) -> egui
         }
     }
     resp
-}
-
-/// Give a text field its label's words, so a screen reader names it (its label is drawn
-/// above it as a separate line).
-pub(crate) fn name_field(r: &egui::Response, name: &str) {
-    r.ctx.accesskit_node_builder(r.id, |n| n.set_label(name));
-}
-
-/// A field's label above it: `Label` in `text_secondary`. Shown as given.
-pub(crate) fn field_label(ui: &mut egui::Ui, text: &str) {
-    let pal = th::pal(ui.ctx());
-    ui.label(
-        RichText::new(text)
-            .font(th::font_at(ui.ctx(), Step::Label, Weight::Regular))
-            .color(pal.text_secondary),
-    );
-}
-
-/// A help line under a field: `Label` in `text_secondary`, wrapped. Shown as given.
-pub(crate) fn help_line(ui: &mut egui::Ui, text: &str) {
-    let pal = th::pal(ui.ctx());
-    ui.add(
-        egui::Label::new(
-            RichText::new(text)
-                .font(th::font_at(ui.ctx(), Step::Label, Weight::Regular))
-                .color(pal.text_secondary),
-        )
-        .wrap(),
-    );
 }
 
 /// A hairline across the column.
@@ -1467,7 +1438,7 @@ impl ShelfApp {
         });
         ui.add_space(8.0);
         let sep = self.store.lock_or_recover().settings.join_separator;
-        help_line(
+        crate::detail::note(
             ui,
             &tf(
                 "Pasted in this order, one after another. Between them: {}. Change it in Settings.",
@@ -1857,7 +1828,7 @@ impl ShelfApp {
                         .color(pal.text_primary),
                 );
                 if folder.is_some_and(|f| f.loose) {
-                    help_line(ui, t("Snippets that are in no folder."));
+                    crate::detail::note(ui, t("Snippets that are in no folder."));
                 }
                 if let Some(f) = folder.filter(|f| !f.loose) {
                     field_label(ui, t("Folder name"));
@@ -1978,7 +1949,7 @@ impl ShelfApp {
                             x.kept_by_deletion = false;
                         });
                     }
-                    help_line(
+                    crate::detail::note(
                         ui,
                         if inside_kept {
                             t("Not shared, because the folder it is inside is not.")
@@ -2217,7 +2188,7 @@ impl ShelfApp {
             if o.edited {
                 text = format!("{text} {}", t("You have edited it since."));
             }
-            help_line(ui, &text);
+            crate::detail::note(ui, &text);
         }
         ui.add_space(8.0);
         // Paste · Copy only · flexible space · Delete.
@@ -2305,7 +2276,7 @@ impl ShelfApp {
                         x.mark_edited();
                     });
                 }
-                help_line(ui, t("In the quick pop-up it opens beside the list after you rest on the snippet for a moment."));
+                crate::detail::note(ui, t("In the quick pop-up it opens beside the list after you rest on the snippet for a moment."));
                 ui.add_space(4.0);
                 // Folder · Show as · Format (Format goes under them when the panel is narrow).
                 let mut target = folder.id;
@@ -2398,7 +2369,7 @@ impl ShelfApp {
                             let s = (ui.available_width() / sz.x).min(1.0);
                             ui.image((tex.id(), sz * s));
                         }
-                        help_line(ui, &tf("{} × {} pixels", &[&pw, &ph]));
+                        crate::detail::note(ui, &tf("{} × {} pixels", &[&pw, &ph]));
                     }
                     None => {
                         let mut content = sn.content.clone();
@@ -2467,7 +2438,7 @@ impl ShelfApp {
                     }
                 }
                 if sn.uses > 0 {
-                    help_line(ui, &format!("{}: {}", t("Used"), tf("{} times", &[&sn.uses])));
+                    crate::detail::note(ui, &format!("{}: {}", t("Used"), tf("{} times", &[&sn.uses])));
                 }
                 // Room at the end while the shortcut strip covers the bottom (spec §5.3).
                 crate::shell::pad_for_strip(ui);

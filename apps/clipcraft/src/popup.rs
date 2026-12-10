@@ -2108,12 +2108,9 @@ impl ShelfApp {
             None if lang.is_some() => Tile::Icon(Icon::Code, TileKind::Neutral),
             None => Tile::Icon(Icon::Snippet, TileKind::Neutral),
         };
-        crate::detail::header(
-            ui,
-            &tile,
-            title,
-            (!folder.is_empty()).then_some((folder, BadgeKind::Neutral)),
-        );
+        let badge = [(folder, BadgeKind::Neutral)];
+        let badges = if folder.is_empty() { &[][..] } else { &badge };
+        crate::detail::header(ui, &tile, title, badges);
         let how = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
             crate::app::use_buttons(ui, auto_paste)

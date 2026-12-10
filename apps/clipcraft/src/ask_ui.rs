@@ -6,9 +6,9 @@
 
 use crate::app::{How, ShelfApp};
 use crate::i18n::t;
-use crate::snippets_ui::{field_label, name_field};
 use crate::theme::{self as th, tok};
 use crate::widgets::{self as w, Kind};
+use crate::widgets::{field_label, name_field};
 use eframe::egui::{self, Id};
 
 /// What the sheet does once it is filled in.

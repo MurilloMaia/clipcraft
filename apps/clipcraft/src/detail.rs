@@ -28,6 +28,12 @@ pub const PAD: f32 = 16.0;
 /// The details' label column (`META_LABEL`, spec §2.3) and the gap after it.
 pub const META_LABEL: f32 = 104.0;
 pub const META_GAP: f32 = 12.0;
+/// Space between the blocks of a panel (the header, the action row, the content, the details).
+pub const BLOCK_GAP: f32 = 12.0;
+/// Space between a field's label and its control.
+pub const FIELD_GAP: f32 = 4.0;
+/// Space between the lines of the details.
+pub const META_ROW_GAP: f32 = 6.0;
 
 // ------------------------------------------------------------------ where the panel goes
 
@@ -131,11 +137,12 @@ pub enum RowFit {
 }
 
 impl RowFit {
-    /// Which of the row fits in `room` points, given the widths of the main button, the second
-    /// one and More actions. Pin and Delete are 32-point icon buttons, 8 apart.
-    pub fn for_room(room: f32, main: f32, second: f32, more: f32) -> RowFit {
+    /// Which of the row fits in `room` points, given the width of Pin (`None`: the row has no
+    /// Pin, so neither it nor its gap is counted), the main button, the second one and More
+    /// actions. Pin and Delete are 32-point icon buttons, 8 apart.
+    pub fn for_room(room: f32, pin: Option<f32>, main: f32, second: f32, more: f32) -> RowFit {
         let icon = tok::CONTROL_H;
-        let tight = main + icon + more + 2.0 * GAP;
+        let tight = main + more + GAP + pin.map_or(0.0, |w| w + GAP);
         let no_delete = tight + second + GAP;
         if room >= no_delete + icon + GAP {
             RowFit::All
@@ -148,10 +155,16 @@ impl RowFit {
 }
 
 /// What fits in `room` points of the action row, measured with the fonts the buttons use.
-pub fn row_fit_in(ui: &Ui, room: f32, auto_paste: bool) -> RowFit {
+pub fn row_fit_in(ui: &Ui, room: f32, auto_paste: bool, pin: bool) -> RowFit {
     let main = widgets::button_width(ui, enter_label(auto_paste));
     let second = widgets::button_width(ui, second_use(auto_paste).0);
-    RowFit::for_room(room, main, second, tok::CONTROL_H)
+    RowFit::for_room(
+        room,
+        pin.then_some(tok::CONTROL_H),
+        main,
+        second,
+        tok::CONTROL_H,
+    )
 }
 
 /// What was pressed in the action row.
@@ -164,21 +177,31 @@ pub(crate) struct RowPress {
     pub more_opened: bool,
 }
 
+/// What the action row shows besides the use buttons and More actions (spec §5.2).
+pub(crate) struct RowOptions<'a> {
+    /// `Some(pinned)`: a Pin button, on when `pinned`. `None`: no Pin button.
+    pub pin: Option<bool>,
+    /// What Delete is called ("Delete", "Remove from history"); the button translates it.
+    pub delete: &'a str,
+    /// Delete is waiting for its answer: its button shows it.
+    pub asking: bool,
+}
+
 /// The action row (#28, spec §6.1), the same for every item: Paste (Primary; "Copy" when pasting
-/// isn't automatic), Copy only (Secondary), Pin, More actions, and Delete at the far right (a
-/// neutral icon that turns danger on hover). In a narrow panel Delete, then the second use
-/// button, move into More actions. `more` adds the item's own actions to that menu; `delete` is
-/// what Delete is called ("Delete", "Remove from history").
+/// isn't automatic), Copy only (Secondary), Pin (when `opts.pin` says so), More actions, and
+/// Delete at the far right (a neutral icon that turns danger on hover). In a narrow panel Delete,
+/// then the second use button, move into More actions. `more` adds the item's own actions to that
+/// menu.
 pub(crate) fn action_row(
     ui: &mut Ui,
     auto_paste: bool,
-    pinned: bool,
-    delete: &str,
+    opts: &RowOptions,
     more: impl FnOnce(&mut Ui),
 ) -> RowPress {
     let t = crate::i18n::t;
+    let delete = opts.delete;
     let mut press = RowPress::default();
-    let fit = row_fit_in(ui, ui.available_width(), auto_paste);
+    let fit = row_fit_in(ui, ui.available_width(), auto_paste, opts.pin.is_some());
     let pal = th::pal(ui.ctx());
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
@@ -202,13 +225,15 @@ pub(crate) fn action_row(
                 press.how = Some(how);
             }
         }
-        let pin = if pinned { "Unpin" } else { "Pin" };
-        if widgets::icon_button_with(ui, Icon::Pin, pin, pinned, false)
-            .hint_action("history.pin")
-            .tour_anchor(Anchor::DetailPin)
-            .clicked()
-        {
-            press.pin = true;
+        if let Some(pinned) = opts.pin {
+            let pin = if pinned { "Unpin" } else { "Pin" };
+            if widgets::icon_button_with(ui, Icon::Pin, pin, pinned, false)
+                .hint_action("history.pin")
+                .tour_anchor(Anchor::DetailPin)
+                .clicked()
+            {
+                press.pin = true;
+            }
         }
         let button =
             widgets::icon_button(ui, Icon::More, "More actions").tour_anchor(Anchor::DetailMore);
@@ -269,7 +294,7 @@ pub(crate) fn action_row(
         press.more_opened = open && !was;
         if fit == RowFit::All {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if widgets::icon_button_with(ui, Icon::Trash, delete, false, true)
+                if crate::snippets_ui::delete_button(ui, delete, opts.asking)
                     .hint_action("list.delete")
                     .tour_anchor(Anchor::DetailBin)
                     .clicked()
@@ -360,8 +385,9 @@ fn checkerboard(p: &egui::Painter, rect: Rect, radius: CornerRadius) {
     }
 }
 
-/// The header: the tile, the title (`Heading`, cut with "…") and one badge at the right.
-pub fn header(ui: &mut Ui, tile: &Tile, title: &str, badge: Option<(&str, BadgeKind)>) {
+/// The header: the tile, the title (`Heading`, cut with "…") and up to two badges at the right,
+/// `badges[0]` at the right edge and the next one to its left (spec §5.1).
+pub fn header(ui: &mut Ui, tile: &Tile, title: &str, badges: &[(&str, BadgeKind)]) {
     let pal = th::pal(ui.ctx());
     let (row, _) =
         ui.allocate_exact_size(vec2(ui.available_width(), tok::CONTROL_H), Sense::hover());
@@ -371,7 +397,7 @@ pub fn header(ui: &mut Ui, tile: &Tile, title: &str, badge: Option<(&str, BadgeK
     );
     paint_tile(ui.painter(), t, tile);
     let mut right = row.right();
-    if let Some((text, kind)) = badge {
+    for &(text, kind) in badges.iter().take(2) {
         let w = ui
             .painter()
             .layout_no_wrap(
@@ -383,7 +409,7 @@ pub fn header(ui: &mut Ui, tile: &Tile, title: &str, badge: Option<(&str, BadgeK
             .x
             + 16.0;
         let b = Rect::from_min_size(
-            pos2(row.right() - w, row.center().y - tok::BADGE_H / 2.0),
+            pos2(right - w, row.center().y - tok::BADGE_H / 2.0),
             vec2(w, tok::BADGE_H),
         );
         ui.scope_builder(UiBuilder::new().max_rect(b), |ui| {
@@ -682,7 +708,7 @@ impl ShelfApp {
         }
         let t = crate::i18n::t;
         let pal = th::pal(ctx);
-        ui.spacing_mut().item_spacing.y = 12.0;
+        ui.spacing_mut().item_spacing.y = BLOCK_GAP;
         let revealed = self.history.reveal.contains_key(&c.id);
         let masked = c.sensitive.is_some() && !revealed && st.mask_sensitive;
         let texture = if c.is_image() {
@@ -737,11 +763,15 @@ impl ShelfApp {
         } else {
             None
         };
+        let badges: &[(&str, BadgeKind)] = match &badge {
+            Some(b) => std::slice::from_ref(b),
+            None => &[],
+        };
         header(
             ui,
             if snip.is_some() { &snippet_tile } else { &tile },
             title,
-            badge,
+            badges,
         );
         if let Some(name) = &snip {
             let line = if name.trim().is_empty() {
@@ -851,7 +881,7 @@ impl ShelfApp {
                                 Some(crate::i18n::tc("code", "Language")),
                                 lang.name(),
                                 120.0,
-                                |ui| choice = self.lang_menu(ui, Some(lang)),
+                                |ui| choice = lang_menu(ui, Some(lang)),
                             );
                             r.hint_action("history.code")
                                 .tour_anchor(Anchor::DetailLangMenu);
@@ -1022,7 +1052,7 @@ impl ShelfApp {
         }
 
         let meta = ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.spacing_mut().item_spacing.y = META_ROW_GAP;
             if let ClipData::Image { width, height } = &c.data {
                 // Pictures can be renamed; the default name is "Picture W × H".
                 meta_row(ui, t("Name"), |ui| {
@@ -1061,12 +1091,12 @@ impl ShelfApp {
                                 .desired_width(ui.available_width()),
                         )
                     });
-                    crate::snippets_ui::name_field(&r.inner, t("Title"));
+                    widgets::name_field(&r.inner, t("Title"));
                     if r.inner.changed() {
                         self.store.lock_or_recover().rename_clip(c.id, &title);
                     }
                 });
-                crate::snippets_ui::help_line(
+                note(
                     ui,
                     t("A pin is light: a title, a place in the list, and its text. For a shortcut or placeholders, use Snippets."),
                 );
@@ -1284,7 +1314,7 @@ impl ShelfApp {
                         ui.add(egui::Label::new(job).wrap().selectable(false));
                     } else if let Some(col) = colour {
                         // A large swatch, then the text as it was copied (#219).
-                        ui.spacing_mut().item_spacing.y = 12.0;
+                        ui.spacing_mut().item_spacing.y = BLOCK_GAP;
                         let (r, _) = ui.allocate_exact_size(
                             vec2(ui.available_width(), SWATCH_H),
                             Sense::hover(),
@@ -1363,7 +1393,12 @@ impl ShelfApp {
         let mut lang = None;
         let mut target: Option<Option<u64>> = None;
         let store = self.store.clone();
-        let press = action_row(ui, auto_paste, c.pinned, "Delete", |ui| {
+        let opts = RowOptions {
+            pin: Some(c.pinned),
+            delete: "Delete",
+            asking: false,
+        };
+        let press = action_row(ui, auto_paste, &opts, |ui| {
             // A colour can be pasted in another spelling and a text changed: the item itself
             // stays as it is (#219, #224).
             if colour.is_some() || transforms {
@@ -1538,7 +1573,7 @@ impl ShelfApp {
                     let sub = widgets::menu_item(ui, Some(Icon::Code), "Show as code", crate::keymap::shown("history.code").as_deref(), MenuFlags { submenu: true, ..Default::default() })
                         .on_hover_text(t("Show this text with code colors in the language you choose. The text itself doesn't change."));
                     egui::containers::menu::SubMenu::new()
-                        .show(ui, &sub, |ui| lang = self.lang_menu(ui, None));
+                        .show(ui, &sub, |ui| lang = lang_menu(ui, None));
                 }
             }
         });
@@ -1573,50 +1608,45 @@ impl ShelfApp {
         press
     }
 
-    /// The languages to show a text item as: "Plain text", "Detect automatically", then each
-    /// language (the current one checked). Returns the choice.
-    pub(crate) fn lang_menu(
-        &self,
-        ui: &mut Ui,
-        current: Option<crate::code::Lang>,
-    ) -> Option<LangChoice> {
-        let mut choice = None;
-        ui.set_min_width(200.0);
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let check = |on: bool| MenuFlags {
-            checked: Some(on),
-            ..Default::default()
-        };
-        if widgets::menu_item(ui, None, "Plain text", None, check(current.is_none())).clicked() {
-            choice = Some(LangChoice::Set(None));
-            ui.close();
-        }
-        if widgets::menu_item(ui, None, "Detect automatically", None, check(false)).clicked() {
-            choice = Some(LangChoice::Detect);
-            ui.close();
-        }
-        widgets::menu_separator(ui);
-        egui::ScrollArea::vertical()
-            .max_height(256.0)
-            .show(ui, |ui| {
-                for l in crate::code::Lang::ALL {
-                    if widgets::menu_item(ui, None, l.name(), None, check(current == Some(l)))
-                        .clicked()
-                    {
-                        choice = Some(LangChoice::Set(Some(l)));
-                        ui.close();
-                    }
-                }
-            });
-        choice
-    }
-
     pub(crate) fn apply_lang_choice(&mut self, ctx: &egui::Context, id: u64, choice: LangChoice) {
         match choice {
             LangChoice::Set(lang) => self.set_clip_lang(ctx, id, lang),
             LangChoice::Detect => self.detect_clip_lang(ctx, id),
         }
     }
+}
+
+/// The languages to show a text item as: "Plain text", "Detect automatically", then each
+/// language (the current one checked). Returns the choice.
+pub(crate) fn lang_menu(ui: &mut Ui, current: Option<crate::code::Lang>) -> Option<LangChoice> {
+    let mut choice = None;
+    ui.set_min_width(200.0);
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let check = |on: bool| MenuFlags {
+        checked: Some(on),
+        ..Default::default()
+    };
+    if widgets::menu_item(ui, None, "Plain text", None, check(current.is_none())).clicked() {
+        choice = Some(LangChoice::Set(None));
+        ui.close();
+    }
+    if widgets::menu_item(ui, None, "Detect automatically", None, check(false)).clicked() {
+        choice = Some(LangChoice::Detect);
+        ui.close();
+    }
+    widgets::menu_separator(ui);
+    egui::ScrollArea::vertical()
+        .max_height(256.0)
+        .show(ui, |ui| {
+            for l in crate::code::Lang::ALL {
+                if widgets::menu_item(ui, None, l.name(), None, check(current == Some(l))).clicked()
+                {
+                    choice = Some(LangChoice::Set(Some(l)));
+                    ui.close();
+                }
+            }
+        });
+    choice
 }
 
 #[cfg(test)]
@@ -1628,13 +1658,28 @@ mod tests {
     #[test]
     fn action_row_gives_way_from_the_end() {
         // Main 64, second 84, More 32, icon buttons 32, gaps 8: 144 / 236 / 276 points.
-        let fit = |room| RowFit::for_room(room, 64.0, 84.0, 32.0);
+        let fit = |room| RowFit::for_room(room, Some(32.0), 64.0, 84.0, 32.0);
         assert_eq!(fit(400.0), RowFit::All);
         assert_eq!(fit(276.0), RowFit::All);
         assert_eq!(fit(275.0), RowFit::NoDelete);
         assert_eq!(fit(236.0), RowFit::NoDelete);
         assert_eq!(fit(235.0), RowFit::Tight);
         assert_eq!(fit(100.0), RowFit::Tight);
+    }
+
+    /// A row without Pin (a snippet's) drops the icon and its gap, so it keeps more of the row
+    /// at the same width (spec §5.2).
+    #[test]
+    fn action_row_without_pin_drops_its_icon_and_gap() {
+        // Main 64, second 84, More 32, gaps 8, no Pin: 104 / 196 / 236 points.
+        let fit = |room| RowFit::for_room(room, None, 64.0, 84.0, 32.0);
+        assert_eq!(fit(236.0), RowFit::All);
+        assert_eq!(fit(235.0), RowFit::NoDelete);
+        assert_eq!(fit(196.0), RowFit::NoDelete);
+        assert_eq!(fit(195.0), RowFit::Tight);
+        // The same room that only fits the tight row with Pin shows more without it.
+        let with_pin = RowFit::for_room(235.0, Some(32.0), 64.0, 84.0, 32.0);
+        assert!(fit(235.0) > with_pin);
     }
 
     /// Spec §7.4: the whole action row fits the 340-point panel, and at least both use buttons
@@ -1651,8 +1696,13 @@ mod tests {
             for auto_paste in [true, false] {
                 let mut got = Vec::new();
                 let mut out = ctx.run_ui(Default::default(), |ui| {
-                    got.push(row_fit_in(ui, tok::DETAIL_W - 2.0 * PAD, auto_paste));
-                    got.push(row_fit_in(ui, tok::DETAIL_W_NARROW - 2.0 * PAD, auto_paste));
+                    got.push(row_fit_in(ui, tok::DETAIL_W - 2.0 * PAD, auto_paste, true));
+                    got.push(row_fit_in(
+                        ui,
+                        tok::DETAIL_W_NARROW - 2.0 * PAD,
+                        auto_paste,
+                        true,
+                    ));
                 });
                 out.textures_delta.clear();
                 assert_eq!(

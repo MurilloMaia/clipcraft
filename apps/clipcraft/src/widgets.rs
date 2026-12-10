@@ -628,6 +628,22 @@ pub fn search_field_with_id(
     r
 }
 
+/// Give a text field its label's words, so a screen reader names it (its label is drawn
+/// above it as a separate line).
+pub(crate) fn name_field(r: &Response, name: &str) {
+    r.ctx.accesskit_node_builder(r.id, |n| n.set_label(name));
+}
+
+/// A field's label above it: `Label` in `text_secondary`. Shown as given.
+pub(crate) fn field_label(ui: &mut Ui, text: &str) {
+    let pal = th::pal(ui.ctx());
+    ui.label(
+        egui::RichText::new(text)
+            .font(th::font_at(ui.ctx(), Step::Label, Weight::Regular))
+            .color(pal.text_secondary),
+    );
+}
+
 /// A boxed field drawn around any content (the number field, an error field in the gallery):
 /// `add` gets the inside of the box.
 pub fn boxed<R>(
