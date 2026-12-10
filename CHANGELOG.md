@@ -32,6 +32,11 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 ## [Unreleased]
 
 ### Added
+- **AI tools can save several snippets in one call (#380).** With "Save snippets", a tool has
+  `snippets_create`: 1 to 50 snippets, each with the fields of `snippet_create`, checked together
+  and saved all or none (a refused item is named by its index). ClipCraft asks you once for the
+  whole batch, listing each snippet's folder and title; one Undo takes the batch back and the
+  activity log has one row. `snippet_create` is unchanged. The MCP server now has 20 tools.
 - **The History list shows the app each item came from.** The small app icon over a row's
   tile, until now only in the quick pop-up, is now drawn by the shared list row, so the History
   list of the window shows it too. The same setting (Settings → Pop-up, now worded for both)

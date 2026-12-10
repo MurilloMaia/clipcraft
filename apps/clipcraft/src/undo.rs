@@ -94,6 +94,14 @@ impl Deleted {
             Deleted::Ai(change) if change.is_new() => {
                 crate::i18n::t("Snippet added by an AI tool").to_string()
             }
+            Deleted::Ai(change) if change.added().is_some() => {
+                let n = change.added().unwrap_or(0);
+                crate::i18n::tn(
+                    n,
+                    "{} snippet added by an AI tool",
+                    "{} snippets added by an AI tool",
+                )
+            }
             Deleted::Ai(change) if change.is_import() => {
                 crate::i18n::t("Snippets imported by an AI tool").to_string()
             }

@@ -40,6 +40,7 @@ pub fn decode(data: &[u8]) {
                 assert!(crate::ai::check_answers(answers).is_ok());
             }
             Command::SnippetCreate(p) => assert!(p.check().is_ok()),
+            Command::SnippetsCreate(p) => assert!(p.check().is_ok()),
             Command::SnippetUpdate(p) => assert!(p.check().is_ok()),
             Command::SnippetFromHistory(p) => assert!(p.check().is_ok()),
             Command::SnippetDelete(p) => assert!(p.check().is_ok()),

@@ -1047,6 +1047,125 @@ fn an_ai_tool_saves_and_changes_snippets_through_a_real_app_and_the_person_answe
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
 }
 
+/// #380: `snippets_create` through the real processes. It is listed with the write grant; a batch
+/// with a bad item saves nothing, asks no one and names the item; the person's no saves nothing;
+/// their yes saves all of it in one call, in the order given, and the log has one row with no text.
+#[test]
+fn an_ai_tool_saves_a_batch_of_snippets_after_one_answer_and_a_bad_item_saves_none() {
+    let sandbox = Sandbox::new("mcp-snippets-create");
+    sandbox.seed();
+    let _app = sandbox.start_app();
+    let mut mcp = sandbox.start_mcp();
+
+    let id = mcp.send("tools/list", json!({}), "Test Agent");
+    assert_eq!(sandbox.approve_when_asked(&WRITING), 1);
+    let r = mcp.full_list(id, "Test Agent");
+    let tools = r["result"]["tools"].as_array().expect("tools");
+    let tool = tools
+        .iter()
+        .find(|t| t["name"] == "snippets_create")
+        .expect("snippets_create is listed for a tool that may write snippets");
+    assert_eq!(tool["inputSchema"]["additionalProperties"], json!(false));
+    assert_eq!(tool["inputSchema"]["properties"]["items"]["maxItems"], 50);
+    assert_eq!(tool["annotations"]["destructiveHint"], json!(false));
+    // `snippet_create` is still there, unchanged.
+    assert!(tools.iter().any(|t| t["name"] == "snippet_create"));
+
+    let items = json!([
+        {"title": "Review a pull request", "content": "Review this diff: {cursor}", "folder": "Prompts"},
+        {"title": "Explain this error", "content": "Explain: {clipboard}", "folder": "Prompts/Errors", "lang": "md"},
+        {"title": "Reply to a refund", "content": "Your refund is on its way.", "folder": "Support"},
+    ]);
+
+    // One bad item (a hidden character): nothing is saved, nobody is asked, the item is named.
+    let mut bad = items.clone();
+    bad[1]["content"] = json!("Explain:\u{200b} it");
+    let r = mcp.call_tool("snippets_create", json!({"items": bad}));
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    let said = r["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        said.contains("items[1]") && said.contains("Nothing was saved"),
+        "{r}"
+    );
+    let Reply::Approved { count } = sandbox.bridge(Command::TestConfirm { allow: true }) else {
+        panic!("not an answer")
+    };
+    assert_eq!(count, 0, "a batch that is wrong asks no one");
+    let r = mcp.call_tool("snippets_list", json!({"folder": "Prompts"}));
+    assert_eq!(r["result"]["isError"], true, "the folder was not made: {r}");
+
+    // A batch that does not fit is invalid parameters and never reaches the app.
+    for args in [
+        json!({}),
+        json!({"items": []}),
+        json!({"items": vec![json!({"title": "t", "content": "c"}); 51]}),
+    ] {
+        let r = mcp.call_tool("snippets_create", args.clone());
+        assert_eq!(r["error"]["code"], -32602, "{args}: {r}");
+    }
+
+    // The person says no: nothing is saved.
+    let id = mcp.send(
+        "tools/call",
+        json!({"name": "snippets_create", "arguments": {"items": items}}),
+        "Test Agent",
+    );
+    assert_eq!(sandbox.answer_when_asked(false), 1);
+    let r = mcp.read(id);
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    assert!(
+        r["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("said no"),
+        "{r}"
+    );
+    let r = mcp.call_tool("snippets_list", json!({"folder": "Prompts"}));
+    assert_eq!(r["result"]["isError"], true, "the folder was not made: {r}");
+
+    // They say yes, once for the three: all are saved, in the order given.
+    let id = mcp.send(
+        "tools/call",
+        json!({"name": "snippets_create", "arguments": {"items": items}}),
+        "Test Agent",
+    );
+    assert_eq!(sandbox.answer_when_asked(true), 1);
+    let r = mcp.read(id);
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    let out = &r["result"]["structuredContent"];
+    let saved = out["items"].as_array().expect("one entry per item");
+    assert_eq!(saved.len(), 3, "{r}");
+    assert_eq!(out["created_folders"], 2, "Prompts and Prompts/Errors: {r}");
+    let paths: Vec<&str> = saved
+        .iter()
+        .map(|i| i["folder_path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["Prompts", "Prompts/Errors", "Support"]);
+    // The answer holds ids and paths, not the text.
+    assert!(!r.to_string().contains("refund"), "{r}");
+    let r = mcp.call_tool("snippets_list", json!({"folder": "Prompts"}));
+    assert_eq!(r["result"]["structuredContent"]["total"], 2, "{r}");
+    let r = mcp.call_tool("snippet_get", json!({"id": saved[2]["id"]}));
+    assert_eq!(
+        r["result"]["structuredContent"]["snippet"]["content"],
+        "Your refund is on its way."
+    );
+
+    // One row for the saved call and no text in the log.
+    let log = std::fs::read_to_string(sandbox.data().join("ai_activity.jsonl")).expect("the log");
+    let rows: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("\"tool\":\"snippets_create\"") && l.contains("\"count\":3"))
+        .collect();
+    assert_eq!(rows.len(), 1, "{log}");
+    assert!(rows[0].contains("\"count\":3"), "{log}");
+    for never in ["Review a pull request", "refund", "Explain", "Prompts"] {
+        assert!(!log.contains(never), "{never} is in the log: {log}");
+    }
+    let out = mcp.finish();
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+}
+
 const FILING: [Scope; 5] = [
     Scope::SnippetsRead,
     Scope::SnippetsWrite,

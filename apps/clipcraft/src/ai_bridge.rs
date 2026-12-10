@@ -208,6 +208,7 @@ fn tool_name(command: &Command) -> Option<&'static str> {
         Command::HistoryGet { .. } => "history_get",
         Command::HistoryRecent => "history_recent",
         Command::SnippetCreate(_) => "snippet_create",
+        Command::SnippetsCreate(_) => "snippets_create",
         Command::SnippetUpdate(_) => "snippet_update",
         Command::SnippetFromHistory(_) => "snippet_from_history",
         Command::SnippetDelete(_) => "snippet_delete",
@@ -362,6 +363,12 @@ impl<E: Executor> Executor for Logged<E> {
                 }
                 // A write: the snippet it made or changed (never its text).
                 Ok(Reply::Saved(saved)) => (1, vec![saved.id]),
+                // A batch of new snippets (#380): one row, how many and which (never a text, a
+                // title or a folder's name).
+                Ok(Reply::SnippetsSaved(saved)) => (
+                    u32::try_from(saved.items.len()).unwrap_or(u32::MAX),
+                    saved.items.iter().map(|i| i.id).collect(),
+                ),
                 // The file and tidy-up tools (#319): counts only, never an id of what a request
                 // named (a deletion may name ones that were withheld), a path or a text.
                 Ok(Reply::Exported(e)) => (e.snippets, Vec::new()),
@@ -621,7 +628,10 @@ pub(crate) fn handle(
         Command::TestApprove { scopes } if headless => test_approve(store, scopes),
         // A run with no window asks no one: a test answers (`test_confirm`) or the question
         // times out.
-        Command::SnippetCreate(_) | Command::SnippetUpdate(_) | Command::SnippetFromHistory(_)
+        Command::SnippetCreate(_)
+        | Command::SnippetsCreate(_)
+        | Command::SnippetUpdate(_)
+        | Command::SnippetFromHistory(_)
             if headless =>
         {
             run_write(store, caller, command)
@@ -663,12 +673,13 @@ pub(crate) fn handle(
             "this is done in ClipCraft's window",
         )),
         // In the app a write goes through the window (its Undo): `control.rs`.
-        Command::SnippetCreate(_) | Command::SnippetUpdate(_) | Command::SnippetFromHistory(_) => {
-            Err(ErrorBody::new(
-                ErrorCode::Unsupported,
-                "this is done in ClipCraft's window",
-            ))
-        }
+        Command::SnippetCreate(_)
+        | Command::SnippetsCreate(_)
+        | Command::SnippetUpdate(_)
+        | Command::SnippetFromHistory(_) => Err(ErrorBody::new(
+            ErrorCode::Unsupported,
+            "this is done in ClipCraft's window",
+        )),
         _ => return None,
     })
 }

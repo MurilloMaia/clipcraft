@@ -358,7 +358,7 @@ fn sample_ai_snippets(s: &mut Store) {
 /// another folder; `import` is the snippets of a file; `delete` is history items; `batch` is
 /// four changes from one tool as one list. `snippets` (#362) is the deletion of two snippets,
 /// `folder` the deletion of a folder with its snippets and sub-folder, `deletions` three deletions
-/// from one tool as one list.
+/// from one tool as one list. `create` (#380) is a batch of new snippets from `snippets_create`.
 fn sample_ai_confirm(s: &mut Store, what: &str) {
     use crate::ai_bridge::{AskKind, ChangeLine, Draft, Fact};
     let draft = match what.trim() {
@@ -415,6 +415,38 @@ fn sample_ai_confirm(s: &mut Store, what: &str) {
                 block: false,
             })
             .into(),
+            ..Draft::default()
+        },
+        "create" => Draft {
+            kind: AskKind::CreateSnippets,
+            client: "Claude Desktop".into(),
+            client_id: "c1".into(),
+            title: "5 snippets".into(),
+            facts: vec![
+                Fact {
+                    what: "Snippets to add",
+                    text: "5".into(),
+                    block: false,
+                },
+                Fact {
+                    what: "New folders",
+                    text: "1".into(),
+                    block: false,
+                },
+                Fact {
+                    what: "Titles and folders",
+                    text: [
+                        "Prompts › Review a pull request",
+                        "Prompts › Explain this error",
+                        "Prompts › Write release notes",
+                        "Prompts › Summarise a thread",
+                        "Python › Parse CSV",
+                    ]
+                    .join("\n"),
+                    block: true,
+                },
+            ],
+            always_ask: true,
             ..Draft::default()
         },
         "snippets" => delete_snippets_draft("Parse CSV", "Python › io", 2),

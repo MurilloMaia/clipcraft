@@ -66,6 +66,7 @@ pub fn tool_args(data: &[u8]) {
                 }
                 // The writes of #316: within the limits, and an update says what to change.
                 Command::SnippetCreate(p) => assert!(p.check().is_ok()),
+                Command::SnippetsCreate(p) => assert!(p.check().is_ok()),
                 Command::SnippetUpdate(p) => assert!(p.check().is_ok()),
                 Command::SnippetFromHistory(p) => assert!(p.check().is_ok()),
                 Command::SnippetDelete(p) => assert!(p.check().is_ok()),
