@@ -52,7 +52,8 @@ account and no server.
   reaching for. It keeps 50 items by default and up to 10,000.
 - **Quick pop-up from any app.** Press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>V</kbd>
   (<kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd> on Windows and Linux), type a few letters,
-  press <kbd>Enter</kbd>, and the item is pasted into the app you were in.
+  press <kbd>Enter</kbd>, and the item is pasted into the app you were in (or, from a text field
+  of ClipCraft's own window, into that field).
 - **Snippets.** Reusable text and pictures in folders. Each folder and each snippet can have
   its own global shortcut and a description, and snippets can fill in `{date}`, `{time}`
   (also `{date:long}`, `{date+7d}`), `{clipboard}`, the text selected in the app you were in

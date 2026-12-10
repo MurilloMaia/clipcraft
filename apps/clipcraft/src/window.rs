@@ -90,6 +90,11 @@ pub fn parse_size(v: &str) -> Option<[f32; 2]> {
 
 impl ShelfApp {
     pub(crate) fn hide_window(&mut self, ctx: &egui::Context) {
+        // A pop-up that came from a field of this window never hides it: the pick's notice is
+        // for the person looking at it, and the field gets the focus back (#382).
+        if self.own_field_active() {
+            return;
+        }
         // The window itself going away (closed, or Esc), not the pop-up stepping aside.
         if self.popup.open.is_none() {
             self.tours.observe(crate::tours::TourEvent::WindowHidden);

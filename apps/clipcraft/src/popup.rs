@@ -32,13 +32,24 @@ pub(crate) struct PopupState {
     pub(crate) show_in: u8,
     /// The folder the pop-up should open on (set just before opening it).
     pub(crate) folder: Option<u64>,
+    /// The text field of ClipCraft's own window that had the focus as the pop-up opened: a pick
+    /// goes into it (#382, `own_paste`).
+    pub(crate) own: Option<crate::own_paste::Field>,
+    /// The picks in hand are not all text: a pick into a field is only copied.
+    pub(crate) own_declined: bool,
+    /// What the pick left for that field: the text, and how far back the cursor goes.
+    pub(crate) own_insert: Option<(String, usize)>,
+    /// The pick's snippet has `{selection}`, which is empty in a field of our own window.
+    pub(crate) own_selection_note: bool,
+    /// What is left to do for the field once the full window is back.
+    pub(crate) own_pending: Option<crate::own_paste::Pending>,
 }
 
 /// The list column (`POPUP_LIST_W`, spec §2.3) and the detail panel beside it (`DETAIL_W`).
 const LIST_W: f32 = 380.0;
 const PREVIEW_W: f32 = tok::DETAIL_W;
 const POPUP_H: f32 = 480.0;
-const FULL_MIN: egui::Vec2 = egui::Vec2::new(620.0, 420.0);
+pub(crate) const FULL_MIN: egui::Vec2 = egui::Vec2::new(620.0, 420.0);
 /// The list column's padding.
 const EDGE: f32 = 12.0;
 
@@ -635,6 +646,8 @@ impl ShelfApp {
             self.popup.saved_geom = ctx
                 .input(|i| full_geom(i.viewport()))
                 .or(self.popup.saved_geom);
+            // And the text field the person was in, if ClipCraft's own window is in front.
+            self.remember_own_field(ctx);
         }
         let (preview, position, last) = {
             let s = self.store.lock_or_recover();
@@ -838,10 +851,14 @@ impl ShelfApp {
         ));
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(rect.size().max(FULL_MIN)));
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(rect.min));
+        // The field the pop-up came from gets the focus back, and the pick's text (#382).
+        self.hand_back_to_field(ctx);
     }
 
     /// Close the pop-up: step aside (focus goes back to the app you were in) and restore the window.
     pub(crate) fn dismiss_popup(&mut self, ctx: &egui::Context) {
+        // It went away because the person went elsewhere: nothing goes into a field now.
+        self.forget_own_field();
         self.hide_window(ctx);
         self.restore_full_layout(ctx);
     }
@@ -1220,6 +1237,10 @@ impl ShelfApp {
                 if let Some(pp) = &mut self.popup.open {
                     pp.search.clear();
                 }
+            } else if self.own_field_active() {
+                // Esc from the pop-up that came from a field: back to that field, as it was.
+                self.restore_full_layout(ctx);
+                return;
             } else {
                 self.dismiss_popup(ctx);
                 return;
@@ -1606,7 +1627,19 @@ impl ShelfApp {
                 .filter(|p| p.picks.is_multi())
                 .map(|p| p.picks.ids().to_vec())
                 .unwrap_or_default();
-            if tab == PopupTab::History {
+            if tab == PopupTab::History && self.own_field_active() {
+                // From a field of ClipCraft's own window there is no other app to step
+                // through: the items go in together, or are only copied (#382). Only the
+                // pop-up's own key gets here, never a tool's queue.
+                if order.len() >= 2 {
+                    self.queue_into_field(ctx, &order);
+                } else {
+                    self.toasts.info(
+                        ctx,
+                        crate::i18n::t("Pick two or more items first (Shift-click or ⌘-click), then paste them one by one."),
+                    );
+                }
+            } else if tab == PopupTab::History {
                 self.start_queue(ctx, &order);
             } else {
                 self.toasts.info(
