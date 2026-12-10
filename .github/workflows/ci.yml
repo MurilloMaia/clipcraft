@@ -63,6 +63,7 @@ jobs:
       code: ${{ steps.diff.outputs.code }}
       tested: ${{ steps.tested.outputs.tested }}
       head_tree: ${{ steps.head.outputs.same }}
+      release: ${{ steps.release.outputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,6 +96,19 @@ jobs:
           [ "$code" = false ] || code=true
           echo "code=$code" >> "$GITHUB_OUTPUT"
           if [ "$code" = true ]; then echo "Code changed: full CI."; else echo "Docs-only change: the build and tests are skipped."; fi
+      - name: Is this the release commit?
+        id: release
+        # Only for a push to main; everywhere else the output stays empty, which is "no". The
+        # release commit gets its installers from release.yml (built once, signed, drafted:
+        # #356), so the unsigned ones below are not built a second time for it.
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          release="$(scripts/ci-release-commit.sh "$SHA")" || release=false
+          [ "$release" = true ] || release=false
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          if [ "$release" = true ]; then echo "Release commit: release.yml builds its installers."; fi
       - name: Does this run test the head's own tree?
         id: head
         # GitHub tests the merge of the head with the base as it is when the run starts. When
@@ -344,14 +358,15 @@ jobs:
 
   # Unsigned Windows and Linux installers from main, on every push there that changes code,
   # tested in its pull request or not: this is the only place the installers are built before
-  # a release tag. Kept as workflow artifacts for 14 days
-  # (not published). macOS is not here: its runners often cannot be had at all, and a job that
+  # a release. Kept as workflow artifacts for 14 days (not published). Not for the release
+  # commit (the push that changes `version`): release.yml builds its installers, signed, once,
+  # and drafts the release (#356). macOS is not here: its runners often cannot be had at all, and a job that
   # never starts fails the whole run whatever `continue-on-error` says (run 47119509065), so
   # macOS builds, tests and packages in its own workflow, macos.yml.
   # A job that calls a reusable workflow cannot set timeout-minutes; package.yml sets them.
   package:
     needs: [changes, test]
-    if: github.event_name != 'pull_request' && needs.changes.outputs.code == 'true'
+    if: github.event_name != 'pull_request' && needs.changes.outputs.code == 'true' && needs.changes.outputs.release != 'true'
     # `./` until actionlint knows the newer `$/` self-repository form zizmor asks for.
     uses: ./.github/workflows/package.yml # zizmor: ignore[self-repository]
     with:

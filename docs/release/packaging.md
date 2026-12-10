@@ -56,20 +56,79 @@ installers. `package.yml` checks it is there and runs `clipcraft-cli --help` on 
   ([what CI runs, and when](../dev/testing.md#what-ci-runs-and-when)).
 - The version lives only in the root `Cargo.toml` (`[workspace.package]`, which the app and
   the crates inherit; `scripts/version.sh` prints it). The release steps are at the top of
-  [CHANGELOG.md](../../CHANGELOG.md). Pushing the tag `v<version>` starts
-  `.github/workflows/release.yml`, which checks that the tag, `Cargo.toml` and the changelog
-  agree, builds every installer, and **publishes** the GitHub release (a tag like
-  `v1.0.0-rc.1` becomes a pre-release). The assets are uploaded
-  to a draft first and the release is made public only when all of them are there:
-  `ClipCraft_<version>_universal.dmg`, `ClipCraft_<version>_x64-setup.exe`,
-  `ClipCraft_<version>_x86_64.AppImage`, `clipcraft_<version>_amd64.deb` and
-  `SHA256SUMS.txt` (plus `SHA256SUMS.txt.minisig` and `clipcraft-<version>.intoto.jsonl`, the
-  build-provenance attestation as a file, whose `.intoto.jsonl` suffix is what OpenSSF
-  Scorecard looks for). The update check and updater rely on these names (the comment at the
-  top of `release.yml` is the reference). Each asset has a build-provenance attestation:
-  [README → Verifying downloads](../../README.md#verifying-downloads) shows how to check it.
-  How `SHA256SUMS.txt` is signed, and how the keys are kept and rotated, is in
+  [CHANGELOG.md](../../CHANGELOG.md); how a release works is below.
+
+## How a release works (#356)
+
+The installers a release publishes are built **once**, on `main`, by the commit that sets the
+new version, and the tag only publishes them. A failure at tag time can therefore no longer
+burn a version number (`v*` tags are protected: they cannot be deleted or moved), and the files
+people download are the ones that were built, signed and attested in one run.
+
+| Event | Workflow | What happens |
+|---|---|---|
+| Push to `main` that does not change `version` | `ci.yml`, `macos.yml` | Unsigned installers as a check, kept 14 days as artifacts, as before. `release.yml` starts only when the root `Cargo.toml` changed, and its first job stops at once. |
+| Push to `main` whose commit changes `version` (the release commit; `scripts/ci-release-commit.sh` compares it with its first parent) | `release.yml` | `ci.yml` and `macos.yml` still test it but build no unsigned installers. `release.yml` checks the changelog has the version's section and that no release or tag of that version exists, builds every installer once through `package.yml` (macOS signed with the project's identity, in the `release` environment), then, in the `release` environment too, writes `SHA256SUMS.txt`, signs it with minisign, attests the files this run built, and creates or replaces a **draft** release `v<version>` with every file and the changelog notes. The draft's target is the commit's full SHA. |
+| Run **Release** by hand on `main` (`workflow_dispatch`) | `release.yml` | The same, for the current head of `main` and the `version` in its `Cargo.toml`: replaces the draft's files with a build of a later commit. Refused on any other branch. |
+| Push of tag `v<version>` | `publish.yml` | Builds and attests nothing. Checks that the tagged commit is on `main`, that `version` and the changelog agree with the tag, that a **draft** release for the tag exists whose target is the tagged commit, and that it has exactly the files of a release (`scripts/release-assets.sh`), all uploaded; then publishes it (a pre-release tag such as `v1.0.0-rc.1` makes a pre-release). Any difference fails without publishing; fix it (or run **Release** again) and re-run the tag's run. |
+
+Notes on the parts that are easy to get wrong:
+
+- **The draft has no tag.** GitHub creates a draft's tag only when the draft is published and
+  none exists, and then at the draft's target (the release commit's SHA, never a branch name).
+  `publish.yml` runs because the tag was pushed, so the tag exists when the draft is published
+  and GitHub makes none of its own. Publishing the draft by hand ("Publish release") before
+  pushing a tag also gives a tag at the release commit; the tag's run then finds it published,
+  repeats the checks and changes nothing.
+- **Attestations** are made by `release.yml`, in the run that built the files, so the
+  provenance names that run. `publish.yml` has no `id-token` or `attestations` permission.
+  Verify as before (README → Verifying downloads); the attestation's workflow is
+  `release.yml` on `refs/heads/main`.
+- **Approvals.** The `release` environment asks for a reviewer each time a job uses it, so
+  one release needs two clicks (Actions → the run → Review deployments): the macOS job asks as
+  soon as the run starts (the other builds do not wait for it), and the job that signs the
+  checksums asks once every build is done. Until the second one is approved nothing is
+  uploaded. Rejecting either one fails the run and leaves no release.
+- **Concurrency.** `release.yml`'s signing job and `publish.yml` share the group
+  `release-v<version>`, so a tag cannot publish a draft that is being filled. GitHub keeps
+  one waiting job per group: a second run for the same version replaces a waiting one.
+- **The tag is yours.** Nothing creates it for you: `git tag v<version> <release commit> && git push origin v<version>`.
+  The tag job is not in the `release` environment and holds no secret; it needs only
+  `contents: write`.
+- **Asset names, `SHA256SUMS.txt` and `SHA256SUMS.txt.minisig`** are the updater's contract
+  (`apps/clipcraft/src/update.rs`, `update_install.rs`) and did not change; the comment at the
+  top of `release.yml` is the reference. `ClipCraft_<version>_universal.dmg`,
+  `ClipCraft_<version>_x64-setup.exe`, `ClipCraft_<version>_x86_64.AppImage`,
+  `clipcraft_<version>_amd64.deb`, `SHA256SUMS.txt`, `SHA256SUMS.txt.minisig` and
+  `clipcraft-<version>.intoto.jsonl` (the build-provenance attestation as a file, whose
+  `.intoto.jsonl` suffix is what OpenSSF Scorecard looks for). How `SHA256SUMS.txt` is signed,
+  and how the keys are kept and rotated, is in
   [updates.md](../user/updates.md#release-signing-keys).
+
+### One-time setup of the `release` environment
+
+Settings → Environments → `release` (only the repository owner can change it):
+
+1. **Deployment branches and tags**: allow the branch `main` (selected branches and tags, rule
+   type Branch, name pattern `main`). The old `v*` tag rule is no longer needed (the tag job
+   uses no environment) and can be removed.
+2. **Required reviewers**: add the owner (and leave "Prevent self-review" off while he is the
+   only maintainer, or he cannot approve his own release).
+
+The secrets stay in the environment: `MACOS_SIGNING_P12_BASE64`, `MACOS_SIGNING_P12_PASSWORD`,
+`MINISIGN_SECRET_KEY` and `MINISIGN_PASSWORD`. Until the environment allows `main`, a release
+commit's run fails at the first job that enters it.
+
+### When something goes wrong before the tag
+
+- A build or check failed: fix `main`; the fix is a new commit, so run **Release** by hand on
+  `main` (the version is unchanged, so the push itself starts nothing). The draft's files are
+  replaced. Tag the commit the new draft was built from.
+- The draft is wrong or no longer wanted: delete it on GitHub, and run **Release** again.
+- The tag was pushed too early or on the wrong commit: the tag's run fails. Tags cannot be
+  moved or deleted, so if it was the wrong commit the version is spent: release the next one.
+  If it was too early (no draft yet, or the draft was still being filled), re-run the tag's run
+  when the draft is complete.
 
 ## App icon
 

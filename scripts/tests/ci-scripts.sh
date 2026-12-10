@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for the scripts the workflows decide with (#347): scripts/ci-tree-tested.sh,
-# scripts/ci-fuzz-targets.sh, scripts/ci-keyring-changed.sh and scripts/ci-code-changed.sh.
+# scripts/ci-fuzz-targets.sh, scripts/ci-keyring-changed.sh, scripts/ci-code-changed.sh,
+# scripts/ci-release-commit.sh and scripts/release-assets.sh.
 # Run from anywhere: `scripts/tests/ci-scripts.sh`. Needs jq, and cargo for the fuzz part
 # (ci.yml's "CI scripts" job runs it). Nothing is downloaded and nothing outside a temporary
 # folder is written.
@@ -157,6 +158,37 @@ check "keyring-changed: empty list" true "$(printf '' | scripts/ci-keyring-chang
 check "code-changed: docs" false "$(printf '%s\n' README.md docs/user/privacy.md site/index.html | scripts/ci-code-changed.sh)"
 check "code-changed: a script" true "$(printf '%s\n' README.md scripts/ci-tree-tested.sh | scripts/ci-code-changed.sh)"
 check "code-changed: empty list" true "$(printf '' | scripts/ci-code-changed.sh)"
+
+# --- ci-release-commit.sh and release-assets.sh ------------------------------------------
+# A throwaway repository: a version, a commit that keeps it, a new version, one after it.
+rc="$work/release-commit"
+mkdir "$rc"
+git -C "$rc" init --quiet
+git -C "$rc" config user.email test@example.invalid
+git -C "$rc" config user.name test
+git -C "$rc" config commit.gpgsign false
+cargo_toml() { printf '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "%s"\nedition = "2024"\n\n[workspace.lints]\n' "$1" > "$rc/Cargo.toml"; }
+commit_all() { git -C "$rc" add -A && git -C "$rc" commit --quiet -m "$1"; }
+cargo_toml 0.15.0 && commit_all first
+echo x > "$rc/a.txt" && commit_all "same version"
+cargo_toml 0.16.0 && commit_all "new version"
+echo y > "$rc/b.txt" && commit_all "after the release commit"
+cargo_toml 0.16.1-rc.1 && commit_all "pre-release"
+release_commit() { scripts/ci-release-commit.sh "$1" "$rc" 2> /dev/null; }
+check "release-commit: the first commit has no parent" false "$(release_commit "$(git -C "$rc" rev-parse HEAD~4)")"
+check "release-commit: the same version" false "$(release_commit "$(git -C "$rc" rev-parse HEAD~3)")"
+check "release-commit: a new version" true "$(release_commit "$(git -C "$rc" rev-parse HEAD~2)")"
+check "release-commit: the commit after it" false "$(release_commit "$(git -C "$rc" rev-parse HEAD~1)")"
+check "release-commit: a pre-release version" true "$(release_commit HEAD)"
+check "release-commit: an unknown commit" false "$(release_commit 1111111111111111111111111111111111111111)"
+check "release-commit: not a repository" false "$(scripts/ci-release-commit.sh HEAD "$work" 2> /dev/null)"
+# A `version` in another table (a dependency's) is not the workspace's.
+printf '[workspace]\n\n[dependencies]\nversion = "9.9.9"\n\n[workspace.package]\nversion = "0.16.1"\n' > "$rc/Cargo.toml" && commit_all "other tables"
+check "release-commit: reads [workspace.package] only" true "$(release_commit HEAD)"
+check "release-assets: the names the updater reads, and the provenance" \
+  "ClipCraft_0.16.0_universal.dmg ClipCraft_0.16.0_x64-setup.exe ClipCraft_0.16.0_x86_64.AppImage SHA256SUMS.txt SHA256SUMS.txt.minisig clipcraft-0.16.0.intoto.jsonl clipcraft_0.16.0_amd64.deb" \
+  "$(scripts/release-assets.sh 0.16.0 | tr '\n' ' ' | sed 's/ $//')"
+check "release-assets: no version" false "$(scripts/release-assets.sh > /dev/null 2>&1 && echo true || echo false)"
 
 # --- ci-fuzz-targets.sh ------------------------------------------------------------------
 # The list is the one in fuzz.yml, so the answers below are about the real crates.

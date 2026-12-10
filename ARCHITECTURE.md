@@ -995,4 +995,4 @@ an MCP session from pairing to every tool).
 | Add something that reaches outside the window (clipboard, files, browser, keychain) | "The guard scan, and adding a guarded call" under "In-app tours". |
 | Touch the history database | `db.rs`, keeping `HistoryDb::sync` writing only changed rows, plus a test with a temporary folder. |
 | Add a `clipcraft-cli` command or an MCP tool | "The control channel and AI tools" above: the `Command` and its scope in `crates/clipcraft-bridge`, the answer in `control.rs` or `ai_bridge/`, the tool's schema in `apps/clipcraft-cli/src/mcp/`, the fuzz seeds, and [docs/dev/mcp.md](docs/dev/mcp.md). |
-| Change packaging or releases | [docs/release/packaging.md](docs/release/packaging.md), `scripts/`, and `.github/workflows/package.yml` / `release.yml`. |
+| Change packaging or releases | [docs/release/packaging.md](docs/release/packaging.md), `scripts/`, and `.github/workflows/package.yml` / `release.yml` / `publish.yml`. |
