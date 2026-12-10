@@ -81,9 +81,9 @@ jobs:
       # `fuzz_api::tests::every_fuzz_target_runs_in_the_workflow` fails when one is missing.
       FUZZ_TARGETS: |
         { target: merge_snippets, dir: fuzz }
-        { target: release_json, dir: fuzz }
-        { target: sha256sums, dir: fuzz }
-        { target: minisig, dir: fuzz }
+        { target: release_json, dir: crates/clipcraft-update/fuzz }
+        { target: sha256sums, dir: crates/clipcraft-update/fuzz }
+        { target: minisig, dir: crates/clipcraft-update/fuzz }
         { target: color, dir: crates/clipcraft-color/fuzz }
         { target: import_snippets, dir: crates/clipcraft-import/fuzz }
         { target: import_sources, dir: crates/clipcraft-import/fuzz }
@@ -157,6 +157,7 @@ jobs:
             crates/clipcraft-keymap/fuzz
             crates/clipcraft-model/fuzz
             crates/clipcraft-text/fuzz
+            crates/clipcraft-update/fuzz
           # Only runs on main write the cache: a pull request never writes the cache it reads.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Linux libraries
