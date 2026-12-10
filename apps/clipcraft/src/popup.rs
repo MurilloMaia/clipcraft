@@ -1827,6 +1827,13 @@ impl ShelfApp {
             time: time.as_deref(),
             temporary,
             selected,
+            pick: rank.map(|(n, _)| n),
+            source_icon: match e {
+                Entry::Clip(c) => self.media.source_icon(ctx, st.popup_app_icons, c),
+                Entry::Snippet { .. } => None,
+            },
+            // A thumbnail or a swatch is painted over the tile, then the marks.
+            marks_after_fill: !matches!(tile, TileFill::Icon(..)),
         };
         // A picture item: a taller row with its thumbnail at the size set in Settings → Pop-up.
         let picture = matches!(e, Entry::Clip(c) if c.is_image());
@@ -1864,27 +1871,8 @@ impl ShelfApp {
                 StrokeKind::Inside,
             );
         }
-        if let Some((n, _)) = rank {
-            crate::snippets_ui::paint_pick_badge(&p, tile_rect.center(), n, &pal);
-        }
-        // The source app's icon over the tile's corner, with a 1-point edge in the window colour.
-        if let Entry::Clip(c) = e
-            && st.popup_app_icons
-            && c.secret_id().is_none()
-            && let Some(tex) = c
-                .source
-                .as_ref()
-                .and_then(|a| self.media.app_icon(ctx, &a.path))
-        {
-            let r =
-                Rect::from_center_size(tile_rect.right_bottom() - vec2(3.0, 3.0), vec2(12.0, 12.0));
-            p.rect_filled(r.expand(1.0), CornerRadius::same(3), pal.window);
-            p.image(
-                tex.id(),
-                r,
-                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                Color32::WHITE,
-            );
+        if spec.marks_after_fill {
+            widgets::paint_row_marks(&p, tile_rect, &spec);
         }
         // The title, highlighted (never inside a hidden item, whose title is only its kind).
         let badge_w = badge.map(|b| {

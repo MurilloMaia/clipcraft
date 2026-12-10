@@ -2649,6 +2649,9 @@ impl ShelfApp {
                 time: hotkey.as_deref(),
                 temporary: false,
                 selected,
+                pick: None,
+                source_icon: None,
+                marks_after_fill: false,
             },
             &spoken,
         );

@@ -1409,6 +1409,10 @@ impl ShelfApp {
             time: (!buttons).then_some(time.as_str()),
             temporary: c.expires_at.is_some(),
             selected,
+            pick: rank.map(|(n, _)| n),
+            source_icon: self.media.source_icon(ctx, st.popup_app_icons, c),
+            // A picture or a swatch is painted over the tile below, then the marks.
+            marks_after_fill: c.is_image() || matches!(tile, Tile::Swatch(_)),
         };
         let spoken = match rank {
             Some((n, of)) => crate::i18n::tf("{}, {} of {} selected", &[&spoken, &n, &of]),
@@ -1466,9 +1470,8 @@ impl ShelfApp {
                 egui::StrokeKind::Inside,
             );
         }
-        if let Some((n, _)) = rank {
-            // The pick order over the tile: 1, 2, 3…
-            crate::snippets_ui::paint_pick_badge(&painter, tile_rect.center(), n, &pal);
+        if spec.marks_after_fill {
+            crate::widgets::paint_row_marks(&painter, tile_rect, &spec);
         }
         if let Some(keys) = crate::keymap::quick(num) {
             th::paint_hint_in(ui, rect.shrink2(vec2(4.0, 6.0)), &keys);
@@ -2804,6 +2807,9 @@ mod tests {
                     time: None,
                     temporary: false,
                     selected: false,
+                    pick: None,
+                    source_icon: None,
+                    marks_after_fill: false,
                 };
                 h = crate::widgets::list_row(ui, &spec).rect.height();
             });
@@ -3171,6 +3177,9 @@ mod tests {
                     time: Some(time),
                     temporary: false,
                     selected: false,
+                    pick: None,
+                    source_icon: None,
+                    marks_after_fill: false,
                 };
                 let r = crate::widgets::list_row(ui, &spec);
                 shapes_at.push((r.rect, pinned));

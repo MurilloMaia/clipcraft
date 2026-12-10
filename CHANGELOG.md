@@ -16,6 +16,12 @@ installers in `site/release.toml`, so the website's download links move to it.
 
 ## [Unreleased]
 
+### Added
+- **The History list shows the app each item came from.** The small app icon over a row's
+  tile, until now only in the quick pop-up, is now drawn by the shared list row, so the History
+  list of the window shows it too. The same setting (Settings → Pop-up, now worded for both)
+  turns it on and off; secrets never show one (#383).
+
 ## [0.15.0] - 2026-12-09
 
 ### Added
