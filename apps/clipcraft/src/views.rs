@@ -20,7 +20,14 @@ pub(crate) struct Media {
     /// When (egui's clock) a window was last drawn. While the window is hidden eframe runs no
     /// egui pass, so this stops moving.
     last_drawn: f64,
+    /// The timeout had passed at the last `logic` call with no frame drawn since. An idle
+    /// window that is still on screen also draws nothing, so the eviction waits for a second
+    /// `logic` call with no frame in between before it believes the window is hidden.
+    hidden_candidate: bool,
 }
+
+/// How long after the first sign of a hidden window `logic` looks again to confirm it.
+pub(crate) const EVICT_CONFIRM_SECS: f64 = 1.0;
 
 /// How long the window must stay hidden before the pictures and app icons held for it are let
 /// go (#348). Short enough that the memory comes back, long enough that a quick hide and show
@@ -40,6 +47,13 @@ impl Media {
     /// A window was drawn at `now` (egui's clock): it is not hidden.
     pub(crate) fn note_drawn(&mut self, now: f64) {
         self.last_drawn = now;
+        self.hidden_candidate = false;
+    }
+
+    /// Whether the eviction is waiting to confirm the window is hidden: the caller asks for a
+    /// repaint [`EVICT_CONFIRM_SECS`] later, which a shown window draws and a hidden one doesn't.
+    pub(crate) fn eviction_pending(&self) -> bool {
+        self.hidden_candidate
     }
 
     /// Once no window has been drawn for [`EVICT_AFTER_HIDDEN_SECS`], let go of every picture and
@@ -48,8 +62,16 @@ impl Media {
     /// only does it in the next painted frame, and a hidden window paints none (#348).
     pub(crate) fn evict_if_hidden(&mut self, now: f64) -> Vec<egui::TextureId> {
         if now - self.last_drawn < EVICT_AFTER_HIDDEN_SECS {
+            self.hidden_candidate = false;
             return Vec::new();
         }
+        // An idle window on screen draws nothing either; a frame drawn before the next look
+        // (`note_drawn`) clears this, so only a window that stays undrawn loses its pictures.
+        if !self.hidden_candidate {
+            self.hidden_candidate = true;
+            return Vec::new();
+        }
+        self.hidden_candidate = false;
         let pictures = self.textures.drain().map(|(_, t)| t.id());
         let icons = self.app_icons.drain().filter_map(|(_, t)| Some(t?.id()));
         // The "this system gave none" answers go too: asked again on the next show.
@@ -1287,8 +1309,16 @@ mod tests {
         assert_eq!(m.textures.len(), 1, "kept");
         assert_eq!(m.app_icons.len(), 2, "kept");
 
-        let ids = m.evict_if_hidden(100.0 + EVICT_AFTER_HIDDEN_SECS + 1.0);
+        // The first look past the timeout only marks it; the second, with no frame drawn in
+        // between, lets go.
+        assert!(
+            m.evict_if_hidden(100.0 + EVICT_AFTER_HIDDEN_SECS + 1.0)
+                .is_empty()
+        );
+        assert!(m.eviction_pending());
+        let ids = m.evict_if_hidden(100.0 + EVICT_AFTER_HIDDEN_SECS + 2.0);
         assert_eq!(ids.len(), 2, "a picture and an icon");
+        assert!(!m.eviction_pending());
         assert!(m.textures.is_empty() && m.app_icons.is_empty());
         assert!(
             m.evict_if_hidden(1000.0).is_empty(),
@@ -1302,7 +1332,8 @@ mod tests {
         let ctx = egui::Context::default();
         let mut m = media_with_textures(&ctx);
         m.note_drawn(0.0);
-        assert!(!m.evict_if_hidden(EVICT_AFTER_HIDDEN_SECS + 1.0).is_empty());
+        assert!(m.evict_if_hidden(EVICT_AFTER_HIDDEN_SECS + 1.0).is_empty());
+        assert!(!m.evict_if_hidden(EVICT_AFTER_HIDDEN_SECS + 2.0).is_empty());
         // Shown again: a picture loads, and counts from the new time.
         let again = ctx.load_texture(
             "t-2",
@@ -1316,11 +1347,38 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(m.textures.len(), 1);
-        assert_eq!(
+        assert!(
             m.evict_if_hidden(500.0 + EVICT_AFTER_HIDDEN_SECS + 1.0)
+                .is_empty()
+        );
+        assert_eq!(
+            m.evict_if_hidden(500.0 + EVICT_AFTER_HIDDEN_SECS + 2.0)
                 .len(),
             1
         );
+    }
+
+    /// #348: a window left open and idle draws nothing for a while too. When a frame comes
+    /// (a copy arrives), `logic` runs before the frame is drawn: that look must not take the
+    /// pictures of a window that is on screen.
+    #[test]
+    fn an_idle_window_on_screen_keeps_its_pictures() {
+        let ctx = egui::Context::default();
+        let mut m = media_with_textures(&ctx);
+        m.note_drawn(0.0);
+        // Idle for a minute, then a frame: `logic` looks first, then the frame is drawn.
+        assert!(m.evict_if_hidden(60.0).is_empty());
+        m.note_drawn(60.0);
+        // The confirming look a second later finds a window that was drawn.
+        assert!(m.evict_if_hidden(61.0).is_empty());
+        assert!(!m.eviction_pending());
+        assert_eq!(m.textures.len(), 1);
+        assert_eq!(m.app_icons.len(), 2);
+        // The same after another long idle spell.
+        assert!(m.evict_if_hidden(200.0).is_empty());
+        m.note_drawn(200.0);
+        assert!(m.evict_if_hidden(201.0).is_empty());
+        assert_eq!(m.textures.len(), 1);
     }
 
     /// The row's time slot, short and in the person's language (spec §4.3): "now", "32 s",

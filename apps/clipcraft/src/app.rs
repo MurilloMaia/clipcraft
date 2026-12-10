@@ -958,6 +958,12 @@ impl ShelfApp {
             return;
         }
         let ids = self.media.evict_if_hidden(ctx.input(|i| i.time));
+        if self.media.eviction_pending() {
+            // Look again shortly: a window that is only idle draws that frame and stays as it is.
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(
+                crate::views::EVICT_CONFIRM_SECS,
+            ));
+        }
         if ids.is_empty() {
             return;
         }
