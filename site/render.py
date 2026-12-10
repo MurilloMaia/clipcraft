@@ -22,10 +22,10 @@ What a source page may contain:
     {{@og_locale}}    the language for Open Graph ("pt_BR")
     {{@track_en}}     on a translated page, the film's English text track as a fallback
     {{@track_en_new}} the same for the 0.14 film
-    {{@version}}      the version of the release in site/release.toml ("0.14.0")
-    {{@dl_mac}}       the direct link to that release's installer for macOS; also
-                      {{@dl_windows}}, {{@dl_deb}} and {{@dl_appimage}}
-    {{@mb_mac}}       its size in megabytes, rounded; also {{@mb_windows}}, {{@mb_deb}}, {{@mb_appimage}}
+    {{@dl_mac}}       the direct link to the latest release's installer for macOS
+                      (releases/latest/download/, so it never changes); also {{@dl_windows}},
+                      {{@dl_deb}} and {{@dl_appimage}}
+    {{@file_mac}}     that installer's file name; also {{@file_windows}}, {{@file_deb}}, {{@file_appimage}}
     {{@jsonld}}       the page's structured data (schema.org SoftwareApplication), as a JSON-LD block
     {{@home:de}}      the way from the page to the home page of one language
     {{@current:de}}   ` aria-current="page"` when that language is the page's own
@@ -47,7 +47,14 @@ except ImportError:  # Python older than 3.11
 SITE = pathlib.Path(__file__).resolve().parent
 SITE_URL = "https://murillomaia.github.io/clipcraft/"
 REPO_URL = "https://github.com/MurilloMaia/clipcraft"
-INSTALLERS = ["mac", "windows", "deb", "appimage"]
+# The installers under the names without a version that every release also carries
+# (scripts/release-assets.sh), so a link to releases/latest/download/<name> always works.
+INSTALLERS = {
+    "mac": "Install-ClipCraft-macOS.dmg",
+    "windows": "Install-ClipCraft-Windows-x64.exe",
+    "deb": "Install-ClipCraft-Linux-amd64.deb",
+    "appimage": "Install-ClipCraft-Linux-x86_64.AppImage",
+}
 # The first language is the one at the root of the site and the x-default. To add a language:
 # add its tag here and in OG_LOCALE, write site/locales/<tag>.toml and
 # site/media/clipcraft-film.<tag>.vtt, and add its line to the language lists in site/src/.
@@ -76,20 +83,17 @@ def load_texts(lang):
         return flatten(tomllib.load(file))
 
 
-def load_release():
-    """The release the site offers (site/release.toml): its version, date and installers."""
-    with open(SITE / "release.toml", "rb") as file:
-        release = tomllib.load(file)
-    version = release["version"]
-    variables = {"version": version}
-    for name in INSTALLERS:
-        installer = release["files"][name]
-        variables[f"dl_{name}"] = f"{REPO_URL}/releases/download/v{version}/{installer['name']}"
-        variables[f"mb_{name}"] = str(round(installer["bytes"] / 1_000_000))
-    return release, variables
+def download_links():
+    """The installers' links and file names. They name no version, so the site needs no change
+    for a release."""
+    variables = {}
+    for system, name in INSTALLERS.items():
+        variables[f"dl_{system}"] = f"{REPO_URL}/releases/latest/download/{name}"
+        variables[f"file_{system}"] = name
+    return variables
 
 
-def json_ld(lang, texts, release, downloads):
+def json_ld(lang, texts, downloads):
     """The structured data of a page. It is data, not a script: the page's CSP lets it be."""
     data = {
         "@context": "https://schema.org",
@@ -101,9 +105,7 @@ def json_ld(lang, texts, release, downloads):
         "image": f"{SITE_URL}images/social-preview.png",
         "applicationCategory": "UtilitiesApplication",
         "operatingSystem": "macOS 11 or later, Windows (64-bit), Linux (x86-64)",
-        "softwareVersion": release["version"],
-        "datePublished": release["date"],
-        "downloadUrl": [downloads[f"dl_{name}"] for name in INSTALLERS],
+        "downloadUrl": [downloads[f"dl_{system}"] for system in INSTALLERS],
         "releaseNotes": f"{REPO_URL}/blob/main/CHANGELOG.md",
         "license": ["https://spdx.org/licenses/MIT.html", "https://spdx.org/licenses/Apache-2.0.html"],
         "isAccessibleForFree": True,
@@ -131,7 +133,7 @@ def plain(value):
     return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
-def render(source, name, lang, texts, errors, release, downloads):
+def render(source, name, lang, texts, errors, downloads):
     used = set()
 
     def text(match):
@@ -175,7 +177,7 @@ def render(source, name, lang, texts, errors, release, downloads):
         ),
         "track_en": english_track("clipcraft-film", "film.track"),
         "track_en_new": english_track("clipcraft-whats-new", "whatsnew.track"),
-        "jsonld": json_ld(lang, texts, release, downloads),
+        "jsonld": json_ld(lang, texts, downloads),
         **downloads,
     }
 
@@ -196,13 +198,13 @@ def render(source, name, lang, texts, errors, release, downloads):
     return out, used
 
 
-def sitemap(lastmod):
+def sitemap():
     lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">',
     ]
     for lang in LANGS:
-        lines += ["  <url>", f"    <loc>{page_url(lang)}</loc>", f"    <lastmod>{lastmod}</lastmod>"]
+        lines += ["  <url>", f"    <loc>{page_url(lang)}</loc>"]
         lines += [f'    <xhtml:link rel="alternate" hreflang="{tag}" href="{page_url(tag)}"/>' for tag in LANGS]
         lines += [f'    <xhtml:link rel="alternate" hreflang="x-default" href="{page_url(LANGS[0])}"/>', "  </url>"]
     return "\n".join(lines + ["</urlset>", ""])
@@ -213,7 +215,7 @@ def main():
         sys.exit(__doc__)
     out = pathlib.Path(sys.argv[1])
     texts = {lang: load_texts(lang) for lang in LANGS}
-    release, downloads = load_release()
+    downloads = download_links()
     errors = []
 
     reference = set(texts[LANGS[0]])
@@ -229,16 +231,15 @@ def main():
         for lang in LANGS:
             folder = out if lang == LANGS[0] else out / lang
             folder.mkdir(parents=True, exist_ok=True)
-            page, keys = render(source, name, lang, texts, errors, release, downloads)
+            page, keys = render(source, name, lang, texts, errors, downloads)
             used |= keys
             (folder / name).write_text(page, encoding="utf-8")
     for name in ONCE:
         source = (SITE / "src" / name).read_text(encoding="utf-8")
-        page, keys = render(source, name, LANGS[0], texts, errors, release, downloads)
+        page, keys = render(source, name, LANGS[0], texts, errors, downloads)
         used |= keys
         (out / name).write_text(page, encoding="utf-8")
-    # The pages change with a release, so its date is the sitemap's lastmod.
-    (out / "sitemap.xml").write_text(sitemap(release["date"]), encoding="utf-8")
+    (out / "sitemap.xml").write_text(sitemap(), encoding="utf-8")
 
     for key in sorted(reference - used):
         errors.append(f"no page uses the text {key!r}")

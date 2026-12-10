@@ -11,14 +11,14 @@ The source of <https://murillomaia.github.io/clipcraft/>. It is not part of the 
   Inter (`fonts/*.woff2`, from `assets/fonts/`). `assets.sh` makes those copies (it needs `cwebp`
   and Python's `fontTools` with `brotli`); run it after a screenshot or a font changes and
   commit the result. `media/SOURCES.sha256` records what each copy was made from.
-- `release.toml`: the release the site offers (version, date, installer names and sizes). The
-  download links, the version next to them and the structured data in `<head>` come from it.
-  Update it **after** a release is published, never before: until then the files do not exist.
+- The download links point at `releases/latest/download/<name>`, with the installers' names
+  without a version that every release carries (`scripts/release-assets.sh`), so the site needs
+  no change and no deploy for a release.
 - [`video/`](video/README.md): the films' source and how to render them again.
 - `build.sh`: writes the page in every language (`render.py`) and copies those files, the
   link-preview picture from `docs/images/` and the icons from `assets/` into one folder.
   `check.py`: checks that folder offline (links, anchors, links into this repository, the
-  Content-Security-Policy rules, sizes, the copies against their sources, `release.toml`, and
+  Content-Security-Policy rules, sizes, the copies against their sources, the installer names, and
   the languages: keys, `lang`, canonical and `hreflang` links, the sitemap).
 
 ```sh

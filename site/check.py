@@ -29,8 +29,8 @@ It fails (exit 1) on:
   one as a fallback), or a track whose cues are not timed like the English ones;
 - a copy in `site/media/` (a WebP screenshot, a WOFF2 font) that is missing or behind the file it
   was made from (`site/media/SOURCES.sha256`, written by `site/assets.sh`);
-- a `site/release.toml` whose installer names do not carry its version. When it is behind the
-  version in `Cargo.toml` the check says so and passes: the site is updated after a release;
+- a download link to an installer name that `scripts/release-assets.sh` does not list (the site
+  links to releases/latest/download/<name>, so a name every release carries is all it needs);
 - structured data in `<head>` that is not JSON;
 - a first load over the budget: everything the page fetches before any scrolling (the HTML, its
   stylesheets, scripts, preloaded fonts, video posters and images that are not lazy) must stay
@@ -239,29 +239,16 @@ def check_copies():
 
 
 def check_release():
-    """site/release.toml: the installers carry the version; a note when Cargo.toml is ahead."""
-    path = ROOT / "site" / "release.toml"
-    try:
-        with open(path, "rb") as file:
-            release = tomllib.load(file)
-        version = release["version"]
-        files = release["files"]
-    except (OSError, KeyError, tomllib.TOMLDecodeError) as error:
-        return [f"site/release.toml: {error!r}"]
-    errors = []
-    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
-        errors.append(f"site/release.toml: version {version!r} is not like 1.2.3")
-    if not re.fullmatch(r"\d{4}-\d\d-\d\d", str(release.get("date", ""))):
-        errors.append("site/release.toml: date is not like 2026-12-09")
-    for system in ("mac", "windows", "deb", "appimage"):
-        installer = files.get(system, {})
-        if f"_{version}_" not in installer.get("name", "") or not isinstance(installer.get("bytes"), int):
-            errors.append(f"site/release.toml: files.{system} needs a name with _{version}_ in it and its size in bytes")
-    with open(ROOT / "Cargo.toml", "rb") as file:
-        current = tomllib.load(file)["workspace"]["package"]["version"]
-    if current != version:
-        print(f"note: the site offers {version} and Cargo.toml is at {current}; update site/release.toml once {current} is published")
-    return errors
+    """The installers the site links to are files every release carries (scripts/release-assets.sh)."""
+    sys.path.insert(0, str(ROOT / "site"))
+    from render import INSTALLERS  # noqa: E402 (the build's own list)
+
+    listed = set((ROOT / "scripts" / "release-assets.sh").read_text(encoding="utf-8").split('"'))
+    return [
+        f"site/render.py links to {name}, which scripts/release-assets.sh does not list"
+        for name in INSTALLERS.values()
+        if name not in listed
+    ]
 
 
 def language_url(lang):
