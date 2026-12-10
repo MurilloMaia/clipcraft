@@ -1,6 +1,6 @@
 # ClipCraft roadmap
 
-**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.15.0 (2026-12-09). **Last updated:** 2026-12-09.
+**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.15.0 (2026-12-09). **Last updated:** 2026-12-10.
 
 The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the [project board](https://github.com/users/MurilloMaia/projects/3), where each item has a Priority (P0 to P3, or Maintenance). This file is the readable summary of it. What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). The design and usability review that started the work is [docs/archive/ux-review-2026-11.md](docs/archive/ux-review-2026-11.md); the "Slate" interface is in [docs/wireframes/](docs/wireframes/README.md) and [docs/specs/slate.md](docs/specs/slate.md).
 
@@ -16,14 +16,25 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 ### 0.16.0: planned
 
-| Issue | What |
-|---|---|
-| [#347](https://github.com/MurilloMaia/clipcraft/issues/347) | CI: measure rust-lld on Windows once `main` has its cache, then a parallel job for the tour tests (77% of test time), nextest, the Defender exclusion |
+Order agreed on 2026-12-10: first make releasing safe and cheap, then the requested UX changes and the baseline memory.
+
+| Priority | Issue | What | Effort |
+|---|---|---|---|
+| P1 | [#383](https://github.com/MurilloMaia/clipcraft/issues/383) | History list shows the source-app icon, drawn by the row widget the pop-up uses (merged into `release/0.16.0`) | S |
+| P1 | [#356](https://github.com/MurilloMaia/clipcraft/issues/356) | Release: build the installers once on `main`, and let the tag only publish them | M |
+| P1 | [#347](https://github.com/MurilloMaia/clipcraft/issues/347) | CI: a parallel job for the tour tests (77% of test time), nextest, rust-lld measured with `main`'s cache, the Defender exclusion | M |
+| P1 | [#382](https://github.com/MurilloMaia/clipcraft/issues/382) | The pop-up opened inside ClipCraft pastes into the ClipCraft field that had focus (needs a decision) | M |
+| P1 | [#348](https://github.com/MurilloMaia/clipcraft/issues/348) | Baseline memory: release the GPU surface while the window is hidden | M |
+| P2 | [#381](https://github.com/MurilloMaia/clipcraft/issues/381) | Show as code: XML, and unknown languages read as plain text (needs a decision) | M |
+| P2 | [#380](https://github.com/MurilloMaia/clipcraft/issues/380) | MCP: create several snippets in one call (needs a decision: a new tool or an `items` field) | M |
+| P2 | [#384](https://github.com/MurilloMaia/clipcraft/issues/384) | Lists: linked snippet titles rebuilt on every frame | S |
+| P2 | [#385](https://github.com/MurilloMaia/clipcraft/issues/385) | Automatic backups: run `ioreg` with a timeout | S |
+| P2 | [#386](https://github.com/MurilloMaia/clipcraft/issues/386) | Paste one by one: a linked snippet uses its stored text (needs a decision) | S |
+| P2 | [#387](https://github.com/MurilloMaia/clipcraft/issues/387) | `{selection}` on Linux: check the PRIMARY selection's app against Exclusions | S |
 
 ### P2
 
-| Issue | What | Effort |
-|---|---|---|
+Everything open at P2 is in 0.16.0 above.
 
 ### P3: backlog
 
