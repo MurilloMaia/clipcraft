@@ -74,6 +74,7 @@ mod monitor;
 mod ocr;
 mod ocr_native;
 mod onboarding;
+mod own_paste;
 mod pins;
 mod platform;
 mod popup;

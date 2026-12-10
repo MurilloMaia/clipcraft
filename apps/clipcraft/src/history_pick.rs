@@ -233,7 +233,11 @@ impl ShelfApp {
             .last()
             .map(|(id, _)| (*id, ctx.input(|i| i.time)));
         if self.set_clipboard_text(&text, plan.concealed) {
+            // From a field of our own window only a joined text of text items goes in; with
+            // pictures or secrets left out it is copied only (#382).
+            self.popup.own_declined = plan.left_out_message().is_some();
             self.after_use(ctx, paste, 0);
+            self.popup.own_declined = false;
             if let Some(msg) = plan.left_out_message() {
                 self.toasts.info(ctx, msg);
             }

@@ -40,6 +40,9 @@ pub(crate) struct ClipboardState {
     pub(crate) writes: u32,
     /// `{selection}` being read, if it is (#375).
     pub(crate) selection: crate::selection::Pending,
+    /// What ClipCraft put on the clipboard last, for a pick that goes into one of its own
+    /// fields (#382).
+    pub(crate) placed: Option<crate::own_paste::Placed>,
     /// The last text written to the clipboard (tests only: there is no clipboard to read).
     #[cfg(test)]
     pub(crate) last_text: Option<String>,
@@ -1017,6 +1020,10 @@ impl ShelfApp {
             return false;
         }
         self.clipboard.writes += 1;
+        self.clipboard.placed = Some(crate::own_paste::Placed::Text {
+            text: text.to_string(),
+            concealed: conceal,
+        });
         #[cfg(test)]
         {
             self.clipboard.last_text = Some(text.to_string());
@@ -1054,6 +1061,7 @@ impl ShelfApp {
             return false;
         }
         self.clipboard.writes += 1;
+        self.clipboard.placed = Some(crate::own_paste::Placed::Picture);
         let Some(cb) = &mut self.clipboard.system else {
             return self.screenshot.is_some();
         };
@@ -1163,7 +1171,10 @@ impl ShelfApp {
                 // Used first: it marks the item's own hash as seen, and the write below marks
                 // what the clipboard really holds (a link in a path changes it), which wins.
                 self.store.lock_or_recover().mark_used(id);
-                self.set_clipboard_files(ctx, paths)
+                let ok = self.set_clipboard_files(ctx, paths);
+                // Also when only the paths could go as text: files are never put into a field.
+                self.clipboard.placed = Some(crate::own_paste::Placed::Files);
+                ok
             }
             ClipData::Text(t) => {
                 let ok = self.set_clipboard_text_rich(t, sensitive, rich.as_ref());
@@ -1775,7 +1786,11 @@ impl ShelfApp {
         }
         // `{selection}` is read from the app in front, off this thread; the snippet goes on
         // when it is known (`selection::poll_selection`).
-        if crate::placeholders::uses_selection(content)
+        if crate::placeholders::uses_selection(content) && self.own_field_active() {
+            // From a field of ClipCraft's own window the other app is not the one to read:
+            // `{selection}` is empty there, and the paste says so (#382).
+            self.popup.own_selection_note = true;
+        } else if crate::placeholders::uses_selection(content)
             && self.start_selection(
                 ctx,
                 crate::selection::Then::One {
@@ -1855,6 +1870,12 @@ impl ShelfApp {
     pub(crate) fn after_use(&mut self, ctx: &egui::Context, paste: bool, back: usize) {
         // Never a key press into another app in practice mode (`pick` doesn't get here then).
         if self.practising() {
+            return;
+        }
+        // The pop-up came from a text field of ClipCraft's own window: the pick goes into that
+        // field when the window is back (`own_paste`), no key press and no other app (#382).
+        if paste && self.own_field_active() {
+            self.queue_own_insert(ctx, back);
             return;
         }
         let hide = self.store.lock_or_recover().settings.hide_after_use;
@@ -1999,6 +2020,8 @@ impl eframe::App for ShelfApp {
         crate::startup::first_frame();
         self.evict_media_while_hidden(ctx, frame);
         self.handle_global_hotkeys(ctx);
+        // A pick that goes into a field of our own window, once the window is back (#382).
+        self.own_paste_step(ctx);
         // Before the tray menu is rebuilt, so its Settings… accelerator is the key just set.
         self.sync_keymap();
         self.handle_tray(ctx);

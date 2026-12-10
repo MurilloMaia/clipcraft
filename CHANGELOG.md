@@ -36,6 +36,13 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
   tile, until now only in the quick pop-up, is now drawn by the shared list row, so the History
   list of the window shows it too. The same setting (Settings → Pop-up, now worded for both)
   turns it on and off; secrets never show one (#383).
+- **The pop-up opened from one of ClipCraft's own fields pastes into that field.** With a text
+  field of the window focused (the snippet editor, a search box, a rule's field), the pop-up's
+  shortcut now puts the picked text or snippet into that field at the cursor, replacing a
+  selection, and the window comes back as it was, with the focus in the field. Snippets keep their
+  fields and placeholders; `{selection}` is empty there. Several items picked, or Paste one by
+  one, go in together when all are text. A picture, files, a secret or a hidden item is only
+  copied, and a notice says so. With no field focused, nothing changes (#382).
 
 - **Show as code knows XML (#381).** XML is a language of its own in the Language menu, with
   colours for tags, attributes and their values, comments, CDATA, `<?xml ?>` declarations and
