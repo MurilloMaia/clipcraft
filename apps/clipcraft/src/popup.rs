@@ -1030,8 +1030,8 @@ impl ShelfApp {
         let pal = th::pal(ctx);
         let st = {
             let s = self.store.lock_or_recover();
-            self.secrets.names = s.secrets.iter().map(|x| (x.id, x.name.clone())).collect();
-            self.secrets.names.extend(s.linked_snippet_titles());
+            self.secrets
+                .refresh_names(std::sync::Arc::as_ptr(&self.store) as usize, &s);
             s.settings.clone()
         };
         let entries = self.popup_entries();

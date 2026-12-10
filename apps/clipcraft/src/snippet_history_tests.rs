@@ -446,3 +446,55 @@ fn a_snippet_that_takes_in_a_clipboard_clipcraft_does_not_keep_is_not_kept_eithe
     app.use_snippet_id(&ctx, ids[1], false);
     assert!(items(&app).contains(&("plain".to_string(), Some(ids[1]))));
 }
+
+/// #384: the names the lists show are rebuilt only after the store changed, and a rename or a
+/// delete still shows the next time they are asked for.
+#[test]
+fn linked_titles_are_rebuilt_only_after_a_change() {
+    let (ctx, mut app, ids) = setup(&["Hi {ask:Name}"]);
+    app.use_snippet_id(&ctx, ids[0], false);
+    ask(&mut app, 0, "Zoë");
+    app.ask_finish(&ctx);
+    let owner = std::sync::Arc::as_ptr(&app.store) as usize;
+    let refresh = |app: &mut ShelfApp| {
+        let store = app.store.clone();
+        let s = store.lock_or_recover();
+        app.secrets.refresh_names(owner, &s);
+    };
+    refresh(&mut app);
+    let first = app.secrets.names_builds;
+    assert_eq!(
+        app.secrets.names.get(&ids[0]).map(String::as_str),
+        Some("Name 0")
+    );
+    for _ in 0..5 {
+        refresh(&mut app);
+    }
+    assert_eq!(
+        app.secrets.names_builds, first,
+        "nothing changed: no rebuild"
+    );
+
+    {
+        let mut s = app.store.lock_or_recover();
+        if let Some(sn) = s.snippet_mut(ids[0]) {
+            sn.title = "Renamed".into();
+        }
+        s.touch();
+    }
+    refresh(&mut app);
+    assert!(app.secrets.names_builds > first, "a change rebuilds");
+    assert_eq!(
+        app.secrets.names.get(&ids[0]).map(String::as_str),
+        Some("Renamed")
+    );
+
+    let built = app.secrets.names_builds;
+    app.store.lock_or_recover().remove_snippet(ids[0]);
+    refresh(&mut app);
+    assert!(app.secrets.names_builds > built);
+    assert!(
+        !app.secrets.names.contains_key(&ids[0]),
+        "a deleted one is gone"
+    );
+}

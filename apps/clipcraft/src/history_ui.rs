@@ -856,8 +856,8 @@ impl ShelfApp {
         }
         let (clips, settings, paused, version, index) = {
             let s = self.store.lock_or_recover();
-            self.secrets.names = s.secrets.iter().map(|x| (x.id, x.name.clone())).collect();
-            self.secrets.names.extend(s.linked_snippet_titles());
+            self.secrets
+                .refresh_names(std::sync::Arc::as_ptr(&self.store) as usize, &s);
             let sort = s.settings.sort_by;
             let kept = self
                 .history
