@@ -1,5 +1,5 @@
 //! What an AI tool may write (#316, docs/dev/mcp.md decision 8): `snippet_create`,
-//! `snippet_update` and `snippet_from_history`. `snippet_delete` (#362) is in `deletes.rs`; it
+//! `snippets_create` (#380), `snippet_update` and `snippet_from_history`. `snippet_delete` (#362) is in `deletes.rs`; it
 //! shares this module's question, queue and Undo.
 //!
 //! * **Marked.** A snippet a tool makes carries `origin` (`clipcraft_model::Origin`: the kind
@@ -24,8 +24,8 @@
 //! * **The answer** is ids and a folder path; the activity log keeps ids too, never text.
 
 use super::{
-    TITLE_CHARS, clean, folder_ref, has_hidden, is_hidden, not_found, offered, path_is_ambiguous,
-    pick_folder,
+    TITLE_CHARS, clean, folder_key, folder_ref, has_hidden, is_hidden, not_found, offered,
+    path_is_ambiguous, pick_folder,
 };
 use crate::store::{Store, now_secs};
 use crate::sync::LockExt;
@@ -33,6 +33,7 @@ use clipcraft_bridge::auth::Caller;
 use clipcraft_bridge::protocol::{Command, ErrorBody, ErrorCode, Reply};
 use clipcraft_bridge::write::{
     LANG_PLAIN, MAX_CONTENT_CHARS, Saved, SnippetCreate, SnippetFromHistory, SnippetUpdate,
+    SnippetsCreate, SnippetsSaved,
 };
 use clipcraft_model::ai_tools::Grant;
 use clipcraft_model::{Folder, Lang, Origin, Snippet};
@@ -167,6 +168,9 @@ pub(crate) enum AskKind {
     /// A tool deletes snippets, or a folder with what is in it (#362): `facts` list them and
     /// `deletes` counts them. Asked every time, whoever made the snippet.
     DeleteSnippets,
+    /// A tool saves several new snippets in one call (#380): `facts` give the counts and list
+    /// them (`Titles and folders`). Asked every time, as an import is.
+    CreateSnippets,
 }
 
 impl AskKind {
@@ -176,7 +180,7 @@ impl AskKind {
     pub(crate) fn joins_batch(self) -> bool {
         matches!(
             self,
-            AskKind::Change | AskKind::Import | AskKind::DeleteSnippets
+            AskKind::Change | AskKind::Import | AskKind::DeleteSnippets | AskKind::CreateSnippets
         )
     }
 
@@ -187,8 +191,8 @@ impl AskKind {
     }
 
     /// May the person's "allow this tool's changes for a while" cover it (#359)? Snippet
-    /// changes only: an import, `history_delete` and `snippet_delete` are always asked
-    /// (docs/dev/mcp.md decision 8). An import is not covered because what it adds is a whole
+    /// changes only: an import, a batch of new snippets (`snippets_create`, #380),
+    /// `history_delete` and `snippet_delete` are always asked (docs/dev/mcp.md decision 8). An import is not covered because what it adds is a whole
     /// file the tool wrote, and whether the person is asked must not depend on what is in it
     /// (a file holding a saved secret's value would otherwise be the one that asks: an oracle).
     pub(crate) fn trustable(self) -> bool {
@@ -637,6 +641,7 @@ fn ask(store: &Mutex<Store>, draft: Draft, wake: impl Fn()) -> Result<Option<u64
     let result = match draft.kind {
         AskKind::Change => "the snippet was not changed",
         AskKind::Import => "nothing was added",
+        AskKind::CreateSnippets => "nothing was saved",
         AskKind::Delete | AskKind::DeleteSnippets => "nothing was deleted",
     };
     let (id, rx, wait, queue_wait) = {
@@ -704,6 +709,12 @@ pub(crate) enum AiChange {
         snippets: Vec<u64>,
         folders: Vec<u64>,
     },
+    /// Several snippets were made in one call (`snippets_create`, #380), and these folders for
+    /// them. One Undo step takes all of them out.
+    Added {
+        snippets: Vec<u64>,
+        folders: Vec<u64>,
+    },
     /// Snippets were deleted by a tool (#362), and the folders that went with them (each with
     /// the place it had in the list of folders, outermost first). Undo puts the folders back,
     /// then the snippets, each where it was. `hidden`: the folders that stayed for a sub-folder
@@ -729,6 +740,14 @@ impl AiChange {
     /// Was a snippet made (and not changed)? What the "Undo" toast says depends on it.
     pub(crate) fn is_new(&self) -> bool {
         matches!(self, AiChange::Created { .. })
+    }
+
+    /// Were several snippets made in one call (`snippets_create`)?
+    pub(crate) fn added(&self) -> Option<usize> {
+        match self {
+            AiChange::Added { snippets, .. } => Some(snippets.len()),
+            _ => None,
+        }
     }
 
     /// Were snippets added from a file?
@@ -806,7 +825,7 @@ impl Store {
                 self.remove_snippet(id);
                 (there, folders)
             }
-            AiChange::Imported { snippets, folders } => {
+            AiChange::Imported { snippets, folders } | AiChange::Added { snippets, folders } => {
                 let mut any = false;
                 for id in snippets {
                     if self.snippet(id).is_some() {
@@ -1217,6 +1236,9 @@ pub(crate) struct CreatePlan {
     description: String,
     lang: Option<Lang>,
     target: Target,
+    /// The folder as the tool named it, for a batch: it is resolved again as each snippet is
+    /// made, so a folder an earlier item made is the one a later item finds.
+    spec: Option<String>,
 }
 
 fn plan_create(s: &Store, who: &Who, p: &SnippetCreate, now: u64) -> Result<CreatePlan, ErrorBody> {
@@ -1240,6 +1262,7 @@ fn plan_create(s: &Store, who: &Who, p: &SnippetCreate, now: u64) -> Result<Crea
             .to_string(),
         lang,
         target,
+        spec: p.folder.clone(),
     })
 }
 
@@ -1285,6 +1308,7 @@ fn plan_history(
         description: String::new(),
         lang,
         target,
+        spec: None,
     })
 }
 
@@ -1313,6 +1337,197 @@ fn commit_create(s: &mut Store, who: &Who, plan: CreatePlan, now: u64) -> (Reply
         created_folders: u32::try_from(made.len()).unwrap_or(u32::MAX),
     });
     (reply, AiChange::Created { id, folders: made })
+}
+
+// ---------------------------------------------------------------------------- create, several
+
+/// How `target` reads in the question: "Folder" or "Folder › Sub-folder".
+fn target_label(s: &Store, target: &Target) -> String {
+    match target {
+        Target::Existing(id) => path_of(s, *id),
+        Target::Make { parent, names } => {
+            let mut parts: Vec<String> = parent
+                .map(|p| path_of(s, p))
+                .filter(|p| !p.is_empty())
+                .into_iter()
+                .collect();
+            parts.extend(names.iter().map(|n| clean(n, TITLE_CHARS)));
+            parts.join(" › ")
+        }
+    }
+}
+
+/// Every folder `target` would make, as a key: the same folder named by two items is one folder.
+fn folders_made(target: &Target) -> Vec<(Option<u64>, Vec<String>)> {
+    match target {
+        Target::Existing(_) => Vec::new(),
+        Target::Make { parent, names } => (1..=names.len())
+            .map(|n| (*parent, names[..n].iter().map(|x| folder_key(x)).collect()))
+            .collect(),
+    }
+}
+
+/// The folders a whole batch makes, each once.
+fn batch_folders(plans: &[CreatePlan]) -> Vec<(Option<u64>, Vec<String>)> {
+    let mut made: Vec<(Option<u64>, Vec<String>)> = Vec::new();
+    for plan in plans {
+        for key in folders_made(&plan.target) {
+            if !made.contains(&key) {
+                made.push(key);
+            }
+        }
+    }
+    made
+}
+
+/// The items of `snippets_create`, all checked, or the refusal of every item that is wrong (by
+/// its index, counting from 0) in one answer: a batch is saved whole or not at all. The checks
+/// are the ones of `snippet_create`, item by item.
+///
+/// The limit of [`MAX_NEW`] snippets in [`NEW_WINDOW_SECS`] stops a tool that has made that many
+/// already, but a batch itself may go past it: the person is asked about the whole batch, and
+/// sees every title.
+fn plan_batch(
+    s: &Store,
+    who: &Who,
+    p: &SnippetsCreate,
+    now: u64,
+) -> Result<Vec<CreatePlan>, ErrorBody> {
+    // The limits the wire checked, once more where the data is changed.
+    p.check().map_err(|e| bad(e.to_string()))?;
+    let mut plans = Vec::with_capacity(p.items.len());
+    let mut refused: Vec<(usize, ErrorBody)> = Vec::new();
+    for (i, item) in p.items.iter().enumerate() {
+        let checked = check_visible("title", &item.title)
+            .and_then(|()| check_content(s, &item.content))
+            .and_then(|()| {
+                item.description
+                    .as_deref()
+                    .map_or(Ok(()), |d| check_visible("description", d))
+            })
+            .and_then(|()| item.lang.as_deref().map(parse_lang).transpose())
+            .and_then(|lang| {
+                resolve_folder(s, item.folder.as_deref()).map(|target| (lang.flatten(), target))
+            });
+        match checked {
+            Ok((lang, target)) => plans.push(CreatePlan {
+                title: one_line(&item.title),
+                content: item.content.clone(),
+                description: item
+                    .description
+                    .clone()
+                    .unwrap_or_default()
+                    .trim_end()
+                    .to_string(),
+                lang,
+                target,
+                spec: item.folder.clone(),
+            }),
+            Err(e) => refused.push((i, e)),
+        }
+    }
+    if let Some((_, first)) = refused.first() {
+        let message = refused
+            .iter()
+            .map(|(i, e)| format!("items[{i}]: {}", e.message))
+            .collect::<Vec<_>>()
+            .join("; ");
+        return Err(ErrorBody::new(
+            first.code,
+            format!("{message}. Nothing was saved: fix the items named and send the batch again."),
+        ));
+    }
+    // The folders the batch makes, each counted once, must fit.
+    let made = batch_folders(&plans).len();
+    let known = crate::folder_tree::shared_with_ai(&s.folders).count();
+    if made > 0 && known + made > MAX_FOLDERS {
+        return Err(bad(format!(
+            "ClipCraft has {MAX_FOLDERS} folders already, and the batch would make {made} more; name folders that are there. Nothing was saved."
+        )));
+    }
+    check_rate(s, who, now)?;
+    Ok(plans)
+}
+
+/// What the person is asked: how many snippets and folders, and each snippet's folder and title.
+fn batch_draft(s: &Store, who: &Who, plans: &[CreatePlan]) -> Draft {
+    let list = plans
+        .iter()
+        .map(|plan| {
+            let place = target_label(s, &plan.target);
+            let title = clean(&plan.title, TITLE_CHARS);
+            if place.is_empty() {
+                title
+            } else {
+                format!("{place} › {title}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let count = |what: &'static str, n: usize| Fact {
+        what,
+        text: n.to_string(),
+        block: false,
+    };
+    Draft {
+        kind: AskKind::CreateSnippets,
+        client: clean(&who.name, TITLE_CHARS),
+        client_id: who.id.clone(),
+        title: crate::i18n::tn(plans.len(), "{} snippet", "{} snippets"),
+        facts: vec![
+            count("Snippets to add", plans.len()),
+            count("New folders", batch_folders(plans).len()),
+            Fact {
+                what: "Titles and folders",
+                text: list,
+                block: true,
+            },
+        ],
+        always_ask: true,
+        ..Draft::default()
+    }
+}
+
+/// Make every snippet of a batch, in order, and answer with where each went. The plans were
+/// checked under this lock; if anything still goes wrong half way, what was made is taken back
+/// and the batch is refused, so it is never left half done.
+fn commit_batch(
+    s: &mut Store,
+    who: &Who,
+    plans: Vec<CreatePlan>,
+    now: u64,
+) -> Result<(Reply, AiChange), ErrorBody> {
+    let mut items: Vec<Saved> = Vec::with_capacity(plans.len());
+    let mut snippets: Vec<u64> = Vec::new();
+    let mut folders: Vec<u64> = Vec::new();
+    for mut plan in plans {
+        // A folder an earlier item made is there now.
+        let resolved = resolve_folder(s, plan.spec.as_deref()).and_then(|t| {
+            check_folder_room(s, &t)?;
+            Ok(t)
+        });
+        match resolved {
+            Ok(target) => plan.target = target,
+            Err(e) => {
+                s.undo_ai_change(AiChange::Added { snippets, folders });
+                return Err(e);
+            }
+        }
+        let (reply, change) = commit_create(s, who, plan, now);
+        if let (Reply::Saved(saved), AiChange::Created { id, folders: made }) = (reply, change) {
+            snippets.push(id);
+            folders.extend(made);
+            items.push(saved);
+        }
+    }
+    let created_folders = u32::try_from(folders.len()).unwrap_or(u32::MAX);
+    Ok((
+        Reply::SnippetsSaved(SnippetsSaved {
+            items,
+            created_folders,
+        }),
+        AiChange::Added { snippets, folders },
+    ))
 }
 
 // ---------------------------------------------------------------------------- update
@@ -1569,7 +1784,8 @@ pub(crate) fn prepare(
     let prepared = prepare_locked(&s, &who, command);
     // A text that is a saved secret's value is refused, which tells the tool its guess was
     // right: counted, and a tool that keeps guessing gets no more writes (`SECRET_GUESSES`).
-    if matches!(&prepared, Err(e) if e.message == SECRET_VALUE) {
+    // (In a batch the refusal names the item, so the message only holds the text.)
+    if matches!(&prepared, Err(e) if e.message.contains(SECRET_VALUE)) {
         s.ai_confirm.note_secret_refusal(&who);
     }
     prepared
@@ -1583,6 +1799,12 @@ fn prepare_locked(s: &Store, who: &Who, command: &Command) -> Result<Option<Draf
     match command {
         Command::SnippetCreate(p) => plan_create(s, who, p, now).map(|_| None),
         Command::SnippetFromHistory(p) => plan_history(s, who, p, now).map(|_| None),
+        // The one question for the whole batch: every snippet is new, but the person sees them
+        // all and allows them together (#380).
+        Command::SnippetsCreate(p) => {
+            let plans = plan_batch(s, who, p, now)?;
+            Ok(Some(batch_draft(s, who, &plans)))
+        }
         Command::SnippetUpdate(p) => {
             let plan = plan_update(s, who, p)?;
             let asks = !plan.own && (!plan.is_empty() || plan.always_ask);
@@ -1631,6 +1853,16 @@ pub(crate) fn apply(
         Command::SnippetFromHistory(p) => {
             let plan = plan_history(&s, who, p, now)?;
             let (reply, change) = commit_create(&mut s, who, plan, now);
+            Ok((reply, Some(change)))
+        }
+        Command::SnippetsCreate(p) => {
+            if !asked {
+                return Err(refuse(
+                    "Saving several snippets needs the person's yes in ClipCraft, and it was not asked.",
+                ));
+            }
+            let plans = plan_batch(&s, who, p, now)?;
+            let (reply, change) = commit_batch(&mut s, who, plans, now)?;
             Ok((reply, Some(change)))
         }
         Command::SnippetUpdate(p) => {
@@ -1690,4 +1922,36 @@ pub(crate) fn test_confirm(store: &Mutex<Store>, allow: bool) -> Reply {
     Reply::Approved {
         count: count as u64,
     }
+}
+
+/// What `prepare_locked` says about `command`, for the tests that read the question.
+#[cfg(test)]
+pub(super) fn prepare_for_test(
+    s: &Store,
+    who: &Who,
+    command: &Command,
+) -> Result<Option<Draft>, ErrorBody> {
+    prepare_locked(s, who, command)
+}
+
+/// Commit a batch whose items name `specs` as their folders, as if each had been checked: for the
+/// test that a batch which fails half way leaves nothing behind.
+#[cfg(test)]
+pub(super) fn commit_batch_for_test(
+    s: &mut Store,
+    who: &Who,
+    specs: &[&str],
+) -> Result<(Reply, AiChange), ErrorBody> {
+    let plans = specs
+        .iter()
+        .map(|spec| CreatePlan {
+            title: "t".into(),
+            content: "c".into(),
+            description: String::new(),
+            lang: None,
+            target: Target::Existing(0),
+            spec: Some((*spec).to_string()),
+        })
+        .collect();
+    commit_batch(s, who, plans, now_secs())
 }

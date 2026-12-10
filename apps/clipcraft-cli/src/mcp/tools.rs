@@ -20,7 +20,8 @@ use clipcraft_bridge::ai::{
 };
 use clipcraft_bridge::protocol::{Command, Reply, Scope, Status};
 use clipcraft_bridge::write::{
-    Saved, SnippetCreate, SnippetDelete, SnippetFromHistory, SnippetUpdate, SnippetsDeleted,
+    Saved, SnippetCreate, SnippetDelete, SnippetFromHistory, SnippetUpdate, SnippetsCreate,
+    SnippetsDeleted, SnippetsSaved,
 };
 use rmcp::model::{CallToolResult, JsonObject, MetaObject, Tool, ToolAnnotations};
 use schemars::JsonSchema;
@@ -155,6 +156,40 @@ pub struct SnippetCreateInput {
     /// To show it as code: `py`, `js`, `ts`, `json`, `sql`, `sh`, `rs`, `go`, `java`, `c`,
     /// `c++`, `c#`, `swift`, `kt`, `php`, `rb`, `html`, `css`, `yaml`, `toml` or `md`. Leave out
     /// for plain text.
+    #[schemars(length(max = 16))]
+    pub lang: Option<String>,
+}
+
+/// `snippets_create`'s arguments (#380): the snippets to save, each as `snippet_create` takes it.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SnippetsCreateInput {
+    /// 1 to 50 snippets, in the order you want them saved. All are checked first: if one is
+    /// refused, none is saved and the error names it by its index (counting from 0).
+    #[schemars(length(min = 1, max = 50))]
+    pub items: Vec<SnippetsCreateItem>,
+}
+
+/// One snippet of `snippets_create`: the fields of `snippet_create`.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SnippetsCreateItem {
+    /// The snippet's title, one line.
+    #[schemars(length(min = 1, max = 200))]
+    pub title: String,
+    /// The text to keep, as in `snippet_create`. Text with hidden or control characters is
+    /// refused. All the items' texts together are at most 500000 characters.
+    #[schemars(length(min = 1, max = 50000))]
+    pub content: String,
+    /// A folder, as in `snippet_create`: its `folder_id`, or its name ("Support" or
+    /// "Support/Mail"). A folder that is not there is made. Leave out for ClipCraft's default
+    /// folder.
+    #[schemars(length(max = 200))]
+    pub folder: Option<String>,
+    /// What the snippet is for.
+    #[schemars(length(max = 500))]
+    pub description: Option<String>,
+    /// A language tag as in `snippet_create`, or leave out for plain text.
     #[schemars(length(max = 16))]
     pub lang: Option<String>,
 }
@@ -349,6 +384,15 @@ pub struct SnippetSavedOutput {
     pub created_folders: u32,
 }
 
+/// `snippets_create`'s result (#380): where each snippet went, in the order given. Never a text.
+#[derive(Serialize, JsonSchema)]
+pub struct SnippetsCreateOutput {
+    /// One entry per item, in the order given.
+    pub items: Vec<SnippetSavedOutput>,
+    /// How many folders were made in all.
+    pub created_folders: u32,
+}
+
 /// `snippet_delete`'s result: counts only.
 #[derive(Serialize, JsonSchema)]
 pub struct SnippetDeleteOutput {
@@ -443,6 +487,13 @@ pub fn catalog() -> Vec<Spec> {
             "snippet_create",
             "Save a snippet",
             "Save a new snippet in the person's ClipCraft, in the folder you name (made if it is not there). ClipCraft marks it as made by AI, shows it so in its snippet list, and the person can undo it. It never replaces anything. Snippet text is saved as you give it: do not put secrets in it.",
+            Scope::SnippetsWrite,
+            hints(false, false, false),
+        ),
+        spec::<SnippetsCreateInput, SnippetsCreateOutput>(
+            "snippets_create",
+            "Save several snippets",
+            "Save 1 to 50 new snippets in one call, each with the fields of `snippet_create`. All are checked first: if one is refused, nothing is saved and the error names it by its index (counting from 0) and the reason, so fix it and send the batch again. The person is asked ONCE in ClipCraft's window to allow the whole batch (they see every title and folder, and no answer in about 30 seconds is a no), so expect the call to take a while and to be refused. ClipCraft marks them as made by AI and the person can undo the whole batch in one step. It never replaces anything. Snippet text is saved as you give it: do not put secrets in it.",
             Scope::SnippetsWrite,
             hints(false, false, false),
         ),
@@ -551,6 +602,24 @@ pub fn command_for(name: &str, args: Option<JsonObject>) -> Result<Command, Args
             };
             p.check().map_err(invalid)?;
             Ok(Command::SnippetCreate(p))
+        }
+        "snippets_create" => {
+            let i: SnippetsCreateInput = parse(args)?;
+            let p = SnippetsCreate {
+                items: i
+                    .items
+                    .into_iter()
+                    .map(|i| SnippetCreate {
+                        title: i.title,
+                        content: i.content,
+                        folder: i.folder.filter(|f| !f.trim().is_empty()),
+                        description: i.description,
+                        lang: i.lang.filter(|l| !l.trim().is_empty()),
+                    })
+                    .collect(),
+            };
+            p.check().map_err(invalid)?;
+            Ok(Command::SnippetsCreate(p))
         }
         "snippet_update" => {
             let i: SnippetUpdateInput = parse(args)?;
@@ -798,7 +867,32 @@ pub fn output(name: &str, reply: Reply, granted: Option<&GrantList>) -> Option<C
                 true,
             )
         }
+        (
+            "snippets_create",
+            Reply::SnippetsSaved(SnippetsSaved {
+                items,
+                created_folders,
+            }),
+        ) => result(
+            &SnippetsCreateOutput {
+                items: items.into_iter().map(saved_output).collect(),
+                created_folders,
+            },
+            // The folder paths are text a tool or the person wrote.
+            true,
+        ),
         (name, reply) => clipboard::output(name, reply),
+    }
+}
+
+fn saved_output(s: Saved) -> SnippetSavedOutput {
+    let (folder_path, folder) = folder_forms(s.folder_path, s.folder);
+    SnippetSavedOutput {
+        id: s.id,
+        folder_id: s.folder_id,
+        folder_path,
+        folder,
+        created_folders: s.created_folders,
     }
 }
 

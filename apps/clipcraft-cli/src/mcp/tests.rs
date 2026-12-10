@@ -153,6 +153,23 @@ impl App for Fake {
                 folder: vec!["DevOps".into(), "K8s".into()],
                 created_folders: 2,
             }),
+            Command::SnippetsCreate(p) => {
+                Reply::SnippetsSaved(clipcraft_bridge::write::SnippetsSaved {
+                    items: p
+                        .items
+                        .iter()
+                        .zip(100..)
+                        .map(|(_, id)| Saved {
+                            id,
+                            folder_id: 3,
+                            folder_path: "DevOps/K8s".into(),
+                            folder: vec!["DevOps".into(), "K8s".into()],
+                            created_folders: 0,
+                        })
+                        .collect(),
+                    created_folders: 2,
+                })
+            }
             Command::SnippetUpdate(p) => Reply::Saved(Saved {
                 id: p.id,
                 folder_id: 1,
@@ -1010,7 +1027,7 @@ fn the_catalog_matches_the_scopes_the_app_knows() {
         assert!(Scope::from_name(t.scope.name()).is_some());
         assert!(t.also.is_none_or(|a| Scope::from_name(a.name()).is_some()));
     }
-    assert_eq!(tools.len(), 19);
+    assert_eq!(tools.len(), 20);
 }
 
 // ---- writes (#316)
@@ -1027,6 +1044,7 @@ fn the_write_tools_need_their_grants_and_one_needs_two() {
             "snippet_get",
             "snippet_render",
             "snippet_create",
+            "snippets_create",
             "snippet_update",
             "snippet_delete",
             "cleanup_plan"
@@ -1043,6 +1061,7 @@ fn the_write_tools_need_their_grants_and_one_needs_two() {
             "history_search",
             "history_get",
             "snippet_create",
+            "snippets_create",
             "snippet_update",
             "snippet_from_history",
             "snippet_delete",
@@ -1055,7 +1074,12 @@ fn the_write_tools_need_their_grants_and_one_needs_two() {
     app.with(|a| a.grants = vec!["snippets:write"]);
     assert_eq!(
         names(&s.list()),
-        ["snippet_create", "snippet_update", "snippet_delete"]
+        [
+            "snippet_create",
+            "snippets_create",
+            "snippet_update",
+            "snippet_delete"
+        ]
     );
     // A tool that is not granted is refused by the app, whatever the list said.
     let r = s.call("snippet_from_history", json!({"clip_id": 1}));
@@ -1182,6 +1206,66 @@ fn snippet_delete_says_it_always_asks_and_is_destructive_with_a_strict_schema() 
     for word in ["ALWAYS", "person", "yourself", "undo"] {
         assert!(d.contains(word), "{word} in {d}");
     }
+}
+
+#[test]
+fn snippets_create_has_a_strict_schema_and_answers_one_entry_per_item_in_order() {
+    let app = Fake::new(&WRITES);
+    let mut s = Session::start(&app, "batch-create");
+    let tools = s.list();
+    let t = tools
+        .iter()
+        .find(|t| t["name"] == "snippets_create")
+        .unwrap();
+    assert_eq!(t["inputSchema"]["additionalProperties"], json!(false));
+    assert_eq!(t["inputSchema"]["required"], json!(["items"]));
+    let items = &t["inputSchema"]["properties"]["items"];
+    assert_eq!(items["minItems"], 1);
+    assert_eq!(
+        items["maxItems"],
+        clipcraft_bridge::write::MAX_SNIPPETS_CREATE_ITEMS
+    );
+    let a = &t["annotations"];
+    assert_eq!(a["readOnlyHint"], json!(false));
+    assert_eq!(a["destructiveHint"], json!(false));
+    assert_eq!(a["openWorldHint"], json!(false));
+    // A model reads this before it calls: one question, and one bad item means none is saved.
+    let d = t["description"].as_str().unwrap();
+    assert!(d.contains("ONCE") && d.contains("nothing is saved"), "{d}");
+    let r = s.call(
+        "snippets_create",
+        json!({"items": [
+            {"title": "A", "content": "a", "folder": "DevOps/K8s", "lang": "sh"},
+            {"title": "B", "content": "b"},
+            {"title": "C", "content": "c", "description": "d"},
+        ]}),
+    );
+    let result = &r["result"];
+    assert_eq!(result["isError"], false, "{r}");
+    let schema = &t["outputSchema"];
+    fits(
+        schema,
+        schema,
+        &result["structuredContent"],
+        "snippets_create",
+    )
+    .unwrap();
+    let out = &result["structuredContent"];
+    let ids: Vec<u64> = out["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].as_u64().unwrap())
+        .collect();
+    assert_eq!(ids, [100, 101, 102], "in the order given");
+    assert_eq!(out["created_folders"], 2);
+    assert_eq!(out["items"][0]["folder_path"], "DevOps/K8s");
+    // Never a text: only ids and where.
+    let text = out.to_string();
+    assert!(
+        !text.contains("\"content\"") && !text.contains("\"title\""),
+        "{text}"
+    );
 }
 
 #[test]
@@ -1353,6 +1437,29 @@ fn write_arguments_that_do_not_fit_are_invalid_params_and_reach_nobody() {
         (
             "snippet_create",
             json!({"title": "t", "content": "c", "lang": long(17)}),
+        ),
+        ("snippets_create", json!({})),
+        ("snippets_create", json!({"items": []})),
+        ("snippets_create", json!({"items": [{"title": "t"}]})),
+        (
+            "snippets_create",
+            json!({"items": [{"title": "t", "content": "c"}, {"title": "", "content": "c"}]}),
+        ),
+        (
+            "snippets_create",
+            json!({"items": [{"title": "t", "content": "c", "origin": "user"}]}),
+        ),
+        (
+            "snippets_create",
+            json!({"items": vec![json!({"title": "t", "content": "c"}); 51]}),
+        ),
+        (
+            "snippets_create",
+            json!({"items": vec![json!({"title": "t", "content": long(50_000)}); 11]}),
+        ),
+        (
+            "snippets_create",
+            json!({"items": [{"title": "t", "content": "c"}], "all": true}),
         ),
         ("snippet_update", json!({})),
         ("snippet_update", json!({"id": 1})),

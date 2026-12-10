@@ -452,6 +452,7 @@ impl Executor for AppExecutor {
             // when the snippet is not the tool's own; the change itself is made by the window's
             // thread, which offers Undo.
             Command::SnippetCreate(_)
+            | Command::SnippetsCreate(_)
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_) => {
                 let (asked, allowed) =
@@ -836,6 +837,7 @@ impl crate::app::ShelfApp {
                 ai_bridge::render(self.real_store(), id, &answers, clip)
             }
             Command::SnippetCreate(_)
+            | Command::SnippetsCreate(_)
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_) => {
                 let who = who.ok_or_else(|| ops::failed("no tool to write for"))?;
@@ -1179,6 +1181,7 @@ impl crate::app::ShelfApp {
             | Command::HistoryGet { .. }
             | Command::HistoryRecent
             | Command::SnippetCreate(_)
+            | Command::SnippetsCreate(_)
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_)
             | Command::SnippetDelete(_)
@@ -1538,6 +1541,59 @@ mod tests {
         answer
             .try_recv()
             .expect("the UI answered in the same frame")
+    }
+
+    /// #380: a batch of snippets a tool makes (after the person allowed it) is written by the
+    /// window's thread as one change: one Undo toast that says how many, and one Undo takes every
+    /// snippet and the folders made for them out. A batch nobody allowed is refused.
+    #[test]
+    fn a_batch_a_tool_makes_is_one_undo_step_in_the_window() {
+        use clipcraft_bridge::write::{SnippetCreate, SnippetsCreate};
+        let (mut app, tx, ctx) = app_with_link();
+        let state = |app: &crate::app::ShelfApp| {
+            let s = app.store.lock_or_recover();
+            (
+                s.folders.iter().map(|f| f.snippets.len()).sum::<usize>(),
+                s.folders.iter().filter(|f| !f.loose).count(),
+            )
+        };
+        let before = state(&app);
+        let item = |title: &str, folder: &str| SnippetCreate {
+            title: title.into(),
+            content: format!("text of {title}"),
+            folder: Some(folder.into()),
+            description: None,
+            lang: None,
+        };
+        let command = Command::SnippetsCreate(SnippetsCreate {
+            items: vec![
+                item("One", "Batch"),
+                item("Two", "Batch/Inner"),
+                item("Three", "Batch"),
+            ],
+        });
+        // Nobody was asked: refused, nothing made, no toast.
+        let e = ask_as(&mut app, &ctx, &tx, command.clone(), Some(who())).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Denied);
+        assert_eq!(state(&app), before);
+        assert!(!app.undo_open(&ctx));
+        // Allowed: all three, in order, with one Undo.
+        let Ok(Reply::SnippetsSaved(saved)) = ask_allowed(&mut app, &ctx, &tx, command) else {
+            panic!("not saved");
+        };
+        assert_eq!(saved.items.len(), 3);
+        assert_eq!(saved.created_folders, 2);
+        assert_eq!(state(&app).0, before.0 + 3);
+        assert!(app.undo_open(&ctx), "the Undo toast is offered");
+        let label = app.toasts.undo.as_ref().unwrap().deleted.label();
+        assert!(label.contains('3') && label.contains("AI tool"), "{label}");
+        app.undo_delete(&ctx);
+        assert_eq!(
+            state(&app),
+            before,
+            "every snippet and both folders are gone"
+        );
+        assert!(!app.undo_open(&ctx), "one step took it all");
     }
 
     /// #359: the changes the person allowed together ("Allow all") are one Undo step; a change

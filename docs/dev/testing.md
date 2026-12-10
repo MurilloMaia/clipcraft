@@ -142,7 +142,8 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 - `CLIPCRAFT_AI_CONFIRM=1` shows the question an AI tool's change of a snippet puts to the person
   (#316): Deny has the focus, the text changes and the snippet moves to another folder.
   `CLIPCRAFT_AI_CONFIRM=import` shows the question for adding the snippets of a file, and
-  `CLIPCRAFT_AI_CONFIRM=delete` the one for deleting history items (#319).
+  `CLIPCRAFT_AI_CONFIRM=delete` the one for deleting history items (#319), and
+  `CLIPCRAFT_AI_CONFIRM=create` the one for `snippets_create`, a batch of new snippets (#380).
   `CLIPCRAFT_AI_CONFIRM=batch` shows four changes from one tool as one list (#359), with the
   "Also allow this tool's changes for 10 minutes" checkbox.
   `CLIPCRAFT_AI_CONFIRM=snippets` shows the question for deleting two snippets, `folder` the one

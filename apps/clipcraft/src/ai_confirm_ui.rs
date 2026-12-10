@@ -95,6 +95,7 @@ pub(crate) fn heading(draft: &Draft) -> String {
         AskKind::Change => tf("{} wants to change a snippet", &[&draft.client]),
         AskKind::Import => tf("{} wants to add snippets from a file", &[&draft.client]),
         AskKind::Delete => tf("{} wants to delete history items", &[&draft.client]),
+        AskKind::CreateSnippets => tf("{} wants to add snippets", &[&draft.client]),
         AskKind::DeleteSnippets if deletes_folder(draft) => {
             tf("{} wants to delete a folder", &[&draft.client])
         }
@@ -125,6 +126,10 @@ fn lead(draft: &Draft) -> String {
             "These snippets would be added to yours, marked as made by AI. Nothing you have is replaced or removed. Allow it?",
         )
         .to_string(),
+        AskKind::CreateSnippets => t(
+            "These snippets would be added to yours, marked as made by AI. Nothing you have is replaced or removed. Allow it?",
+        )
+        .to_string(),
         AskKind::Delete => t("These items would be deleted from your history. Allow it?").to_string(),
         AskKind::DeleteSnippets if deletes_folder(draft) => {
             t("This folder and its snippets would be deleted from yours. Allow it?").to_string()
@@ -142,7 +147,7 @@ fn foot(kind: AskKind, secs: u64) -> String {
             "No answer in {} s counts as Deny. After you allow it, Undo brings the old text back for a few seconds.",
             &[&secs],
         ),
-        AskKind::Import => tf(
+        AskKind::Import | AskKind::CreateSnippets => tf(
             "No answer in {} s counts as Deny. After you allow it, Undo takes the new snippets out again for a few seconds.",
             &[&secs],
         ),
@@ -180,7 +185,7 @@ pub(crate) fn row_summary(draft: &Draft) -> String {
         }
         parts.push(tf("deletes {}", &[&what.join(", ")]));
     }
-    if draft.kind == AskKind::Import {
+    if matches!(draft.kind, AskKind::Import | AskKind::CreateSnippets) {
         let n = draft
             .facts
             .iter()
@@ -423,6 +428,7 @@ impl ShelfApp {
                         let (allow, kind) = match draft.kind {
                             AskKind::Change => ("Allow change", Kind::Primary),
                             AskKind::Import => ("Allow import", Kind::Primary),
+                            AskKind::CreateSnippets => ("Add snippets", Kind::Primary),
                             AskKind::Delete => ("Delete items", Kind::DangerFill),
                             AskKind::DeleteSnippets if deletes_folder(&draft) => {
                                 ("Delete folder", Kind::DangerFill)

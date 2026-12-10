@@ -113,7 +113,7 @@ impl Rig {
         }
     }
 
-    fn snippet_count(&self) -> usize {
+    pub(super) fn snippet_count(&self) -> usize {
         self.store
             .lock_or_recover()
             .folders

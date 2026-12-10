@@ -466,6 +466,11 @@ the same rule as below, so never anything "Read history" withholds):
   tour, nothing is saved for a tool.
 - A tool may save at most 30 snippets in 10 minutes. Text with hidden or control characters, and
   the value of a saved secret, are refused. Every call is in the activity log (ids, never text).
+- **Several at once.** `snippets_create` saves 1 to 50 snippets in one call (each with the fields of
+  `snippet_create`). It is all or nothing: if one is refused, none is saved and the tool is told
+  which. Unlike a single snippet it **asks you once** for the whole batch: ClipCraft lists every
+  snippet's folder and title, **Deny** is selected, Esc denies, and no answer in 30 seconds is a no.
+  One Undo takes the whole batch back, and the activity log has one row.
 
 ### Paste one by one
 

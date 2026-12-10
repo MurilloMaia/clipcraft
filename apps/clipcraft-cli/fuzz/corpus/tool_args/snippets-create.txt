@@ -1,0 +1,2 @@
+snippets_create
+{"items":[{"title":"A","content":"one","folder":"Prompts/Mail","lang":"sh"},{"title":"B","content":"two","description":"d"}]}

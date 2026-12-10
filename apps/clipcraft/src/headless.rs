@@ -74,6 +74,7 @@ impl Executor for HeadlessExecutor {
             | Command::HistoryGet { .. }
             | Command::HistoryRecent
             | Command::SnippetCreate(_)
+            | Command::SnippetsCreate(_)
             | Command::SnippetUpdate(_)
             | Command::SnippetFromHistory(_)
             | Command::SnippetDelete(_)
