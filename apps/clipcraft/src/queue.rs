@@ -566,6 +566,12 @@ impl ShelfApp {
         if self.queue.later.is_some() || self.queue.waiting.is_some() {
             return;
         }
+        // A pop-up that came from a field of ClipCraft's own window is closed first, with its
+        // field forgotten: the queue pastes into the app in front, and nothing may be put into
+        // the field when that pop-up is closed later (#382).
+        if paste && self.own_field_active() {
+            self.dismiss_popup(ctx);
+        }
         let now = ctx.input(|i| i.time);
         if paste {
             // Whatever was copied meanwhile, the item to paste is the queue's.

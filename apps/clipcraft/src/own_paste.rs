@@ -661,6 +661,67 @@ mod tests {
         }
     }
 
+    /// #382: something else asking to hide the window while the pop-up is open (a close request
+    /// in "keep running when closed", a hotkey) dismisses the pop-up and forgets the field,
+    /// instead of being ignored; a pick into the field still never hides the window.
+    #[test]
+    fn a_hide_request_while_the_pop_up_is_open_dismisses_it_and_forgets_the_field() {
+        let (ctx, mut app) = typing_in_search();
+        app.open_popup(&ctx, crate::popup::PopupTab::History);
+        assert!(app.own_field_active());
+        app.hide_window(&ctx);
+        assert!(!app.own_field_active(), "the field is forgotten");
+        assert!(app.popup.own.is_none() && app.popup.own_insert.is_none());
+        // Closing the pop-up now hands nothing back to the field.
+        app.restore_full_layout(&ctx);
+        assert!(app.popup.own_pending.is_none());
+        for _ in 0..4 {
+            frame(&ctx, &mut app, vec![]);
+        }
+        assert_eq!(app.history.search, "zz");
+
+        // A pick into the field is not a hide request: the field still gets the text.
+        let (ctx, mut app) = typing_in_search();
+        let id = first_clip(&app, |c| c.text().is_some() && c.sensitive.is_none());
+        app.open_popup(&ctx, crate::popup::PopupTab::History);
+        frame(&ctx, &mut app, vec![]);
+        app.pick(&ctx, crate::app::Pick::Clip(id), crate::app::How::Paste);
+        assert!(
+            app.popup
+                .own_pending
+                .as_ref()
+                .is_some_and(|p| p.insert.is_some())
+        );
+    }
+
+    /// #382 and the queue: "Paste next" while the pop-up from a field is open closes the pop-up
+    /// and forgets the field, so closing it later (Esc) inserts nothing into the field.
+    #[test]
+    fn paste_next_closes_the_own_field_pop_up_and_nothing_is_inserted_later() {
+        let (ctx, mut app) = typing_in_search();
+        let ids: Vec<u64> = app
+            .store
+            .lock_or_recover()
+            .clips
+            .iter()
+            .filter(|c| c.sensitive.is_none() && c.secret_id().is_none() && c.text().is_some())
+            .map(|c| c.id)
+            .take(2)
+            .collect();
+        app.start_queue(&ctx, &ids);
+        assert!(app.queue.active());
+        app.open_popup(&ctx, crate::popup::PopupTab::History);
+        assert!(app.own_field_active());
+        app.queue_next(&ctx, true);
+        assert!(!app.own_field_active());
+        assert!(app.popup.own_insert.is_none() && app.popup.own_pending.is_none());
+        app.restore_full_layout(&ctx);
+        for _ in 0..4 {
+            frame(&ctx, &mut app, vec![]);
+        }
+        assert_eq!(app.history.search, "zz", "nothing went into the field");
+    }
+
     /// #382: a secret's text is not kept in what ClipCraft remembers it put on the clipboard.
     #[test]
     fn a_concealed_copy_keeps_no_text() {
