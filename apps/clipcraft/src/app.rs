@@ -1020,9 +1020,11 @@ impl ShelfApp {
             return false;
         }
         self.clipboard.writes += 1;
-        self.clipboard.placed = Some(crate::own_paste::Placed::Text {
-            text: text.to_string(),
-            concealed: conceal,
+        // A secret's text is not kept here: only that it was put there, and concealed.
+        self.clipboard.placed = Some(if conceal {
+            crate::own_paste::Placed::Concealed
+        } else {
+            crate::own_paste::Placed::Text(text.to_string())
         });
         #[cfg(test)]
         {

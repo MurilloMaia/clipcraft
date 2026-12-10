@@ -63,11 +63,11 @@ pub(crate) fn focused_field(ctx: &egui::Context) -> Option<Field> {
 /// What ClipCraft last put on the clipboard, as far as a field cares.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Placed {
-    /// Text; `concealed` for a secret or a hidden item.
-    Text {
-        text: String,
-        concealed: bool,
-    },
+    /// Plain text.
+    Text(String),
+    /// A secret or a hidden item, put on the clipboard marked as private. Its text is not kept
+    /// here: a field never takes it, so there is nothing to remember.
+    Concealed,
     Picture,
     Files,
 }
@@ -93,10 +93,7 @@ pub(crate) enum Landing {
 pub(crate) fn landing(placed: Option<&Placed>, declined: bool) -> Landing {
     match placed {
         _ if declined => Landing::Copy(CopyOnly::Declined),
-        Some(Placed::Text {
-            text,
-            concealed: false,
-        }) if !text.is_empty() => Landing::Insert(text.clone()),
+        Some(Placed::Text(text)) if !text.is_empty() => Landing::Insert(text.clone()),
         _ => Landing::Copy(CopyOnly::NotText),
     }
 }
@@ -225,26 +222,25 @@ impl ShelfApp {
 
     /// "Paste one by one" from a pop-up that came from a field: the picked items go in together,
     /// joined as "Paste together" joins them, when all are plain text; otherwise they are only
-    /// copied and a notice says why.
+    /// copied and a notice says why (the same for both, #382).
     pub(crate) fn queue_into_field(&mut self, ctx: &egui::Context, ids: &[u64]) {
-        use crate::app::How;
-        let all_text = {
-            let s = self.store.lock_or_recover();
-            ids.iter().all(|id| {
-                s.clips.iter().any(|c| {
-                    c.id == *id
-                        && c.sensitive.is_none()
-                        && c.secret_id().is_none()
-                        && c.text().is_some()
-                })
+        // The same path as "Paste together": `use_clips_joined_filled` marks a set that is not
+        // all plain text as declined, so it only copies, with the notice.
+        self.use_clips_joined(ctx, ids, crate::app::How::Paste);
+    }
+
+    /// Are all of `ids` plain text that may go into a field? A picture, copied files, a secret
+    /// and a hidden item may not, and neither may an id that is not an item.
+    pub(crate) fn all_plain_text(&self, ids: &[u64]) -> bool {
+        let s = self.store.lock_or_recover();
+        ids.iter().all(|id| {
+            s.clips.iter().any(|c| {
+                c.id == *id
+                    && c.sensitive.is_none()
+                    && c.secret_id().is_none()
+                    && c.text().is_some()
             })
-        };
-        if all_text {
-            self.use_clips_joined(ctx, ids, How::Paste);
-        } else {
-            self.use_clips_joined(ctx, ids, How::CopyOnly);
-            self.toasts.info(ctx, crate::i18n::t(NOT_TEXT));
-        }
+        })
     }
 
     /// Leave a pick's text for the field. Called by `after_use` once the clipboard holds it.
@@ -367,27 +363,24 @@ mod tests {
 
     #[test]
     fn only_plain_text_goes_into_a_field() {
-        let text = |t: &str, concealed| Placed::Text {
-            text: t.into(),
-            concealed,
-        };
+        let text = |t: &str| Placed::Text(t.into());
         assert_eq!(
-            landing(Some(&text("hi", false)), false),
+            landing(Some(&text("hi")), false),
             Landing::Insert("hi".into())
         );
         // Pictures, files, secrets and hidden items copy only; so does nothing known.
         for p in [
             Some(Placed::Picture),
             Some(Placed::Files),
-            Some(text("secret", true)),
-            Some(text("", false)),
+            Some(Placed::Concealed),
+            Some(text("")),
             None,
         ] {
             assert_eq!(landing(p.as_ref(), false), Landing::Copy(CopyOnly::NotText));
         }
         // A set that is not all text copies only, whatever was placed.
         assert_eq!(
-            landing(Some(&text("hi", false)), true),
+            landing(Some(&text("hi")), true),
             Landing::Copy(CopyOnly::Declined)
         );
     }
@@ -613,6 +606,70 @@ mod tests {
         }
         assert_eq!(app.history.search, "zz");
         assert!(ctx.memory(|m| m.has_focus(crate::history_ui::history_search_id())));
+    }
+
+    /// #382: "Paste together" and "Paste one by one" agree: text and a picture in one set is only
+    /// copied, with the notice, in both; all text goes in together in both.
+    #[test]
+    fn paste_together_and_one_by_one_do_the_same_for_a_mixed_set() {
+        use crate::app::How;
+        let texts = |app: &ShelfApp| -> Vec<u64> {
+            app.store
+                .lock_or_recover()
+                .clips
+                .iter()
+                .filter(|c| c.sensitive.is_none() && c.secret_id().is_none())
+                .filter(|c| c.text().is_some())
+                .map(|c| c.id)
+                .take(2)
+                .collect()
+        };
+        for together in [true, false] {
+            let run = |app: &mut ShelfApp, ctx: &egui::Context, ids: &[u64]| {
+                if together {
+                    app.use_clips_joined(ctx, ids, How::Paste);
+                } else {
+                    app.queue_into_field(ctx, ids);
+                }
+            };
+            // Mixed: nothing goes in, and the notice says why.
+            let (ctx, mut app) = typing_in_search();
+            let ids = texts(&app);
+            let pic = first_clip(&app, crate::store::Clip::is_image);
+            app.open_popup(&ctx, crate::popup::PopupTab::History);
+            run(&mut app, &ctx, &[ids[0], pic]);
+            assert!(
+                app.popup
+                    .own_pending
+                    .as_ref()
+                    .is_some_and(|p| p.insert.is_none()),
+                "together={together}: nothing is inserted"
+            );
+            assert_eq!(toast(&app), NOT_TEXT, "together={together}");
+            assert!(!app.popup.own_declined, "taken");
+            // All text: inserted, and the notice is not shown.
+            let (ctx, mut app) = typing_in_search();
+            app.open_popup(&ctx, crate::popup::PopupTab::History);
+            run(&mut app, &ctx, &ids);
+            assert!(
+                app.popup
+                    .own_pending
+                    .as_ref()
+                    .is_some_and(|p| p.insert.is_some()),
+                "together={together}: the text goes in"
+            );
+        }
+    }
+
+    /// #382: a secret's text is not kept in what ClipCraft remembers it put on the clipboard.
+    #[test]
+    fn a_concealed_copy_keeps_no_text() {
+        let ctx = egui::Context::default();
+        let mut app = crate::app::tests::test_app(&ctx);
+        assert!(app.set_clipboard_text("top-secret-value", true));
+        assert_eq!(app.clipboard.placed, Some(Placed::Concealed));
+        assert!(app.set_clipboard_text("plain", false));
+        assert_eq!(app.clipboard.placed, Some(Placed::Text("plain".into())));
     }
 
     /// #382: "Paste one by one" from there goes in together when all are text, and only copies
