@@ -259,23 +259,6 @@ jobs:
         if: needs.changes.outputs.code == 'true'
         with:
           persist-credentials: false
-      # Windows only: keep Defender's real-time scan off the folders cargo writes to all the
-      # time (#347). The hosted runner's user is an administrator; if Defender cannot be
-      # configured the job goes on, only slower. Runs before the cache is restored, which also
-      # writes thousands of files.
-      - name: Exclude the build folders from Defender (Windows)
-        if: needs.changes.outputs.code == 'true' && runner.os == 'Windows'
-        shell: pwsh
-        env:
-          WORKSPACE: ${{ github.workspace }}
-        run: |
-          $paths = @($env:WORKSPACE, (Join-Path $HOME '.cargo'), (Join-Path $HOME '.rustup'))
-          try {
-            Add-MpPreference -ExclusionPath $paths -ExclusionProcess 'cargo.exe', 'rustc.exe', 'rust-lld.exe', 'link.exe', 'build-script-build.exe' -ErrorAction Stop
-            Write-Output "Excluded from Defender: $($paths -join ', ')"
-          } catch {
-            Write-Output "::warning::Could not exclude the build folders from Defender: $($_.Exception.Message)"
-          }
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: needs.changes.outputs.code == 'true'
         with:
@@ -289,7 +272,7 @@ jobs:
           # this job and compiler when Cargo.lock differs) and writes none: its own copy, over
           # 1 GB a job, could be read by no other pull request and pushed main's caches out of
           # the repository's 10 GB.
-          save-if: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'wip/347-faster-tests' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           # Part of the cache key. Bump it to start from a fresh cache: main saves only when it
           # finds no exact entry, so a change to what the job builds (the app-alone build
           # above) would otherwise never reach the cache until Cargo.lock changes.
