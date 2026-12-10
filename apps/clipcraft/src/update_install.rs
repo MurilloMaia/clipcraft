@@ -1918,6 +1918,37 @@ mod tests {
         );
     }
 
+    /// A release also carries the installers under names without the version, for the
+    /// website's `releases/latest/download/` links (scripts/release-assets.sh). No copy of the
+    /// app may take one of those: it still picks the versioned file, on every system.
+    #[test]
+    fn the_website_copies_are_never_picked() {
+        const COPIES: &[&str] = &[
+            "Install-ClipCraft-macOS.dmg",
+            "Install-ClipCraft-Windows-x64.exe",
+            "Install-ClipCraft-Linux-x86_64.AppImage",
+            "Install-ClipCraft-Linux-amd64.deb",
+        ];
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let script = std::fs::read_to_string(root.join("scripts/release-assets.sh")).unwrap();
+        for copy in COPIES {
+            assert!(
+                script.contains(&format!("\"{copy}\"")),
+                "{copy} in release-assets.sh"
+            );
+        }
+        for kind in [Kind::Dmg, Kind::NsisSetup, Kind::AppImage, Kind::Deb] {
+            for arch in [Arch::X86_64, Arch::Aarch64, Arch::Other] {
+                assert_eq!(pick(COPIES, kind, arch), None);
+                // Copies listed first or last: the versioned file wins either way.
+                let first: Vec<&str> = COPIES.iter().chain(TODAY).copied().collect();
+                let last: Vec<&str> = TODAY.iter().chain(COPIES).copied().collect();
+                assert_eq!(pick(&first, kind, arch), pick(TODAY, kind, arch));
+                assert_eq!(pick(&last, kind, arch), pick(TODAY, kind, arch));
+            }
+        }
+    }
+
     /// Copies that don't know about signatures (0.8.0, 0.8.1: the same `pick_asset` and
     /// `pick_sums` as here) never take `SHA256SUMS.txt.minisig` for an installer or for the
     /// checksums, so a signed release still installs there as before.

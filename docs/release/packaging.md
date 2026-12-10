@@ -100,7 +100,13 @@ Notes on the parts that are easy to get wrong:
   `ClipCraft_<version>_x64-setup.exe`, `ClipCraft_<version>_x86_64.AppImage`,
   `clipcraft_<version>_amd64.deb`, `SHA256SUMS.txt`, `SHA256SUMS.txt.minisig` and
   `clipcraft-<version>.intoto.jsonl` (the build-provenance attestation as a file, whose
-  `.intoto.jsonl` suffix is what OpenSSF Scorecard looks for). How `SHA256SUMS.txt` is signed,
+  `.intoto.jsonl` suffix is what OpenSSF Scorecard looks for). The release also carries the four
+  installers again, byte for byte, as `Install-ClipCraft-macOS.dmg`,
+  `Install-ClipCraft-Windows-x64.exe`, `Install-ClipCraft-Linux-x86_64.AppImage` and
+  `Install-ClipCraft-Linux-amd64.deb`: the website links to
+  `releases/latest/download/<name>`, so it moves to a new version without a change of its own.
+  They are in `SHA256SUMS.txt` and attested like the others, and they don't start with
+  `clipcraft`, so the app's updater never takes one. How `SHA256SUMS.txt` is signed,
   and how the keys are kept and rotated, is in
   [updates.md](../user/updates.md#release-signing-keys).
 
