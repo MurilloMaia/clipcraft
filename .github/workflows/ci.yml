@@ -157,7 +157,7 @@ jobs:
         if: needs.changes.outputs.code == 'true' && needs.changes.outputs.tested != 'true'
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: needs.changes.outputs.code == 'true' && needs.changes.outputs.tested != 'true'
         with:
           toolchain: stable
@@ -198,7 +198,7 @@ jobs:
       # same commit as the other jobs (its `stable` branch) with the version as an input: pinned
       # to its `1.95` branch, Renovate read "1.95" as a version to bump and failed to look up a
       # digest for a branch, and a bump would have moved this job off `rust-version`.
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: needs.changes.outputs.code == 'true'
         with:
           toolchain: "1.95"
@@ -245,7 +245,7 @@ jobs:
         if: needs.changes.outputs.code == 'true'
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: needs.changes.outputs.code == 'true'
         with:
           toolchain: stable
@@ -335,7 +335,7 @@ jobs:
         with:
           persist-credentials: false
       # For `cargo metadata` only (which crates a fuzz crate is built from); nothing is compiled.
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: needs.changes.outputs.code == 'true' && needs.changes.outputs.tested != 'true'
         with:
           toolchain: stable
