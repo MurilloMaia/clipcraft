@@ -185,8 +185,8 @@ check "release-commit: not a repository" false "$(scripts/ci-release-commit.sh H
 # A `version` in another table (a dependency's) is not the workspace's.
 printf '[workspace]\n\n[dependencies]\nversion = "9.9.9"\n\n[workspace.package]\nversion = "0.16.1"\n' > "$rc/Cargo.toml" && commit_all "other tables"
 check "release-commit: reads [workspace.package] only" true "$(release_commit HEAD)"
-check "release-assets: the names the updater reads, and the provenance" \
-  "ClipCraft_0.16.0_universal.dmg ClipCraft_0.16.0_x64-setup.exe ClipCraft_0.16.0_x86_64.AppImage SHA256SUMS.txt SHA256SUMS.txt.minisig clipcraft-0.16.0.intoto.jsonl clipcraft_0.16.0_amd64.deb" \
+check "release-assets: the names the updater reads, the website's copies, and the provenance" \
+  "ClipCraft_0.16.0_universal.dmg ClipCraft_0.16.0_x64-setup.exe ClipCraft_0.16.0_x86_64.AppImage Install-ClipCraft-Linux-amd64.deb Install-ClipCraft-Linux-x86_64.AppImage Install-ClipCraft-Windows-x64.exe Install-ClipCraft-macOS.dmg SHA256SUMS.txt SHA256SUMS.txt.minisig clipcraft-0.16.0.intoto.jsonl clipcraft_0.16.0_amd64.deb" \
   "$(scripts/release-assets.sh 0.16.0 | tr '\n' ' ' | sed 's/ $//')"
 check "release-assets: no version" false "$(scripts/release-assets.sh > /dev/null 2>&1 && echo true || echo false)"
 
