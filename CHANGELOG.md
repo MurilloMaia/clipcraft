@@ -16,9 +16,8 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 2. The merge into `main` is the release commit (the push that changes `version`). The **Release**
    workflow (`release.yml`) builds every installer once, makes `SHA256SUMS.txt`, its minisign
    signature and the build-provenance attestations in that run, and keeps them in a **draft**
-   release `v<version>`. GitHub asks you to approve the `release` environment twice in that run
-   (Actions → the run → Review deployments): first for the macOS signing job, which waits from
-   the start, and again for the job that signs the checksums, once the builds are done.
+   release `v<version>`. Nothing asks for approval: the `release` environment hands its secrets
+   to jobs from `main` only, and the tag in step 4 is what publishes.
 3. Look at the draft (files, notes), and install it if you like. To build it again from a later
    commit of `main`, run **Release** by hand on `main` (it replaces the draft's files); a
    published version is never built again.

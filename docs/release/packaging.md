@@ -84,11 +84,10 @@ Notes on the parts that are easy to get wrong:
   provenance names that run. `publish.yml` has no `id-token` or `attestations` permission.
   Verify as before (README → Verifying downloads); the attestation's workflow is
   `release.yml` on `refs/heads/main`.
-- **Approvals.** The `release` environment asks for a reviewer each time a job uses it, so
-  one release needs two clicks (Actions → the run → Review deployments): the macOS job asks as
-  soon as the run starts (the other builds do not wait for it), and the job that signs the
-  checksums asks once every build is done. Until the second one is approved nothing is
-  uploaded. Rejecting either one fails the run and leaves no release.
+- **No approvals.** The `release` environment has no required reviewer since 0.16.0 (the
+  owner's choice): its secrets go to jobs from `main` only, and the run fills the draft without
+  waiting. The manual step is the tag, which nothing creates for you; a draft no one tags is
+  never published.
 - **Concurrency.** `release.yml`'s signing job and `publish.yml` share the group
   `release-v<version>`, so a tag cannot publish a draft that is being filled. GitHub keeps
   one waiting job per group: a second run for the same version replaces a waiting one.
@@ -112,8 +111,8 @@ Settings → Environments → `release` (only the repository owner can change it
 1. **Deployment branches and tags**: allow the branch `main` (selected branches and tags, rule
    type Branch, name pattern `main`). The old `v*` tag rule is no longer needed (the tag job
    uses no environment) and can be removed.
-2. **Required reviewers**: add the owner (and leave "Prevent self-review" off while he is the
-   only maintainer, or he cannot approve his own release).
+2. **Required reviewers**: none. To ask for an approval again, add the owner here (and leave
+   "Prevent self-review" off while there is one maintainer, or the owner cannot approve their own release).
 
 The secrets stay in the environment: `MACOS_SIGNING_P12_BASE64`, `MACOS_SIGNING_P12_PASSWORD`,
 `MINISIGN_SECRET_KEY` and `MINISIGN_PASSWORD`. Until the environment allows `main`, a release

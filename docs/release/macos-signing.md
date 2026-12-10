@@ -52,8 +52,8 @@ How releases use it:
 
 - The private key and its `.p12` never leave the maintainer's Mac and the GitHub
   **`release` environment**, whose secrets `MACOS_SIGNING_P12_BASE64` (the `.p12`, base64 on
-  one line) and `MACOS_SIGNING_P12_PASSWORD` are handed only to deployments from `main`, which
-  the owner approves one by one (packaging.md, "One-time setup of the `release` environment").
+  one line) and `MACOS_SIGNING_P12_PASSWORD` are handed only to deployments from `main`
+  (packaging.md, "One-time setup of the `release` environment").
   Only the macOS job of `.github/workflows/package.yml` enters that environment, and only when
   `release.yml` calls it for a release commit; other CI builds from main stay ad-hoc and never
   see the secrets.
@@ -236,7 +236,7 @@ Gatekeeper check (`spctl`).
 
 The release workflow (`.github/workflows/release.yml`, on the release commit on `main`; see
 [packaging.md](packaging.md#how-a-release-works-356)) runs the same script through
-`package.yml`, and the owner approves the `release` environment for that job. Today it signs with the project's release identity: the `release`
+`package.yml`, in the `release` environment. Today it signs with the project's release identity: the `release`
 environment's `MACOS_SIGNING_P12_BASE64` and `MACOS_SIGNING_P12_PASSWORD` (see above). A
 release fails if no signing identity is available, rather than shipping an ad-hoc app.
 
