@@ -501,6 +501,29 @@ and those of `crates/clipcraft-color`, `-text`, `-model`, `-import`, `-update` a
 Tests that read repository files (`docs/dev/testing.md`, `crates/clipcraft-i18n/locales/`, `crates/clipcraft-i18n/i18n/template.yml`,
 `fuzz/corpus/`, `scripts/package-macos.sh`) find them from the app's folder as `../../<path>`.
 
+### Where a test goes
+
+One layout for every crate. The tests of a module `foo.rs` are in `foo/tests.rs`, declared at
+the end of `foo.rs`:
+
+```rust
+#[cfg(test)]
+mod tests;
+```
+
+`tests` is still a child of `foo`, so `use super::*` reaches its private items. When that file
+grows, it becomes a folder: `foo/tests/mod.rs` and one `foo/tests/<topic>.rs` per subject (as in
+`tour_catalogue/tests/`). A test that starts a binary (the two-process tests, the data guard)
+is in the crate's own `tests/`, and fixtures are in a `testdata/` beside the code.
+
+Tools match these names: CodeQL leaves `**/tests.rs`, `**/tests/**` and `**/testdata/**` out of
+its analysis (`.github/codeql/codeql-config.yml`), so an assertion message that prints test data
+raises no alert.
+
+Older code still has inline `mod tests { … }` blocks and a few `<topic>_tests.rs` files;
+[#407](https://github.com/MurilloMaia/clipcraft/issues/407) moves them. New tests use the layout
+above.
+
 ### Draft pull requests
 
 Every workflow that runs on pull requests skips a draft: its jobs show as skipped and nothing
