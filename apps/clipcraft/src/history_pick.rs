@@ -538,8 +538,9 @@ impl ShelfApp {
     ) {
         use crate::i18n::{t, tf};
         use crate::icons::Icon;
-        use crate::snippets_ui::{field_label, help_line, paint_pick_badge};
+        use crate::snippets_ui::paint_pick_badge;
         use crate::theme::{self as th, Step, Weight};
+        use crate::widgets::field_label;
         use crate::widgets::{self as w, Kind};
         use eframe::egui::{RichText, Sense, vec2};
         let pal = th::pal(ctx);
@@ -651,7 +652,7 @@ impl ShelfApp {
                 .clicked();
         });
         if let Some(left) = plan.left_out() {
-            help_line(
+            crate::detail::note(
                 ui,
                 &tf(
                     "Left out when pasted together: {}. Pictures and secrets can't be joined into text.",
@@ -659,7 +660,7 @@ impl ShelfApp {
                 ),
             );
         }
-        help_line(
+        crate::detail::note(
             ui,
             &tf(
                 "Pasted in this order, one after another. Between them: {}. Change it in Settings.",

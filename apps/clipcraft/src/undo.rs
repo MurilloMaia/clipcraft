@@ -67,6 +67,8 @@ pub enum Deleted {
     Edited(crate::pins::EditedClip),
     /// A snippet an AI tool made or changed (#316): Undo takes it back.
     Ai(crate::ai_bridge::AiChange),
+    /// A snippet copied by Duplicate (#402): Undo takes the copy away.
+    Duplicated(crate::duplicate::Duplicated),
 }
 
 impl Deleted {
@@ -84,6 +86,7 @@ impl Deleted {
                     .to_string()
             }
             Deleted::Edited(_) => crate::i18n::t("Text changed").to_string(),
+            Deleted::Duplicated(d) => crate::i18n::tf("Duplicated “{}”", &[&d.title]),
             Deleted::Ai(change) if change.count() > 1 => {
                 crate::i18n::tf("{} changes by an AI tool", &[&change.count()])
             }

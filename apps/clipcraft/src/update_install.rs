@@ -4,7 +4,7 @@
 //! The steps, on a background thread (`start`), each one able to fail without touching the
 //! running copy:
 //!
-//! 1. **Pick the files** from the release's assets ([`pick_asset`], one table, [`RULES`]): the
+//! 1. **Pick the files** from the release's assets ([`pick_asset`], one table in `clipcraft-update`): the
 //!    installer for this system and processor, and `SHA256SUMS.txt`.
 //! 2. **Check the signature** of `SHA256SUMS.txt` (`SHA256SUMS.txt.minisig`, [`verify_sums`])
 //!    against the minisign keys built into the app ([`SIGNING_KEYS`]), and that its trusted
@@ -33,16 +33,16 @@
 
 use crate::sync::LockExt;
 use crate::update::{Asset, Release};
+// What decides which file is downloaded and whether it is trusted: `crates/clipcraft-update`.
+pub use clipcraft_update::{
+    Arch, Kind, Net, SIGNING_KEYS, SigError, Target, allowed_url, expected_sum, installable,
+    parse_sums, pick_asset, pick_sig, pick_sums, verify_sums,
+};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
-
-/// The checksum file every release carries (`.github/workflows/release.yml`).
-pub const SUMS_NAMES: &[&str] = &["SHA256SUMS.txt", "SHA256SUMS", "sha256sums.txt"];
 
 /// The biggest installer we download (today's are 10–40 MB).
 pub const MAX_INSTALLER: u64 = 512 * 1024 * 1024;
@@ -50,33 +50,11 @@ pub const MAX_INSTALLER: u64 = 512 * 1024 * 1024;
 /// The biggest checksum file we read.
 const MAX_SUMS: u64 = 64 * 1024;
 
-/// The signature of the checksum file is published beside it, under its name plus this.
-pub const SIG_SUFFIX: &str = ".minisig";
-
 /// The biggest signature file we read (a minisign signature is about 300 bytes).
 const MAX_SIG: u64 = 4 * 1024;
 
-/// The minisign public keys a release's checksum file must be signed with (either one). See
-/// docs/user/updates.md for how they are kept and rotated.
-pub const SIGNING_KEYS: &[&str] = &[
-    // Primary, key id 794848951FA622E5: signs every release, from the `release` environment of
-    // `.github/workflows/release.yml`.
-    "RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg",
-    // Backup, key id 4A655DD8107DC728: kept offline, never on GitHub. Signs only if the primary
-    // is lost or must be replaced.
-    "RWQox30Q2F1lSkzWNQfbSnnGWaqg94y7F84rs9FcUaS9A/yeAxxniHTE",
-];
-
 /// Redirects followed per download (GitHub uses one: github.com → its asset host).
 const MAX_REDIRECTS: usize = 5;
-
-/// The hosts a download may come from, over HTTPS only: the release's own link on github.com
-/// and the hosts GitHub redirects asset downloads to.
-pub const DOWNLOAD_HOSTS: &[&str] = &[
-    "github.com",
-    "objects.githubusercontent.com",
-    "release-assets.githubusercontent.com",
-];
 
 /// The macOS bundle identifier (`apps/clipcraft/Cargo.toml`, `[package.metadata.packager]`): a staged app
 /// with another one is refused.
@@ -84,174 +62,6 @@ pub const DOWNLOAD_HOSTS: &[&str] = &[
 const BUNDLE_ID: &str = "io.github.murillomaia.clipcraft";
 
 // ------------------------------------------------------------------ which file
-
-/// How this copy of ClipCraft was installed, so which installer replaces it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    /// macOS: the universal `.dmg`.
-    Dmg,
-    /// Windows: the NSIS per-user `…-setup.exe`.
-    NsisSetup,
-    /// Linux, running as an AppImage (`$APPIMAGE` is set).
-    AppImage,
-    /// Linux, installed from the `.deb`.
-    Deb,
-}
-
-/// The processor, as asset names spell it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Arch {
-    X86_64,
-    Aarch64,
-    Other,
-}
-
-impl Arch {
-    pub fn current() -> Arch {
-        match std::env::consts::ARCH {
-            "x86_64" => Arch::X86_64,
-            "aarch64" => Arch::Aarch64,
-            _ => Arch::Other,
-        }
-    }
-}
-
-/// What to download for this copy.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Target {
-    pub kind: Kind,
-    pub arch: Arch,
-}
-
-/// One row of the asset table: the file names (lowercase endings) that are this kind of
-/// installer.
-pub struct Rule {
-    pub kind: Kind,
-    pub endings: &'static [&'static str],
-}
-
-/// The asset table, in one place so the names can follow the release workflow. Today
-/// (cargo-packager 0.11 and `scripts/package-macos.sh`) the names are
-/// `ClipCraft_<v>_universal.dmg`, `ClipCraft_<v>_x64-setup.exe`,
-/// `ClipCraft_<v>_x86_64.AppImage` and `clipcraft_<v>_amd64.deb`; any name that starts with
-/// "clipcraft" (any case) and has the right ending and processor words matches.
-pub const RULES: &[Rule] = &[
-    Rule {
-        kind: Kind::Dmg,
-        endings: &[".dmg"],
-    },
-    Rule {
-        kind: Kind::NsisSetup,
-        endings: &["-setup.exe", "_setup.exe", ".setup.exe", "-installer.exe"],
-    },
-    Rule {
-        kind: Kind::AppImage,
-        endings: &[".appimage"],
-    },
-    Rule {
-        kind: Kind::Deb,
-        endings: &[".deb"],
-    },
-];
-
-/// The words in a file name that say which processor it is for.
-pub const ARCH_WORDS: &[(Arch, &[&str])] = &[
-    (Arch::X86_64, &["x86_64", "x64", "amd64", "intel"]),
-    (Arch::Aarch64, &["aarch64", "arm64", "applesilicon"]),
-];
-
-/// The word for "every processor" (macOS universal binaries).
-pub const UNIVERSAL_WORDS: &[&str] = &["universal"];
-
-/// Every asset name starts with this (any case).
-pub const NAME_PREFIX: &str = "clipcraft";
-
-/// A name we are willing to save as a file: a plain name, no folders, nothing hidden.
-pub fn is_plain_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 200
-        && !name.starts_with('.')
-        && !name.contains("..")
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+'))
-}
-
-/// The words of a file name: lowercase, split at `_`, `-`, `.` and spaces ("x86_64" is kept
-/// whole as well).
-fn words(name: &str) -> Vec<String> {
-    let lower = name.to_ascii_lowercase();
-    let mut out: Vec<String> = lower
-        .split(['_', '-', '.', ' '])
-        .filter(|w| !w.is_empty())
-        .map(str::to_string)
-        .collect();
-    if lower.contains("x86_64") {
-        out.push("x86_64".into());
-    }
-    out
-}
-
-/// How well `name` fits `arch` (higher is better): universal 3, its own processor 2, no
-/// processor named 1. Another processor: None.
-fn arch_score(name: &str, arch: Arch, kind: Kind) -> Option<u8> {
-    let w = words(name);
-    let has = |list: &[&str]| list.iter().any(|x| w.iter().any(|y| y == x));
-    if kind == Kind::Dmg && has(UNIVERSAL_WORDS) {
-        return Some(3);
-    }
-    let own = ARCH_WORDS.iter().find(|(a, _)| *a == arch).map(|(_, l)| *l);
-    if own.is_some_and(has) {
-        return Some(2);
-    }
-    let other = ARCH_WORDS.iter().any(|(a, list)| *a != arch && has(list));
-    if other || has(UNIVERSAL_WORDS) {
-        return None;
-    }
-    Some(1)
-}
-
-/// The installer for `target` among `assets`, if there is one.
-pub fn pick_asset(assets: &[Asset], target: Target) -> Option<&Asset> {
-    let rule = RULES.iter().find(|r| r.kind == target.kind)?;
-    let mut best: Option<(u8, &Asset)> = None;
-    for a in assets {
-        let lower = a.name.to_ascii_lowercase();
-        if !is_plain_name(&a.name)
-            || !lower.starts_with(NAME_PREFIX)
-            || !rule.endings.iter().any(|e| lower.ends_with(e))
-        {
-            continue;
-        }
-        let Some(score) = arch_score(&a.name, target.arch, target.kind) else {
-            continue;
-        };
-        if best.is_none_or(|(s, _)| score > s) {
-            best = Some((score, a));
-        }
-    }
-    best.map(|(_, a)| a)
-}
-
-/// The checksum file among `assets`.
-pub fn pick_sums(assets: &[Asset]) -> Option<&Asset> {
-    SUMS_NAMES
-        .iter()
-        .find_map(|n| assets.iter().find(|a| a.name.eq_ignore_ascii_case(n)))
-}
-
-/// The signature of the checksum file `sums` among `assets` (`SHA256SUMS.txt.minisig`).
-pub fn pick_sig<'a>(assets: &'a [Asset], sums: &Asset) -> Option<&'a Asset> {
-    let want = format!("{}{SIG_SUFFIX}", sums.name);
-    assets.iter().find(|a| a.name.eq_ignore_ascii_case(&want))
-}
-
-/// Can this release be installed from here (an installer, its checksums and their signature
-/// are published)? Without them, About points to the release page instead.
-pub fn installable(release: &Release, target: Option<Target>) -> bool {
-    target.is_some_and(|t| pick_asset(&release.assets, t).is_some())
-        && pick_sums(&release.assets).is_some_and(|s| pick_sig(&release.assets, s).is_some())
-}
 
 /// How this copy was installed, from what the system says: macOS and Windows always have their
 /// installer; Linux has the AppImage when `$APPIMAGE` names a file, the `.deb` when dpkg lists
@@ -314,158 +124,6 @@ pub fn detect() -> Option<Target> {
         kind,
         arch: Arch::current(),
     })
-}
-
-// ------------------------------------------------------------------ checksums
-
-/// Why the checksum file can't be used.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SumsError {
-    /// Two different checksums for the same file.
-    Conflict(String),
-}
-
-/// Read a `sha256sum` file: `<64 hex>  <name>` (or `<hex> *<name>`, binary mode), and the BSD
-/// form `SHA256 (<name>) = <hex>`. A folder in front of the name (`dist/…`, `./…`) is dropped.
-/// Lines that are neither are skipped.
-pub fn parse_sums(text: &str) -> Result<HashMap<String, [u8; 32]>, SumsError> {
-    let mut out: HashMap<String, [u8; 32]> = HashMap::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let parsed = if let Some(rest) = line.strip_prefix("SHA256 (") {
-            rest.split_once(") = ").map(|(n, h)| (n, h.trim()))
-        } else {
-            line.split_once(char::is_whitespace)
-                .map(|(h, n)| (n.trim_start().trim_start_matches('*'), h))
-        };
-        let Some((name, hex)) = parsed else {
-            continue;
-        };
-        let Some(sum) = parse_hex(hex) else {
-            continue;
-        };
-        let name = name.rsplit(['/', '\\']).next().unwrap_or(name).trim();
-        if name.is_empty() {
-            continue;
-        }
-        match out.get(name) {
-            Some(old) if *old != sum => return Err(SumsError::Conflict(name.to_string())),
-            _ => {
-                out.insert(name.to_string(), sum);
-            }
-        }
-    }
-    Ok(out)
-}
-
-// ------------------------------------------------------------------ signature
-
-/// Why the checksum file's signature is not accepted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SigError {
-    /// Not a minisign signature (or not the pre-hashed kind `minisign -S` makes).
-    Unreadable,
-    /// Made with a key that isn't one of the keys built in.
-    UnknownKey,
-    /// Made with a known key's id, but it doesn't match the file (changed after signing).
-    Invalid,
-    /// The trusted comment doesn't name this checksum file.
-    WrongFile,
-    /// The trusted comment doesn't name this version (a signature of another release).
-    WrongVersion,
-}
-
-/// Is `sig` (a `.minisig` file) a valid signature of the checksum file `sums`, published as
-/// `file` in the release of `version`, by one of `keys` (minisign public keys, base64)?
-///
-/// The trusted comment is signed too. The release workflow writes
-/// `timestamp:<unix> file:<name> version:<version>` there; both `file:` and `version:` must be
-/// there exactly once and match, so a signature can't be moved to another file or release.
-pub fn verify_sums(
-    sums: &[u8],
-    sig: &str,
-    keys: &[&str],
-    file: &str,
-    version: &str,
-) -> Result<(), SigError> {
-    let sig = minisign_verify::Signature::decode(sig).map_err(|_| SigError::Unreadable)?;
-    let mut result = Err(SigError::UnknownKey);
-    for key in keys {
-        let Ok(key) = minisign_verify::PublicKey::from_base64(key) else {
-            continue;
-        };
-        // Legacy (not pre-hashed) signatures are refused: minisign hasn't made them by default
-        // for years, and the release workflow never does.
-        match key.verify(sums, &sig, false) {
-            Ok(()) => {
-                result = Ok(());
-                break;
-            }
-            Err(minisign_verify::Error::UnexpectedKeyId) => {}
-            Err(minisign_verify::Error::UnexpectedAlgorithm) => result = Err(SigError::Unreadable),
-            Err(_) => result = Err(SigError::Invalid),
-        }
-    }
-    result?;
-    trusted_comment_names(sig.trusted_comment(), file, version)
-}
-
-/// Does the (verified) trusted comment name `file` and `version`, each exactly once?
-fn trusted_comment_names(comment: &str, file: &str, version: &str) -> Result<(), SigError> {
-    let mut files = Vec::new();
-    let mut versions = Vec::new();
-    for word in comment.split_whitespace() {
-        if let Some(f) = word.strip_prefix("file:") {
-            files.push(f);
-        } else if let Some(v) = word.strip_prefix("version:") {
-            versions.push(v);
-        }
-    }
-    if files.as_slice() != [file] {
-        return Err(SigError::WrongFile);
-    }
-    let want = crate::update::parse_version(version);
-    match versions.as_slice() {
-        [v] if want.is_some() && crate::update::parse_version(v) == want => Ok(()),
-        _ => Err(SigError::WrongVersion),
-    }
-}
-
-/// 64 hex digits (any case) → 32 bytes.
-fn parse_hex(hex: &str) -> Option<[u8; 32]> {
-    let b = hex.as_bytes();
-    // Hex digits only (`from_str_radix` alone would also take a "+").
-    if b.len() != 64 || !b.iter().all(u8::is_ascii_hexdigit) {
-        return None;
-    }
-    let mut out = [0u8; 32];
-    for (i, pair) in b.chunks(2).enumerate() {
-        let s = std::str::from_utf8(pair).ok()?;
-        out[i] = u8::from_str_radix(s, 16).ok()?;
-    }
-    Some(out)
-}
-
-#[cfg(test)]
-fn to_hex(sum: &[u8; 32]) -> String {
-    sum.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// The published checksum of `name` (exact name, or the same name in another case).
-pub fn expected_sum(sums: &HashMap<String, [u8; 32]>, name: &str) -> Option<[u8; 32]> {
-    if let Some(sum) = sums.get(name) {
-        return Some(*sum);
-    }
-    // Another case: only when every such entry agrees (never a guess between two).
-    let mut found = sums
-        .iter()
-        .filter(|(n, _)| n.eq_ignore_ascii_case(name))
-        .map(|(_, s)| *s);
-    let first = found.next()?;
-    found.all(|s| s == first).then_some(first)
 }
 
 // ------------------------------------------------------------------ errors and state
@@ -641,49 +299,6 @@ fn set(shared: &Shared, phase: Phase) {
 }
 
 // ------------------------------------------------------------------ network
-
-/// Where downloads may come from, and how long they may take.
-#[derive(Clone, Copy, Debug)]
-pub struct Net {
-    /// Tests only: plain http to 127.0.0.1 (the fake server).
-    pub local_http: bool,
-    pub connect: Duration,
-    /// No byte for this long: give up.
-    pub per_read: Duration,
-    /// The whole download, at most.
-    pub total: Duration,
-}
-
-impl Net {
-    pub const REAL: Net = Net {
-        local_http: false,
-        connect: Duration::from_secs(15),
-        per_read: Duration::from_secs(30),
-        total: Duration::from_secs(30 * 60),
-    };
-}
-
-/// May a download (or one of its redirects) go to `url`? HTTPS to one of [`DOWNLOAD_HOSTS`] on
-/// the standard port, with no user name in it; in tests also plain http to 127.0.0.1.
-pub fn allowed_url(url: &str, net: &Net) -> bool {
-    let Ok(uri) = url.parse::<ureq::http::Uri>() else {
-        return false;
-    };
-    let Some(auth) = uri.authority() else {
-        return false;
-    };
-    if auth.as_str().contains('@') {
-        return false;
-    }
-    let host = auth.host().to_ascii_lowercase();
-    match uri.scheme_str() {
-        Some("https") => {
-            uri.port_u16().is_none_or(|p| p == 443) && DOWNLOAD_HOSTS.contains(&host.as_str())
-        }
-        Some("http") => net.local_http && host == "127.0.0.1",
-        _ => false,
-    }
-}
 
 fn agent(net: &Net) -> ureq::Agent {
     let tls = ureq::tls::TlsConfig::builder();
@@ -1670,20 +1285,7 @@ mod tests {
     use std::net::TcpListener;
     use std::sync::LazyLock;
     use std::sync::atomic::AtomicUsize;
-
-    fn asset(name: &str) -> Asset {
-        Asset {
-            name: name.into(),
-            url: format!(
-                "https://github.com/MurilloMaia/clipcraft/releases/download/v0.8.0/{name}"
-            ),
-            size: 10,
-        }
-    }
-
-    fn names(list: &[&str]) -> Vec<Asset> {
-        list.iter().map(|n| asset(n)).collect()
-    }
+    use std::time::Duration;
 
     /// `codesign -d -r-` output for an ad-hoc copy (0.8 releases) and a local-identity build.
     const ADHOC_DR: &str = r#"cdhash H"9004932cfde84732f2d1d881701185615e6063b2" or cdhash H"8ce42cd7a910c634754982e0241952dbc2355467""#;
@@ -1866,216 +1468,6 @@ mod tests {
         );
     }
 
-    /// Today's names, as cargo-packager and package-macos.sh write them.
-    const TODAY: &[&str] = &[
-        "ClipCraft_0.8.0_universal.dmg",
-        "ClipCraft_0.8.0_x64-setup.exe",
-        "ClipCraft_0.8.0_x86_64.AppImage",
-        "clipcraft_0.8.0_amd64.deb",
-        "SHA256SUMS.txt",
-        "SHA256SUMS.txt.minisig",
-    ];
-
-    fn pick(list: &[&str], kind: Kind, arch: Arch) -> Option<String> {
-        pick_asset(&names(list), Target { kind, arch }).map(|a| a.name.clone())
-    }
-
-    #[test]
-    fn picks_todays_asset_names() {
-        let t = |k, a| pick(TODAY, k, a);
-        assert_eq!(
-            t(Kind::Dmg, Arch::Aarch64).as_deref(),
-            Some("ClipCraft_0.8.0_universal.dmg")
-        );
-        assert_eq!(
-            t(Kind::Dmg, Arch::X86_64).as_deref(),
-            Some("ClipCraft_0.8.0_universal.dmg")
-        );
-        assert_eq!(
-            t(Kind::NsisSetup, Arch::X86_64).as_deref(),
-            Some("ClipCraft_0.8.0_x64-setup.exe")
-        );
-        assert_eq!(
-            t(Kind::AppImage, Arch::X86_64).as_deref(),
-            Some("ClipCraft_0.8.0_x86_64.AppImage")
-        );
-        assert_eq!(
-            t(Kind::Deb, Arch::X86_64).as_deref(),
-            Some("clipcraft_0.8.0_amd64.deb")
-        );
-        // No ARM build is published: nothing, never the Intel one.
-        assert_eq!(t(Kind::NsisSetup, Arch::Aarch64), None);
-        assert_eq!(t(Kind::AppImage, Arch::Aarch64), None);
-        assert_eq!(t(Kind::Deb, Arch::Aarch64), None);
-        assert_eq!(
-            pick_sums(&names(TODAY)).map(|a| a.name.as_str()),
-            Some("SHA256SUMS.txt")
-        );
-        let all = names(TODAY);
-        assert_eq!(
-            pick_sig(&all, pick_sums(&all).unwrap()).map(|a| a.name.as_str()),
-            Some("SHA256SUMS.txt.minisig")
-        );
-    }
-
-    /// Copies that don't know about signatures (0.8.0, 0.8.1: the same `pick_asset` and
-    /// `pick_sums` as here) never take `SHA256SUMS.txt.minisig` for an installer or for the
-    /// checksums, so a signed release still installs there as before.
-    #[test]
-    fn the_signature_is_never_taken_for_another_file() {
-        let sig = ["SHA256SUMS.txt.minisig"];
-        for kind in [Kind::Dmg, Kind::NsisSetup, Kind::AppImage, Kind::Deb] {
-            for arch in [Arch::X86_64, Arch::Aarch64, Arch::Other] {
-                assert_eq!(pick(&sig, kind, arch), None);
-            }
-        }
-        assert_eq!(pick_sums(&names(&sig)), None);
-        // The signature of another file isn't this one's.
-        let other = names(&["SHA256SUMS.txt", "SHA256SUMS.minisig", "sums.txt.minisig"]);
-        assert_eq!(pick_sig(&other, &other[0]), None);
-    }
-
-    #[test]
-    fn asset_names_are_matched_tolerantly() {
-        // Per-processor disk images, other spellings and cases.
-        let list = [
-            "ClipCraft_0.8.0_aarch64.dmg",
-            "ClipCraft_0.8.0_x86_64.dmg",
-            "clipcraft-0.8.0-arm64-setup.exe",
-            "CLIPCRAFT_0.8.0_X64_SETUP.EXE",
-            "clipcraft-0.8.0-arm64.AppImage",
-            "clipcraft_0.8.0_arm64.deb",
-        ];
-        assert_eq!(
-            pick(&list, Kind::Dmg, Arch::Aarch64).as_deref(),
-            Some("ClipCraft_0.8.0_aarch64.dmg")
-        );
-        assert_eq!(
-            pick(&list, Kind::Dmg, Arch::X86_64).as_deref(),
-            Some("ClipCraft_0.8.0_x86_64.dmg")
-        );
-        assert_eq!(
-            pick(&list, Kind::NsisSetup, Arch::Aarch64).as_deref(),
-            Some("clipcraft-0.8.0-arm64-setup.exe")
-        );
-        assert_eq!(
-            pick(&list, Kind::NsisSetup, Arch::X86_64).as_deref(),
-            Some("CLIPCRAFT_0.8.0_X64_SETUP.EXE")
-        );
-        assert_eq!(
-            pick(&list, Kind::AppImage, Arch::Aarch64).as_deref(),
-            Some("clipcraft-0.8.0-arm64.AppImage")
-        );
-        assert_eq!(
-            pick(&list, Kind::Deb, Arch::Aarch64).as_deref(),
-            Some("clipcraft_0.8.0_arm64.deb")
-        );
-        // The universal image beats a per-processor one; one with no processor word is the last
-        // choice.
-        let list = [
-            "ClipCraft_0.8.0.dmg",
-            "ClipCraft_0.8.0_aarch64.dmg",
-            "ClipCraft_0.8.0_universal.dmg",
-        ];
-        assert_eq!(
-            pick(&list, Kind::Dmg, Arch::Aarch64).as_deref(),
-            Some("ClipCraft_0.8.0_universal.dmg")
-        );
-        assert_eq!(
-            pick(&list[..2], Kind::Dmg, Arch::Aarch64).as_deref(),
-            Some("ClipCraft_0.8.0_aarch64.dmg")
-        );
-        assert_eq!(
-            pick(&list[..2], Kind::Dmg, Arch::X86_64).as_deref(),
-            Some("ClipCraft_0.8.0.dmg")
-        );
-        assert_eq!(
-            pick(&["ClipCraft_0.8.0.AppImage"], Kind::AppImage, Arch::X86_64).as_deref(),
-            Some("ClipCraft_0.8.0.AppImage")
-        );
-    }
-
-    #[test]
-    fn odd_asset_names_are_never_picked() {
-        for bad in [
-            "Other_0.8.0_universal.dmg",
-            "ClipCraft_0.8.0_universal.dmg.sig",
-            "ClipCraft_0.8.0_x64.exe.zip",
-            "ClipCraft_0.8.0_x64.msi",
-            "../ClipCraft_0.8.0_universal.dmg",
-            "ClipCraft/../x_universal.dmg",
-            ".ClipCraft_universal.dmg",
-            "ClipCraft 0.8.0 universal.dmg",
-            "ClipCraft_0.8.0_universal.dmg\u{0}",
-        ] {
-            assert_eq!(pick(&[bad], Kind::Dmg, Arch::Aarch64), None, "{bad}");
-            assert_eq!(pick(&[bad], Kind::NsisSetup, Arch::X86_64), None, "{bad}");
-        }
-        // A universal AppImage or .deb doesn't exist: never taken as "this processor".
-        assert_eq!(
-            pick(
-                &["ClipCraft_universal.AppImage"],
-                Kind::AppImage,
-                Arch::X86_64
-            ),
-            None
-        );
-        assert!(
-            !installable(
-                &Release {
-                    version: "0.8.0".into(),
-                    url: String::new(),
-                    notes: String::new(),
-                    assets: names(&TODAY[..4])
-                },
-                Some(Target {
-                    kind: Kind::Dmg,
-                    arch: Arch::Aarch64
-                })
-            ),
-            "no checksums, no install"
-        );
-        assert!(
-            !installable(
-                &Release {
-                    version: "0.8.0".into(),
-                    url: String::new(),
-                    notes: String::new(),
-                    assets: names(&TODAY[..5])
-                },
-                Some(Target {
-                    kind: Kind::Dmg,
-                    arch: Arch::Aarch64
-                })
-            ),
-            "checksums without a signature, no install"
-        );
-        assert!(installable(
-            &Release {
-                version: "0.8.0".into(),
-                url: String::new(),
-                notes: String::new(),
-                assets: names(TODAY)
-            },
-            Some(Target {
-                kind: Kind::Dmg,
-                arch: Arch::Aarch64
-            })
-        ));
-        assert!(
-            !installable(
-                &Release {
-                    version: "0.8.0".into(),
-                    url: String::new(),
-                    notes: String::new(),
-                    assets: names(TODAY)
-                },
-                None
-            ),
-            "built from source"
-        );
-    }
-
     #[test]
     fn how_this_copy_was_installed() {
         let tmp = tmp_dir("kind");
@@ -2143,102 +1535,6 @@ mod tests {
     }
 
     const SUM_A: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
-
-    #[test]
-    fn reads_checksum_files() {
-        let text = format!(
-            "# made by release.yml\n{SUM_A}  ClipCraft_0.8.0_universal.dmg\n{}  *ClipCraft_0.8.0_x64-setup.exe\nSHA256 (dist/clipcraft_0.8.0_amd64.deb) = {}\n\nnot a line\n{SUM_A}\n",
-            SUM_A.to_uppercase(),
-            SUM_A
-        );
-        let sums = parse_sums(&text).unwrap();
-        let a = parse_hex(SUM_A).unwrap();
-        assert_eq!(sums.len(), 3, "{sums:?}");
-        assert_eq!(
-            expected_sum(&sums, "ClipCraft_0.8.0_universal.dmg"),
-            Some(a)
-        );
-        assert_eq!(
-            expected_sum(&sums, "ClipCraft_0.8.0_x64-setup.exe"),
-            Some(a),
-            "binary mode, upper case"
-        );
-        assert_eq!(
-            expected_sum(&sums, "clipcraft_0.8.0_amd64.deb"),
-            Some(a),
-            "BSD form, folder dropped"
-        );
-        assert_eq!(
-            expected_sum(&sums, "CLIPCRAFT_0.8.0_AMD64.DEB"),
-            Some(a),
-            "any case"
-        );
-        assert_eq!(
-            expected_sum(&sums, "ClipCraft_0.8.0_x86_64.AppImage"),
-            None,
-            "missing entry"
-        );
-        assert_eq!(to_hex(&a), SUM_A);
-        // Two entries that differ only in case and disagree: no guess between them.
-        let other = SUM_A.replace('9', "8");
-        let sums = parse_sums(&format!("{SUM_A}  A.dmg\n{other}  a.DMG\n")).unwrap();
-        assert_eq!(expected_sum(&sums, "a.dmg"), None, "ambiguous");
-        assert_eq!(expected_sum(&sums, "A.dmg"), Some(a), "the exact name wins");
-        assert!(
-            parse_sums(&format!("+{}  a.dmg\n", &SUM_A[1..]))
-                .unwrap()
-                .is_empty(),
-            "a sign is not a hex digit"
-        );
-        // Short, long or non-hex sums are skipped.
-        let sums = parse_sums(&format!(
-            "{}  a.dmg\n{SUM_A}0  b.dmg\n{}  c.dmg\n",
-            &SUM_A[..63],
-            SUM_A.replace('9', "g")
-        ))
-        .unwrap();
-        assert!(sums.is_empty(), "{sums:?}");
-        // The same file twice with different sums: refused.
-        let other = SUM_A.replace('9', "8");
-        assert_eq!(
-            parse_sums(&format!("{SUM_A}  a.dmg\n{other}  dist/a.dmg\n")),
-            Err(SumsError::Conflict("a.dmg".into()))
-        );
-        assert!(
-            parse_sums(&format!("{SUM_A}  a.dmg\n{SUM_A}  ./a.dmg\n")).is_ok(),
-            "same sum twice is fine"
-        );
-    }
-
-    #[test]
-    fn only_https_to_githubs_hosts() {
-        let real = Net::REAL;
-        for ok in [
-            "https://github.com/MurilloMaia/clipcraft/releases/download/v0.8.0/x.dmg",
-            "https://objects.githubusercontent.com/github-production-release-asset/1/2?x=y",
-            "https://release-assets.githubusercontent.com/github-production-release-asset/1/2",
-            "https://GitHub.com:443/x",
-        ] {
-            assert!(allowed_url(ok, &real), "{ok}");
-        }
-        for bad in [
-            "http://github.com/x",
-            "https://github.com.evil.example/x",
-            "https://evil.example/github.com",
-            "https://user@github.com/x",
-            "https://github.com:8443/x",
-            "https://api.github.com/x",
-            "ftp://github.com/x",
-            "file:///etc/passwd",
-            "/relative/path",
-            "http://127.0.0.1:8080/x",
-            "",
-        ] {
-            assert!(!allowed_url(bad, &real), "{bad}");
-        }
-        assert!(allowed_url("http://127.0.0.1:8080/x", &local()));
-        assert!(!allowed_url("http://localhost:8080/x", &local()));
-    }
 
     #[test]
     fn phases_move_one_way_at_a_time() {
@@ -2597,153 +1893,6 @@ mod tests {
         format!("timestamp:1764633600 file:{file} version:{version}")
     }
 
-    #[test]
-    fn the_built_in_keys_are_the_published_ones() {
-        use base64::Engine as _;
-        let ids: Vec<String> = SIGNING_KEYS
-            .iter()
-            .map(|k| {
-                assert!(minisign_verify::PublicKey::from_base64(k).is_ok(), "{k}");
-                let raw = base64::engine::general_purpose::STANDARD.decode(k).unwrap();
-                assert_eq!(&raw[..2], b"Ed", "an Ed25519 key");
-                // minisign shows the key id as the little-endian number in its bytes 2..10.
-                raw[2..10]
-                    .iter()
-                    .rev()
-                    .map(|b| format!("{b:02X}"))
-                    .collect()
-            })
-            .collect();
-        assert_eq!(ids, ["794848951FA622E5", "4A655DD8107DC728"]);
-    }
-
-    /// A signature made by the minisign command line (0.12) with the release workflow's exact
-    /// commands, by a throwaway key whose private half was deleted right after: the format the
-    /// workflow writes is the one the app reads.
-    #[test]
-    fn reads_what_the_minisign_tool_writes() {
-        const PUBLIC: &str = "RWSIKSLHIAkwIY3G8deQXeYQkt8hQXTqc6PFSCvfFxFNacVsM117kYh1";
-        const SIG: &str = "untrusted comment: ClipCraft 0.9.0 release signature
-RUSIKSLHIAkwIckC4tRx1OBwEVFUTtMtuqkbxbIJyJiZMfCovoDZcrP/9OtfzF6vxmP+hStsI03PXMM27/aKcXWy9+coFq2zHww=
-trusted comment: timestamp:1796218883 file:SHA256SUMS.txt version:0.9.0
-XAvYnaeW8UUIN233Cgg9GdmnXshb7V0sLxSaIjjGxeWPMCdF2hDZ6fhvvsdnMJ2aURMI3AgDRaD5I8lyESeHBg==
-";
-        let sums = format!("{}  ClipCraft_0.8.0_universal.dmg\n", "0".repeat(64));
-        let check = |sums: &str, version| {
-            verify_sums(sums.as_bytes(), SIG, &[PUBLIC], "SHA256SUMS.txt", version)
-        };
-        assert_eq!(check(&sums, "0.9.0"), Ok(()));
-        assert_eq!(
-            check(&sums.replace('0', "1"), "0.9.0"),
-            Err(SigError::Invalid)
-        );
-        assert_eq!(check(&sums, "0.8.1"), Err(SigError::WrongVersion));
-        assert_eq!(
-            verify_sums(
-                sums.as_bytes(),
-                SIG,
-                SIGNING_KEYS,
-                "SHA256SUMS.txt",
-                "0.9.0"
-            ),
-            Err(SigError::UnknownKey)
-        );
-    }
-
-    #[test]
-    fn only_signed_checksums_of_this_release_pass() {
-        let sums = format!("{SUM_A}  ClipCraft_0.9.0_universal.dmg\n").into_bytes();
-        let ours = public_key(&TEST_KEY);
-        let backup = public_key(&OTHER_KEY);
-        let file = "SHA256SUMS.txt";
-        let good = test_sign(&TEST_KEY, &sums, &comment(file, "0.9.0"));
-        let check = |data: &[u8], sig: &str, keys: &[&str], version: &str| {
-            verify_sums(data, sig, keys, file, version)
-        };
-        assert_eq!(check(&sums, &good, &[&ours], "0.9.0"), Ok(()));
-        // Either built-in key will do (the backup signs only if the primary is gone).
-        assert_eq!(check(&sums, &good, &[&backup, &ours], "0.9.0"), Ok(()));
-        let by_backup = test_sign(&OTHER_KEY, &sums, &comment(file, "0.9.0"));
-        assert_eq!(check(&sums, &by_backup, &[&ours, &backup], "0.9.0"), Ok(()));
-        // The version the update check found, however its tag was written.
-        assert_eq!(check(&sums, &good, &[&ours], "v0.9.0"), Ok(()));
-
-        // Changed after signing: one byte is enough.
-        let mut tampered = sums.clone();
-        tampered[0] = b'0';
-        assert_eq!(
-            check(&tampered, &good, &[&ours], "0.9.0"),
-            Err(SigError::Invalid)
-        );
-        let mut more = sums.clone();
-        more.extend_from_slice(format!("{SUM_A}  evil.exe\n").as_bytes());
-        assert_eq!(
-            check(&more, &good, &[&ours], "0.9.0"),
-            Err(SigError::Invalid)
-        );
-        // Signed, but by a key that isn't built in.
-        assert_eq!(
-            check(&sums, &by_backup, &[&ours], "0.9.0"),
-            Err(SigError::UnknownKey)
-        );
-        assert_eq!(check(&sums, &good, &[], "0.9.0"), Err(SigError::UnknownKey));
-        // A real signature of another release, put into this one.
-        assert_eq!(
-            check(&sums, &good, &[&ours], "0.9.1"),
-            Err(SigError::WrongVersion)
-        );
-        let old = test_sign(&TEST_KEY, &sums, &comment(file, "0.8.1"));
-        assert_eq!(
-            check(&sums, &old, &[&ours], "0.9.0"),
-            Err(SigError::WrongVersion)
-        );
-        // A signature of another file (the same bytes under another name).
-        let other_file = test_sign(&TEST_KEY, &sums, &comment("notes.txt", "0.9.0"));
-        assert_eq!(
-            check(&sums, &other_file, &[&ours], "0.9.0"),
-            Err(SigError::WrongFile)
-        );
-        // The trusted comment must say both, once each.
-        for (case, trusted) in [
-            "timestamp:1764633600".to_string(),
-            "file:SHA256SUMS.txt".to_string(),
-            format!("{} file:SHA256SUMS.txt", comment(file, "0.9.0")),
-            format!("{} version:0.8.0", comment(file, "0.9.0")),
-            "file:SHA256SUMS.txt version:".to_string(),
-        ]
-        .iter()
-        .enumerate()
-        {
-            let sig = test_sign(&TEST_KEY, &sums, trusted);
-            assert!(
-                check(&sums, &sig, &[&ours], "0.9.0").is_err(),
-                "case {case}"
-            );
-        }
-        // The untrusted comment is not part of the signature: changing it changes nothing.
-        let relabelled = good.replacen("signature from a test key", "anything", 1);
-        assert_eq!(check(&sums, &relabelled, &[&ours], "0.9.0"), Ok(()));
-        // The trusted comment is: changing it breaks the signature.
-        let edited = good.replacen("version:0.9.0", "version:0.9.1", 1);
-        assert_eq!(
-            check(&sums, &edited, &[&ours], "0.9.1"),
-            Err(SigError::Invalid)
-        );
-        // Not a signature at all.
-        for bad in [
-            "",
-            "untrusted comment: x\n",
-            "hello\nworld\n",
-            &good[..good.len() / 2],
-        ] {
-            assert_eq!(
-                check(&sums, bad, &[&ours], "0.9.0"),
-                Err(SigError::Unreadable),
-                "{bad:?}"
-            );
-        }
-    }
-
     // ---------------------------------------------------------------- the pipeline
 
     fn local() -> Net {
@@ -2880,6 +2029,10 @@ XAvYnaeW8UUIN233Cgg9GdmnXshb7V0sLxSaIjjGxeWPMCdF2hDZ6fhvvsdnMJ2aURMI3AgDRaD5I8ly
             }
         });
         base
+    }
+
+    fn to_hex(sum: &[u8; 32]) -> String {
+        sum.iter().map(|b| format!("{b:02x}")).collect()
     }
 
     fn sha(bytes: &[u8]) -> String {

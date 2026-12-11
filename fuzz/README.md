@@ -14,9 +14,6 @@ and for the crate's tests). `clipcraft-cli` has its own the same way, in `apps/c
 | ------------------ | ---------------------------------------------------------------------------- |
 | `merge_snippets`   | a snippets file someone imports, merged into a store, exported and read back (needs the `Store`) |
 | `transfer_sources` | a backup, or a file from Clipy (XML), Maccy (database), text, CSV or JSON, previewed and added to a store that has items (needs the `Store`) |
-| `release_json`     | GitHub's `releases/latest` answer, the asset choice and the link checks    |
-| `sha256sums`       | a release's `SHA256SUMS.txt`                                               |
-| `minisig`          | a release's `SHA256SUMS.txt.minisig`, checked against the built-in keys    |
 | `history_search`   | what an AI tool with a history grant types as a search (any text, a pattern written to be slow or huge): nothing that may not be shared is listed, counted or found by id (needs the `Store`) |
 
 Next to a crate:
@@ -33,11 +30,15 @@ Next to a crate:
 | `import_snippets` | `crates/clipcraft-import/fuzz` | a snippets file someone imports: ClipCraft's export or backup, Clipy's XML (the reading) |
 | `import_sources`  | `crates/clipcraft-import/fuzz` | a backup, or a file from Clipy (XML), Maccy (database), text, CSV or JSON (the reading) |
 | `chord`           | `crates/clipcraft-keymap/fuzz` | any text, read as a shortcut (`Ctrl+Alt+K`, `CmdOrCtrl+Shift+Space`) on each system, written back in the stored and the shown form |
+| `release_json`    | `crates/clipcraft-update/fuzz` | GitHub's `releases/latest` answer, the asset choice and the link checks |
+| `sha256sums`      | `crates/clipcraft-update/fuzz` | a release's `SHA256SUMS.txt` |
+| `minisig`         | `crates/clipcraft-update/fuzz` | a release's `SHA256SUMS.txt.minisig`, checked against the built-in keys |
 | `keymap`          | `crates/clipcraft-keymap/fuzz` | the `keymap` field of `settings.json` from any version (unknown actions, bad values, clashes, too many keys), on each system: it builds, and writing it back and reading it again changes nothing |
 
 `import_snippets` and `import_sources` check what is read; what happens next needs the `Store`,
 so `merge_snippets` and `transfer_sources` stay in `fuzz/`, with their own copies of the seeds. The
-updater's checks (`release_json`, `sha256sums`, `minisig`) stay in `fuzz/` until the updater is a crate.
+updater's checks (`release_json`, `sha256sums`, `minisig`) are in `clipcraft-update`, which needs no
+window and no network, so they build without the app.
 
 ## Running
 

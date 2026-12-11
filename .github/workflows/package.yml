@@ -35,7 +35,7 @@ on:
         default: true
     # Passed one by one by release.yml (never `secrets: inherit`). All optional here.
     # MACOS_SIGNING_P12_*: the project's self-signed release identity. They exist only as
-    # secrets of the `release` environment (deployments from main only, each approved by the owner), so only the macOS
+    # secrets of the `release` environment (deployments from main only), so only the macOS
     # job below, which enters that environment for release builds, ever gets their values.
     # APPLE_*: a Developer ID, not set up yet (#55).
     secrets:
@@ -73,8 +73,7 @@ jobs:
     timeout-minutes: 60
     if: ${{ format('{0}', inputs.macos) != 'false' }}
     # Release builds only: the environment that holds MACOS_SIGNING_P12_*. Its deployment
-    # policy allows main only, and the owner approves each use (this job waits for that while
-    # the Windows and Linux jobs run). An empty name (ci.yml, workflow_dispatch) is no
+    # policy allows main only. An empty name (ci.yml, workflow_dispatch) is no
     # environment.
     environment: ${{ inputs.release && 'release' || '' }}
     env:

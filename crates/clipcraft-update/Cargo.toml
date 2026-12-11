@@ -1,0 +1,29 @@
+[package]
+name = "clipcraft-update"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "ClipCraft's update checks that decide what is downloaded and installed: the release answer, the choice of installer, the checksums, the signature and the link allowlist; no window, no network."
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# `Release` and `Asset`, the record of a newer release that settings.json keeps.
+clipcraft-model.workspace = true
+# The link allowlist parses a URL the way the download does (ureq re-exports this crate).
+http = "1.5.0"
+# Release signatures (M1): the pre-hashed minisign kind the release workflow writes.
+minisign-verify = "0.3.0"
+semver = "1.0.28"
+serde_json.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+# The tests sign their own checksum files with a key made in the test (never a real one).
+minisign = { version = "0.10.0", default-features = false }
+# The test that the built-in keys are the published ones reads their ids out of the base64.
+base64.workspace = true

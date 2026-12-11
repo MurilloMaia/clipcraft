@@ -9,7 +9,7 @@ members = ["apps/*", "crates/*"]
 exclude = ["crates/*/fuzz"]
 
 [workspace.package]
-version = "0.16.0"
+version = "0.17.0"
 edition = "2024"
 # Lowest Rust that builds ClipCraft: eframe/egui 0.37 need 1.95. Clippy's incompatible_msrv lint
 # checks our own code against it.
@@ -29,6 +29,7 @@ clipcraft-search = { path = "crates/clipcraft-search" }
 clipcraft-selection = { path = "crates/clipcraft-selection" }
 clipcraft-snippets = { path = "crates/clipcraft-snippets" }
 clipcraft-text = { path = "crates/clipcraft-text" }
+clipcraft-update = { path = "crates/clipcraft-update" }
 
 # Local dates (#83): the system time zone, read through the OS on macOS and Windows.
 jiff = "1.0.3"

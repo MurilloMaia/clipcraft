@@ -28,19 +28,24 @@
 #   ClipCraft_<version>_x64-setup.exe     Windows x86_64, NSIS per-user installer
 #   ClipCraft_<version>_x86_64.AppImage   Linux x86_64, AppImage
 #   clipcraft_<version>_amd64.deb         Linux x86_64, Debian/Ubuntu package
+#   Install-ClipCraft-macOS.dmg           the same four files again, byte for byte, under
+#   Install-ClipCraft-Windows-x64.exe     names without the version: the website links to
+#   Install-ClipCraft-Linux-x86_64.AppImage  releases/latest/download/<name>, so it never needs
+#   Install-ClipCraft-Linux-amd64.deb     a change for a release. No "clipcraft" prefix, so the
+#                                         app's updater never picks one (clipcraft-update, NAME_PREFIX)
 #   SHA256SUMS.txt                        `sha256sum` format, one "<64 hex>  <name>" line for
-#                                         each of the four files above (and nothing else)
+#                                         each of the eight installer files above (and nothing else)
 #   SHA256SUMS.txt.minisig                minisign signature of SHA256SUMS.txt by the release
 #                                         key, trusted comment
 #                                         "timestamp:<unix> file:SHA256SUMS.txt version:<version>"
 #
 # The app (every version after 0.8.1) installs an update only when SHA256SUMS.txt.minisig is valid for
-# one of the public keys built into it (apps/clipcraft/src/update_install.rs, SIGNING_KEYS), so every release
+# one of the public keys built into it (crates/clipcraft-update/src/signature.rs, SIGNING_KEYS), so every release
 # must have it: the `draft` job fails without it. Check by hand with
 #   minisign -Vm SHA256SUMS.txt -P RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg
 # The private key is the secret MINISIGN_SECRET_KEY (password MINISIGN_PASSWORD) of the
-# `release` environment, which only main can use and where the owner approves each use
-# (docs/release/packaging.md). See docs/user/updates.md.
+# `release` environment, which only main can use (no required reviewer since 0.16.0; the tag
+# is the manual step; docs/release/packaging.md). See docs/user/updates.md.
 #
 # <version> is the tag without its "v". Where to find them:
 #   latest:   https://api.github.com/repos/MurilloMaia/clipcraft/releases/latest
@@ -151,8 +156,7 @@ jobs:
       release: true
     # Only the signing secrets, by name (no `secrets: inherit`). MACOS_SIGNING_P12_* exist only
     # in the `release` environment: this job can't enter an environment, so here they resolve to
-    # empty, and package.yml's macOS job, which enters `release` for release builds (and waits
-    # there for the owner's approval), receives the environment's values. The APPLE_* (Developer
+    # empty, and package.yml's macOS job, which enters `release` for release builds, receives the environment's values. The APPLE_* (Developer
     # ID, #55) don't exist yet.
     secrets:
       MACOS_SIGNING_P12_BASE64: ${{ secrets.MACOS_SIGNING_P12_BASE64 }}
@@ -170,8 +174,7 @@ jobs:
     if: needs.plan.outputs.release == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    # Holds the minisign release key. Its deployment policy lets only main in, and it asks the
-    # owner to approve each run.
+    # Holds the minisign release key. Its deployment policy lets only main in.
     environment: release
     # One job at a time per version, and publish.yml (same group: the tag's name) waits for it;
     # never cancel one that is half done.
@@ -210,6 +213,12 @@ jobs:
           take '*-setup.exe'  "ClipCraft_${VERSION}_x64-setup.exe"
           take '*.AppImage'   "ClipCraft_${VERSION}_x86_64.AppImage"
           take '*.deb'        "clipcraft_${VERSION}_amd64.deb"
+          # The same files under names without the version, for the website's
+          # releases/latest/download/ links.
+          cp -- "release/ClipCraft_${VERSION}_universal.dmg"    release/Install-ClipCraft-macOS.dmg
+          cp -- "release/ClipCraft_${VERSION}_x64-setup.exe"    release/Install-ClipCraft-Windows-x64.exe
+          cp -- "release/ClipCraft_${VERSION}_x86_64.AppImage"  release/Install-ClipCraft-Linux-x86_64.AppImage
+          cp -- "release/clipcraft_${VERSION}_amd64.deb"        release/Install-ClipCraft-Linux-amd64.deb
           (cd release && sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS.txt")
           mv "$RUNNER_TEMP/SHA256SUMS.txt" release/
           (cd release && sha256sum --check --strict SHA256SUMS.txt)
@@ -244,11 +253,11 @@ jobs:
           test -s release/SHA256SUMS.txt.minisig
       - name: Check the signature as the app will
         env:
-          # The primary key: the first of SIGNING_KEYS in apps/clipcraft/src/update_install.rs.
+          # The primary key: the first of SIGNING_KEYS in crates/clipcraft-update/src/signature.rs.
           MINISIGN_PUBLIC_KEY: RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg
         run: |
           set -euo pipefail
-          grep -qF "\"$MINISIGN_PUBLIC_KEY\"" apps/clipcraft/src/update_install.rs \
+          grep -qF "\"$MINISIGN_PUBLIC_KEY\"" crates/clipcraft-update/src/signature.rs \
             || { echo "::error::The app doesn't have the key this release is checked with"; exit 1; }
           minisign -V -P "$MINISIGN_PUBLIC_KEY" \
             -m release/SHA256SUMS.txt -x release/SHA256SUMS.txt.minisig
@@ -269,7 +278,7 @@ jobs:
       # repository) as a release asset. The name ends in ".intoto.jsonl", which is how OpenSSF
       # Scorecard's Signed-Releases check recognises build provenance in a release, and
       # `gh attestation verify <file> --bundle clipcraft-<version>.intoto.jsonl` checks a download
-      # against it offline. It is not in SHA256SUMS.txt (that lists the four installers only)
+      # against it offline. It is not in SHA256SUMS.txt (that lists the installers only)
       # and the updater ignores it.
       - name: Add the provenance to the release assets
         env:

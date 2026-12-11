@@ -178,6 +178,7 @@ Shared code: `keys.rs:588` (`take_list_keys`, Snippets and Secrets), `keys.rs:68
 | Move the snippet up or down | `⌥↑` `⌥↓` | `Alt+↑` `↓` | Snippets | `keys.rs:689` | L |
 | New snippet / New secret | `⌘N` | `Ctrl+N` | Snippets, Secrets | `keys.rs:630` | L, B |
 | New folder | `⇧⌘N` | `Ctrl+Shift+N` | Snippets | `keys.rs:624` | L |
+| Insert a placeholder (opens the Insert picker of the text) | `⌘I` | `Ctrl+I` | Snippets | `snippets_ui/editor.rs` | tooltip of Insert |
 | Show / hide | `⌘I` | `Ctrl+I` | Secrets | `keys.rs:627` | L |
 | Pin in history | `⌘P` | `Ctrl+P` | Secrets | `keys.rs:628` | L |
 

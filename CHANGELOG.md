@@ -30,6 +30,48 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-11
+
+### Added
+- **Duplicate in a snippet's More actions (#402).** It makes a copy in the same folder, right
+  after the original, and selects it so it can be edited at once. The title, text, description,
+  language and a picture are copied as "Title (copy)", then "(copy 2)" and so on; the shortcut
+  is not (two snippets cannot share one), and the copy starts with fresh dates, no uses and no
+  "Made by AI" mark. One Undo takes the copy away.
+- **Installers under names without the version (#396).** Every release also carries
+  `Install-ClipCraft-macOS.dmg`, `Install-ClipCraft-Windows-x64.exe`,
+  `Install-ClipCraft-Linux-x86_64.AppImage` and `Install-ClipCraft-Linux-amd64.deb`, listed in
+  `SHA256SUMS.txt` and attested like the others, so a link to the latest release's download
+  always works. The in-app updater keeps using the versioned files.
+
+### Changed
+- **The Snippets panel is laid out like History's (#398).** The header and the action row stay in
+  place while the rest scrolls. The row reads Paste, Copy only, More actions and Delete: "Paste
+  as" (the same submenu as in History) and "Move to folder" are in More actions, and the delete
+  question shows under the row. "Show as" and Format come first, then Description, the text (it
+  grows to half the panel, then scrolls) with its Insert button, then Title, Shortcut and Folder. A new Details list holds
+  Created, Times used, Dimensions of a picture and who made a snippet an AI tool wrote. A long
+  folder name in the header is cut, with the whole name in a tooltip. History and the pop-up
+  follow: the code item's language menu is now called "Show as" too, and their facts, and those
+  of a secret in History, sit under a "Details" heading.
+- **An Insert picker with explanations replaces the placeholder chips (#403).** Under a
+  snippet's text, "Insert ▾" opens a grouped list (Date and time, From your computer, Ask when
+  pasting, Cursor): each row has a name, one sentence on what it does, today's value for a date or
+  a time ("→ 11 December 2026") and the code in quiet text. It puts the code where the caret
+  was, as the chips did, and works from the keyboard alone: ⌘I (Ctrl+I) opens it, the arrows move,
+  Enter chooses and Esc closes it (the key can be changed in Settings → Shortcuts). The formats
+  that were only in a tooltip, `{date:short}`, `{date:long}`, `{date:iso}` and `{time:long}`, are
+  rows, a form builds offsets such as `{date+7d}` or `{time-30m:long}` (a number, later or
+  earlier, a unit and how it is written), and "Ask when pasting" takes the label of
+  `{ask:Label}`. A "?" beside the button lists every placeholder, `{{` and the rule that any
+  other braces are pasted as written. How a snippet is expanded does not change.
+
+### Fixed
+- **A More actions menu is as wide as its content, and a submenu opens beside its row.** The
+  menus of the detail panels were as wide as the window allowed, so "Paste as" and "Move to
+  folder" opened over the menu they came from; they now open to the right of the row, or to the
+  left when there is no room.
+
 ## [0.16.0] - 2026-12-10
 
 ### Added

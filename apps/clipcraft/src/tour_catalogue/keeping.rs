@@ -256,7 +256,7 @@ static SNIPPETS_STEPS: [Step; 5] = [
                 t("Fill in the date for you"),
                 t("Insert {date}, {time} or {clipboard}. They're filled in each time you paste."),
             )
-            .try_it(t("Try it: click {date}."), &[])
+            .try_it(t("Try it: click Insert, then Date."), &[])
             .success(t("It's filled in when you paste."))
         },
         setup: |app, ctx| {
@@ -587,7 +587,7 @@ static DETAIL_STEPS: [Step; 5] = [
         key: "code-as-code",
         kind: StepKind::Do,
         wait: Wait::Event(EventMatch::ShownAsCode(IdMatch::Any)),
-        // More, where Show as code is; once it is code, its Language menu.
+        // More, where Show as code is; once it is code, its Show as menu.
         anchor: &[Anchor::DetailLangMenu, Anchor::DetailMore],
         place: Side::Left,
         copy: |_| {
@@ -602,7 +602,7 @@ static DETAIL_STEPS: [Step; 5] = [
                 ),
                 &[],
             )
-            .success(t("Coloured. The Language menu changes how it is read."))
+            .success(t("Coloured. The Show as menu changes how it is read."))
         },
         setup: |app, ctx| {
             let id = app.code_sample();
@@ -901,7 +901,7 @@ impl ShelfApp {
         }
     }
 
-    /// G3's Show me: {date} at the end of the step's snippet, as the Insert chip puts it there
+    /// G3's Show me: {date} at the end of the step's snippet, as the Insert picker puts it there
     /// when the text was never clicked.
     pub(super) fn insert_sample_date(&mut self) {
         let Some(id) = self.snippets.sel_snippet else {

@@ -35,9 +35,9 @@
 use crate::ai_bridge::{AskKind, Draft};
 use crate::app::ShelfApp;
 use crate::i18n::{t, tf, tn};
-use crate::snippets_ui::{field_label, help_line};
 use crate::sync::LockExt;
 use crate::theme::{self as th, Hint as _, Step, Weight, tok};
+use crate::widgets::field_label;
 use crate::widgets::{self as w, Kind};
 use eframe::egui::{self, CornerRadius, Margin, RichText, Stroke};
 use std::time::{Duration, Instant};
@@ -71,9 +71,9 @@ fn change(ui: &mut egui::Ui, line: &crate::ai_bridge::ChangeLine) {
     field_label(ui, t(line.what));
     ui.spacing_mut().item_spacing.y = 4.0;
     if line.block {
-        help_line(ui, t("Now"));
+        crate::detail::note(ui, t("Now"));
         text_box(ui, &line.before);
-        help_line(ui, t("Would become"));
+        crate::detail::note(ui, t("Would become"));
         text_box(ui, &line.after);
     } else {
         text_box(ui, &tf("{} → {}", &[&line.before, &line.after]));
@@ -232,7 +232,7 @@ fn batch_row(ui: &mut egui::Ui, row: &Row, armed: bool) -> Option<bool> {
                     )
                     .wrap(),
                 );
-                help_line(ui, &row_summary(&row.draft));
+                crate::detail::note(ui, &row_summary(&row.draft));
                 ui.horizontal(|ui| {
                     let deny = w::name_control(
                         w::button(ui, Kind::Secondary, "Deny"),
@@ -390,7 +390,7 @@ impl ShelfApp {
                     }
                 });
             if others > 0 {
-                help_line(ui, &tf("{} more questions are waiting.", &[&others]));
+                crate::detail::note(ui, &tf("{} more questions are waiting.", &[&others]));
             }
             if draft.kind.trustable() {
                 w::checkbox(
@@ -401,7 +401,7 @@ impl ShelfApp {
                 );
             }
             let secs = left.as_secs().saturating_add(1);
-            help_line(
+            crate::detail::note(
                 ui,
                 &if batch {
                     tf(
