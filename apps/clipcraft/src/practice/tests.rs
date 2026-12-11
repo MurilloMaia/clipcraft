@@ -1802,19 +1802,19 @@ const ALLOWED: &[(&str, &str, usize, &str)] = &[
         "the save thread writes a store's data folder; a practice store has none",
     ),
     (
-        "store.rs",
+        "store/load.rs",
         "load_history",
         1,
         "loading the real data folder; a practice store is never loaded from one",
     ),
     (
-        "store.rs",
+        "store/load.rs",
         "read_or_set_aside",
         1,
         "loading the real data folder; a practice store is never loaded from one",
     ),
     (
-        "store.rs",
+        "store/load.rs",
         "set_history_aside",
         2,
         "only from `ask_set_history_aside`, which refuses in practice mode",
