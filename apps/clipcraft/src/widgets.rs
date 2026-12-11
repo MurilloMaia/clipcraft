@@ -174,6 +174,22 @@ pub fn button(ui: &mut Ui, kind: Kind, text: &str) -> Response {
 
 /// A button with an optional 16-point line icon before the label (8 apart).
 pub fn button_icon(ui: &mut Ui, kind: Kind, icon: Option<Icon>, text: &str) -> Response {
+    button_with_chevron(ui, kind, icon, text, None)
+}
+
+/// A button that opens a menu or a pop-over: a button with a chevron after the label (down while
+/// the pop-over is closed, up while `open`), 8 points from the text.
+pub fn button_menu(ui: &mut Ui, kind: Kind, text: &str, open: bool) -> Response {
+    button_with_chevron(ui, kind, None, text, Some(open))
+}
+
+fn button_with_chevron(
+    ui: &mut Ui,
+    kind: Kind,
+    icon: Option<Icon>,
+    text: &str,
+    chevron: Option<bool>,
+) -> Response {
     let text = crate::i18n::t(text);
     let pal = th::pal(ui.ctx());
     let g = galley(ui, text, font(ui, Step::Body, Weight::Medium));
@@ -182,7 +198,8 @@ pub fn button_icon(ui: &mut Ui, kind: Kind, icon: Option<Icon>, text: &str) -> R
         (true, true) => 16.0,
         (true, false) => 24.0,
     };
-    let w = (12.0 + icon_w + g.size().x + 12.0).max(tok::CONTROL_H);
+    let chevron_w = if chevron.is_some() { 24.0 } else { 0.0 };
+    let w = (12.0 + icon_w + g.size().x + chevron_w + 12.0).max(tok::CONTROL_H);
     let (rect, resp) = ui.allocate_exact_size(vec2(w, tok::CONTROL_H), Sense::click());
     let t = touch(ui, &resp);
     let p = painter(ui, t);
@@ -200,16 +217,31 @@ pub fn button_icon(ui: &mut Ui, kind: Kind, icon: Option<Icon>, text: &str) -> R
             StrokeKind::Inside,
         );
     }
-    let left = rect.center().x - (icon_w + g.size().x) / 2.0;
+    let left = rect.center().x - (icon_w + g.size().x + chevron_w) / 2.0;
     if let Some(ic) = icon {
         icons::paint_at(&p, ic, pos2(left + 8.0, rect.center().y), 16.0, fg);
     }
+    let text_w = g.size().x;
     text_at(
         &p,
         pos2(left + icon_w, rect.center().y - g.size().y / 2.0),
         g,
         fg,
     );
+    if let Some(open) = chevron {
+        let ic = if open {
+            Icon::ChevronUp
+        } else {
+            Icon::ChevronDown
+        };
+        icons::paint_at(
+            &p,
+            ic,
+            pos2(left + icon_w + text_w + 16.0, rect.center().y),
+            16.0,
+            fg,
+        );
+    }
     finish(ui, &resp, rect, radius(), egui::Role::Button, text, None);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -1200,6 +1232,112 @@ pub fn menu_separator(ui: &mut Ui) {
         rect.center().y,
         Stroke::new(1.0 / ppp, pal.border_subtle),
     );
+}
+
+/// What a [`choice_row`] says: words first, then one sentence, with the code in quiet text.
+pub struct ChoiceRow<'a> {
+    /// What it is, in the language of the app (already translated).
+    pub title: &'a str,
+    /// The code it puts in, as written (`{date:long}`), in `text_secondary`.
+    pub code: &'a str,
+    /// What it comes to today, after the title (`→ 11 December 2026`); None for no example.
+    pub example: Option<&'a str>,
+    /// One sentence on what it does (already translated), wrapped under the title.
+    pub what: &'a str,
+}
+
+/// A row of a pop-over that offers choices which need a sentence each (the Insert picker): the
+/// title (`Body` Medium) with its example, the code on the right (`Mono`, `text_secondary`), and
+/// under them the sentence (`Label`, `text_secondary`, wrapped). Padding 8, radius 4, the
+/// `hover` fill on hover and on the keyboard focus, which also draws the ring; the arrow keys
+/// move between rows and Enter chooses (a clickable control, so the focus order is egui's). When
+/// the title, example and code do not fit on one line, the example moves under the title. Named
+/// for a screen reader by the title, then the sentence.
+pub fn choice_row(ui: &mut Ui, row: &ChoiceRow<'_>) -> Response {
+    let pal = th::pal(ui.ctx());
+    let pad = 8.0;
+    let width = if ui.is_sizing_pass() {
+        ui.available_width().min(tok::POPOVER_W_WIDE)
+    } else {
+        ui.available_width()
+    };
+    let inner = (width - 2.0 * pad).max(40.0);
+    let title = galley(ui, row.title, font(ui, Step::Body, Weight::Medium));
+    let code = galley(ui, row.code, font(ui, Step::Mono, Weight::Regular));
+    let example = row
+        .example
+        .map(|e| galley(ui, e, font(ui, Step::Body, Weight::Regular)));
+    let gap = 12.0;
+    let one_line = example.as_ref().map_or(0.0, |e| e.size().x + 8.0);
+    let fits = title.size().x + one_line + gap + code.size().x <= inner;
+    let what = ui.painter().layout(
+        row.what.to_string(),
+        font(ui, Step::Label, Weight::Regular),
+        Color32::PLACEHOLDER,
+        inner,
+    );
+    let mut height = pad + title.size().y.max(code.size().y) + 2.0 + what.size().y + pad;
+    if let (false, Some(e)) = (fits, example.as_ref()) {
+        height += e.size().y + 2.0;
+    }
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    let t = touch(ui, &resp);
+    let p = painter(ui, t);
+    let lit = t.hover.max(if t.focus { 1.0 } else { 0.0 });
+    p.rect_filled(
+        rect,
+        cr(tok::R_BADGE),
+        th::alpha(pal.hover, (255.0 * lit) as u8),
+    );
+    let left = rect.left() + pad;
+    let mut y = rect.top() + pad;
+    let line_h = title.size().y.max(code.size().y);
+    let title_w = title.size().x;
+    text_at(
+        &p,
+        pos2(left, y + (line_h - title.size().y) / 2.0),
+        title,
+        pal.text_primary,
+    );
+    if let Some(e) = example.as_ref().filter(|_| fits) {
+        text_at(
+            &p,
+            pos2(left + title_w + 8.0, y + (line_h - e.size().y) / 2.0),
+            e.clone(),
+            pal.text_secondary,
+        );
+    }
+    text_at(
+        &p,
+        pos2(
+            rect.right() - pad - code.size().x,
+            y + (line_h - code.size().y) / 2.0,
+        ),
+        code,
+        pal.text_secondary,
+    );
+    y += line_h + 2.0;
+    if let Some(e) = example.filter(|_| !fits) {
+        let h = e.size().y;
+        text_at(&p, pos2(left, y), e, pal.text_secondary);
+        y += h + 2.0;
+    }
+    text_at(&p, pos2(left, y), what, pal.text_secondary);
+    let name = if row.what.is_empty() {
+        row.title.to_string()
+    } else {
+        format!("{}. {}", row.title, row.what)
+    };
+    finish(
+        ui,
+        &resp,
+        rect,
+        tok::R_BADGE,
+        egui::Role::MenuItem,
+        &name,
+        None,
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 // ------------------------------------------------------------------ segmented control (§4.8)

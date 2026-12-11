@@ -256,7 +256,7 @@ static SNIPPETS_STEPS: [Step; 5] = [
                 t("Fill in the date for you"),
                 t("Insert {date}, {time} or {clipboard}. They're filled in each time you paste."),
             )
-            .try_it(t("Try it: click {date}."), &[])
+            .try_it(t("Try it: click Insert, then Date."), &[])
             .success(t("It's filled in when you paste."))
         },
         setup: |app, ctx| {
@@ -901,7 +901,7 @@ impl ShelfApp {
         }
     }
 
-    /// G3's Show me: {date} at the end of the step's snippet, as the Insert chip puts it there
+    /// G3's Show me: {date} at the end of the step's snippet, as the Insert picker puts it there
     /// when the text was never clicked.
     pub(super) fn insert_sample_date(&mut self) {
         let Some(id) = self.snippets.sel_snippet else {

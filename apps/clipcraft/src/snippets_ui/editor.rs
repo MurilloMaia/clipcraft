@@ -15,13 +15,13 @@ use crate::sync::LockExt;
 use crate::theme::{self as th, Step, Weight, tok};
 use crate::tour_ui::{Anchor, TourAnchor};
 use crate::widgets::{self as w, TileKind, field_label, name_field};
-use eframe::egui::{self, Margin, RichText, Sense, vec2};
+use eframe::egui::{self, Margin, RichText};
 
 impl ShelfApp {
     /// The editor panel (`02-01`, `02-02`, `02-10`), built from the shared parts of a detail
     /// panel (docs/specs/detail-panels.md §4): the header and the action row (Paste · Copy only ·
     /// More actions · · · Delete, which asks in place under the row) stay put, and the rest
-    /// scrolls: Show as, Description, the text with its Insert chips, Title, Shortcut, Folder and
+    /// scrolls: Show as, Description, the text with its Insert button, Title, Shortcut, Folder and
     /// the details.
     #[allow(
         clippy::too_many_arguments,
@@ -178,44 +178,23 @@ impl ShelfApp {
                                 x.mark_edited();
                             });
                         }
-                        // Placeholders: each chip puts its placeholder where the cursor was (at
-                        // the end if the text was never clicked), #48.
-                        let chips = ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
-                            ui.allocate_exact_size(vec2(0.0, tok::CONTROL_H), Sense::hover());
-                            ui.label(RichText::new(t("Insert")).font(th::font_at(ctx, Step::Label, Weight::Regular)).color(pal.text_secondary));
-                            for (ph, tip) in [
-                                ("{date}", t("Today's date when the snippet is pasted, like 2026-11-25")),
-                                ("{time}", t("The time when the snippet is pasted, like 14:05")),
-                                ("{clipboard}", t("What is on the clipboard when the snippet is pasted")),
-                                ("{selection}", t("The text selected in the app you were in, read when the snippet is pasted. Empty when nothing is selected.")),
-                                ("{date:long}", t("The date written out, like 25 November 2026. Also {date:short} and {date:iso}. Move it with an offset: {date+7d} is a week from now, {time+2h} is two hours from now.")),
-                                ("{ask:Name}", t("Asks for a value before pasting. Replace Name with the label you want; a label used twice is asked once.")),
-                                ("{cursor}", t("After pasting, the cursor goes back to this point. Needs permission to paste for you; a few apps ignore it.")),
-                            ] {
-                                if w::chip(ui, ph, false).on_hover_text(tip).clicked() {
-                                    let mut state = egui::TextEdit::load_state(ui.ctx(), edit_id).unwrap_or_default();
-                                    let at = state.cursor.char_range().map(|r| r.primary.index.0).unwrap_or(usize::MAX);
-                                    let end = insert_placeholder(&mut content, at, ph);
-                                    self.edit_snippet(sn.id, |x| {
-                                        x.content = content.clone();
-                                        x.mark_edited();
-                                    });
-                                    self.tours.observe(crate::tours::TourEvent::PlaceholderInserted);
-                                    // `{ask:Name}`: "Name" is selected, ready to be typed over.
-                                    let range = if ph.starts_with("{ask:") {
-                                        let (from, to) = (end - (ph.chars().count() - "{ask:".chars().count()), end - 1);
-                                        egui::text::CCursorRange::two(egui::text::CCursor::new(from), egui::text::CCursor::new(to))
-                                    } else {
-                                        egui::text::CCursorRange::one(egui::text::CCursor::new(end))
-                                    };
-                                    state.cursor.set_char_range(Some(range));
-                                    state.store(ui.ctx(), edit_id);
-                                    ui.ctx().memory_mut(|m| m.request_focus(edit_id));
-                                }
-                            }
-                        });
-                        chips.response.tour_anchor(Anchor::SnippetInsert);
+                        // Insert ▾ and ?: what the person chose goes where the caret was (at the
+                        // end if the text was never clicked), #48, #403.
+                        if let Some(code) = super::insert::insert_bar(ui, edit_id) {
+                            let mut state = egui::TextEdit::load_state(ctx, edit_id).unwrap_or_default();
+                            let at = state.cursor.char_range().map_or(usize::MAX, |r| r.primary.index.0);
+                            let done = super::insert::insert_at(&mut content, at, &code);
+                            self.edit_snippet(sn.id, |x| {
+                                x.content = content.clone();
+                                x.mark_edited();
+                            });
+                            self.tours.observe(crate::tours::TourEvent::PlaceholderInserted);
+                            // `{ask:Name}`: "Name" is selected, ready to be typed over.
+                            let range = egui::text::CCursorRange::two(egui::text::CCursor::new(done.from), egui::text::CCursor::new(done.to));
+                            state.cursor.set_char_range(Some(range));
+                            state.store(ctx, edit_id);
+                            ctx.memory_mut(|m| m.request_focus(edit_id));
+                        }
                     }
                 }
                 ui.vertical(|ui| {
@@ -337,34 +316,4 @@ pub(super) struct EditorOut {
     /// Duplicate this snippet (More actions, #402).
     pub(super) duplicate: Option<u64>,
     pub(super) hotkeys_changed: bool,
-}
-
-/// Put `placeholder` into `text` at character `at` (the end when `at` is past it). Returns the
-/// character index just after it, where the cursor goes.
-fn insert_placeholder(text: &mut String, at: usize, placeholder: &str) -> usize {
-    let at = at.min(text.chars().count());
-    let byte = text
-        .char_indices()
-        .nth(at)
-        .map(|(b, _)| b)
-        .unwrap_or(text.len());
-    text.insert_str(byte, placeholder);
-    at + placeholder.chars().count()
-}
-
-#[cfg(test)]
-mod placeholder_tests {
-    /// #48: a placeholder button inserts at the cursor, counting characters, not bytes.
-    #[test]
-    fn placeholders_go_in_at_the_cursor() {
-        let mut s = String::from("Olá, até logo");
-        assert_eq!(super::insert_placeholder(&mut s, 4, " {date}"), 11);
-        assert_eq!(s, "Olá, {date} até logo");
-        let mut s = String::from("Hi");
-        assert_eq!(super::insert_placeholder(&mut s, usize::MAX, "{time}"), 8);
-        assert_eq!(s, "Hi{time}");
-        let mut s = String::new();
-        assert_eq!(super::insert_placeholder(&mut s, 0, "{clipboard}"), 11);
-        assert_eq!(s, "{clipboard}");
-    }
 }

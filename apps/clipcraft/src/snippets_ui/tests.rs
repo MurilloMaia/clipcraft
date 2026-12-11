@@ -1885,3 +1885,184 @@ fn the_snippet_row_shows_and_obeys_a_moved_key() {
         "the new key asks"
     );
 }
+
+// ---------------------------------------------------------------- the Insert picker (#403)
+
+/// The text of snippet `id`.
+fn content_of(app: &ShelfApp, id: u64) -> String {
+    app.store
+        .lock_or_recover()
+        .snippet(id)
+        .map(|(_, sn)| sn.content.clone())
+        .unwrap_or_default()
+}
+
+/// The control whose name starts with `start` (the picker's rows are named "Title. sentence").
+fn named_like(nodes: &Nodes, start: &str) -> egui::accesskit::NodeId {
+    nodes
+        .iter()
+        .find(|(_, n)| n.label().is_some_and(|l| l.starts_with(start)))
+        .map(|(id, _)| *id)
+        .unwrap_or_else(|| panic!("nothing is named {start:?}"))
+}
+
+/// A few frames, so a pop-over has been measured and drawn; returns the last one's nodes.
+fn settle(ctx: &egui::Context, app: &mut ShelfApp, from: f64) -> Nodes {
+    let mut nodes = Vec::new();
+    for n in 0..4 {
+        nodes = frame(ctx, app, from + 0.1 * f64::from(n), vec![], draw);
+    }
+    nodes
+}
+
+/// The caret of the text of snippet `id` is left after `at` characters.
+fn put_caret(ctx: &egui::Context, id: u64, at: usize) -> egui::Id {
+    let edit_id = egui::Id::unique(("snippet-content", id));
+    let mut state = egui::TextEdit::load_state(ctx, edit_id).unwrap_or_default();
+    state
+        .cursor
+        .set_char_range(Some(egui::text::CCursorRange::one(
+            egui::text::CCursor::new(at),
+        )));
+    state.store(ctx, edit_id);
+    edit_id
+}
+
+/// #403: the key opens the Insert picker; a row puts its code where the caret was (not at the
+/// end), closes the picker and gives the keys back to the text; the arrow keys belong to the
+/// picker, so the list keeps its selection. The chips are gone.
+#[test]
+fn the_insert_picker_puts_a_choice_at_the_caret() {
+    use crate::keymap::tests::chord_press;
+    let ctx = crate::theme::a11y_check::context();
+    let (mut app, ids) = four(&ctx);
+    let nodes = frame(&ctx, &mut app, 1.0, vec![], draw);
+    named(&nodes, "Insert");
+    named(&nodes, "About placeholders");
+    assert!(!has(&nodes, "{date}"), "no chips under the text any more");
+    assert!(!super::insert::is_open(&ctx));
+    let edit_id = put_caret(&ctx, ids[0], 2);
+    // The key opens it.
+    let (k, mods) = chord_press("Mod+I");
+    frame_mods(
+        &ctx,
+        &mut app,
+        1.1,
+        egui::Modifiers::NONE,
+        vec![key_with(k, mods)],
+    );
+    assert!(super::insert::is_open(&ctx), "the key opens the picker");
+    let nodes = settle(&ctx, &mut app, 1.2);
+    named_like(&nodes, "Date. ");
+    named_like(&nodes, "Time with seconds. ");
+    named_like(&nodes, "Clipboard. ");
+    named_like(&nodes, "Put the cursor here. ");
+    // The arrows move inside it: the list under it keeps the snippet.
+    frame(&ctx, &mut app, 1.7, vec![key(egui::Key::ArrowDown)], draw);
+    assert_eq!(
+        app.snippets.sel_snippet,
+        Some(ids[0]),
+        "the arrows are the picker's"
+    );
+    let nodes = settle(&ctx, &mut app, 1.8);
+    // A row puts its code at the caret.
+    let row = named_like(&nodes, "Date, long. ");
+    frame(&ctx, &mut app, 2.3, vec![click(row)], draw);
+    settle(&ctx, &mut app, 2.4);
+    assert_eq!(content_of(&app, ids[0]), "al{date:long}pha");
+    assert!(!super::insert::is_open(&ctx), "a choice closes it");
+    assert!(
+        ctx.memory(|m| m.has_focus(edit_id)),
+        "the text has the keys again"
+    );
+}
+
+/// #403: the button opens it too, and a text that was never clicked gets the code at its end.
+/// Esc closes it and the text has the keys again, to go on typing.
+#[test]
+fn the_insert_button_opens_the_picker_and_escape_closes_it() {
+    let ctx = crate::theme::a11y_check::context();
+    let (mut app, ids) = four(&ctx);
+    let nodes = frame(&ctx, &mut app, 1.0, vec![], draw);
+    let edit_id = egui::Id::unique(("snippet-content", ids[0]));
+    frame(
+        &ctx,
+        &mut app,
+        1.1,
+        vec![click(named(&nodes, "Insert"))],
+        draw,
+    );
+    let nodes = settle(&ctx, &mut app, 1.2);
+    assert!(super::insert::is_open(&ctx), "the button opens the picker");
+    frame(
+        &ctx,
+        &mut app,
+        1.7,
+        vec![click(named_like(&nodes, "Clipboard. "))],
+        draw,
+    );
+    settle(&ctx, &mut app, 1.8);
+    assert_eq!(content_of(&app, ids[0]), "alpha{clipboard}", "at the end");
+    // Open it again and leave with Esc.
+    let nodes = frame(&ctx, &mut app, 2.3, vec![], draw);
+    frame(
+        &ctx,
+        &mut app,
+        2.4,
+        vec![click(named(&nodes, "Insert"))],
+        draw,
+    );
+    settle(&ctx, &mut app, 2.5);
+    assert!(super::insert::is_open(&ctx));
+    frame(&ctx, &mut app, 3.0, vec![key(egui::Key::Escape)], draw);
+    settle(&ctx, &mut app, 3.1);
+    assert!(!super::insert::is_open(&ctx), "Esc closes it");
+    assert_eq!(
+        content_of(&app, ids[0]),
+        "alpha{clipboard}",
+        "and inserts nothing"
+    );
+    assert!(
+        ctx.memory(|m| m.has_focus(edit_id)),
+        "the text has the keys again"
+    );
+}
+
+/// #403: the "?" opens the reference, which holds what the picker has no row for.
+#[test]
+fn the_question_mark_opens_the_reference() {
+    let ctx = crate::theme::a11y_check::context();
+    let (mut app, _) = four(&ctx);
+    let nodes = frame(&ctx, &mut app, 1.0, vec![], draw);
+    assert!(!has(&nodes, "Placeholders"));
+    frame(
+        &ctx,
+        &mut app,
+        1.1,
+        vec![click(named(&nodes, "About placeholders"))],
+        draw,
+    );
+    let nodes = settle(&ctx, &mut app, 1.2);
+    assert!(super::insert::is_open(&ctx));
+    assert!(has(&nodes, "Placeholders"), "its heading");
+    assert!(has(&nodes, "{{"), "the literal brace");
+    assert!(has(&nodes, "{date+7d}  {time-30m}"), "the offsets");
+}
+
+/// #403: the key of the picker is the keymap's: remapped, the old key does nothing.
+#[test]
+fn the_insert_key_can_be_changed() {
+    use crate::keymap::tests::{chord_press, remap};
+    let ctx = crate::theme::a11y_check::context();
+    let (mut app, _) = four(&ctx);
+    frame(&ctx, &mut app, 1.0, vec![], draw);
+    let _moved = remap(&[("snippets.insert", "Mod+Alt+J")]);
+    let press = |ctx: &egui::Context, app: &mut ShelfApp, t: f64, text: &str| {
+        let (k, mods) = chord_press(text);
+        frame_mods(ctx, app, t, egui::Modifiers::NONE, vec![key_with(k, mods)]);
+    };
+    press(&ctx, &mut app, 1.1, "Mod+I");
+    assert!(!super::insert::is_open(&ctx), "the old key makes nothing");
+    press(&ctx, &mut app, 1.2, "Mod+Alt+J");
+    assert!(super::insert::is_open(&ctx), "the new key opens the picker");
+}

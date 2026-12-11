@@ -73,6 +73,7 @@ paste.as
 queue.start
 snippets.new
 snippets.new_folder
+snippets.insert
 secrets.new
 secrets.show
 secrets.pin

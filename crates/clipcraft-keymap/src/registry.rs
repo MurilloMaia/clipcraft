@@ -721,6 +721,16 @@ pub static ACTIONS: &[Action] = &[
         &[d("Mod+Shift+N")],
         Remap::Free,
     ),
+    // Opens the Insert picker of the snippet's text (#403). It is read while the text has the
+    // focus, so it must not take a key the text field uses: `Mod+I` is free there (Show / hide
+    // takes it in the History and the Secrets, which are never in front with the Snippets).
+    a(
+        "snippets.insert",
+        "Insert a placeholder",
+        &[Snippets],
+        &[d("Mod+I")],
+        Remap::Free,
+    ),
     a(
         "secrets.new",
         "New secret",

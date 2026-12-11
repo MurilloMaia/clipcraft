@@ -134,12 +134,23 @@ fn batch_b_is_new_for_0_6_5_and_offered_to_new_installs_only() {
 
 /// Click the AccessKit node named `name` in the window (a chip has no anchor of its own).
 pub(super) fn click_named(ctx: &egui::Context, app: &mut ShelfApp, name: &str) {
+    click_where(ctx, app, name, |n| n == name);
+}
+
+/// Click the first AccessKit node whose name `is` what is wanted (`what` says it, for the
+/// failure): a row of the Insert picker is named "Date. Today's date when…".
+pub(super) fn click_where(
+    ctx: &egui::Context,
+    app: &mut ShelfApp,
+    what: &str,
+    is: impl Fn(&str) -> bool,
+) {
     let size = size_for(app, WIDE);
     let (nodes, _) = frame(ctx, app, size, Vec::new());
     let at = nodes
         .iter()
-        .find(|n| n.1 == name)
-        .unwrap_or_else(|| panic!("nothing named {name:?}"))
+        .find(|n| is(&n.1))
+        .unwrap_or_else(|| panic!("nothing named {what:?}"))
         .2
         .center();
     let button = |pressed| egui::Event::PointerButton {
@@ -177,7 +188,11 @@ pub(super) fn do_batch_b_step(ctx: &egui::Context, app: &mut ShelfApp, key: &str
         "paste-secret" => click_anchor(ctx, app, Anchor::DetailPaste),
         "make-folder" => press(ctx, app, Key::N, Modifiers::SHIFT | Modifiers::COMMAND),
         "add-snippet" => click_anchor(ctx, app, Anchor::SnippetsNew),
-        "insert-date" => click_named(ctx, app, "{date}"),
+        // Insert ▾ opens the picker, then its first row is the date (#403).
+        "insert-date" => {
+            click_named(ctx, app, "Insert");
+            click_where(ctx, app, "Date. …", |n| n.starts_with("Date. "));
+        }
         "snippets-anywhere" => {
             app.tours
                 .observe(TourEvent::HotkeyPressed(HotAction::Snippets));

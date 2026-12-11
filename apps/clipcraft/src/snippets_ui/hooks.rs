@@ -14,7 +14,7 @@ fn hooks_key() -> egui::Id {
 }
 
 /// Check pictures only (spec §8.2): the screen a P5 hook opens. `CLIPCRAFT_OPEN_POPOVER=folder`
-/// (and `folder-recording`) and `CLIPCRAFT_CONFIRM=delete-folder|delete-snippet` open Snippets;
+/// (and `folder-recording`), `insert` and `insert-help` and `CLIPCRAFT_CONFIRM=delete-folder|delete-snippet` open Snippets;
 /// `CLIPCRAFT_CONFIRM=delete-secret` and `CLIPCRAFT_OPEN_DIALOG=change-value|replace-value` open
 /// Secrets. The screens themselves do the rest on their first frame.
 pub(crate) fn hook_tab(var: impl Fn(&str) -> Option<String>) -> Option<Tab> {
@@ -30,7 +30,7 @@ pub(crate) fn hook_tab(var: impl Fn(&str) -> Option<String>) -> Option<Tab> {
         var("CLIPCRAFT_CONFIRM").as_deref(),
         var("CLIPCRAFT_OPEN_DIALOG").as_deref(),
     ) {
-        (Some("folder" | "folder-recording"), _, _)
+        (Some("folder" | "folder-recording" | "insert" | "insert-help"), _, _)
         | (_, Some("delete-folder" | "delete-snippet"), _) => Some(Tab::Snippets),
         (_, Some("delete-secret"), _) | (_, _, Some("change-value" | "replace-value")) => {
             Some(Tab::Secrets)
@@ -76,6 +76,9 @@ impl ShelfApp {
         }
         match var("CLIPCRAFT_OPEN_POPOVER").as_deref() {
             Some("folder") => set_popover_open(ctx, true),
+            // The Insert picker of the snippet's text, or its "?" reference (#403).
+            Some("insert") => super::insert::request_open(ctx, super::insert::Hook::Picker),
+            Some("insert-help") => super::insert::request_open(ctx, super::insert::Hook::Help),
             Some("folder-recording") => {
                 set_popover_open(ctx, true);
                 self.recorder.key =

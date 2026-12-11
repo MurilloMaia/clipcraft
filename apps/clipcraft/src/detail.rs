@@ -1774,7 +1774,7 @@ pub(crate) fn content_editor_max_h(panel_h: f32) -> f32 {
 /// `R_CARD`, with a text field's edge and padding) around a text box without a frame of its own, colored by
 /// `code::highlight` as you type when `lang` says it is code, with the focus ring on the box. It
 /// grows with the text up to `max_h` and then scrolls inside, so what is under it stays in
-/// reach. `id` is the text box's id (the placeholder chips find the cursor with it). The
+/// reach. `id` is the text box's id (the Insert picker finds the caret with it). The
 /// response is the text box's: `changed()` says the text was edited.
 pub(crate) fn content_editor(
     ui: &mut Ui,

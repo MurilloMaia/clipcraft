@@ -8,6 +8,7 @@ mod controls;
 mod editor;
 mod folders;
 mod hooks;
+mod insert;
 mod list;
 mod multi;
 #[cfg(test)]
@@ -99,7 +100,7 @@ impl ShelfApp {
             self.snippets.all = folders.is_empty();
         }
         self.snippet_hooks(ctx, &folders);
-        let pop_open = popover_open(ctx);
+        let pop_open = popover_open(ctx) || insert::is_open(ctx);
         // Code: ⇧⌘F formats the selected snippet, ⌘E switches code colors on / off.
         let (k_format, k_code) = if self.dialog_open() || self.recorder.key.is_some() || pop_open {
             (false, false)
