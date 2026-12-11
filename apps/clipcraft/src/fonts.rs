@@ -299,7 +299,10 @@ mod tests {
         for dir in dirs {
             for entry in std::fs::read_dir(dir).unwrap() {
                 let path = entry.unwrap().path();
-                if path.extension().is_some_and(|e| e == "rs") {
+                // A module's tests sit in its `tests.rs` (#407): test data, not text the app draws.
+                if path.extension().is_some_and(|e| e == "rs")
+                    && path.file_name().is_some_and(|n| n != "tests.rs")
+                {
                     files.push(path);
                 }
             }
