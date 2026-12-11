@@ -94,8 +94,6 @@ mod shell;
 mod shortcuts;
 mod smart_ui;
 mod snippet_files;
-#[cfg(test)]
-mod snippet_history_tests;
 mod snippets_ui;
 mod sources;
 mod splash;
@@ -107,6 +105,8 @@ mod sync;
 mod synthetic;
 mod temp_notice;
 mod temp_notice_ui;
+#[cfg(test)]
+mod tests;
 mod text_index;
 mod theme;
 mod toast;

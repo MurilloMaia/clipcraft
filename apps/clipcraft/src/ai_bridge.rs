@@ -1110,16 +1110,4 @@ pub(crate) mod clipboard;
 pub(crate) mod history;
 
 #[cfg(test)]
-mod clipboard_tests;
-#[cfg(test)]
-mod delete_tests;
-#[cfg(test)]
-mod file_tests;
-#[cfg(test)]
-mod kept_tests;
-#[cfg(test)]
-mod rules_tests;
-#[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod write_tests;

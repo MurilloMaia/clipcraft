@@ -355,7 +355,7 @@ fn batch_b_words_follow_the_system_and_the_state() {
     });
     assert!(off.body.starts_with("Shortcuts can't be set up"));
     // No Snippets shortcut: G5 is done as it starts, with Next.
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     app.store.lock_or_recover().settings.hotkey_snippets.clear();
     app.open_tour_at(&ctx, &SNIPPETS, 4, None);
@@ -416,7 +416,7 @@ fn the_undo_step_holds_its_toast() {
 #[test]
 fn the_delete_tours_undo_never_crosses_the_swap() {
     let (dir, real) = real_store("delete-tour-undo");
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     app.store = Arc::new(Mutex::new(real));
     let real = Arc::clone(&app.store);
@@ -481,7 +481,7 @@ fn the_delete_tours_undo_never_crosses_the_swap() {
 fn the_hook_replays_batch_b_setups_in_practice_mode() {
     for tour in BATCH_B {
         for i in 0..tour.steps.len() {
-            let ctx = crate::theme::a11y_check::context();
+            let ctx = crate::theme::tests::a11y_check::context();
             let mut app = test_app(&ctx);
             let real = Arc::clone(&app.store);
             let before = data(&real.lock_or_recover());

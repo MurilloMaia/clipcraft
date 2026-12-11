@@ -454,7 +454,7 @@ pub(super) const BATCH_A: [&Tour; 5] = [&POPUP, &HISTORY, &SEARCH, &PINS, &TEMPO
 
 /// `tour` at step `key`, after a few frames, in practice mode.
 pub(super) fn tour_at(tour: &'static Tour, key: &str) -> (egui::Context, ShelfApp) {
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     let i = tour.steps.iter().position(|s| s.key == key).unwrap();
     app.open_tour_at(&ctx, tour, i, None);
@@ -551,7 +551,7 @@ fn p4_says_how_it_was_used() {
 /// are passed over (forward and back), and P4 points at History's list.
 #[test]
 fn the_popup_tour_skips_its_popup_steps_in_full_window_mode() {
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     app.store.lock_or_recover().settings.open_mode = crate::store::OpenMode::Window;
     app.start_tour(&ctx, &POPUP, None);
@@ -588,7 +588,7 @@ fn the_popup_tour_skips_its_popup_steps_in_full_window_mode() {
 /// starts); with shortcuts unavailable Show me opens the pop-up.
 #[test]
 fn p1_follows_the_shortcut() {
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     app.store.lock_or_recover().settings.hotkey_history.clear();
     app.start_tour(&ctx, &POPUP, None);
@@ -608,7 +608,7 @@ fn p1_follows_the_shortcut() {
 #[test]
 fn t1_follows_the_privacy_settings() {
     let words = |app: &ShelfApp| (TEMPORARY.steps[0].copy)(&crate::tour_ui::copy_ctx(app)).body;
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let app = test_app(&ctx);
     app.store.lock_or_recover().settings.sensitive_ttl_secs = 45;
     assert!(words(&app).contains("removes it after 45 s"));
@@ -671,7 +671,7 @@ pub(super) fn the_whole_tour_leaves_real_data_and_the_clipboard_alone(tour: &'st
     let (dir, real) = real_store(&format!("{}-tour-safety", tour.key()));
     let before_files = files(&dir);
     let before = data(&real);
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     app.store = Arc::new(Mutex::new(real));
     app.history.selected = None;
@@ -788,7 +788,7 @@ fn the_whole_temporary_tour_leaves_real_data_and_the_clipboard_alone() {
 fn the_hook_replays_batch_a_setups_in_practice_mode() {
     for tour in BATCH_A {
         for i in 0..tour.steps.len() {
-            let ctx = crate::theme::a11y_check::context();
+            let ctx = crate::theme::tests::a11y_check::context();
             let mut app = test_app(&ctx);
             let real = Arc::clone(&app.store);
             let before = data(&real.lock_or_recover());

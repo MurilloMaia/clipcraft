@@ -54,7 +54,7 @@ pub(super) fn stuck(app: &mut ShelfApp) {
 }
 
 pub(super) fn batch_c_at(tour: &'static Tour, key: &str) -> (egui::Context, ShelfApp) {
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = batch_c_app(&ctx);
     let i = tour.steps.iter().position(|s| s.key == key).unwrap();
     app.open_tour_at(&ctx, tour, i, None);
@@ -551,7 +551,7 @@ fn batch_c_steps_ignore_other_actions() {
 /// the confidential step is the Mac's only.
 #[test]
 fn batch_c_steps_follow_the_state() {
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     app.store.lock_or_recover().settings.close_to_tray = false;
     app.start_tour(&ctx, &TRAY, None);
@@ -563,7 +563,7 @@ fn batch_c_steps_follow_the_state() {
     let body = (TRAY.steps[2].copy)(&crate::tour_ui::copy_ctx(&app)).body;
     assert!(body.contains("keep running is off"), "{body}");
 
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     crate::settings_ui::ThemeCard::Forest.apply(&mut app.store.lock_or_recover().settings);
     app.start_tour(&ctx, &APPEARANCE, None);
@@ -624,7 +624,7 @@ pub(super) fn settings_tour(
     changes: impl FnOnce(&egui::Context, &mut ShelfApp),
 ) -> (PathBuf, egui::Context, ShelfApp) {
     let (dir, real) = real_store(dir_name);
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     app.store = Arc::new(Mutex::new(real));
     app.start_tour(&ctx, tour, None);
@@ -870,7 +870,7 @@ fn leaving_a_settings_tour_keeps_the_changes() {
     };
     let start = |name: &str| {
         let (dir, real) = real_store(name);
-        let ctx = crate::theme::a11y_check::context();
+        let ctx = crate::theme::tests::a11y_check::context();
         let mut app = test_app(&ctx);
         app.store = Arc::new(Mutex::new(real));
         app.start_tour(&ctx, &APPEARANCE, None);
@@ -1031,7 +1031,7 @@ fn the_look_only_tours_never_touch_data() {
             .push(("history.db", "file is not a database".into()));
         let before_files = files(&dir);
         let before = data(&real);
-        let ctx = crate::theme::a11y_check::context();
+        let ctx = crate::theme::tests::a11y_check::context();
         let mut app = test_app(&ctx);
         app.store = Arc::new(Mutex::new(real));
         let checks = crate::app::UPDATE_CHECKS.with(std::cell::Cell::get);
@@ -1138,7 +1138,7 @@ fn a_tours_own_code_cannot_reset_set_aside_import_export_or_check() {
     real.unreadable
         .push(("history.db", "file is not a database".into()));
     let before = data(&real);
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     app.store = Arc::new(Mutex::new(real));
     let checks = crate::app::UPDATE_CHECKS.with(std::cell::Cell::get);
@@ -1213,7 +1213,7 @@ fn the_hook_replays_batch_c_setups_without_touching_data() {
     let checks = crate::app::UPDATE_CHECKS.with(std::cell::Cell::get);
     for tour in BATCH_C {
         for i in 0..tour.steps.len() {
-            let ctx = crate::theme::a11y_check::context();
+            let ctx = crate::theme::tests::a11y_check::context();
             let mut app = batch_c_app(&ctx);
             let before = data(&app.store.lock_or_recover());
             app.open_tour_at(&ctx, tour, i, None);
@@ -1239,7 +1239,7 @@ fn the_hook_replays_batch_c_setups_without_touching_data() {
 /// the banner's "What happened?" starts it.
 #[test]
 fn start_fresh_is_there_only_while_stuck() {
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     app.start_tour(&ctx, &START_FRESH, None);
     assert!(app.tours.run.is_none(), "not started");
@@ -1265,7 +1265,7 @@ fn start_fresh_is_there_only_while_stuck() {
 /// Appearance section offers its tour on a new install (§3.6).
 #[test]
 fn batch_c_offers_come_from_their_triggers() {
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     {
         let mut s = app.store.lock_or_recover();
@@ -1278,7 +1278,7 @@ fn batch_c_offers_come_from_their_triggers() {
     assert_eq!(app.tours.run.as_ref().map(Run::tour), Some(TourId::Tray));
     assert!(!app.practising());
 
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     app.store.lock_or_recover().settings.tours.start_rev = Some(0);
     // A new install has the temporary offer first on History: start on Appearance.
@@ -1300,7 +1300,7 @@ fn batch_c_offers_come_from_their_triggers() {
 #[test]
 fn the_putback_hook_shows_two_changes() {
     for tour in SETTINGS_TOURS {
-        let ctx = crate::theme::a11y_check::context();
+        let ctx = crate::theme::tests::a11y_check::context();
         let mut app = test_app(&ctx);
         app.putback_hook(&ctx, tour);
         assert_eq!(

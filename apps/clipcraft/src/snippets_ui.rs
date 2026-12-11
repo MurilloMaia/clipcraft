@@ -12,9 +12,7 @@ mod insert;
 mod list;
 mod multi;
 #[cfg(test)]
-pub(crate) mod screen_tests;
-#[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod transfer;
 
 pub(crate) use self::controls::{
