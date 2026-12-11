@@ -1024,7 +1024,8 @@ impl ShelfApp {
             });
         });
         ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.spacing_mut().item_spacing.y = crate::detail::META_ROW_GAP;
+            crate::detail::details_heading(ui);
             if let Some(m) = &meta {
                 meta_text(ui, t("Saved on"), &store::shown_date(m.created));
                 let last = if m.last_used == 0 {

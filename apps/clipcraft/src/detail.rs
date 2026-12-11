@@ -519,7 +519,7 @@ pub fn content_box<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     egui::Frame::new()
         .fill(pal.window)
         .corner_radius(CornerRadius::same(tok::R_CARD))
-        .inner_margin(egui::Margin::same(12))
+        .inner_margin(egui::Margin::same(CONTENT_PAD as i8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui)
@@ -787,7 +787,6 @@ impl ShelfApp {
             return;
         }
         let t = crate::i18n::t;
-        let pal = th::pal(ctx);
         ui.spacing_mut().item_spacing.y = BLOCK_GAP;
         let revealed = self.history.reveal.contains_key(&c.id);
         let masked = c.sensitive.is_some() && !revealed && st.mask_sensitive;
@@ -937,67 +936,12 @@ impl ShelfApp {
 
         // Code: its language and Format, only for an item already shown as code.
         if let (Some(lang), None) = (c.lang, c.sensitive) {
-            // Format sits at the right end of the row, or on the next line when the narrow panel
-            // has no room for it beside the select (it must never cover the select).
-            let format_w = widgets::button_width(ui, "Format") + 24.0;
-            let mut format = false;
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = GAP;
-                let room = ui
-                    .allocate_ui_with_layout(
-                        vec2(ui.available_width(), tok::CONTROL_H),
-                        Layout::left_to_right(Align::Center),
-                        |ui| {
-                            ui.spacing_mut().item_spacing.x = GAP;
-                            ui.label(
-                                RichText::new(crate::i18n::tc("code", "Language"))
-                                    .font(th::font_at(ctx, Step::Body, Weight::Regular))
-                                    .color(pal.text_secondary),
-                            );
-                            let mut choice = None;
-                            let r = widgets::select_named(
-                                ui,
-                                "detail-language",
-                                Some(crate::i18n::tc("code", "Language")),
-                                lang.name(),
-                                120.0,
-                                |ui| choice = lang_menu(ui, Some(lang)),
-                            );
-                            r.hint_action("history.code")
-                                .tour_anchor(Anchor::DetailLangMenu);
-                            if let Some(how) = choice {
-                                self.apply_lang_choice(ctx, c.id, how);
-                            }
-                            let room = ui.available_width() >= format_w;
-                            if room {
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    format = widgets::button_icon(
-                                        ui,
-                                        Kind::Secondary,
-                                        Some(Icon::Menu),
-                                        "Format",
-                                    )
-                                    .hint_action("history.format")
-                                    .tour_anchor(Anchor::DetailFormat)
-                                    .on_hover_text(t(lang.formatter_note()))
-                                    .clicked();
-                                });
-                            }
-                            room
-                        },
-                    )
-                    .inner;
-                if !room {
-                    ui.horizontal(|ui| {
-                        format =
-                            widgets::button_icon(ui, Kind::Secondary, Some(Icon::Menu), "Format")
-                                .hint_action("history.format")
-                                .tour_anchor(Anchor::DetailFormat)
-                                .on_hover_text(t(lang.formatter_note()))
-                                .clicked();
-                    });
-                }
-            });
+            // "Show as" and Format: the row every panel shares (spec §5.4).
+            let row = lang_row(ui, "detail-language", Some(lang), t("Show as"));
+            if let Some(how) = row.choice {
+                self.apply_lang_choice(ctx, c.id, how);
+            }
+            let format = row.format;
             if format {
                 self.format_clip(ctx, c.id);
             }
@@ -1026,8 +970,11 @@ impl ShelfApp {
             + usize::from(c.source.is_some())
             + usize::from(line_break_badge)
             + 2 * usize::from(c.is_image());
-        let reserve = detail_rows as f32 * (Step::Body.line_height() + 12.0)
+        let reserve = detail_rows as f32 * (Step::Body.line_height() + BLOCK_GAP)
             + 48.0
+            // The "Details" heading over the list (a label line and the gap after it).
+            + Step::Label.line_height()
+            + BLOCK_GAP
             + if is_link {
                 2.0 * (tok::CONTROL_H + GAP)
             } else {
@@ -1047,7 +994,7 @@ impl ShelfApp {
         // A picture also has the "Copy text" row, and a line for the text found in it (#227).
         let reserve = reserve
             + if c.is_image() {
-                (tok::CONTROL_H + GAP) + Step::Body.line_height() + 12.0
+                (tok::CONTROL_H + GAP) + Step::Body.line_height() + BLOCK_GAP
             } else {
                 0.0
             };
@@ -1133,6 +1080,7 @@ impl ShelfApp {
 
         let meta = ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = META_ROW_GAP;
+            details_heading(ui);
             if let ClipData::Image { width, height } = &c.data {
                 // Pictures can be renamed; the default name is "Picture W × H".
                 meta_row(ui, t("Name"), |ui| {

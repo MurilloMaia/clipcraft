@@ -1178,7 +1178,7 @@
 "Show code as code": "Affichez le code comme du code"
 "Code gets colours and a Format button.": "Le code reçoit des couleurs et un bouton Formater."
 "Try it: press {}, or choose More actions → Show as code.": "Essayez : appuyez sur {}, ou choisissez Plus d’actions → Afficher comme code."
-"Coloured. The Language menu changes how it is read.": "Coloré. Le menu Langage change la façon de le lire."
+"Coloured. The Show as menu changes how it is read.": "Coloré. Le menu Afficher comme change la façon de le lire."
 "Tidy it up": "Remettez-le en ordre"
 "Format lines it up neatly.": "Formater l’aligne proprement."
 "Done. Format tidies it whenever the lines get messy.": "Terminé. Formater remet de l’ordre dès que les lignes se brouillent."

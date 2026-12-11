@@ -587,7 +587,7 @@ static DETAIL_STEPS: [Step; 5] = [
         key: "code-as-code",
         kind: StepKind::Do,
         wait: Wait::Event(EventMatch::ShownAsCode(IdMatch::Any)),
-        // More, where Show as code is; once it is code, its Language menu.
+        // More, where Show as code is; once it is code, its Show as menu.
         anchor: &[Anchor::DetailLangMenu, Anchor::DetailMore],
         place: Side::Left,
         copy: |_| {
@@ -602,7 +602,7 @@ static DETAIL_STEPS: [Step; 5] = [
                 ),
                 &[],
             )
-            .success(t("Coloured. The Language menu changes how it is read."))
+            .success(t("Coloured. The Show as menu changes how it is read."))
         },
         setup: |app, ctx| {
             let id = app.code_sample();

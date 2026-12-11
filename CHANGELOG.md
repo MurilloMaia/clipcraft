@@ -37,7 +37,9 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
   "Show as" and Format come first, then Description, the text (it grows to half the panel, then
   scrolls) with its Insert chips, then Title, Shortcut and Folder. A new Details list holds
   Created, Times used, Dimensions of a picture and who made a snippet an AI tool wrote. A long
-  folder name in the header is cut, with the whole name in a tooltip.
+  folder name in the header is cut, with the whole name in a tooltip. History and the pop-up
+  follow: the code item's language menu is now called "Show as" too, and their facts, and those
+  of a secret in History, sit under a "Details" heading.
 
 ## [0.16.0] - 2026-12-10
 
