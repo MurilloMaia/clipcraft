@@ -30,6 +30,15 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-11
+
+### Added
+- **Installers under names without the version (#396).** Every release also carries
+  `Install-ClipCraft-macOS.dmg`, `Install-ClipCraft-Windows-x64.exe`,
+  `Install-ClipCraft-Linux-x86_64.AppImage` and `Install-ClipCraft-Linux-amd64.deb`, listed in
+  `SHA256SUMS.txt` and attested like the others, so a link to the latest release's download
+  always works. The in-app updater keeps using the versioned files.
+
 ### Changed
 - **The Snippets panel is laid out like History's (#398).** The header and the action row stay in
   place while the rest scrolls. The row reads Paste, Copy only, More actions and Delete: "Paste

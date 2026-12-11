@@ -758,7 +758,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-bridge"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -767,7 +767,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-color"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "clipcraft-fuzz"
@@ -826,7 +826,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-i18n"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "rust-i18n",
  "serde",
@@ -835,7 +835,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-import"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "base64",
  "clipcraft-i18n",
@@ -850,7 +850,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-keymap"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "clipcraft-model",
  "serde_json",
@@ -858,7 +858,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-model"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "base64",
  "clipcraft-color",
@@ -875,7 +875,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-search"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "clipcraft-model",
  "regex",
@@ -883,14 +883,14 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-selection"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "clipcraft-snippets"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "clipcraft-i18n",
  "clipcraft-model",
@@ -903,7 +903,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-text"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "jiff",
  "regex",
@@ -913,7 +913,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-update"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "clipcraft-model",
  "http",
