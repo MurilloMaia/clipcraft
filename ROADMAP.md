@@ -16,11 +16,12 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 ### 0.18.0: planned
 
-Moved from 0.17.0 on 2026-12-11, because both wait on accounts only the owner can create ([milestone](https://github.com/MurilloMaia/clipcraft/milestone/18)):
+Homebrew and winget moved from 0.17.0 on 2026-12-11, because both wait on accounts only the owner can create ([milestone](https://github.com/MurilloMaia/clipcraft/milestone/18)):
 
 | Issue | What | Effort |
 |---|---|---|
 | [#303](https://github.com/MurilloMaia/clipcraft/issues/303), [#304](https://github.com/MurilloMaia/clipcraft/issues/304) | Homebrew tap and winget, updated by the release workflow (the owner creates the tap, the fork and their tokens) | S + S |
+| [#402](https://github.com/MurilloMaia/clipcraft/issues/402) | Snippets: Duplicate in More actions (a copy in the same folder, without the shortcut) | S |
 
 ### P2
 
