@@ -22,6 +22,7 @@ Homebrew and winget moved from 0.17.0 on 2026-12-11, because both wait on accoun
 |---|---|---|
 | [#303](https://github.com/MurilloMaia/clipcraft/issues/303), [#304](https://github.com/MurilloMaia/clipcraft/issues/304) | Homebrew tap and winget, updated by the release workflow (the owner creates the tap, the fork and their tokens) | S + S |
 | [#402](https://github.com/MurilloMaia/clipcraft/issues/402) | Snippets: Duplicate in More actions (a copy in the same folder, without the shortcut) | S |
+| [#403](https://github.com/MurilloMaia/clipcraft/issues/403) | Snippets: an Insert picker with explanations (formats, offsets, ask labels) and a help reference, instead of the placeholder chips | M |
 
 ### P2
 
