@@ -16,11 +16,13 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 ### 0.18.0: planned
 
-Homebrew and winget moved from 0.17.0 on 2026-12-11, because both wait on accounts only the owner can create ([milestone](https://github.com/MurilloMaia/clipcraft/milestone/18)):
+Built on `release/0.18.0`, one change at a time, in this order ([milestone](https://github.com/MurilloMaia/clipcraft/milestone/18)):
 
-| Issue | What | Effort |
-|---|---|---|
-| [#303](https://github.com/MurilloMaia/clipcraft/issues/303), [#304](https://github.com/MurilloMaia/clipcraft/issues/304) | Homebrew tap and winget, updated by the release workflow (the owner creates the tap, the fork and their tokens) | S + S |
+| Order | Issue | What | Effort |
+|---|---|---|---|
+| 1 | [#407](https://github.com/MurilloMaia/clipcraft/issues/407) | Every unit test in `<module>/tests.rs`: move only, crates first, then `clipcraft-cli`, then the app | M |
+| 2 | [#338](https://github.com/MurilloMaia/clipcraft/issues/338) | Split `Store`'s internals while keeping the `Store` facade (easier once its tests are out of `store.rs`) | L |
+| 3 | [#408](https://github.com/MurilloMaia/clipcraft/issues/408) | Snippets: typing `{` in the editor suggests the placeholders (the part of #403 left out) | M |
 
 ### P2
 
@@ -32,6 +34,7 @@ Homebrew and winget moved from 0.17.0 on 2026-12-11, because both wait on accoun
 
 | Issue | What | Effort |
 |---|---|---|
+| [#303](https://github.com/MurilloMaia/clipcraft/issues/303), [#304](https://github.com/MurilloMaia/clipcraft/issues/304) | Homebrew tap and winget, updated by the release workflow (the owner creates the tap, the fork and their tokens) | S + S |
 | [#305](https://github.com/MurilloMaia/clipcraft/issues/305) | Linux packages: AUR (`clipcraft-bin`), and evaluate Flathub | M |
 | [#306](https://github.com/MurilloMaia/clipcraft/issues/306) | Launch plan: checklist and ready-to-post texts | S |
 | [#339](https://github.com/MurilloMaia/clipcraft/issues/339) | Validate UI density, typography and window sizes | L |
@@ -44,7 +47,6 @@ Homebrew and winget moved from 0.17.0 on 2026-12-11, because both wait on accoun
 
 | Issue | What | Effort |
 |---|---|---|
-| [#338](https://github.com/MurilloMaia/clipcraft/issues/338) | Split `Store`'s internals while keeping the `Store` facade | L |
 | [#78](https://github.com/MurilloMaia/clipcraft/issues/78) | Dependency Dashboard (Renovate's own tracking issue) | |
 
 ### Help wanted
