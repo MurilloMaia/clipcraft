@@ -12,7 +12,7 @@
 
   // Guess the visitor's system from the browser, to name the right installer on the Download
   // button and highlight its install steps. For macOS and Windows the button then downloads
-  // that installer (the link is written into the page by the build, from site/release.toml);
+  // that installer (the link is written into the page by the build: releases/latest/download/);
   // Linux has two, so there, and without this file, it links to the latest release.
   function detectOs() {
     var uaData = navigator.userAgentData;

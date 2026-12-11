@@ -25,8 +25,8 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
    v<version>`. The **Publish release** workflow (`publish.yml`) checks that the tag's commit,
    the draft's commit and `version` agree (and that the changelog has the section), and
    publishes the draft. It builds nothing. If anything differs it fails and publishes nothing.
-5. Once it is published, set its version, date and installers in `site/release.toml`, so the
-   website's download links move to it.
+5. Nothing to do for the website: its download links point at `releases/latest/download/`,
+   so they move to the new version as soon as it is published.
 
 ## [Unreleased]
 
