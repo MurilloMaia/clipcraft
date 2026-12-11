@@ -1725,3 +1725,127 @@ fn a_remapped_snippets_key_works_and_the_old_one_and_its_ghosts_do_not() {
     press(&mut app, "Mod+Alt+J");
     assert_eq!(count(&app), four + 1, "the new key makes a snippet");
 }
+
+/// One frame of the Snippets screen; returns the AccessKit nodes and every text the frame
+/// painted (menus included).
+fn frame_texts(
+    ctx: &egui::Context,
+    app: &mut ShelfApp,
+    t: f64,
+    events: Vec<egui::Event>,
+) -> (Nodes, Vec<String>) {
+    let mut input = crate::theme::a11y_check::input(events);
+    input.time = Some(t);
+    let c = ctx.clone();
+    let mut out = ctx.run_ui(input, |ui| {
+        app.capture_recording(&c);
+        draw(app, ui, &c);
+    });
+    out.textures_delta.clear();
+    let texts = out
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) => Some(t.galley.text().to_string()),
+            _ => None,
+        })
+        .collect();
+    let nodes = out
+        .platform_output
+        .accesskit_update
+        .take()
+        .map(|u| u.nodes)
+        .unwrap_or_default();
+    (nodes, texts)
+}
+
+/// Spec §4, §7: the snippet panel has the shared anatomy, top to bottom, which is also its tab
+/// order: the action row, Show as, Description, the text, Title, Folder, Details. "Paste as…"
+/// and "Move to folder" are in More actions, not on the row.
+#[test]
+fn the_snippet_panel_follows_the_shared_anatomy() {
+    let ctx = crate::theme::a11y_check::context();
+    let mut app = app(&ctx, Tab::Snippets);
+    let f = folder(&app);
+    let sn = f.snippets.iter().find(|s| s.image.is_none()).unwrap();
+    app.snippets.sel_snippet = Some(sn.id);
+    frame(&ctx, &mut app, 1.0, vec![], draw);
+    let nodes = frame(&ctx, &mut app, 1.1, vec![], draw);
+    let y = |label: &str| {
+        all_named(&nodes, label)
+            .last()
+            .and_then(|(_, n)| n.bounds())
+            .unwrap_or_else(|| panic!("{label} has no place"))
+            .y0
+    };
+    let order = ["Paste", "Show as", "Description", "Text", "Title", "Folder"];
+    for pair in order.windows(2) {
+        assert!(y(pair[0]) < y(pair[1]), "{} before {}", pair[0], pair[1]);
+    }
+    assert!(has(&nodes, "Details") && has(&nodes, "Times used"));
+    assert!(
+        all_named(&nodes, "Paste as…").is_empty(),
+        "Paste as… is not on the row"
+    );
+    // More actions holds Paste as… and Move to folder.
+    frame_texts(
+        &ctx,
+        &mut app,
+        1.2,
+        vec![click(named(&nodes, "More actions"))],
+    );
+    let (_, texts) = frame_texts(&ctx, &mut app, 1.3, vec![]);
+    for want in ["Paste as…", "Move to folder"] {
+        assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
+    }
+}
+
+/// #366, spec §7: a key moved in Settings is the key the snippet panel's menu shows and the
+/// one its Delete obeys; the old key does nothing.
+#[test]
+fn the_snippet_row_shows_and_obeys_a_moved_key() {
+    use crate::keymap::tests::{chord_press, remap};
+    let ctx = crate::theme::a11y_check::context();
+    let mut app = app(&ctx, Tab::Snippets);
+    let f = folder(&app);
+    let sn = f.snippets.iter().find(|s| s.image.is_none()).unwrap();
+    app.snippets.sel_snippet = Some(sn.id);
+    let _moved = remap(&[("paste.as", "Mod+Alt+L"), ("list.delete", "Mod+Alt+K")]);
+    frame(&ctx, &mut app, 1.0, vec![], draw);
+    let nodes = frame(&ctx, &mut app, 1.1, vec![], draw);
+    // The menu shows the new keys for Paste as….
+    frame_texts(
+        &ctx,
+        &mut app,
+        1.2,
+        vec![click(named(&nodes, "More actions"))],
+    );
+    let (_, texts) = frame_texts(&ctx, &mut app, 1.3, vec![]);
+    let moved = crate::keymap::shown("paste.as").expect("a key");
+    assert_ne!(moved, "⇧⌘A", "the key was moved");
+    assert!(texts.contains(&moved), "{moved} in {texts:?}");
+    assert_eq!(app.snippets.confirm_delete_snippet, None, "before any key");
+    // Delete obeys the new key and not ⌘⌫.
+    let (key, mods) = chord_press("Mod+Backspace");
+    frame_mods(
+        &ctx,
+        &mut app,
+        1.4,
+        egui::Modifiers::NONE,
+        vec![key_with(key, mods)],
+    );
+    assert_eq!(app.snippets.confirm_delete_snippet, None, "the old key");
+    let (key, mods) = chord_press("Mod+Alt+K");
+    frame_mods(
+        &ctx,
+        &mut app,
+        1.5,
+        egui::Modifiers::NONE,
+        vec![key_with(key, mods)],
+    );
+    assert_eq!(
+        app.snippets.confirm_delete_snippet,
+        Some(sn.id),
+        "the new key asks"
+    );
+}

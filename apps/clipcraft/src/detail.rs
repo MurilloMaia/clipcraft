@@ -385,9 +385,75 @@ fn checkerboard(p: &egui::Painter, rect: Rect, radius: CornerRadius) {
     }
 }
 
+/// The most a badge may take of the header's width (spec §5.1): a folder's name is the
+/// person's own text, so a long one is cut with "…" and shown whole in a tooltip.
+pub const BADGE_MAX_W: f32 = 120.0;
+/// The least the title keeps, whatever the badges say.
+pub const TITLE_MIN_W: f32 = 40.0;
+/// A badge too narrow for this (its padding and one letter) is not shortened any further.
+const BADGE_MIN_W: f32 = 32.0;
+/// The room a badge's text leaves around it (8 on each side).
+const BADGE_PAD: f32 = 16.0;
+
+/// The widths of the header's badges, given the width each one wants (`natural`, padding
+/// included) and the room they share (`room`, the gaps included, after the title's minimum):
+/// each is capped at [`BADGE_MAX_W`], and when they still do not fit the widest gives way first.
+pub fn badge_widths(natural: &[f32], room: f32) -> Vec<f32> {
+    let mut w: Vec<f32> = natural.iter().map(|n| n.min(BADGE_MAX_W)).collect();
+    let budget = (room - GAP * w.len() as f32).max(0.0);
+    let mut over = w.iter().sum::<f32>() - budget;
+    while over > 0.01 {
+        let widest = w.iter().copied().fold(0.0_f32, f32::max);
+        let next = w
+            .iter()
+            .copied()
+            .filter(|x| *x < widest - 0.01)
+            .fold(BADGE_MIN_W, f32::max);
+        if widest <= BADGE_MIN_W + 0.01 {
+            break;
+        }
+        let at_widest = w.iter().filter(|x| **x >= widest - 0.01).count() as f32;
+        // Bring every widest one down to the next, or by what is left over.
+        let step = (widest - next).min(over / at_widest);
+        for x in w.iter_mut().filter(|x| **x >= widest - 0.01) {
+            *x -= step;
+        }
+        over -= step * at_widest;
+    }
+    w
+}
+
+/// `text` cut with "…" so that it is no wider than `max` points in `font`; the text itself when
+/// it fits.
+fn cut_to_width(p: &egui::Painter, text: &str, font: &egui::FontId, max: f32) -> String {
+    let width = |s: &str| {
+        p.layout_no_wrap(s.to_string(), font.clone(), Color32::PLACEHOLDER)
+            .size()
+            .x
+    };
+    if width(text) <= max {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let (mut lo, mut hi) = (0, chars.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let cut: String = chars[..mid].iter().collect::<String>() + "…";
+        if width(&cut) <= max {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    let kept: String = chars[..lo].iter().collect();
+    format!("{}…", kept.trim_end())
+}
+
 /// The header: the tile, the title (`Heading`, cut with "…") and up to two badges at the right,
-/// `badges[0]` at the right edge and the next one to its left (spec §5.1).
-pub fn header(ui: &mut Ui, tile: &Tile, title: &str, badges: &[(&str, BadgeKind)]) {
+/// `badges[0]` at the right edge and the next one to its left (spec §5.1). A badge is at most
+/// [`BADGE_MAX_W`] wide (a longer text is cut, with the whole text in its tooltip) and the title
+/// keeps at least [`TITLE_MIN_W`]. Returns the rectangle the title may use.
+pub fn header(ui: &mut Ui, tile: &Tile, title: &str, badges: &[(&str, BadgeKind)]) -> Rect {
     let pal = th::pal(ui.ctx());
     let (row, _) =
         ui.allocate_exact_size(vec2(ui.available_width(), tok::CONTROL_H), Sense::hover());
@@ -396,24 +462,37 @@ pub fn header(ui: &mut Ui, tile: &Tile, title: &str, badges: &[(&str, BadgeKind)
         Vec2::splat(tok::TILE),
     );
     paint_tile(ui.painter(), t, tile);
+    let badge_font = th::font_at(ui.ctx(), Step::Caption, Weight::Medium);
+    let badges = &badges[..badges.len().min(2)];
+    let natural: Vec<f32> = badges
+        .iter()
+        .map(|(text, _)| {
+            ui.painter()
+                .layout_no_wrap(text.to_string(), badge_font.clone(), pal.text_primary)
+                .size()
+                .x
+                + BADGE_PAD
+        })
+        .collect();
+    let room = (row.right() - (t.right() + 12.0) - TITLE_MIN_W).max(0.0);
+    let widths = badge_widths(&natural, room);
     let mut right = row.right();
-    for &(text, kind) in badges.iter().take(2) {
-        let w = ui
-            .painter()
-            .layout_no_wrap(
-                text.to_string(),
-                th::font_at(ui.ctx(), Step::Caption, Weight::Medium),
-                pal.text_primary,
-            )
-            .size()
-            .x
-            + 16.0;
+    for (&(text, kind), (&w, &nat)) in badges.iter().zip(widths.iter().zip(&natural)) {
+        let cut = nat > w + 0.01;
+        let shown = if cut {
+            cut_to_width(ui.painter(), text, &badge_font, w - BADGE_PAD)
+        } else {
+            text.to_string()
+        };
         let b = Rect::from_min_size(
             pos2(right - w, row.center().y - tok::BADGE_H / 2.0),
             vec2(w, tok::BADGE_H),
         );
         ui.scope_builder(UiBuilder::new().max_rect(b), |ui| {
-            widgets::badge(ui, text, kind)
+            let r = widgets::badge(ui, &shown, kind);
+            if cut {
+                r.on_hover_text(text);
+            }
         });
         right = b.left() - GAP;
     }
@@ -431,6 +510,7 @@ pub fn header(ui: &mut Ui, tile: &Tile, title: &str, badges: &[(&str, BadgeKind)
             .layout(Layout::left_to_right(Align::Center)),
         |ui| ui.add(label),
     );
+    title_rect
 }
 
 /// The content box: `window` fill, radius `R_CARD`, padding 12, no edge.
@@ -1649,6 +1729,166 @@ pub(crate) fn lang_menu(ui: &mut Ui, current: Option<crate::code::Lang>) -> Opti
     choice
 }
 
+/// What the language row asked for this frame.
+#[derive(Default)]
+pub(crate) struct LangRow {
+    /// A choice in the "Show as" select.
+    pub choice: Option<LangChoice>,
+    /// Format was pressed.
+    pub format: bool,
+}
+
+/// The select of the language row is never narrower or wider than this.
+const LANG_SELECT_MIN_W: f32 = 120.0;
+const LANG_SELECT_MAX_W: f32 = 160.0;
+
+/// The language row (spec §5.4), the same on every panel: `label`, a select with the languages
+/// (`lang_menu`: ticks, "Plain text", "Detect automatically"), and Format at the end of the row,
+/// or on the next line when the panel is too narrow to hold both. With `current = None` (plain
+/// text) Format is disabled and says why. The select takes the room that is left, at most 160
+/// points, and cuts a long name instead of wrapping it. `label` is shown as given.
+pub(crate) fn lang_row(
+    ui: &mut Ui,
+    id_salt: &str,
+    current: Option<crate::code::Lang>,
+    label: &str,
+) -> LangRow {
+    let t = crate::i18n::t;
+    let pal = th::pal(ui.ctx());
+    let font = th::font_at(ui.ctx(), Step::Body, Weight::Regular);
+    let label_w = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font.clone(), pal.text_secondary)
+        .size()
+        .x;
+    let format_w = widgets::button_width(ui, "Format") + 24.0;
+    let tip = current.map_or("Turn it into code first (Show as code)", |l| {
+        l.formatter_note()
+    });
+    let mut out = LangRow::default();
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = GAP;
+        let avail = ui.available_width();
+        let inline = avail - label_w - 2.0 * GAP - format_w >= LANG_SELECT_MIN_W;
+        let beside = if inline { GAP + format_w } else { 0.0 };
+        let width = (avail - label_w - GAP - beside).clamp(LANG_SELECT_MIN_W, LANG_SELECT_MAX_W);
+        let format = |ui: &mut Ui| {
+            ui.add_enabled_ui(current.is_some(), |ui| {
+                widgets::button_icon(ui, Kind::Secondary, Some(Icon::Menu), "Format")
+            })
+            .inner
+            .hint_action("history.format")
+            .tour_anchor(Anchor::DetailFormat)
+            .on_hover_text(t(tip))
+            .on_disabled_hover_text(t(tip))
+            .clicked()
+        };
+        ui.allocate_ui_with_layout(
+            vec2(avail, tok::CONTROL_H),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = GAP;
+                ui.label(RichText::new(label).font(font).color(pal.text_secondary));
+                let name = current.map_or(t("Plain text"), |l| l.name());
+                let r = widgets::select_named(ui, id_salt, Some(label), name, width, |ui| {
+                    out.choice = lang_menu(ui, current);
+                });
+                r.hint_action("history.code")
+                    .tour_anchor(Anchor::DetailLangMenu);
+                if inline {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        out.format = format(ui);
+                    });
+                }
+            },
+        );
+        if !inline {
+            ui.horizontal(|ui| out.format = format(ui));
+        }
+    });
+    out
+}
+
+/// The content box's padding (`content_box`).
+const CONTENT_PAD: f32 = 12.0;
+
+/// The tallest the content editor grows before it scrolls inside (spec §5.5): half of the panel,
+/// and at least six lines, so a short window still shows some text.
+pub(crate) fn content_editor_max_h(panel_h: f32) -> f32 {
+    (panel_h / 2.0).max(6.0 * Step::Body.line_height() + 2.0 * CONTENT_PAD)
+}
+
+/// The content of a snippet, editable (spec §5.5): the look of `content_box` (`window` fill,
+/// `R_CARD`, padding 12) around a text box without a frame of its own, colored by
+/// `code::highlight` as you type when `lang` says it is code, with the focus ring on the box. It
+/// grows with the text up to `max_h` and then scrolls inside, so what is under it stays in
+/// reach. `id` is the text box's id (the placeholder chips find the cursor with it). The
+/// response is the text box's: `changed()` says the text was edited.
+pub(crate) fn content_editor(
+    ui: &mut Ui,
+    id: egui::Id,
+    text: &mut String,
+    lang: Option<crate::code::Lang>,
+    max_h: f32,
+) -> egui::Response {
+    let pal = th::pal(ui.ctx());
+    let shown = egui::Frame::new()
+        .fill(pal.window)
+        .corner_radius(CornerRadius::same(tok::R_CARD))
+        .inner_margin(egui::Margin::same(CONTENT_PAD as i8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            egui::ScrollArea::vertical()
+                .id_salt(id.with("scroll"))
+                .max_height((max_h - 2.0 * CONTENT_PAD).max(Step::Body.line_height()))
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    let mut edit = egui::TextEdit::multiline(text)
+                        .id(id)
+                        .frame(egui::Frame::NONE)
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(4)
+                        .font(if lang.is_some() {
+                            egui::TextStyle::Monospace
+                        } else {
+                            egui::TextStyle::Body
+                        });
+                    // Code is colored as you type.
+                    let mut layouter = |ui: &Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
+                        let job = crate::code::highlight(
+                            buf.as_str(),
+                            lang.unwrap_or(crate::code::Lang::Markdown),
+                            &pal,
+                            13.0,
+                            wrap,
+                        );
+                        ui.fonts_mut(|f| f.layout_job(job))
+                    };
+                    if lang.is_some() {
+                        edit = edit.layouter(&mut layouter);
+                    }
+                    ui.add(edit)
+                })
+                .inner
+        });
+    if th::shows_focus(&shown.inner) {
+        th::paint_focus_ring(ui.painter(), shown.response.rect, tok::R_CARD);
+    }
+    shown.inner
+}
+
+/// The small heading over the details (spec §5.6): `Label`, `text_secondary`, read as a heading.
+pub(crate) fn details_heading(ui: &mut Ui) {
+    let pal = th::pal(ui.ctx());
+    let text = crate::i18n::t("Details");
+    let r = ui.label(
+        RichText::new(text)
+            .font(th::font_at(ui.ctx(), Step::Label, Weight::SemiBold))
+            .color(pal.text_secondary),
+    );
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, text));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1680,6 +1920,38 @@ mod tests {
         // The same room that only fits the tight row with Pin shows more without it.
         let with_pin = RowFit::for_room(235.0, Some(32.0), 64.0, 84.0, 32.0);
         assert!(fit(235.0) > with_pin);
+    }
+
+    /// Spec §5.1: a badge is capped at 120 points, and two long ones still leave the title at
+    /// least 40 points in the narrowest panel (the badges give way, not the title).
+    #[test]
+    fn two_long_badges_leave_the_title_its_room() {
+        let w = badge_widths(&[300.0], 1000.0);
+        assert_eq!(w, vec![BADGE_MAX_W]);
+        let w = badge_widths(&[300.0, 90.0], 1000.0);
+        assert_eq!(w, vec![BADGE_MAX_W, 90.0]);
+
+        let ctx = egui::Context::default();
+        th::install_fonts(&ctx);
+        th::apply_style(&ctx);
+        let narrow = tok::DETAIL_W_NARROW - 2.0 * PAD;
+        let long = "A folder with a very long name indeed, longer than any badge";
+        let mut title_w = 0.0;
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            let area = Rect::from_min_size(pos2(10.0, 10.0), vec2(narrow, 80.0));
+            ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
+                let r = header(
+                    ui,
+                    &Tile::Icon(Icon::Snippet, TileKind::Neutral),
+                    "A title",
+                    &[(long, BadgeKind::Neutral), (long, BadgeKind::Accent)],
+                );
+                title_w = r.width();
+                assert!(r.right() <= area.right() + 0.5);
+            });
+        });
+        out.textures_delta.clear();
+        assert!(title_w >= TITLE_MIN_W - 0.5, "the title got {title_w}");
     }
 
     /// Spec §7.4: the whole action row fits the 340-point panel, and at least both use buttons

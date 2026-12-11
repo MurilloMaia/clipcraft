@@ -42,8 +42,6 @@
 "Size": ""
 # The date a secret was saved. "Saved" alone is the name of the snippet folder (below).
 "Saved on": ""
-"Used": ""
-"{} times": ""
 "{} × {} pixels": ""
 # The name of a picture nobody renamed
 "Picture {} × {}": ""
@@ -1942,8 +1940,6 @@
 "Allow change": ""
 "Made by AI": ""
 "an AI tool": ""
-"Made by {} (an AI tool), {}.": ""
-"You have edited it since.": ""
 "AI": ""
 "{}, made by AI": ""
 "Snippet added by an AI tool": ""
@@ -2479,3 +2475,9 @@
 
 # Shortcuts: the keymap, remapping and clash warnings (#366)
 "Every key in ClipCraft as it is now, by screen. The ones that can be changed are in the list above.": ""
+
+# Snippet details (#398)
+"Created": ""
+"Made by": ""
+"{} (an AI tool), {}": ""
+"Edited by you since": ""

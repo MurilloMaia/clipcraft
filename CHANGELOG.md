@@ -30,6 +30,15 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+### Changed
+- **The Snippets panel is laid out like History's (#398).** The header and the action row stay in
+  place while the rest scrolls. The row reads Paste, Copy only, More actions and Delete: "Paste
+  as…" and "Move to folder" are in More actions, and the delete question shows under the row.
+  "Show as" and Format come first, then Description, the text (it grows to half the panel, then
+  scrolls) with its Insert chips, then Title, Shortcut and Folder. A new Details list holds
+  Created, Times used, Dimensions of a picture and who made a snippet an AI tool wrote. A long
+  folder name in the header is cut, with the whole name in a tooltip.
+
 ## [0.16.0] - 2026-12-10
 
 ### Added

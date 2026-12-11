@@ -1,22 +1,28 @@
 //! The snippet editor panel on the right of the Snippets screen: header, action row and
 //! fields, and the edits it makes to the snippet and its folder.
 
-use super::controls::{Answer, confirm_in_place, delete_button};
+use super::controls::{Answer, confirm_in_place};
 use super::folders::popover_open;
-use crate::app::{How, ShelfApp};
+use super::list::folder_submenu;
+use crate::app::{How, LangChoice, ShelfApp};
+use crate::detail;
+use crate::folder_tree::pick_label;
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::shortcuts::RecKey;
 use crate::store::{Folder, Snippet, shown_date};
 use crate::sync::LockExt;
-use crate::theme::{self as th, Hint, Step, Weight, tok};
+use crate::theme::{self as th, Step, Weight, tok};
 use crate::tour_ui::{Anchor, TourAnchor};
-use crate::widgets::{self as w, Kind, TileKind, field_label, name_field};
-use eframe::egui::{self, Align, Align2, Color32, Layout, Margin, RichText, Sense, pos2, vec2};
+use crate::widgets::{self as w, TileKind, field_label, name_field};
+use eframe::egui::{self, Margin, RichText, Sense, vec2};
 
 impl ShelfApp {
-    /// The editor panel (`02-01`, `02-02`, `02-10`): header, the action row (Paste · Copy only ·
-    /// Delete, which asks in place), then the fields.
+    /// The editor panel (`02-01`, `02-02`, `02-10`), built from the shared parts of a detail
+    /// panel (docs/specs/detail-panels.md §4): the header and the action row (Paste · Copy only ·
+    /// More actions · · · Delete, which asks in place under the row) stay put, and the rest
+    /// scrolls: Show as, Description, the text with its Insert chips, Title, Shortcut, Folder and
+    /// the details.
     #[allow(
         clippy::too_many_arguments,
         reason = "a drawing helper: each part comes from a different place in the caller"
@@ -35,95 +41,70 @@ impl ShelfApp {
     ) -> EditorOut {
         let pal = th::pal(ctx);
         let mut out = EditorOut::default();
-        // Header: tile, title (Heading), the folder as a badge at the end.
-        ui.horizontal(|ui| {
-            ui.set_height(tok::CONTROL_H);
-            ui.spacing_mut().item_spacing.x = 8.0;
-            let (tile, _) = ui.allocate_exact_size(vec2(tok::TILE, tok::TILE), Sense::hover());
-            let icon = if sn.image.is_some() {
-                Icon::Image
-            } else if sn.lang.is_some() {
-                Icon::Code
-            } else {
-                Icon::Snippet
-            };
-            w::kind_tile(ui.painter(), tile, icon, TileKind::Neutral);
-            // "Made by AI" (a snippet an AI tool made) goes beside the folder's badge, in words.
-            let ai_text = sn.made_by_ai().then(|| t("Made by AI"));
-            let caption = |text: &str| {
-                ui.painter()
-                    .layout_no_wrap(
-                        text.to_string(),
-                        th::font_at(ctx, Step::Caption, Weight::Medium),
-                        Color32::PLACEHOLDER,
-                    )
-                    .size()
-                    .x
-                    + 16.0
-            };
-            let badge_w = caption(&folder.name) + ai_text.map_or(0.0, |a| caption(a) + 8.0);
-            let title = if sn.title.trim().is_empty() {
-                t("Untitled")
-            } else {
-                sn.title.as_str()
-            };
-            let room = (ui.available_width() - badge_w.min(120.0) - 8.0).max(40.0);
-            let (r, _) = ui.allocate_exact_size(vec2(room, tok::CONTROL_H), Sense::hover());
-            th::text_elided(
-                ui.painter(),
-                pos2(r.left(), r.center().y),
-                Align2::LEFT_CENTER,
-                title,
-                th::font_at(ctx, Step::Heading, Weight::SemiBold),
-                pal.text_primary,
-                room,
-            );
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                w::badge(ui, &folder.name, w::BadgeKind::Neutral);
-                if let Some(text) = ai_text {
-                    w::badge(ui, text, w::BadgeKind::Accent);
-                }
-            });
-        });
-        if let Some(o) = sn.origin.as_ref().filter(|o| o.is_ai()) {
-            let who = if o.client.trim().is_empty() {
-                t("an AI tool").to_string()
-            } else {
-                o.client.clone()
-            };
-            let mut text = tf("Made by {} (an AI tool), {}.", &[&who, &shown_date(o.at)]);
-            if o.edited {
-                text = format!("{text} {}", t("You have edited it since."));
-            }
-            crate::detail::note(ui, &text);
+        ui.spacing_mut().item_spacing.y = detail::BLOCK_GAP;
+        // The text box grows to half of the panel, then scrolls inside.
+        let max_h = detail::content_editor_max_h(ui.available_height());
+        // Header: tile, title, the folder and, for an AI-made snippet, "Made by AI" as badges.
+        let icon = if sn.image.is_some() {
+            Icon::Image
+        } else if sn.lang.is_some() {
+            Icon::Code
+        } else {
+            Icon::Snippet
+        };
+        let title = if sn.title.trim().is_empty() {
+            t("Untitled")
+        } else {
+            sn.title.as_str()
+        };
+        let ai = sn.made_by_ai();
+        let mut badges = vec![(folder.name.as_str(), w::BadgeKind::Neutral)];
+        if ai {
+            badges.push((t("Made by AI"), w::BadgeKind::Accent));
         }
-        ui.add_space(8.0);
-        // Paste · Copy only · flexible space · Delete.
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            if let Some(how) = crate::app::use_buttons(ui, auto_paste) {
-                out.use_now = Some((sn.id, how));
+        detail::header(
+            ui,
+            &detail::Tile::Icon(icon, TileKind::Neutral),
+            title,
+            &badges,
+        );
+        // Paste · Copy only · More actions · · · Delete. Delete asks in place, whichever way it
+        // was pressed (the row, More actions or the key).
+        let asking = self.snippets.confirm_delete_snippet == Some(sn.id);
+        let opts = detail::RowOptions {
+            pin: None,
+            delete: "Delete snippet",
+            asking,
+        };
+        let mut target = folder.id;
+        let press = detail::action_row(ui, auto_paste, &opts, |ui| {
+            // The text changed on its way out (#224).
+            if sn.image.is_none()
+                && w::menu_item(
+                    ui,
+                    Some(Icon::Paste),
+                    "Paste as…",
+                    crate::keymap::shown("paste.as").as_deref(),
+                    w::MenuFlags::default(),
+                )
+                .on_hover_text(t("Paste it changed: trimmed, one line, case, quoted…"))
+                .clicked()
+            {
+                out.paste_as = true;
+                ui.close();
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let asking = self.snippets.confirm_delete_snippet == Some(sn.id);
-                if delete_button(ui, "Delete snippet", asking)
-                    .hint_action("list.delete")
-                    .clicked()
-                {
-                    self.snippets.confirm_delete_snippet = if asking { None } else { Some(sn.id) };
-                }
-                // Next to Delete: the text changed on its way out (#224).
-                if sn.image.is_none()
-                    && w::icon_button(ui, Icon::Paste, "Paste as…")
-                        .on_hover_text(t("Paste it changed: trimmed, one line, case, quoted…"))
-                        .clicked()
-                {
-                    out.paste_as = true;
-                }
-            });
+            if let Some(to) = folder_submenu(ui, folders, folder.id) {
+                target = to;
+                ui.close();
+            }
         });
+        if let Some(how) = press.how {
+            out.use_now = Some((sn.id, how));
+        }
+        if press.delete {
+            self.snippets.confirm_delete_snippet = if asking { None } else { Some(sn.id) };
+        }
         if self.snippets.confirm_delete_snippet == Some(sn.id) {
-            ui.add_space(8.0);
             // Deleting a snippet can be undone for a few seconds (the toast's Undo).
             match confirm_in_place(
                 ui,
@@ -136,167 +117,57 @@ impl ShelfApp {
                 Answer::Waiting => {}
             }
         }
-        ui.add_space(8.0);
         egui::ScrollArea::vertical().id_salt("snippet-edit").auto_shrink([false, false]).show(ui, |ui| {
             egui::Frame::new().inner_margin(Margin { left: 2, right: 2 + th::SCROLL_HANDLE_ROOM as i8, top: 2, bottom: 2 }).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 6.0;
-                field_label(ui, t("Title"));
-                let mut title = sn.title.clone();
-                let r = ui.add(th::field(egui::TextEdit::singleline(&mut title).desired_width(f32::INFINITY)));
-                name_field(&r, t("Title"));
-                if r.changed() {
-                    self.edit_snippet(sn.id, |x| {
-                        x.title = title.clone();
-                        x.mark_edited();
-                    });
-                }
-                ui.add_space(4.0);
-                // Its own shortcut: pastes this snippet straight away, from any app.
-                field_label(ui, t("Shortcut to paste this snippet"));
-                let mut hk = sn.hotkey.clone();
-                let rec_w = (ui.available_width() - 2.0 * tok::CONTROL_H - 16.0).clamp(120.0, 260.0);
-                let recorded = ui.scope(|ui| self.recorder.record_field(ui, RecKey::Snippet(sn.id), &mut hk, rec_w));
-                recorded.response.tour_anchor(Anchor::SnippetShortcut);
-                if recorded.inner {
-                    self.edit_snippet(sn.id, |x| x.hotkey = hk.clone());
-                    out.hotkeys_changed = true;
-                }
-                // "… is already used by another shortcut" (the Folder pop-over shows it while open).
-                if let (Some(e), false) = (&self.hotkeys.error, popover_open(ctx)) {
-                    w::status(ui, w::StatusKind::Danger, e);
-                }
-                ui.add_space(4.0);
-                // Optional: what this snippet is for. Empty unless the person writes one.
-                field_label(ui, t("Description"));
-                let mut description = sn.description.clone();
-                let r = ui.add(
-                    egui::TextEdit::multiline(&mut description)
-                        .hint_text(t("Optional — what this snippet is for"))
-                        .desired_width(f32::INFINITY)
-                        .margin(Margin::same(8))
-                        .desired_rows(2),
-                );
-                name_field(&r, t("Description"));
-                if r.changed() {
-                    self.edit_snippet(sn.id, |x| {
-                        x.description = description.clone();
-                        x.mark_edited();
-                    });
-                }
-                crate::detail::note(ui, t("In the quick pop-up it opens beside the list after you rest on the snippet for a moment."));
-                ui.add_space(4.0);
-                // Folder · Show as · Format (Format goes under them when the panel is narrow).
-                let mut target = folder.id;
+                ui.spacing_mut().item_spacing.y = detail::BLOCK_GAP;
+                // Show as · Format, for a text snippet (a picture has no text to color).
                 let text = sn.image.is_none();
-                let avail = ui.available_width();
-                let fmt_w = ui.painter().layout_no_wrap(t("Format").to_string(), th::font_at(ctx, Step::Body, Weight::Medium), Color32::PLACEHOLDER).size().x + 24.0;
-                // Each drop-down needs its text plus its chevron and padding (as egui lays it out).
-                let lang_text = sn.lang.map_or(t("Plain text").to_string(), |l| l.name().to_string());
-                let text_w = |s: &str| ui.painter().layout_no_wrap(s.to_string(), th::font_at(ctx, Step::Body, Weight::Regular), Color32::PLACEHOLDER).size().x;
-                let sp = ui.spacing();
-                let need = text_w(&folder.name).min(140.0).max(text_w(&lang_text)) + 2.0 * sp.button_padding.x + sp.icon_spacing + sp.icon_width + 6.0;
-                let inline_fmt = text && (avail - fmt_w - 16.0) / 2.0 >= need;
-                let sel_w = match (text, inline_fmt) {
-                    (false, _) => avail,
-                    (true, true) => (avail - fmt_w - 16.0) / 2.0,
-                    (true, false) => (avail - 8.0) / 2.0,
-                };
-                // The combo boxes' outer width; a longer text is cut with "…", never wrapped.
-                let combo_w = (sel_w - 4.0).max(40.0);
-                let mut format_button = |ui: &mut egui::Ui| {
-                    let tip = sn.lang.map_or("Turn it into code first (Show as code)", |l| l.formatter_note());
-                    let r = ui.add_enabled_ui(sn.lang.is_some(), |ui| w::button(ui, Kind::Secondary, "Format")).inner;
-                    let r = r.hint_action("history.format").on_hover_text(t(tip)).on_disabled_hover_text(t(tip));
-                    if r.clicked() {
+                if text {
+                    let row = detail::lang_row(ui, "snippet-lang", sn.lang, t("Show as"));
+                    match row.choice {
+                        Some(LangChoice::Set(lang)) => *set_lang = Some((sn.id, lang)),
+                        Some(LangChoice::Detect) => *detect_lang = Some(sn.id),
+                        None => {}
+                    }
+                    if row.format {
                         *format_now = Some(sn.id);
                     }
-                };
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    ui.allocate_ui_with_layout(vec2(sel_w, 60.0), Layout::top_down(Align::Min), |ui| {
-                        ui.spacing_mut().item_spacing.y = 4.0;
-                        field_label(ui, t("Folder"));
-                        th::field_scope(ui, |ui| {
-                            let r = egui::ComboBox::from_id_salt("snippet-folder").selected_text(folder.name.clone()).width(combo_w).wrap_mode(egui::TextWrapMode::Truncate).icon(w::select_chevron).show_ui(ui, |ui| {
-                                for f in folders {
-                                    ui.selectable_value(&mut target, f.id, crate::folder_tree::pick_label(folders, f.id));
-                                }
-                            });
-                            w::name_control(r.response, Some(t("Folder")));
-                        });
-                    });
-                    if text {
-                        ui.allocate_ui_with_layout(vec2(sel_w, 60.0), Layout::top_down(Align::Min), |ui| {
-                            ui.spacing_mut().item_spacing.y = 4.0;
-                            field_label(ui, t("Show as"));
-                            let current = match sn.lang {
-                                Some(l) => l.name().to_string(),
-                                None => t("Plain text").to_string(),
-                            };
-                            let combo = th::field_scope(ui, |ui| {
-                                egui::ComboBox::from_id_salt("snippet-lang").selected_text(current).width(combo_w).wrap_mode(egui::TextWrapMode::Truncate).height(260.0).icon(w::select_chevron).show_ui(ui, |ui| {
-                                    if ui.selectable_label(sn.lang.is_none(), t("Plain text")).clicked() {
-                                        *set_lang = Some((sn.id, None));
-                                    }
-                                    if ui.selectable_label(false, t("Detect automatically")).clicked() {
-                                        *detect_lang = Some(sn.id);
-                                    }
-                                    ui.separator();
-                                    for l in crate::code::Lang::ALL {
-                                        if ui.selectable_label(sn.lang == Some(l), l.name()).clicked() {
-                                            *set_lang = Some((sn.id, Some(l)));
-                                        }
-                                    }
-                                })
-                            });
-                            w::name_control(combo.response, Some(t("Show as"))).hint_action("history.code").on_hover_text(t("Show this text with code colors in the language you choose. The text itself doesn't change."));
+                }
+                // Optional: what this snippet is for. Empty unless the person writes one.
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = detail::FIELD_GAP;
+                    field_label(ui, t("Description"));
+                    let mut description = sn.description.clone();
+                    let r = ui.add(
+                        egui::TextEdit::multiline(&mut description)
+                            .hint_text(t("Optional — what this snippet is for"))
+                            .desired_width(f32::INFINITY)
+                            .margin(Margin::same(8))
+                            .desired_rows(2),
+                    );
+                    name_field(&r, t("Description"));
+                    if r.changed() {
+                        self.edit_snippet(sn.id, |x| {
+                            x.description = description.clone();
+                            x.mark_edited();
                         });
                     }
-                    if inline_fmt {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 4.0;
-                            field_label(ui, " ");
-                            format_button(ui);
-                        });
-                    }
+                    detail::note(ui, t("In the quick pop-up it opens beside the list after you rest on the snippet for a moment."));
                 });
-                if text && !inline_fmt {
-                    format_button(ui);
-                }
-                if target != folder.id {
-                    self.move_snippet(sn.id, target);
-                    if !self.snippets.all {
-                        self.snippets.sel_folder = Some(target);
-                    }
-                }
                 match sn.image {
-                    Some((pw, ph)) => {
+                    Some(_) => {
                         if let Some(tex) = self.media.texture(ctx, &self.store, sn.id) {
-                            let sz = tex.size_vec2();
-                            let s = (ui.available_width() / sz.x).min(1.0);
-                            ui.image((tex.id(), sz * s));
+                            detail::content_box(ui, |ui| {
+                                let sz = tex.size_vec2();
+                                let s = (ui.available_width() / sz.x).min((max_h - 24.0).max(48.0) / sz.y).min(1.0);
+                                ui.image((tex.id(), sz * s));
+                            });
                         }
-                        crate::detail::note(ui, &tf("{} × {} pixels", &[&pw, &ph]));
                     }
                     None => {
                         let mut content = sn.content.clone();
                         let edit_id = egui::Id::unique(("snippet-content", sn.id));
-                        let mut edit = egui::TextEdit::multiline(&mut content)
-                            .id(edit_id)
-                            .desired_width(f32::INFINITY)
-                            .desired_rows(6)
-                            .margin(Margin::same(8))
-                            .font(if sn.lang.is_some() { egui::TextStyle::Monospace } else { egui::TextStyle::Body });
-                        // Code is colored as you type.
-                        let lang = sn.lang;
-                        let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
-                            let job = crate::code::highlight(buf.as_str(), lang.unwrap_or(crate::code::Lang::Markdown), &pal, 13.0, wrap);
-                            ui.fonts_mut(|f| f.layout_job(job))
-                        };
-                        if lang.is_some() {
-                            edit = edit.layouter(&mut layouter);
-                        }
-                        let r = ui.add(edit);
+                        let r = detail::content_editor(ui, edit_id, &mut content, sn.lang, max_h);
                         name_field(&r, t("Text"));
                         if r.changed() {
                             self.edit_snippet(sn.id, |x| {
@@ -324,9 +195,9 @@ impl ShelfApp {
                                     let at = state.cursor.char_range().map(|r| r.primary.index.0).unwrap_or(usize::MAX);
                                     let end = insert_placeholder(&mut content, at, ph);
                                     self.edit_snippet(sn.id, |x| {
-                                x.content = content.clone();
-                                x.mark_edited();
-                            });
+                                        x.content = content.clone();
+                                        x.mark_edited();
+                                    });
                                     self.tours.observe(crate::tours::TourEvent::PlaceholderInserted);
                                     // `{ask:Name}`: "Name" is selected, ready to be typed over.
                                     let range = if ph.starts_with("{ask:") {
@@ -344,9 +215,80 @@ impl ShelfApp {
                         chips.response.tour_anchor(Anchor::SnippetInsert);
                     }
                 }
-                if sn.uses > 0 {
-                    crate::detail::note(ui, &format!("{}: {}", t("Used"), tf("{} times", &[&sn.uses])));
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = detail::FIELD_GAP;
+                    field_label(ui, t("Title"));
+                    let mut title = sn.title.clone();
+                    let r = ui.add(th::field(egui::TextEdit::singleline(&mut title).desired_width(f32::INFINITY)));
+                    name_field(&r, t("Title"));
+                    if r.changed() {
+                        self.edit_snippet(sn.id, |x| {
+                            x.title = title.clone();
+                            x.mark_edited();
+                        });
+                    }
+                });
+                // Its own shortcut: pastes this snippet straight away, from any app.
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = detail::FIELD_GAP;
+                    field_label(ui, t("Shortcut to paste this snippet"));
+                    let mut hk = sn.hotkey.clone();
+                    let rec_w = (ui.available_width() - 2.0 * tok::CONTROL_H - 16.0).clamp(120.0, 260.0);
+                    let recorded = ui.scope(|ui| self.recorder.record_field(ui, RecKey::Snippet(sn.id), &mut hk, rec_w));
+                    recorded.response.tour_anchor(Anchor::SnippetShortcut);
+                    if recorded.inner {
+                        self.edit_snippet(sn.id, |x| x.hotkey = hk.clone());
+                        out.hotkeys_changed = true;
+                    }
+                    // "… is already used by another shortcut" (the Folder pop-over shows it while open).
+                    if let (Some(e), false) = (&self.hotkeys.error, popover_open(ctx)) {
+                        w::status(ui, w::StatusKind::Danger, e);
+                    }
+                });
+                // Folder: its own full-width select.
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = detail::FIELD_GAP;
+                    field_label(ui, t("Folder"));
+                    let width = ui.available_width().max(40.0);
+                    w::select_named(ui, "snippet-folder", Some(t("Folder")), &pick_label(folders, folder.id), width, |ui| {
+                        for f in folders {
+                            ui.selectable_value(&mut target, f.id, pick_label(folders, f.id));
+                        }
+                    });
+                });
+                if target != folder.id {
+                    self.move_snippet(sn.id, target);
+                    if !self.snippets.all {
+                        self.snippets.sel_folder = Some(target);
+                    }
                 }
+                // Details: what the file holds about it.
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = detail::META_ROW_GAP;
+                    detail::details_heading(ui);
+                    if sn.created > 0 {
+                        detail::meta_text(ui, t("Created"), &shown_date(sn.created));
+                    }
+                    detail::meta_text(ui, t("Times used"), &sn.uses.to_string());
+                    if let Some((pw, ph)) = sn.image {
+                        detail::meta_text(ui, t("Dimensions"), &tf("{} × {} pixels", &[&pw, &ph]));
+                    }
+                    if let Some(o) = sn.origin.as_ref().filter(|o| o.is_ai()) {
+                        let who = if o.client.trim().is_empty() {
+                            t("an AI tool").to_string()
+                        } else {
+                            o.client.clone()
+                        };
+                        detail::meta_row(ui, t("Made by"), |ui| {
+                            ui.spacing_mut().item_spacing.y = detail::META_ROW_GAP;
+                            let text = tf("{} (an AI tool), {}", &[&who, &shown_date(o.at)]);
+                            ui.add(egui::Label::new(RichText::new(text).font(th::font_at(ctx, Step::Body, Weight::Regular)).color(pal.text_primary)).wrap());
+                            if o.edited {
+                                detail::note(ui, t("Edited by you since"));
+                            }
+                        });
+                    }
+                });
                 // Room at the end while the shortcut strip covers the bottom (spec §5.3).
                 crate::shell::pad_for_strip(ui);
             });

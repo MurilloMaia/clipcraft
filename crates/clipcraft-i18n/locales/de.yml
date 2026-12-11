@@ -47,8 +47,6 @@
 "Size": "Größe"
 # The date a secret was saved. "Saved" alone is the name of the snippet folder (below).
 "Saved on": "Gespeichert am"
-"Used": "Verwendet"
-"{} times": "{}-mal"
 "{} × {} pixels": "{} × {} Pixel"
 # The name of a picture nobody renamed
 "Picture {} × {}": "Bild {} × {}"
@@ -1945,8 +1943,6 @@
 "Allow change": "Änderung erlauben"
 "Made by AI": "Von KI erstellt"
 "an AI tool": "ein KI-Werkzeug"
-"Made by {} (an AI tool), {}.": "Erstellt von {} (ein KI-Werkzeug), {}."
-"You have edited it since.": "Du hast es danach bearbeitet."
 "AI": "KI"
 "{}, made by AI": "{}, von KI erstellt"
 "Snippet added by an AI tool": "Snippet von einem KI-Werkzeug hinzugefügt"
@@ -2482,3 +2478,9 @@
 
 # Shortcuts: the keymap, remapping and clash warnings (#366)
 "Every key in ClipCraft as it is now, by screen. The ones that can be changed are in the list above.": "Alle Tasten von ClipCraft, wie sie jetzt sind, nach Bildschirm. Die änderbaren stehen in der Liste oben."
+
+# Snippet details (#398)
+"Created": "Erstellt"
+"Made by": "Erstellt von"
+"{} (an AI tool), {}": "{} (ein KI-Werkzeug), {}"
+"Edited by you since": "Danach von dir bearbeitet"

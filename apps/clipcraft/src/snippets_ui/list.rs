@@ -345,6 +345,15 @@ pub(super) fn move_menu(
         "Open a folder and clear the search to reorder",
     )
     .map(|to| MoveCmd::Within(block.to_vec(), to));
+    if let Some(to) = folder_submenu(ui, folders, current) {
+        cmd = Some(MoveCmd::ToFolder(block.to_vec(), to));
+    }
+    cmd
+}
+
+/// "Move to folder ▸": a sub-menu of every folder but `current`. Returns the one chosen.
+pub(super) fn folder_submenu(ui: &mut egui::Ui, folders: &[Folder], current: u64) -> Option<u64> {
+    let mut chosen = None;
     let sub = w::menu_item(
         ui,
         Some(Icon::Folder),
@@ -369,12 +378,12 @@ pub(super) fn move_menu(
             )
             .clicked()
             {
-                cmd = Some(MoveCmd::ToFolder(block.to_vec(), f.id));
+                chosen = Some(f.id);
                 ui.close();
             }
         }
     });
-    cmd
+    chosen
 }
 
 /// Is `id` one of several picked snippets?

@@ -687,6 +687,7 @@ pub fn select_named<R>(
         egui::ComboBox::from_id_salt(id_salt)
             .selected_text(current_text)
             .width(width)
+            .wrap_mode(egui::TextWrapMode::Truncate)
             .icon(select_chevron)
             .show_ui(ui, add_menu)
             .response
