@@ -406,10 +406,13 @@ fn each_snippet_fills_its_own_placeholders_in_a_joined_paste() {
     app.use_snippets_joined(&ctx, &[ids[1], ids[0]], crate::app::How::CopyOnly);
     let text = app.clipboard.last_text.clone().unwrap();
     let (first, second) = text.split_once('\n').unwrap();
-    assert!(first.starts_with("At ") && !first.contains('{'), "{text}");
+    assert!(
+        first.starts_with("At ") && !first.contains('{'),
+        "the first snippet's {{time}} is filled in"
+    );
     assert!(
         second.starts_with("Day ") && !second.contains('{'),
-        "{text}"
+        "the second snippet's {{date}} is filled in"
     );
 }
 
