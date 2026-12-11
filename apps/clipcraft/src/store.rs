@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+
+mod clock;
+pub use clock::{now_secs, shown_date};
 
 // The plain data types are in `clipcraft-model`; they are re-exported here, so the rest of the app
 // keeps reaching them as `store::Clip`, `store::Folder` and so on.
@@ -115,18 +117,6 @@ fn join_failures(f: &[SaveFailure]) -> String {
 /// After a save that failed, the next one waits this long (seconds), so a full disk isn't
 /// written to twice a second.
 pub const SAVE_RETRY_SECS: u64 = 5;
-
-/// The time now, in Unix seconds. A `--screenshot` run answers its pinned clock instead
-/// (`CLIPCRAFT_NOW`, see `hooks::now`), so check pictures don't change with the clock (#131).
-pub fn now_secs() -> u64 {
-    if let Some(t) = crate::hooks::now() {
-        return t;
-    }
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
 
 /// What happened to the last copy (shown in Settings → Exclusions, and for a few seconds in
 /// the status bar).
@@ -2685,12 +2675,6 @@ fn expand_placeholders_at(content: &str, clipboard: Option<&str>, now: u64) -> S
         answers: &[],
     };
     crate::placeholders::expand(content, &env).text
-}
-
-/// A date as people read it in the current language (#38): "Today 20:37", "Yesterday 20:37",
-/// then "24 Nov 2026" / "24 de nov. de 2026".
-pub fn shown_date(secs: u64) -> String {
-    shown_date_seen_at(secs, now_secs())
 }
 
 // ---------------------------------------------------------------- sensitive detection
