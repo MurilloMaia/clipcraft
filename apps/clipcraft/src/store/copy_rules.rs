@@ -1,4 +1,5 @@
-//! The rules a new copy is checked against: ignored text patterns, the sensitive-text rules, and the apps excluded from the history.
+//! The rules a new copy is checked against: ignored text patterns, the sensitive-text rules, and
+//! the apps excluded from the history.
 
 use super::{AppRef, Sensitive, Store, detect_sensitive};
 

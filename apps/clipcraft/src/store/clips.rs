@@ -1,4 +1,5 @@
-//! Adding to the history and changing an item: text (also temporary), files and pictures, their rich-text copies, code language and names.
+//! Adding to the history and changing an item: text (also temporary), files and pictures, their
+//! rich-text copies, code language and names.
 
 use super::{
     Clip, ClipData, ConfidentialAction, Rich, Sensitive, SensitiveAction, Store, hash_files,

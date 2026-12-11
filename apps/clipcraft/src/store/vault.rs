@@ -1,4 +1,5 @@
-//! Secrets in the store: their saved names, the fingerprints that recognise a copied value, and the vault calls made with the store unlocked.
+//! Secrets in the store: their saved names, the fingerprints that recognise a copied value, and the
+//! vault calls made with the store unlocked.
 
 use super::{Clip, ClipData, SortBy, Store, now_secs, secret_hash};
 use crate::sync::LockExt;

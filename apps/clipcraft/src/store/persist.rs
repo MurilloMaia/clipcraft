@@ -1,6 +1,7 @@
-//! Saving, from the store's side: the change counter, when a save is due, the snapshot a save takes (`begin_save`) and what its result changes (`finish_save`). The writing itself is `save.rs`.
+//! Saving, from the store's side: the change counter, when a save is due, the snapshot a save takes
+//! (`begin_save`) and what its result changes (`finish_save`). The writing itself is `save.rs`.
 
-use super::{Store, now_secs};
+use super::{SAVE_RETRY_SECS, Store, now_secs};
 use crate::sync::LockExt;
 
 /// One thing a save couldn't write.
@@ -39,10 +40,6 @@ fn join_failures(f: &[SaveFailure]) -> String {
         .collect::<Vec<_>>()
         .join("; ")
 }
-
-/// After a save that failed, the next one waits this long (seconds), so a full disk isn't
-/// written to twice a second.
-pub const SAVE_RETRY_SECS: u64 = 5;
 
 impl Store {
     pub fn new_id(&mut self) -> u64 {

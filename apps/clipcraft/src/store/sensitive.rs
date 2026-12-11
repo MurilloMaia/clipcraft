@@ -1,4 +1,5 @@
-//! The sensitive-text detector: card numbers, passwords and secret keys, and how a hidden text is masked.
+//! The sensitive-text detector: card numbers, passwords and secret keys, and how a hidden text is
+//! masked.
 
 use super::Sensitive;
 

@@ -1,4 +1,5 @@
-//! Loading the data folder at start, the migrations it does, and setting aside a file that can't be read (`read_or_set_aside`, `Store::set_history_aside`).
+//! Loading the data folder at start, the migrations it does, and setting aside a file that can't be
+//! read (`read_or_set_aside`, `Store::set_history_aside`).
 
 use super::{
     HASH_SCHEME, HistoryFile, LastCopy, Settings, SnippetProblem, Store, first_install_settings,

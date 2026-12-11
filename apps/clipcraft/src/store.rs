@@ -1,5 +1,8 @@
 //! Data model: clipboard history, snippet folders and settings, plus saving to disk
 //! and the sensitive-content detector (card numbers, passwords, secret keys).
+//!
+//! This file has `Store` itself and the paths the rest of the app uses; what `Store` does is
+//! in the private modules below, one per concern (see ARCHITECTURE.md, "The `store/` modules").
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -24,8 +27,6 @@ pub use clock::{now_secs, shown_date};
 use history::too_old;
 pub use import::ImportVerdict;
 pub(crate) use load::read_or_set_aside;
-#[cfg(test)]
-pub use persist::SAVE_RETRY_SECS;
 pub use persist::{SaveError, SaveFailure};
 pub use sensitive::{detect_sensitive, mask};
 pub use vault::{
@@ -69,6 +70,10 @@ pub struct LastCopy {
     /// When (`now_secs`); 0 before the first copy.
     pub at: u64,
 }
+
+/// After a save that failed, the next one waits this long (seconds), so a full disk isn't
+/// written to twice a second.
+pub const SAVE_RETRY_SECS: u64 = 5;
 
 /// The settings of a new install: the defaults, plus what the system already says about the
 /// person (Reduce motion, #42). The system is asked here; `Settings` itself makes no system call.

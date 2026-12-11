@@ -1,4 +1,5 @@
-//! Snippets and their folders in the store: finding and changing them, saving one from a copy, and the history items that link to a snippet.
+//! Snippets and their folders in the store: finding and changing them, saving one from a copy, and
+//! the history items that link to a snippet.
 
 use super::{Clip, ClipData, Folder, Snippet, SnippetRef, Store, hash_image, hash_text, now_secs};
 use std::sync::Arc;

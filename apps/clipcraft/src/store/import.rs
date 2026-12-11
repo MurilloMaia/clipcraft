@@ -1,4 +1,5 @@
-//! Adding what an import brings to the history: the room left, where pins go, and what is done with each text (`Store::import_text`).
+//! Adding what an import brings to the history: the room left, where pins go, and what is done with
+//! each text (`Store::import_text`).
 
 use super::{ImportText, SensitiveAction, Store, hash_files, hash_text, now_secs};
 

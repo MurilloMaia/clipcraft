@@ -1,4 +1,5 @@
-//! What the history keeps and in what order: trimming to the limits, removing and clearing, expiry, the order shown, and the history export.
+//! What the history keeps and in what order: trimming to the limits, removing and clearing, expiry,
+//! the order shown, and the history export.
 
 use super::{Clip, SortBy, Store, local_time, now_secs};
 
