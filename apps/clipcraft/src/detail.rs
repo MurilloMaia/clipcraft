@@ -1812,6 +1812,10 @@ pub(crate) fn lang_row(
 /// The content box's padding (`content_box`).
 const CONTENT_PAD: f32 = 12.0;
 
+/// The editor's padding: the same inset as a text field's (8), so its text lines up with the
+/// Description's. Its resting edge is the text fields' stroke, so it reads as editable.
+const EDITOR_PAD: f32 = 8.0;
+
 /// The tallest the content editor grows before it scrolls inside (spec §5.5): half of the panel,
 /// and at least six lines, so a short window still shows some text.
 pub(crate) fn content_editor_max_h(panel_h: f32) -> f32 {
@@ -1819,7 +1823,7 @@ pub(crate) fn content_editor_max_h(panel_h: f32) -> f32 {
 }
 
 /// The content of a snippet, editable (spec §5.5): the look of `content_box` (`window` fill,
-/// `R_CARD`, padding 12) around a text box without a frame of its own, colored by
+/// `R_CARD`, with a text field's edge and padding) around a text box without a frame of its own, colored by
 /// `code::highlight` as you type when `lang` says it is code, with the focus ring on the box. It
 /// grows with the text up to `max_h` and then scrolls inside, so what is under it stays in
 /// reach. `id` is the text box's id (the placeholder chips find the cursor with it). The
@@ -1834,18 +1838,20 @@ pub(crate) fn content_editor(
     let pal = th::pal(ui.ctx());
     let shown = egui::Frame::new()
         .fill(pal.window)
+        .stroke(Stroke::new(tok::STROKE_CONTROL, pal.border_control))
         .corner_radius(CornerRadius::same(tok::R_CARD))
-        .inner_margin(egui::Margin::same(CONTENT_PAD as i8))
+        .inner_margin(egui::Margin::same(EDITOR_PAD as i8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             egui::ScrollArea::vertical()
                 .id_salt(id.with("scroll"))
-                .max_height((max_h - 2.0 * CONTENT_PAD).max(Step::Body.line_height()))
+                .max_height((max_h - 2.0 * EDITOR_PAD).max(Step::Body.line_height()))
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     let mut edit = egui::TextEdit::multiline(text)
                         .id(id)
                         .frame(egui::Frame::NONE)
+                        .text_color(pal.text_primary)
                         .desired_width(f32::INFINITY)
                         .desired_rows(4)
                         .font(if lang.is_some() {
