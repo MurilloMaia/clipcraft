@@ -10,9 +10,12 @@ note: >-
   `keymap.rs` is excluded by `ignores`: it is where keys are read. A text row's own Enter and a
   control's, list's or menu's own arrows (a segmented control, the language menu, the sidebar,
   the gallery, the rule catalogue) are marked on the line with `// ast-grep-ignore: no-raw-key`,
-  with the reason next to it. A test may press any key.
+  with the reason next to it. A test may press any key: a module named `tests` is skipped by the
+  rule itself, and the test layout (`tests.rs`, `tests/`, #407) by `ignores`.
 ignores:
   - apps/clipcraft/src/keymap.rs
+  - "**/tests.rs"
+  - "**/tests/**"
 rule:
   kind: call_expression
   has:
