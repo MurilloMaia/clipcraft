@@ -1,11 +1,12 @@
 # CodeQL settings for .github/workflows/codeql.yml.
 #
 # Test code is left out of the analysis: an assertion message that prints test data is not a
-# secret written to a log. Only whole files can be left out, so this covers the test files with
-# the fixed names of docs/dev/testing.md ("Where a test goes"); a test module inside a source
-# file is still analysed, with the rest of that file.
+# secret written to a log. Only whole files can be left out, so this relies on the test layout
+# of docs/dev/testing.md ("Where a test goes"): a module's tests in `<module>/tests.rs` or
+# `<module>/tests/`, binary tests in a crate's `tests/`, fixtures in `testdata/`.
 paths-ignore:
   - "**/tests.rs"
-  - "**/*_tests.rs"
   - "**/tests/**"
   - "**/testdata/**"
+  # Older `<topic>_tests.rs` files, until #407 moves them under `tests/`; then this line goes.
+  - "**/*_tests.rs"
