@@ -149,15 +149,15 @@ AI tools are programs such as an assistant in a chat app or a code editor. ClipC
 
 | Part | File | What it does |
 |---|---|---|
-| Detection | `apps/clipcraft/src/store.rs` | `detect_sensitive`, `is_card_number`, `is_secret_key`, `is_password_like` |
+| Detection | `apps/clipcraft/src/store/sensitive.rs` | `detect_sensitive`, `is_card_number`, `is_secret_key`, `is_password_like` |
 | Confidential marks | `apps/clipcraft/src/platform.rs`, `apps/clipcraft/src/linux_clip.rs` | `clipboard_marks`, `marks_from_types` (reading); `set_concealed_text` (ClipCraft's own copies) |
 | Text from pictures | `apps/clipcraft/src/ocr.rs`, `apps/clipcraft/src/ocr_native.rs` | `looks_secret`, `Store::ocr_record` (what may be kept), the system recognisers |
-| Temporary items | `apps/clipcraft/src/store.rs` | `add_text_marked` sets the removal time; `expire` removes it |
+| Temporary items | `apps/clipcraft/src/store/clips.rs`, `apps/clipcraft/src/store/history.rs` | `add_text_marked` sets the removal time; `expire` removes it |
 | Clipboard wiping | `apps/clipcraft/src/monitor.rs`, `apps/clipcraft/src/app.rs` | Clears the clipboard after an item expires; `wipe_clipboard_on_quit` |
 | Deleted data on disk | `apps/clipcraft/src/db.rs`, `apps/clipcraft/src/save.rs` | `secure_delete`, `HistoryDb::scrub`, `Store::request_scrub` |
 | File permissions | `apps/clipcraft/src/private.rs` | Owner-only folder and files |
 | Secrets | `apps/clipcraft/src/secrets.rs` | Vault access and fingerprints |
-| Secret entries in the history | `apps/clipcraft/src/store.rs` | `add_secret`, `read_secret`, `absorb_plain_copies` |
+| Secret entries in the history | `apps/clipcraft/src/store/vault.rs` | `add_secret`, `read_secret`, `absorb_plain_copies` |
 | Secret screens | `apps/clipcraft/src/secrets_ui.rs` | Secrets screens and the save dialog |
 | Scripts and the control channel | `apps/clipcraft/src/control.rs`, `crates/clipcraft-bridge/`, `apps/clipcraft-cli/` | The socket or pipe, the one authorization point (`Authorizer`), the commands of `clipcraft-cli` |
 | AI tools: the rules | `crates/clipcraft-model/src/ai_tools.rs` and `ai_tools/` | Scopes, grants (`allowed`/`decide`), pairing queue, activity entries |

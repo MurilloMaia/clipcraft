@@ -47,7 +47,7 @@ in the app and reaches them through small seams: `theme::AccentColors` turns `Ac
 colours, `tours::Tour` implements `TourMeta` (what `ToursState` asks of a tour), and
 `store::first_install_settings` asks the system for Reduce motion and hands it to
 `Settings::first_install`. `Store` (the files, the save thread, the vault and the platform calls) is
-still in `store.rs`, with the clock (`now_secs`, which a `--screenshot` run pins, and so `shown_date`) and `read_or_set_aside` (settings and secrets use it too; the snippet files reach it through `files::Host`). The rest of what `Store` used from its file is moved: the hashes and the time zone helpers (`clipcraft-model`), `starter_folders` and `SnippetProblem` (`clipcraft-snippets`); `store.rs` re-exports them.
+still in the app, in `store.rs` and the private modules under `store/` (below), with the clock (`now_secs`, which a `--screenshot` run pins, and so `shown_date`) and `read_or_set_aside` (settings and secrets use it too; the snippet files reach it through `files::Host`). The rest of what `Store` used from its file is moved: the hashes and the time zone helpers (`clipcraft-model`), `starter_folders` and `SnippetProblem` (`clipcraft-snippets`); `store.rs` re-exports them.
 `folder_tree`, `placeholders` and `search` are in `clipcraft-snippets` and `clipcraft-search`; the app re-imports
 them in `main.rs` (`use clipcraft_snippets::{folder_tree, placeholders}`, `use clipcraft_search as search`), so
 `crate::folder_tree::…`, `crate::placeholders::…` and `crate::search::…` did not change. A crate's public API is only what the app uses.
@@ -131,7 +131,8 @@ subfolders hold only tests. `color`, `link`, `selection` and `transform` are not
 
 | Module | What it does |
 | --- | --- |
-| `store.rs` | The data model (`Store`; `Settings`, `Clip`, `Folder` and the other plain types are in `clipcraft-model` and re-exported here), adding and expiring items, the sensitive-text detector (`detect_sensitive`), loading (`Store::load_from`), taking a save's snapshot (`Store::begin_save`) and its result (`Store::finish_save`), and the vault calls made with the store unlocked (`read_secret_in`, `add_secret_in`, …). |
+| `store.rs` | The facade of the history and the data files: `Store` (the struct and its fields, whose parts are in `store/`; `Settings`, `Clip`, `Folder` and the other plain types are in `clipcraft-model` and re-exported here), the paths the rest of the app reaches the parts by (`store::detect_sensitive`, `store::now_secs`, `store::read_secret_in`, …), `LastCopy`, `first_install_settings` and the AI tools' pairing and activity calls. |
+| `store/` | `Store`'s implementation, one private module per concern (see "The `store/` modules" below). Each adds an `impl Store` or free functions and is re-exported from `store.rs` where the app uses it; the tests are in `store/tests/`. |
 | `save.rs` | Writing a save with the store unlocked: the snapshot (`SaveJob`), the files on disk behind their own lock (`Disk`), the `store-save` thread (`Saver`) and `save_now` for the final save. |
 | `sync.rs` | `LockExt::lock_or_recover`, the one way every `Mutex` is locked: it survives a thread that panicked while holding it. |
 | `db.rs` | `HistoryDb`: the history in SQLite (`history.db`, WAL), one row per item, writing only rows that changed, and the full-text index over the texts (schema 8, `clips_fts`: a contentless FTS5 trigram table the app fills from `sync` with the folded text, so it holds no copy of any text; rebuilt from the rows when missing or not matching; never the source of truth). |
@@ -191,6 +192,21 @@ subfolders hold only tests. `color`, `link`, `selection` and `transform` are not
 | --- | --- |
 | `i18n.rs` | Re-exports `clipcraft-i18n` (`t("…")`, `tf`, `tn`: English source text, swapped for the current language); the crate holds the code and `locales/*.yml`, one translation file per language with the English text as the key. |
 | `i18n_check.rs` | Test-only: scans the UI source so every visible English literal has an entry in every language file, and every entry is still used. |
+
+**The `store/` modules.** `store.rs` keeps `Store`'s struct and fields, the plain types and re-exports (the paths the app, `clipcraft-cli`'s tests and the fuzz crate use are the same as before the split, #338) and the AI tools' pairing and activity calls. Everything else is an `impl Store` or free functions in a private module that sees the fields through its parent, so no field is wider than `store`; a method one module calls in another is `pub(super)`. The split moved code only: the locking, the order of side effects and where I/O happens (outside the store lock) are as they were.
+
+| Module | Responsibility |
+| --- | --- |
+| `store/load.rs` | Start-up: `Store::empty`, `load` and `load_from` (every data file, with the defaults for a file that can't be read, kept as it is), `load_history`, moving the snippets to files, `set_history_aside`, and `read_or_set_aside`. |
+| `store/persist.rs` | Saving from the store's side: `new_id`, `touch` (the change counter), `save_due`, `save`, `begin_save` (the snapshot) and `finish_save` (its result), the scrub requests, and `SaveError` / `SaveFailure`. The writing is `save.rs`. |
+| `store/clips.rs` | Adding and changing history items: text (also temporary, and the rich-text copies), files, pictures, code language, names. |
+| `store/import.rs` | What an import adds: `import_room`, `place_pins`, `import_text` and the verdict for each text. |
+| `store/history.rs` | What the history keeps and its order: trimming to the limits, `remove`, `clear`, expiry, `ordered`, automatic clearing, `mark_used` and the history export. |
+| `store/snippets.rs` | Snippets and folders in the store: finding, adding, removing, saving one from a copy, recording a paste, and the history items that link to a snippet. |
+| `store/vault.rs` | Secrets: their saved names, the fingerprints that recognise a copied value, and the `*_secret_in` calls made with the store unlocked. |
+| `store/copy_rules.rs` | What a new copy is checked against: ignored text patterns, the sensitive-text rules and the apps excluded. |
+| `store/sensitive.rs` | The sensitive-text detector (`detect_sensitive`) and `mask`; plain functions. |
+| `store/clock.rs` | `now_secs` and `shown_date`. |
 
 **Operating system**
 
@@ -559,7 +575,7 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   tree, and shows every sub-folder as a folder of its own, but it can't read the `snippets`
   folder.)
 - **`Settings`.** Fields use `#[serde(default)]`, so older files still load and older builds can
-  read newer files. Tests in `store.rs` and `settings_ui/` load settings files from earlier
+  read newer files. Tests in `store/tests/` and `settings_ui/` load settings files from earlier
   versions. A field whose value a later version may change shape reads leniently
   (`theme::lenient_color_theme`, `tours::lenient_state`), so one value this build can't read
   costs only that field, never the whole file. In `tours`, a single tour's record this build
@@ -986,7 +1002,7 @@ an MCP session from pairing to every tool).
 | You want to… | Look at |
 | --- | --- |
 | Add a setting | The `Settings` struct in `crates/clipcraft-model/src/settings.rs` (with `#[serde(default)]`; `store::Settings` re-exports it), its row in the matching section module of `settings_ui/`, a line in each `crates/clipcraft-i18n/locales/*.yml`, and a load test for older files. |
-| Change what gets saved from the clipboard | `monitor.rs` (when) and `Store::add_text_marked` / `add_image` in `store.rs` (what). |
+| Change what gets saved from the clipboard | `monitor.rs` (when) and `Store::add_text_marked` / `add_image` in `store/clips.rs` (what). |
 | Change sensitive-text detection | `store::detect_sensitive` and its tests. |
 | Change how something looks | The token in `theme.rs` (and `tokens.py`), or the component in `widgets.rs`. Then render before and after with `--screenshot`. |
 | Add or change visible text | Write it in English inside `t("…")` or an app widget, and add the translations to `crates/clipcraft-i18n/locales/*.yml`. `cargo test` tells you what's missing. |
