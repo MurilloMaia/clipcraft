@@ -96,7 +96,7 @@ History does today). A block that has nothing to show is left out, and leaves no
 | 4 | Kind actions | per kind | link, files, colour, smart parts | (none) | (none) |
 | 5 | Language row | `detail::lang_row` (new) | only when shown as code; "Copy minified" for JSON | for a text snippet | (none) |
 | 6 | Description | `detail::description` (new) | (none) | the Description field (5.7) | read-only, before the content, as today |
-| 7 | Content | `detail::content_box` / `detail::content_editor` (new) | read-only | editable, height capped, "Insert" chips under it; or the picture | read-only |
+| 7 | Content | `detail::content_box` / `detail::content_editor` (new) | read-only | editable, height capped, "Insert ▾" and "?" under it (#403); or the picture | read-only |
 | 8 | Fields | `form` helpers (§6) | Title (pins), Name (pictures), inside Details | Title, Shortcut, Folder | (none) |
 | 9 | Details | `detail::details` (new) + `meta_row` | as today | Created, Times used, Made by; Dimensions for a picture | (none) |
 | 10 | Notes | `detail::note` | as today | the pop-up help line under Description | (none) |

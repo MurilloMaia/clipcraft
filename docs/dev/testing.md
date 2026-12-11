@@ -220,6 +220,9 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 - `CLIPCRAFT_SHOW_SECRET=1` shows the selected secret's sample value.
 - `CLIPCRAFT_OPEN_POPOVER=folder|folder-recording|type-shortcut|language` opens the Folder pop-over
   (recording its shortcut), or "Type the shortcut" in Settings → Shortcuts.
+  `CLIPCRAFT_OPEN_POPOVER=insert` opens the Insert picker of the snippet's text and
+  `insert-help` its "?" reference (#403), for `CLIPCRAFT_START_TAB=snippets` (a text snippet; try
+  `CLIPCRAFT_SELECT_CODE=1` for a code one); with `CLIPCRAFT_TAB=<n>` the first row shows its focus.
   `CLIPCRAFT_OPEN_POPOVER=language` opens the language drop-down's menu with its search field
   (Settings → Appearance with `CLIPCRAFT_START_TAB=settings:appearance`, or the welcome with
   `CLIPCRAFT_OPEN_WELCOME=1`); `language:ger` also types "ger" in the search.
