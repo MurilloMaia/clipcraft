@@ -6,7 +6,7 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 ## How work is ordered
 
-1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0 and P1 items on the board are done; the open P2 items are listed below.
+1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0 and P1 items on the board are done; the last open P2 item (#348) is in the 0.18.0 plan.
 2. **P3 is the backlog:** features and reach that nobody is blocked on. They come from the Maccy and Clipy comparison of 2026-12-02 and from translation requests. Within P3, the issue's effort label (S, M, L) and the "Done when" in its body decide the order.
 3. **Maintenance** is upkeep of the project itself (CI and tooling).
 4. **Privacy bounds every feature.** Nothing is added that sends clipboard contents anywhere, reads history from a script without an explicit decision, or weakens how secrets and sensitive text are handled ([docs/user/privacy.md](docs/user/privacy.md)). The decision about AI tools was taken on 2026-12-07 ([docs/dev/mcp.md](docs/dev/mcp.md)): off by default, a grant for each tool and each thing it may do, and secrets never.
@@ -22,13 +22,9 @@ Built on `release/0.18.0`, one change at a time, in this order ([milestone](http
 |---|---|---|---|
 | 1 | [#407](https://github.com/MurilloMaia/clipcraft/issues/407) | Every unit test in `<module>/tests.rs`: move only, crates first, then `clipcraft-cli`, then the app | M |
 | 2 | [#338](https://github.com/MurilloMaia/clipcraft/issues/338) | Split `Store`'s internals while keeping the `Store` facade (easier once its tests are out of `store.rs`) | L |
-| 3 | [#408](https://github.com/MurilloMaia/clipcraft/issues/408) | Snippets: typing `{` in the editor suggests the placeholders (the part of #403 left out) | M |
-
-### P2
-
-| Issue | What | Effort |
-|---|---|---|
-| [#348](https://github.com/MurilloMaia/clipcraft/issues/348) | Baseline memory: the window's GPU surface while hidden (pictures and icons are already let go in 0.16.0) | M |
+| 3 | [#348](https://github.com/MurilloMaia/clipcraft/issues/348) | Baseline memory: the window's GPU surface while hidden (eframe has no supported way to drop it, so this starts with a measured research note; pictures and icons are already let go since 0.16.0) | M |
+| 4 | [#408](https://github.com/MurilloMaia/clipcraft/issues/408) | Snippets: typing `{` in the editor suggests the placeholders (the part of #403 left out) | M |
+| 5 | [#339](https://github.com/MurilloMaia/clipcraft/issues/339) | Validate UI density, typography and window sizes: a screenshot matrix, findings as focused issues (last, after the UI changes above) | L |
 
 ### P3: backlog
 
@@ -37,7 +33,6 @@ Built on `release/0.18.0`, one change at a time, in this order ([milestone](http
 | [#303](https://github.com/MurilloMaia/clipcraft/issues/303), [#304](https://github.com/MurilloMaia/clipcraft/issues/304) | Homebrew tap and winget, updated by the release workflow (the owner creates the tap, the fork and their tokens) | S + S |
 | [#305](https://github.com/MurilloMaia/clipcraft/issues/305) | Linux packages: AUR (`clipcraft-bin`), and evaluate Flathub | M |
 | [#306](https://github.com/MurilloMaia/clipcraft/issues/306) | Launch plan: checklist and ready-to-post texts | S |
-| [#339](https://github.com/MurilloMaia/clipcraft/issues/339) | Validate UI density, typography and window sizes | L |
 | [#264](https://github.com/MurilloMaia/clipcraft/issues/264) | More languages, round 2: Italian, then Dutch, Polish, Turkish, Swedish | M |
 | [#265](https://github.com/MurilloMaia/clipcraft/issues/265) | Cyrillic and Greek: check font coverage, then Ukrainian and Russian | M |
 | [#266](https://github.com/MurilloMaia/clipcraft/issues/266) | Japanese and Chinese (CJK): system font fallback, then the languages | L |
