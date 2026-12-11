@@ -295,8 +295,8 @@ none.
   5. From History: More → Add to snippets ▸ a folder (⇧⌘S).
 - **Platform differences:** "Bring Clipy's settings over…" (Backup & data) only on macOS (Clipy is a Mac app). The
   pop-over's switch reads "menu-bar menu" on macOS and "tray menu" elsewhere.
-- **Code:** `snippets_ui.rs` (`snippets_tab`, `snippet_editor`, `folder_popover`,
-  `new_folder`), `history_ui.rs` (`add_clip_to_folder`), `app.rs` (`use_snippet_id`).
+- **Code:** `snippets_ui.rs` (`snippets_tab`) and `snippets_ui/` (`snippet_editor` in `editor.rs`,
+  `folder_popover` and `new_folder` in `folders.rs`), `history_ui.rs` (`add_clip_to_folder`), `app.rs` (`use_snippet_id`).
 
 #### F09 Deleting, undo and clearing history (`delete`)
 
@@ -423,7 +423,7 @@ none.
   - Restore factory settings → Save a backup first… (`backup_json`).
   - The project rule: Import must read files written before a format change.
 - **Platform differences:** native file dialogs (`rfd`). Clipy only on macOS.
-- **Code:** `importer.rs`, `snippets_ui.rs` (`import_snippets`, `export_snippets`),
+- **Code:** `importer.rs`, `snippets_ui/transfer.rs` (`import_snippets`, `export_snippets`),
   `settings_ui.rs` (`export_history`), `onboarding.rs` (`reset_ui`).
 
 #### F17 Pop-up options (`popup-options`)
