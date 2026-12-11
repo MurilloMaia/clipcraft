@@ -1,6 +1,6 @@
 //! The clipboard tools (#318), driven like the others: raw JSON-RPC to the server, a fake app
 //! behind it. What the app does (the history rule, the clipboard, the queue, the window) is
-//! tested with the real app code in `apps/clipcraft/src/ai_bridge/clipboard_tests.rs` and
+//! tested with the real app code in `apps/clipcraft/src/ai_bridge/tests/clipboard.rs` and
 //! `ai_clipboard.rs`.
 
 use super::*;

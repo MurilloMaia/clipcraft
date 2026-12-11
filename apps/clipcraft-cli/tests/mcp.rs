@@ -1308,7 +1308,7 @@ fn an_ai_tool_exports_and_imports_snippets_only_inside_its_roots_through_a_real_
 /// a call that does not fit never reaches the app; and a headless app, which has no window to ask
 /// in and so no Undo, deletes nothing, not even a snippet the tool made itself, and asks no one.
 /// What the question, the answers, Undo and a folder do needs the window and is tested in the
-/// app (`control.rs`, `ai_bridge/delete_tests.rs`).
+/// app (`control.rs`, `ai_bridge/tests/delete.rs`).
 #[test]
 fn an_ai_tool_cannot_delete_a_snippet_in_a_headless_app_and_nothing_is_asked() {
     let sandbox = Sandbox::new("mcp-snippet-delete");

@@ -1,7 +1,7 @@
 //! The file and tidy-up tools (#319), driven like the others: raw JSON-RPC to the server and a
 //! fake app behind it, with real folders for the roots. What the app does with an export, an
 //! import, a deletion and a plan is tested with the app's own code in
-//! `apps/clipcraft/src/ai_bridge/file_tests.rs`. Here: which tools a client sees, that a path is
+//! `apps/clipcraft/src/ai_bridge/tests/file.rs`. Here: which tools a client sees, that a path is
 //! checked against the roots before the app is asked anything, and every way out of them.
 
 use super::*;
