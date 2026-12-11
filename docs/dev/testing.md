@@ -503,20 +503,26 @@ Tests that read repository files (`docs/dev/testing.md`, `crates/clipcraft-i18n/
 
 ### Where a test goes
 
-Tests sit next to the code they test, in one of these forms. The file names are fixed, because
-tools match them: CodeQL leaves `**/tests.rs`, `**/*_tests.rs`, `**/tests/**` and `**/testdata/**`
-out of its analysis, so a test's assertion message printing test data raises no alert there.
+One layout for every crate. The tests of a module `foo.rs` are in `foo/tests.rs`, declared at
+the end of `foo.rs`:
 
-| Form | When | Example |
-|---|---|---|
-| `#[cfg(test)] mod tests { … }` at the end of the file | A module of one file with a few tests | most of `apps/clipcraft/src/*.rs` |
-| `<module>/tests.rs` (`#[cfg(test)] mod tests;`) | The module is a folder, or its tests have grown past a few hundred lines | `snippets_ui/tests.rs`, `settings_ui/tests.rs` |
-| `<module>/<topic>_tests.rs` | Many tests on separate subjects | `ai_bridge/write_tests.rs`, `ai_bridge/clipboard_tests.rs` |
-| `tests/` of the crate | A test that starts a binary (two-process tests, the data guard) | `apps/clipcraft-cli/tests/`, `apps/clipcraft/tests/` |
-| `testdata/` beside the code | Fixtures | `apps/clipcraft/src/testdata/` |
+```rust
+#[cfg(test)]
+mod tests;
+```
 
-A new test file uses one of these names. Large inline test modules move to `tests.rs` when
-someone works on that module anyway; there is no pull request only to move tests.
+`tests` is still a child of `foo`, so `use super::*` reaches its private items. When that file
+grows, it becomes a folder: `foo/tests/mod.rs` and one `foo/tests/<topic>.rs` per subject (as in
+`tour_catalogue/tests/`). A test that starts a binary (the two-process tests, the data guard)
+is in the crate's own `tests/`, and fixtures are in a `testdata/` beside the code.
+
+Tools match these names: CodeQL leaves `**/tests.rs`, `**/tests/**` and `**/testdata/**` out of
+its analysis (`.github/codeql/codeql-config.yml`), so an assertion message that prints test data
+raises no alert.
+
+Older code still has inline `mod tests { … }` blocks and a few `<topic>_tests.rs` files;
+[#407](https://github.com/MurilloMaia/clipcraft/issues/407) moves them. New tests use the layout
+above.
 
 ### Draft pull requests
 
