@@ -501,6 +501,23 @@ and those of `crates/clipcraft-color`, `-text`, `-model`, `-import`, `-update` a
 Tests that read repository files (`docs/dev/testing.md`, `crates/clipcraft-i18n/locales/`, `crates/clipcraft-i18n/i18n/template.yml`,
 `fuzz/corpus/`, `scripts/package-macos.sh`) find them from the app's folder as `../../<path>`.
 
+### Where a test goes
+
+Tests sit next to the code they test, in one of these forms. The file names are fixed, because
+tools match them: CodeQL leaves `**/tests.rs`, `**/*_tests.rs`, `**/tests/**` and `**/testdata/**`
+out of its analysis, so a test's assertion message printing test data raises no alert there.
+
+| Form | When | Example |
+|---|---|---|
+| `#[cfg(test)] mod tests { … }` at the end of the file | A module of one file with a few tests | most of `apps/clipcraft/src/*.rs` |
+| `<module>/tests.rs` (`#[cfg(test)] mod tests;`) | The module is a folder, or its tests have grown past a few hundred lines | `snippets_ui/tests.rs`, `settings_ui/tests.rs` |
+| `<module>/<topic>_tests.rs` | Many tests on separate subjects | `ai_bridge/write_tests.rs`, `ai_bridge/clipboard_tests.rs` |
+| `tests/` of the crate | A test that starts a binary (two-process tests, the data guard) | `apps/clipcraft-cli/tests/`, `apps/clipcraft/tests/` |
+| `testdata/` beside the code | Fixtures | `apps/clipcraft/src/testdata/` |
+
+A new test file uses one of these names. Large inline test modules move to `tests.rs` when
+someone works on that module anyway; there is no pull request only to move tests.
+
 ### Draft pull requests
 
 Every workflow that runs on pull requests skips a draft: its jobs show as skipped and nothing
