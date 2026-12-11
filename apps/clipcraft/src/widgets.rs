@@ -1072,7 +1072,15 @@ fn menu_item_lead(
         if flags.checked.is_some() { 24.0 } else { 0.0 } + if icon.is_some() { 24.0 } else { 0.0 };
     let trail =
         s.as_ref().map_or(0.0, |s| s.size().x + 16.0) + if flags.submenu { 24.0 } else { 0.0 };
-    let w = (8.0 + lead + g.size().x + trail + 8.0).max(ui.available_width());
+    // Full width of the menu once it has its size, so the hover highlight spans it. In the
+    // popup's sizing pass the item asks for its content only: the available width there is the
+    // popup's maximum, and asking for it made every menu as wide as that.
+    let content = 8.0 + lead + g.size().x + trail + 8.0;
+    let w = if ui.is_sizing_pass() {
+        content
+    } else {
+        content.max(ui.available_width())
+    };
     let (rect, resp) = ui.allocate_exact_size(vec2(w, tok::CONTROL_H), Sense::click());
     let t = touch(ui, &resp);
     let p = painter(ui, t);
@@ -1161,11 +1169,13 @@ pub fn menu_header(ui: &mut Ui, text: &str) {
 /// `menu_header` with its text shown as given.
 pub fn menu_heading(ui: &mut Ui, text: &str) {
     let pal = th::pal(ui.ctx());
-    let (rect, _) = ui.allocate_exact_size(
-        vec2(ui.available_width(), tok::SECTION_HEADER_H),
-        Sense::hover(),
-    );
     let g = galley(ui, text, font(ui, Step::Caption, Weight::Medium));
+    let w = if ui.is_sizing_pass() {
+        g.size().x + 16.0
+    } else {
+        ui.available_width()
+    };
+    let (rect, _) = ui.allocate_exact_size(vec2(w, tok::SECTION_HEADER_H), Sense::hover());
     text_at(
         ui.painter(),
         pos2(rect.left() + 8.0, rect.center().y - g.size().y / 2.0),
@@ -1177,7 +1187,13 @@ pub fn menu_heading(ui: &mut Ui, text: &str) {
 /// A hairline between menu groups, 4 above and below.
 pub fn menu_separator(ui: &mut Ui) {
     let pal = th::pal(ui.ctx());
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
+    // Nothing to ask for while the popup is measured: the items give it its width.
+    let w = if ui.is_sizing_pass() {
+        0.0
+    } else {
+        ui.available_width()
+    };
+    let (rect, _) = ui.allocate_exact_size(vec2(w, 9.0), Sense::hover());
     let ppp = ui.ctx().pixels_per_point();
     ui.painter().hline(
         rect.x_range().shrink(8.0),
@@ -3969,6 +3985,89 @@ mod tests {
             .map(|w| w.enabled)
             .collect::<Vec<_>>();
         assert_eq!(enabled, vec![false]);
+    }
+
+    /// Draws a More-style menu (one plain item and one with a submenu) from a button at `at`
+    /// in a 1100 by 700 window, hovers the submenu row, and returns the menu's and the
+    /// submenu's rects.
+    fn menu_and_submenu(at: egui::Pos2) -> (egui::Rect, egui::Rect) {
+        let ctx = context();
+        let (mut menu, mut sub, mut row_at) = (egui::Rect::NOTHING, egui::Rect::NOTHING, None);
+        for pass in 0..8 {
+            let mut inp = input(match row_at {
+                Some(p) if pass > 2 => vec![egui::Event::PointerMoved(p)],
+                _ => vec![],
+            });
+            inp.screen_rect = Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1100.0, 700.0),
+            ));
+            let mut out = ctx.run_ui(inp, |ui| {
+                let pal = th::pal(ui.ctx());
+                let button = ui.put(
+                    egui::Rect::from_min_size(at, vec2(32.0, 32.0)),
+                    egui::Button::new("..."),
+                );
+                if pass == 0 {
+                    egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&button));
+                }
+                let m = egui::Popup::menu(&button)
+                    .frame(menu_frame(&pal))
+                    .info(egui::UiStackInfo::new(egui::UiKind::Menu))
+                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                    .show(|ui| {
+                        ui.set_min_width(232.0);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        menu_header(ui, "Actions");
+                        menu_item(ui, None, "Copy", None, MenuFlags::default());
+                        menu_separator(ui);
+                        let row = menu_item(
+                            ui,
+                            None,
+                            "Paste as",
+                            Some("Shift+Cmd+A"),
+                            MenuFlags {
+                                submenu: true,
+                                ..Default::default()
+                            },
+                        );
+                        row_at = Some(row.rect.center());
+                        egui::containers::menu::SubMenu::new()
+                            .show(ui, &row, |ui| {
+                                ui.set_min_width(200.0);
+                                menu_item(ui, None, "Trimmed", Some("T"), MenuFlags::default());
+                            })
+                            .map(|s| s.response.rect)
+                    });
+                if let Some(m) = m {
+                    menu = m.response.rect;
+                    sub = m.inner.unwrap_or(egui::Rect::NOTHING);
+                }
+            });
+            out.textures_delta.clear();
+        }
+        (menu, sub)
+    }
+
+    /// A menu is as wide as its content, and its submenu opens beside its row (to the right
+    /// when there is room, to the left otherwise), never over the menu.
+    #[test]
+    fn submenu_opens_beside_its_menu() {
+        for x in [100.0, 600.0, 1050.0] {
+            let (menu, sub) = menu_and_submenu(egui::pos2(x, 100.0));
+            assert!(menu.is_positive(), "no menu at x={x}");
+            assert!(sub.is_positive(), "no submenu at x={x}");
+            assert!(
+                menu.width() < 300.0,
+                "the menu grew to {} at x={x}",
+                menu.width()
+            );
+            let overlap = menu.intersect(sub);
+            assert!(
+                overlap.width() <= 1.0 || overlap.height() <= 1.0,
+                "submenu {sub:?} covers menu {menu:?} at x={x}"
+            );
+        }
     }
 
     /// The widgets of the last frame run (each once).

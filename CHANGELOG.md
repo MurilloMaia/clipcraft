@@ -42,13 +42,19 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 ### Changed
 - **The Snippets panel is laid out like History's (#398).** The header and the action row stay in
   place while the rest scrolls. The row reads Paste, Copy only, More actions and Delete: "Paste
-  as…" and "Move to folder" are in More actions, and the delete question shows under the row.
-  "Show as" and Format come first, then Description, the text (it grows to half the panel, then
-  scrolls) with its Insert chips, then Title, Shortcut and Folder. A new Details list holds
+  as" (the same submenu as in History) and "Move to folder" are in More actions, and the delete
+  question shows under the row. "Show as" and Format come first, then Description, the text (it
+  grows to half the panel, then scrolls) with its Insert chips, then Title, Shortcut and Folder. A new Details list holds
   Created, Times used, Dimensions of a picture and who made a snippet an AI tool wrote. A long
   folder name in the header is cut, with the whole name in a tooltip. History and the pop-up
   follow: the code item's language menu is now called "Show as" too, and their facts, and those
   of a secret in History, sit under a "Details" heading.
+
+### Fixed
+- **A More actions menu is as wide as its content, and a submenu opens beside its row.** The
+  menus of the detail panels were as wide as the window allowed, so "Paste as" and "Move to
+  folder" opened over the menu they came from; they now open to the right of the row, or to the
+  left when there is no room.
 
 ## [0.16.0] - 2026-12-10
 

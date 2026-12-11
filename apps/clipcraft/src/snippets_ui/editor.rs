@@ -77,21 +77,12 @@ impl ShelfApp {
             asking,
         };
         let mut target = folder.id;
+        let last_transform = self.store.lock_or_recover().settings.last_transform;
         let press = detail::action_row(ui, auto_paste, &opts, |ui| {
-            // The text changed on its way out (#224).
-            if sn.image.is_none()
-                && w::menu_item(
-                    ui,
-                    Some(Icon::Paste),
-                    "Paste as…",
-                    crate::keymap::shown("paste.as").as_deref(),
-                    w::MenuFlags::default(),
-                )
-                .on_hover_text(t("Paste it changed: trimmed, one line, case, quoted…"))
-                .clicked()
-            {
-                out.paste_as = true;
-                ui.close();
+            // The text changed on its way out (#224): the same submenu History has.
+            if sn.image.is_none() {
+                let (_, tr) = crate::transform_ui::paste_as_menu(ui, false, last_transform);
+                out.transform = out.transform.or(tr);
             }
             if let Some(to) = folder_submenu(ui, folders, folder.id) {
                 target = to;
@@ -328,8 +319,8 @@ impl ShelfApp {
 #[derive(Default)]
 pub(super) struct EditorOut {
     pub(super) use_now: Option<(u64, How)>,
-    /// "Paste as…" for this snippet (#224).
-    pub(super) paste_as: bool,
+    /// The "Paste as" transform chosen in More actions for this snippet (#224).
+    pub(super) transform: Option<clipcraft_text::transform::Transform>,
     pub(super) delete: Option<u64>,
     pub(super) hotkeys_changed: bool,
 }

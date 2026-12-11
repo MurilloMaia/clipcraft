@@ -1790,7 +1790,7 @@ fn the_snippet_panel_follows_the_shared_anatomy() {
         all_named(&nodes, "Paste as…").is_empty(),
         "Paste as… is not on the row"
     );
-    // More actions holds Paste as… and Move to folder.
+    // More actions holds Paste as (a submenu, as in History) and Move to folder.
     frame_texts(
         &ctx,
         &mut app,
@@ -1798,9 +1798,42 @@ fn the_snippet_panel_follows_the_shared_anatomy() {
         vec![click(named(&nodes, "More actions"))],
     );
     let (_, texts) = frame_texts(&ctx, &mut app, 1.3, vec![]);
-    for want in ["Paste as…", "Move to folder"] {
+    for want in ["Paste as", "Move to folder"] {
         assert!(texts.iter().any(|t| t == want), "{want} in {texts:?}");
     }
+}
+
+/// "Paste as" in the Snippets More actions is the submenu History has (the transforms beside
+/// it), not the modal chooser, which only the key opens.
+#[test]
+fn paste_as_in_more_actions_is_a_submenu() {
+    let ctx = crate::theme::a11y_check::context();
+    let mut app = app(&ctx, Tab::Snippets);
+    let f = folder(&app);
+    let sn = f.snippets.iter().find(|s| s.image.is_none()).unwrap();
+    app.snippets.sel_snippet = Some(sn.id);
+    frame(&ctx, &mut app, 1.0, vec![], draw);
+    let nodes = frame(&ctx, &mut app, 1.1, vec![], draw);
+    frame_texts(
+        &ctx,
+        &mut app,
+        1.2,
+        vec![click(named(&nodes, "More actions"))],
+    );
+    let (nodes, texts) = frame_texts(&ctx, &mut app, 1.3, vec![]);
+    assert!(!texts.iter().any(|t| t == "Trimmed"), "closed at first");
+    let b = all_named(&nodes, "Paste as")
+        .last()
+        .and_then(|(_, n)| n.bounds())
+        .expect("a Paste as row");
+    let at = egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+    let mut texts = Vec::new();
+    for i in 0..4 {
+        let ev = vec![egui::Event::PointerMoved(at)];
+        texts = frame_texts(&ctx, &mut app, 1.4 + f64::from(i) * 0.1, ev).1;
+    }
+    assert!(texts.iter().any(|t| t == "Trimmed"), "submenu in {texts:?}");
+    assert!(app.dialogs.transform.is_none(), "the chooser stays closed");
 }
 
 /// #366, spec §7: a key moved in Settings is the key the snippet panel's menu shows and the
@@ -1816,7 +1849,7 @@ fn the_snippet_row_shows_and_obeys_a_moved_key() {
     let _moved = remap(&[("paste.as", "Mod+Alt+L"), ("list.delete", "Mod+Alt+K")]);
     frame(&ctx, &mut app, 1.0, vec![], draw);
     let nodes = frame(&ctx, &mut app, 1.1, vec![], draw);
-    // The menu shows the new keys for Paste as….
+    // The menu shows the new key for Paste as.
     frame_texts(
         &ctx,
         &mut app,

@@ -238,7 +238,8 @@ impl ShelfApp {
             self.snippets.picks.clear();
         }
         let mut use_now: Option<(u64, How)> = None;
-        let (mut paste_as_many, mut paste_as_one) = (false, false);
+        let mut paste_as_many = false;
+        let mut transform_one = None;
         // Enter and ⌘Enter paste or copy every picked snippet, joined, when several are picked.
         let mut use_multi: Option<How> = None;
         if let Some(n) = keys.quick
@@ -432,7 +433,7 @@ impl ShelfApp {
                         &mut format_now,
                     );
                     use_now = use_now.or(out.use_now);
-                    paste_as_one |= out.paste_as;
+                    transform_one = transform_one.or(out.transform);
                     delete_snippet = delete_snippet.or(out.delete);
                     hotkeys_changed |= out.hotkeys_changed;
                 });
@@ -855,8 +856,10 @@ impl ShelfApp {
         if paste_as_many {
             let order = self.snippets.picks.ids().to_vec();
             self.open_transform_chooser(ctx, crate::transform_ui::Target::Snippets(order));
-        } else if paste_as_one && let Some((_, sn)) = &selected {
-            self.open_transform_chooser(ctx, crate::transform_ui::Target::Snippets(vec![sn.id]));
+        } else if let Some(tr) = transform_one
+            && let Some((_, sn)) = &selected
+        {
+            self.use_transformed(ctx, &crate::transform_ui::Target::Snippets(vec![sn.id]), tr);
         }
         if let Some(how) = use_multi {
             let order = self.snippets.picks.ids().to_vec();
