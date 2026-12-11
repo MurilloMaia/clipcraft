@@ -196,7 +196,7 @@ The Undo toast after the question stays. It costs nothing.
 ### 5.5 Content
 
 - Read-only content keeps `detail::content_box`.
-- New `detail::content_editor(ui, id, &mut String, lang, max_h) -> Response`: a frameless
+- New `detail::content_editor(ui, id, &mut String, lang, max_h, keep_tab_esc) -> ContentEdit` (the response, the caret and its line, #408): a frameless
   `TextEdit` inside the content box's look (fill `window`, `R_CARD`, padding 12), coloured by
   `code::highlight` as today, with the focus ring on the box (`th::focus_ring`). It grows with the
   text up to `max_h` (half the panel's height, at least 6 lines) and then scrolls inside, so the

@@ -30,6 +30,14 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+### Added
+- **Typing `{` in a snippet's text suggests the placeholders (#408).** A small list opens under
+  the caret with the same entries, names and today's values as the Insert picker: date, time,
+  clipboard, selected text, ask and cursor. Typing narrows it, ↑ ↓ move through it, Enter or Tab
+  puts the highlighted one in (an `{ask:}` with its label selected) and Esc closes it, leaving
+  the `{` as typed. A second `{` (a literal brace), a space, a `}` and a snippet shown as code
+  leave the text alone, and while the list is closed the text box's keys are unchanged.
+
 ## [0.17.0] - 2026-12-11
 
 ### Added
