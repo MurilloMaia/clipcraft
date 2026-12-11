@@ -24,9 +24,16 @@ Built on `release/0.17.0`, one change at a time, in this order ([milestone](http
 | 2 | [#398](https://github.com/MurilloMaia/clipcraft/issues/398), PR 1 | One detail panel: the shared parts move into `detail.rs`, no pixel changes | L |
 | 3 | [#337](https://github.com/MurilloMaia/clipcraft/issues/337) | Split the Snippets UI into focused modules, so the panel work lands in them | M |
 | 4 | [#398](https://github.com/MurilloMaia/clipcraft/issues/398), PRs 2 and 3 | The snippet panel takes the shared anatomy; History and the pop-up line up with it | L |
-| 5 | [#303](https://github.com/MurilloMaia/clipcraft/issues/303), [#304](https://github.com/MurilloMaia/clipcraft/issues/304) | Homebrew tap and winget, updated by the release workflow (the owner creates the tap, the fork and their tokens) | S + S |
 
 0.17.0 is also the first release that carries the installers under names without the version (#396), so the website's links can follow `releases/latest` (#397). What is left of [#348](https://github.com/MurilloMaia/clipcraft/issues/348) (the window's GPU surface, about 4 MB, kept while hidden; eframe gives no supported way to drop it) stays open below.
+
+### 0.18.0: planned
+
+Moved from 0.17.0 on 2026-12-11, because both wait on accounts only the owner can create ([milestone](https://github.com/MurilloMaia/clipcraft/milestone/18)):
+
+| Issue | What | Effort |
+|---|---|---|
+| [#303](https://github.com/MurilloMaia/clipcraft/issues/303), [#304](https://github.com/MurilloMaia/clipcraft/issues/304) | Homebrew tap and winget, updated by the release workflow (the owner creates the tap, the fork and their tokens) | S + S |
 
 ### P2
 
