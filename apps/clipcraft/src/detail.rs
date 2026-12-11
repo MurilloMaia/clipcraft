@@ -1770,19 +1770,31 @@ pub(crate) fn content_editor_max_h(panel_h: f32) -> f32 {
     (panel_h / 2.0).max(6.0 * Step::Body.line_height() + 2.0 * CONTENT_PAD)
 }
 
+/// What [`content_editor`] drew.
+pub(crate) struct ContentEdit {
+    /// The text box's response: `changed()` says the text was edited.
+    pub(crate) response: egui::Response,
+    /// Where the caret is (characters), when the box has the focus and nothing is selected.
+    pub(crate) caret: Option<usize>,
+    /// The caret's line on the screen, for what is anchored under it.
+    pub(crate) caret_rect: Option<egui::Rect>,
+}
+
 /// The content of a snippet, editable (spec §5.5): the look of `content_box` (`window` fill,
 /// `R_CARD`, with a text field's edge and padding) around a text box without a frame of its own, colored by
 /// `code::highlight` as you type when `lang` says it is code, with the focus ring on the box. It
 /// grows with the text up to `max_h` and then scrolls inside, so what is under it stays in
-/// reach. `id` is the text box's id (the Insert picker finds the caret with it). The
-/// response is the text box's: `changed()` says the text was edited.
+/// reach. `id` is the text box's id (the Insert picker finds the caret with it). With
+/// `keep_tab_esc`, Tab and Esc stay with the box (the focus does not move away or leave on
+/// them) while a list of its own handles them (the placeholders under a typed `{`).
 pub(crate) fn content_editor(
     ui: &mut Ui,
     id: egui::Id,
     text: &mut String,
     lang: Option<crate::code::Lang>,
     max_h: f32,
-) -> egui::Response {
+    keep_tab_esc: bool,
+) -> ContentEdit {
     let pal = th::pal(ui.ctx());
     let shown = egui::Frame::new()
         .fill(pal.window)
@@ -1807,6 +1819,14 @@ pub(crate) fn content_editor(
                         } else {
                             egui::TextStyle::Body
                         });
+                    if keep_tab_esc {
+                        let filter = edit.get_event_filter();
+                        edit = edit.event_filter(egui::EventFilter {
+                            tab: true,
+                            escape: true,
+                            ..filter
+                        });
+                    }
                     // Code is colored as you type.
                     let mut layouter = |ui: &Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
                         let job = crate::code::highlight(
@@ -1821,11 +1841,25 @@ pub(crate) fn content_editor(
                     if lang.is_some() {
                         edit = edit.layouter(&mut layouter);
                     }
-                    ui.add(edit)
+                    let out = edit.show(ui);
+                    let caret = out
+                        .cursor_range
+                        .filter(|r| r.primary.index == r.secondary.index)
+                        .map(|r| r.primary);
+                    let caret_rect = caret.map(|c| {
+                        out.galley
+                            .pos_from_cursor(c)
+                            .translate(out.galley_pos.to_vec2())
+                    });
+                    ContentEdit {
+                        response: out.response.response,
+                        caret: caret.map(|c| c.index.0),
+                        caret_rect,
+                    }
                 })
                 .inner
         });
-    if th::shows_focus(&shown.inner) {
+    if th::shows_focus(&shown.inner.response) {
         th::paint_focus_ring(ui.painter(), shown.response.rect, tok::R_CARD);
     }
     shown.inner

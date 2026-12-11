@@ -1340,6 +1340,98 @@ pub fn choice_row(ui: &mut Ui, row: &ChoiceRow<'_>) -> Response {
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// What a [`suggestion_row`] says.
+pub struct SuggestionRow<'a> {
+    /// What it is, in the language of the app (already translated).
+    pub title: &'a str,
+    /// What it comes to today, after the title (`→ 11 December 2026`); None for no example.
+    pub example: Option<&'a str>,
+    /// The code it puts in, as written (`{date:long}`), in `text_secondary`.
+    pub code: &'a str,
+    /// One sentence on what it does (already translated): not drawn, it is what a screen reader
+    /// hears after the title.
+    pub what: &'a str,
+    /// Is it the highlighted one? It has the `hover` fill and an accent bar on its left edge, so
+    /// the colour is not the only sign.
+    pub selected: bool,
+}
+
+/// The height of a [`suggestion_row`].
+pub const SUGGESTION_ROW_H: f32 = 32.0;
+
+/// One line of a list that follows the caret of a text box (the placeholders under a typed `{`):
+/// the title (`Body` Medium) with its example, and the code on the right (`Mono`,
+/// `text_secondary`). 32 high, padding 8, radius 4. The text box keeps the keyboard focus, so the
+/// row is clickable but not focusable: the list's own keys move `selected`. A list box option
+/// for a screen reader, named by the title and then the sentence, and `selected` when it is the
+/// highlighted one.
+pub fn suggestion_row(ui: &mut Ui, row: &SuggestionRow<'_>) -> Response {
+    let pal = th::pal(ui.ctx());
+    let pad = 8.0;
+    let width = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, SUGGESTION_ROW_H), Sense::CLICK);
+    let hover = th::fade(
+        ui.ctx(),
+        resp.id.with("hover"),
+        resp.hovered(),
+        tok::MOTION_FAST,
+    );
+    let lit = hover.max(if row.selected { 1.0 } else { 0.0 });
+    let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    p.rect_filled(
+        rect,
+        cr(tok::R_BADGE),
+        th::alpha(pal.hover, (255.0 * lit) as u8),
+    );
+    if row.selected {
+        let bar = Rect::from_min_size(
+            pos2(rect.left(), rect.top() + 6.0),
+            vec2(3.0, rect.height() - 12.0),
+        );
+        p.rect_filled(bar, cr(2), pal.accent_fill);
+    }
+    let title = galley(ui, row.title, font(ui, Step::Body, Weight::Medium));
+    let code = galley(ui, row.code, font(ui, Step::Mono, Weight::Regular));
+    let code_x = rect.right() - pad - code.size().x;
+    let mid = rect.center().y;
+    let title_w = title.size().x;
+    text_at(
+        &p,
+        pos2(rect.left() + pad, mid - title.size().y / 2.0),
+        title,
+        pal.text_primary,
+    );
+    // The example is dropped when it would run into the code.
+    if let Some(e) = row.example {
+        let e = galley(ui, e, font(ui, Step::Body, Weight::Regular));
+        let x = rect.left() + pad + title_w + 8.0;
+        if x + e.size().x + 12.0 <= code_x {
+            text_at(&p, pos2(x, mid - e.size().y / 2.0), e, pal.text_secondary);
+        }
+    }
+    text_at(
+        &p,
+        pos2(code_x, mid - code.size().y / 2.0),
+        code,
+        pal.text_secondary,
+    );
+    let name = if row.what.is_empty() {
+        row.title.to_string()
+    } else {
+        format!("{}. {}", row.title, row.what)
+    };
+    th::accessible(
+        ui,
+        &resp,
+        rect,
+        tok::R_BADGE,
+        egui::Role::ListBoxOption,
+        &name,
+        Some(row.selected),
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 // ------------------------------------------------------------------ segmented control (§4.8)
 
 /// One choice of several: a `hover` track (radius `R_CARD`, `border_control` edge, padding 2)

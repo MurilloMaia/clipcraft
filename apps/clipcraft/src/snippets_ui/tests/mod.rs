@@ -1671,6 +1671,15 @@ fn hooks_open_their_screen() {
         super::hook_tab(var(&[("CLIPCRAFT_OPEN_POPOVER", "folder")])),
         Some(Tab::Snippets)
     );
+    // The placeholder list under a typed `{`, with or without a word typed (#408).
+    assert_eq!(
+        super::hook_tab(var(&[("CLIPCRAFT_OPEN_POPOVER", "autocomplete")])),
+        Some(Tab::Snippets)
+    );
+    assert_eq!(
+        super::hook_tab(var(&[("CLIPCRAFT_OPEN_POPOVER", "autocomplete:da")])),
+        Some(Tab::Snippets)
+    );
     assert_eq!(
         super::hook_tab(var(&[("CLIPCRAFT_CONFIRM", "delete-snippet")])),
         Some(Tab::Snippets)

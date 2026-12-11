@@ -14,7 +14,7 @@ fn hooks_key() -> egui::Id {
 }
 
 /// Check pictures only (spec §8.2): the screen a P5 hook opens. `CLIPCRAFT_OPEN_POPOVER=folder`
-/// (and `folder-recording`), `insert` and `insert-help` and `CLIPCRAFT_CONFIRM=delete-folder|delete-snippet` open Snippets;
+/// (and `folder-recording`), `insert`, `insert-help` and `autocomplete[:word]` and `CLIPCRAFT_CONFIRM=delete-folder|delete-snippet` open Snippets;
 /// `CLIPCRAFT_CONFIRM=delete-secret` and `CLIPCRAFT_OPEN_DIALOG=change-value|replace-value` open
 /// Secrets. The screens themselves do the rest on their first frame.
 pub(crate) fn hook_tab(var: impl Fn(&str) -> Option<String>) -> Option<Tab> {
@@ -23,6 +23,10 @@ pub(crate) fn hook_tab(var: impl Fn(&str) -> Option<String>) -> Option<Tab> {
         || var("CLIPCRAFT_DRAG").is_some()
         || var("CLIPCRAFT_FOLDER").is_some()
     {
+        return Some(Tab::Snippets);
+    }
+    // The placeholder list under a typed `{`: `autocomplete`, or `autocomplete:da` with "da" typed.
+    if var("CLIPCRAFT_OPEN_POPOVER").is_some_and(|v| v.starts_with("autocomplete")) {
         return Some(Tab::Snippets);
     }
     match (
@@ -79,6 +83,11 @@ impl ShelfApp {
             // The Insert picker of the snippet's text, or its "?" reference (#403).
             Some("insert") => super::insert::request_open(ctx, super::insert::Hook::Picker),
             Some("insert-help") => super::insert::request_open(ctx, super::insert::Hook::Help),
+            // The list of placeholders under a typed `{`, optionally with a word typed (#408).
+            Some(v) if v.starts_with("autocomplete") => super::autocomplete::request_open(
+                ctx,
+                v.strip_prefix("autocomplete:").unwrap_or_default(),
+            ),
             Some("folder-recording") => {
                 set_popover_open(ctx, true);
                 self.recorder.key =

@@ -170,18 +170,22 @@ impl ShelfApp {
                     None => {
                         let mut content = sn.content.clone();
                         let edit_id = egui::Id::unique(("snippet-content", sn.id));
-                        let r = detail::content_editor(ui, edit_id, &mut content, sn.lang, max_h);
-                        name_field(&r, t("Text"));
-                        if r.changed() {
+                        // Typing `{` offers the placeholders under the caret (#408).
+                        let typed = super::autocomplete::editor(ui, edit_id, &mut content, sn.lang, max_h);
+                        name_field(&typed.response, t("Text"));
+                        if typed.changed {
                             self.edit_snippet(sn.id, |x| {
                                 x.content = content.clone();
                                 x.mark_edited();
                             });
                         }
+                        if typed.inserted {
+                            self.tours.observe(crate::tours::TourEvent::PlaceholderInserted);
+                        }
                         // Insert ▾ and ?: what the person chose goes where the caret was (at the
                         // end if the text was never clicked), #48, #403.
                         if let Some(code) = super::insert::insert_bar(ui, edit_id) {
-                            let mut state = egui::TextEdit::load_state(ctx, edit_id).unwrap_or_default();
+                            let state = egui::TextEdit::load_state(ctx, edit_id).unwrap_or_default();
                             let at = state.cursor.char_range().map_or(usize::MAX, |r| r.primary.index.0);
                             let done = super::insert::insert_at(&mut content, at, &code);
                             self.edit_snippet(sn.id, |x| {
@@ -190,10 +194,7 @@ impl ShelfApp {
                             });
                             self.tours.observe(crate::tours::TourEvent::PlaceholderInserted);
                             // `{ask:Name}`: "Name" is selected, ready to be typed over.
-                            let range = egui::text::CCursorRange::two(egui::text::CCursor::new(done.from), egui::text::CCursor::new(done.to));
-                            state.cursor.set_char_range(Some(range));
-                            state.store(ctx, edit_id);
-                            ctx.memory_mut(|m| m.request_focus(edit_id));
+                            super::insert::select_inserted(ctx, edit_id, done);
                         }
                     }
                 }

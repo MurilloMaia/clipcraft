@@ -108,6 +108,28 @@ pub(super) fn cursor_entry() -> Entry {
     }
 }
 
+/// "Ask when pasting": the entry with the label every new `{ask:…}` starts with, which the
+/// picker builds with its own form and the list under a typed `{` (autocomplete.rs) puts in with
+/// the label selected.
+pub(super) fn ask_entry() -> Entry {
+    Entry {
+        code: "{ask:Name}",
+        title: t("Ask when pasting"),
+        what: t("Asks for a value before pasting. A label used twice is asked once."),
+        shows_value: false,
+    }
+}
+
+/// Every entry the picker offers as one choice, in its order: the dates and times, what comes
+/// from the computer, the question and the cursor. The list under a typed `{` shows these.
+pub(super) fn all_entries() -> Vec<Entry> {
+    let mut all: Vec<Entry> = when_entries().into_iter().collect();
+    all.extend(computer_entries());
+    all.push(ask_entry());
+    all.push(cursor_entry());
+    all
+}
+
 /// The label an `{ask:…}` gets when none was typed, and what is selected after it is inserted.
 const ASK_DEFAULT: &str = "Name";
 
@@ -232,7 +254,7 @@ pub(super) fn example_of(code: &str, now: Option<DateTime>) -> Option<String> {
 }
 
 /// The local clock: the pinned one in a `--screenshot` run.
-fn now() -> Option<DateTime> {
+pub(super) fn now() -> Option<DateTime> {
     crate::store::local_datetime(crate::store::now_secs())
 }
 
@@ -262,6 +284,19 @@ pub(super) fn insert_at(text: &mut String, at: usize, code: &str) -> Inserted {
     }
 }
 
+/// Select what an insertion left selected (`Inserted`) in the text box `edit_id` and give it the
+/// keys: the caret after the code, or the label of an `{ask:}` ready to be typed over.
+pub(super) fn select_inserted(ctx: &egui::Context, edit_id: egui::Id, done: Inserted) {
+    let mut state = egui::TextEdit::load_state(ctx, edit_id).unwrap_or_default();
+    let range = egui::text::CCursorRange::two(
+        egui::text::CCursor::new(done.from),
+        egui::text::CCursor::new(done.to),
+    );
+    state.cursor.set_char_range(Some(range));
+    state.store(ctx, edit_id);
+    ctx.memory_mut(|m| m.request_focus(edit_id));
+}
+
 // ---------------------------------------------------------------- the reference
 
 /// One line of the "?" reference.
@@ -287,11 +322,7 @@ pub(super) fn reference_rows(now: Option<DateTime>) -> Vec<RefRow> {
         example: None,
     });
     rows.extend(computer_entries().into_iter().map(row));
-    rows.push(RefRow {
-        code: "{ask:Name}".into(),
-        what: t("Asks for a value before pasting. A label used twice is asked once.").into(),
-        example: None,
-    });
+    rows.push(row(ask_entry()));
     rows.push(row(cursor_entry()));
     rows.push(RefRow {
         code: "{{".into(),
