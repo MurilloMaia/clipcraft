@@ -128,6 +128,12 @@
 "Deleted": ""
 "Undo": ""
 "Restored": ""
+"Duplicate": ""
+"{} (copy)": ""
+"{} (copy {})": ""
+"Duplicated “{}”": ""
+"Copy removed": ""
+"Couldn't duplicate the snippet.": ""
 "This can't be undone.": ""
 "Hidden again in {} s": ""
 # Kinds

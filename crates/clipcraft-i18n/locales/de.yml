@@ -133,6 +133,12 @@
 "Deleted": "Gelöscht"
 "Undo": "Rückgängig"
 "Restored": "Wiederhergestellt"
+"Duplicate": "Duplizieren"
+"{} (copy)": "{} (Kopie)"
+"{} (copy {})": "{} (Kopie {})"
+"Duplicated “{}”": "„{}“ dupliziert"
+"Copy removed": "Kopie entfernt"
+"Couldn't duplicate the snippet.": "Das Snippet ließ sich nicht duplizieren."
 "This can't be undone.": "Das lässt sich nicht rückgängig machen."
 "Hidden again in {} s": "In {} s wieder verborgen"
 # Kinds

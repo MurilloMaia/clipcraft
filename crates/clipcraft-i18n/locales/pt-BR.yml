@@ -136,6 +136,12 @@
 "Deleted": "Apagado"
 "Undo": "Desfazer"
 "Restored": "Restaurado"
+"Duplicate": "Duplicar"
+"{} (copy)": "{} (cópia)"
+"{} (copy {})": "{} (cópia {})"
+"Duplicated “{}”": "“{}” duplicado"
+"Copy removed": "Cópia removida"
+"Couldn't duplicate the snippet.": "Não deu para duplicar o snippet."
 "This can't be undone.": "Não dá para desfazer."
 "Hidden again in {} s": "Oculto de novo em {} s"
 # Kinds

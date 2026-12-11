@@ -443,6 +443,7 @@ fn the_delete_tours_undo_never_crosses_the_swap() {
             | crate::undo::Deleted::MovedPins(_)
             | crate::undo::Deleted::Edited(_)
             | crate::undo::Deleted::Ai(_)
+            | crate::undo::Deleted::Duplicated(_)
             | crate::undo::Deleted::Moved(_) => false,
         }),
         "only the step's own sample can be undone"

@@ -681,6 +681,7 @@ impl ShelfApp {
             | crate::undo::Deleted::MovedPins(_)
             | crate::undo::Deleted::Edited(_)
             | crate::undo::Deleted::Ai(_)
+            | crate::undo::Deleted::Duplicated(_)
             | crate::undo::Deleted::Moved(_) => false,
         };
         self.offer_undo(ctx, deleted);
@@ -691,6 +692,22 @@ impl ShelfApp {
         if hotkey {
             self.apply_hotkeys();
         }
+    }
+
+    /// Duplicate a snippet (#402): the copy goes right after it, in the same folder, is selected
+    /// and in view, and one Undo takes it away.
+    pub(crate) fn duplicate_snippet(&mut self, ctx: &egui::Context, id: u64) {
+        let made = self.store.lock_or_recover().duplicate_snippet(id);
+        let Some(d) = made else {
+            self.toasts
+                .error(ctx, crate::i18n::t("Couldn't duplicate the snippet."), None);
+            return;
+        };
+        self.snippets.sel_snippet = Some(d.id());
+        self.snippets.picks.clear();
+        self.shell.scroll_to_sel = true;
+        crate::widgets::announce(ctx, crate::i18n::tf("Duplicated “{}”", &[&d.title]));
+        self.offer_undo(ctx, crate::undo::Deleted::Duplicated(d));
     }
 
     /// Move snippets inside their folder (a drag, ⌥↑ ⌥↓, or the right-click menu), one Undo for
@@ -780,6 +797,20 @@ impl ShelfApp {
             return;
         }
         let back = match u.deleted {
+            crate::undo::Deleted::Duplicated(d) => {
+                let ok = self.store.lock_or_recover().undo_duplicate(&d);
+                if self.snippets.sel_snippet == Some(d.id()) {
+                    self.snippets.sel_snippet = None;
+                }
+                if ok {
+                    // Not "Restored": the copy was taken away.
+                    self.toasts.success(ctx, crate::i18n::t("Copy removed"));
+                } else {
+                    self.toasts
+                        .error(ctx, crate::i18n::t("Couldn't bring it back."), None);
+                }
+                return;
+            }
             crate::undo::Deleted::Moved(m) => {
                 let first = m.first_id();
                 let ok = self.store.lock_or_recover().undo_move(m);

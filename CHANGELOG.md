@@ -33,6 +33,11 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 ## [0.17.0] - 2026-12-11
 
 ### Added
+- **Duplicate in a snippet's More actions (#402).** It makes a copy in the same folder, right
+  after the original, and selects it so it can be edited at once. The title, text, description,
+  language and a picture are copied as "Title (copy)", then "(copy 2)" and so on; the shortcut
+  is not (two snippets cannot share one), and the copy starts with fresh dates, no uses and no
+  "Made by AI" mark. One Undo takes the copy away.
 - **Installers under names without the version (#396).** Every release also carries
   `Install-ClipCraft-macOS.dmg`, `Install-ClipCraft-Windows-x64.exe`,
   `Install-ClipCraft-Linux-x86_64.AppImage` and `Install-ClipCraft-Linux-amd64.deb`, listed in

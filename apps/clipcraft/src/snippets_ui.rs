@@ -262,6 +262,7 @@ impl ShelfApp {
         // Deleting asks first, like folders and secrets: the first ⌘⌫ (or Delete) asks, the
         // second one deletes. "Undo" is offered afterwards too.
         let mut delete_snippet: Option<u64> = None;
+        let mut duplicate: Option<u64> = None;
         let mut delete_many = false;
         if keys.delete && self.snippets.picks.is_multi() {
             if self.snippets.confirm_delete_multi {
@@ -435,6 +436,7 @@ impl ShelfApp {
                     use_now = use_now.or(out.use_now);
                     transform_one = transform_one.or(out.transform);
                     delete_snippet = delete_snippet.or(out.delete);
+                    duplicate = duplicate.or(out.duplicate);
                     hotkeys_changed |= out.hotkeys_changed;
                 });
         }
@@ -783,6 +785,9 @@ impl ShelfApp {
                 .or_else(|| crate::keys::step(&ids, Some(id), -1).filter(|x| *x != id));
             self.delete_snippet(ctx, id);
             self.snippets.sel_snippet = next;
+        }
+        if let Some(id) = duplicate {
+            self.duplicate_snippet(ctx, id);
         }
         if hotkeys_changed {
             self.apply_hotkeys();

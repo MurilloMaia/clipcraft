@@ -84,6 +84,18 @@ impl ShelfApp {
                 let (_, tr) = crate::transform_ui::paste_as_menu(ui, false, last_transform);
                 out.transform = out.transform.or(tr);
             }
+            if w::menu_item(
+                ui,
+                Some(Icon::Copy),
+                "Duplicate",
+                None,
+                w::MenuFlags::default(),
+            )
+            .clicked()
+            {
+                out.duplicate = Some(sn.id);
+                ui.close();
+            }
             if let Some(to) = folder_submenu(ui, folders, folder.id) {
                 target = to;
                 ui.close();
@@ -322,6 +334,8 @@ pub(super) struct EditorOut {
     /// The "Paste as" transform chosen in More actions for this snippet (#224).
     pub(super) transform: Option<clipcraft_text::transform::Transform>,
     pub(super) delete: Option<u64>,
+    /// Duplicate this snippet (More actions, #402).
+    pub(super) duplicate: Option<u64>,
     pub(super) hotkeys_changed: bool,
 }
 
