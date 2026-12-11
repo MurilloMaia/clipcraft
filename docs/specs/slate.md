@@ -1123,7 +1123,7 @@ names are PNG names under `docs/wireframes/png/`.
 Phase 1 replaces `control_edges_reach_three_to_one_in_both_themes`,
 `text_colors_reach_four_and_a_half_to_one_in_both_themes`, `light_grid_is_fainter`,
 `egui_weak_text_is_the_weak_color` and `egui_widgets_use_the_strong_edge` with a module
-`theme::contrast_tests` that loops over **every theme card (Light, Dark, Midnight, Sepia, Forest,
+`theme::tests::contrast` that loops over **every theme card (Light, Dark, Midnight, Sepia, Forest,
 High contrast) × every accent (6)** = 36 palettes, each built by `palette_for` (the same call the
 app makes), and checks:
 

@@ -379,7 +379,7 @@ fn has_letters(s: &str) -> bool {
 }
 
 /// The `.rs` files in `dir` and in the module folders below it (`tour_catalogue/`), but not
-/// the test modules (`tests.rs`, `*_tests.rs`, `tests/`): the file that declares them blanks
+/// the test modules (`tests.rs`, `tests/`): the file that declares them blanks
 /// them with `#[cfg(test)]`, so reading them here would check test text.
 fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -389,10 +389,7 @@ fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
             if name != "tests" && name != "testdata" {
                 rust_files(&path, out);
             }
-        } else if path.extension().is_some_and(|e| e == "rs")
-            && name != "tests.rs"
-            && !name.ends_with("_tests.rs")
-        {
+        } else if path.extension().is_some_and(|e| e == "rs") && name != "tests.rs" {
             out.push(path);
         }
     }

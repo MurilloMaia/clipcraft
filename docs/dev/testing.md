@@ -444,7 +444,7 @@ authorization point are the `clipcraft-bridge` crate; the app's half is `apps/cl
   when `cargo test -p clipcraft-cli` runs alone, ends the app it started (never one it did not),
   and checks the exit statuses (0, 1, 2, 64), that `status` counts hide temporary items, and the
   modes of the folder and the socket.
-- MCP (#315): `ai_bridge/tests.rs` runs every command and every grant decision (off, not
+- MCP (#315): `ai_bridge/tests/mod.rs` runs every command and every grant decision (off, not
   paired, never, expired, a wrong token, removed) through the real authorizer and executor, with
   the activity log checked for rows and for the absence of content. `apps/clipcraft-cli/src/mcp/tests.rs`
   drives the MCP server with raw JSON-RPC over an in-memory stream against a fake app (the tool
@@ -458,7 +458,7 @@ authorization point are the `clipcraft-bridge` crate; the app's half is `apps/cl
   or snippets writes `settings.json` (`{"ai_tools":{"enabled":true}}`) and `snippets/<Folder>.json`
   before starting it. There is no clipboard in a headless run, so `{clipboard}` stays as written
   there.
-- Snippet writes (#316): `ai_bridge/write_tests.rs` runs every write tool through the real
+- Snippet writes (#316): `ai_bridge/tests/write.rs` runs every write tool through the real
   authorizer and the headless executor (grants, the question and its three answers, limits, Undo,
   the log), `ai_confirm_ui.rs` drives the question's dialog by keyboard and by AccessKit, and
   `tests/mcp.rs` has a second two-process test for them. `test_confirm` answers every waiting
@@ -469,11 +469,11 @@ authorization point are the `clipcraft-bridge` crate; the app's half is `apps/cl
 - History reads (#317): `ai_bridge/history/tests.rs` (what may leave, item by item, the search
   modes and its time budget, paging past hidden items, the log) and `mcp/tests/history.rs` (the two
   tools and the resource `clipcraft://history/recent`), with a two-process test in `tests/mcp.rs`.
-- The clipboard tools (#318): `ai_bridge/clipboard_tests.rs` (grants, one answer for every item
+- The clipboard tools (#318): `ai_bridge/tests/clipboard.rs` (grants, one answer for every item
   that may not be shared, limits, the log), `ai_clipboard.rs` (the window's half against the real
   app, and the source test that no call of these tools can reach a key press), `mcp/tests/clipboard.rs`
   and a two-process test.
-- Files and tidy-up (#319): `ai_bridge/file_tests.rs` (export, the import plan and its question,
+- Files and tidy-up (#319): `ai_bridge/tests/file.rs` (export, the import plan and its question,
   `cleanup_plan`, `history_delete`), `mcp/roots.rs` (every path rule), `mcp/tests/files.rs` and a
   two-process test that exports and imports only inside the two roots. A headless run has no
   window and so no Undo: `history_delete` answers `unsupported` there.
@@ -520,9 +520,11 @@ Tools match these names: CodeQL leaves `**/tests.rs`, `**/tests/**` and `**/test
 its analysis (`.github/codeql/codeql-config.yml`), so an assertion message that prints test data
 raises no alert.
 
-Older code still has inline `mod tests { … }` blocks and a few `<topic>_tests.rs` files;
-[#407](https://github.com/MurilloMaia/clipcraft/issues/407) moves them. New tests use the layout
-above.
+No test is inline: the `no-inline-test-module` rule of ast-grep (`docs/dev/lint.md`) reports a
+`mod name { … }` that carries `#[cfg(test)]`, so a new test goes to `tests.rs` or `tests/` as above
+([#407](https://github.com/MurilloMaia/clipcraft/issues/407) moved the older ones). When a module has
+several test modules, `foo/tests/mod.rs` declares one file per topic and a topic file reaches the
+module with `super::super::`.
 
 ### Draft pull requests
 
