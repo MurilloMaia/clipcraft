@@ -48,6 +48,7 @@ mod control;
 mod data_ui;
 mod db;
 mod detail;
+mod duplicate;
 mod feedback;
 mod files_ui;
 mod fonts;

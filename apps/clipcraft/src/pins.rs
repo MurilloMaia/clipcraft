@@ -394,8 +394,8 @@ impl ShelfApp {
     /// nothing typed is lost. ⌘Enter saves.
     pub(crate) fn edit_text_dialog(&mut self, ctx: &egui::Context) {
         use crate::i18n::t;
-        use crate::snippets_ui::{help_line, name_field};
         use crate::theme::{self as th, Hint as _, tok};
+        use crate::widgets::name_field;
         use crate::widgets::{self as w, Kind};
         let Some(mut d) = self.history.edit.take() else {
             return;
@@ -430,7 +430,7 @@ impl ShelfApp {
             if let Some(why) = &d.error {
                 w::status(ui, w::StatusKind::Danger, why);
             }
-            help_line(
+            crate::detail::note(
                 ui,
                 &crate::i18n::tf(
                     "Save with {}. Undo brings the old text back for a few seconds.",

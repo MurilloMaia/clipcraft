@@ -186,6 +186,7 @@ pub fn lines(
             (k("paste.as"), t("Paste as…")),
             (k("snippets.new"), t("New snippet")),
             (k("snippets.new_folder"), t("New folder")),
+            (k("snippets.insert"), t("Insert a placeholder")),
             (k("history.code"), t("Code / plain text")),
             (k("history.format"), t("Format code")),
             (k("list.delete"), t("Delete snippet")),

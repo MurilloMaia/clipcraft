@@ -220,6 +220,9 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 - `CLIPCRAFT_SHOW_SECRET=1` shows the selected secret's sample value.
 - `CLIPCRAFT_OPEN_POPOVER=folder|folder-recording|type-shortcut|language` opens the Folder pop-over
   (recording its shortcut), or "Type the shortcut" in Settings → Shortcuts.
+  `CLIPCRAFT_OPEN_POPOVER=insert` opens the Insert picker of the snippet's text and
+  `insert-help` its "?" reference (#403), for `CLIPCRAFT_START_TAB=snippets` (a text snippet; try
+  `CLIPCRAFT_SELECT_CODE=1` for a code one); with `CLIPCRAFT_TAB=<n>` the first row shows its focus.
   `CLIPCRAFT_OPEN_POPOVER=language` opens the language drop-down's menu with its search field
   (Settings → Appearance with `CLIPCRAFT_START_TAB=settings:appearance`, or the welcome with
   `CLIPCRAFT_OPEN_WELCOME=1`); `language:ger` also types "ger" in the search.
@@ -493,7 +496,7 @@ authorization point are the `clipcraft-bridge` crate; the app's half is `apps/cl
 
 `cargo test --locked` from the repository root runs every workspace member: the app's tests
 (`apps/clipcraft`), those of `clipcraft-cli` (`apps/clipcraft-cli`, with its two-process tests in `tests/`),
-and those of `crates/clipcraft-color`, `-text`, `-model`, `-import` and `-bridge` (which also run their fuzz seeds, as `clipcraft-cli` does),
+and those of `crates/clipcraft-color`, `-text`, `-model`, `-import`, `-update` and `-bridge` (which also run their fuzz seeds, as `clipcraft-cli` does),
 `clipcraft-selection`, `clipcraft-snippets`, `clipcraft-search` and `clipcraft-i18n`, which need no window. One member alone: `cargo test --locked -p clipcraft-text`.
 Tests that read repository files (`docs/dev/testing.md`, `crates/clipcraft-i18n/locales/`, `crates/clipcraft-i18n/i18n/template.yml`,
 `fuzz/corpus/`, `scripts/package-macos.sh`) find them from the app's folder as `../../<path>`.

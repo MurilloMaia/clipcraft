@@ -7,8 +7,9 @@
 //! a crash input saved there stays fixed.
 //!
 //! A target of a parser that lives in a crate is next to that crate instead (`color`:
-//! `crates/clipcraft-color/fuzz`, `settings_file`: `crates/clipcraft-model/fuzz`, each with its
-//! own entry point and corpus test).
+//! `crates/clipcraft-color/fuzz`, `settings_file`: `crates/clipcraft-model/fuzz`,
+//! `release_json`, `sha256sums` and `minisig`: `crates/clipcraft-update/fuzz`, each with its own
+//! entry point and corpus test).
 
 #![allow(
     clippy::expect_used,
@@ -18,8 +19,6 @@
 
 use crate::importer;
 use crate::store::{Settings, Store};
-use crate::update::{self, Outcome};
-use crate::update_install::{self, Arch, Kind, Target};
 
 /// What a fuzz target runs on each input.
 pub type Entry = fn(&[u8]);
@@ -27,9 +26,6 @@ pub type Entry = fn(&[u8]);
 /// The fuzz targets, by name (the file names in `fuzz/fuzz_targets/`).
 pub const TARGETS: &[(&str, Entry)] = &[
     ("merge_snippets", merge_snippets),
-    ("release_json", release_json),
-    ("sha256sums", sha256sums),
-    ("minisig", minisig),
     ("transfer_sources", transfer_sources),
     ("history_search", history_search),
 ];
@@ -151,78 +147,6 @@ pub fn transfer_sources(data: &[u8]) {
     }
 }
 
-/// Every installer kind and processor a running copy can be.
-const TARGETS_TO_PICK: [Target; 8] = {
-    let mut out = [Target {
-        kind: Kind::Dmg,
-        arch: Arch::X86_64,
-    }; 8];
-    let kinds = [Kind::Dmg, Kind::NsisSetup, Kind::AppImage, Kind::Deb];
-    let mut i = 0;
-    while i < 8 {
-        out[i] = Target {
-            kind: kinds[i / 2],
-            arch: if i % 2 == 0 {
-                Arch::X86_64
-            } else {
-                Arch::Aarch64
-            },
-        };
-        i += 1;
-    }
-    out
-};
-
-/// GitHub's answer for `releases/latest`, as the update check reads it, and the asset choice
-/// "Download and install" makes from it. Only this repository's links ever come out, and the
-/// file picked is one we are willing to save under its own name.
-pub fn release_json(data: &[u8]) {
-    for current in ["0.0.1", "0.8.0", "1.0.0-rc.1"] {
-        let Outcome::Available(release) = update::decide(data, current) else {
-            continue;
-        };
-        assert!(update::is_newer(&release.version, current));
-        assert!(release.url.is_empty() || update::is_release_page(&release.url));
-        for a in &release.assets {
-            assert!(update::is_release_download(&a.url), "{a:?}");
-        }
-        for target in TARGETS_TO_PICK {
-            if let Some(a) = update_install::pick_asset(&release.assets, target) {
-                assert!(update_install::is_plain_name(&a.name), "{a:?}");
-            }
-            let _ = update_install::installable(&release, Some(target));
-        }
-        let _ = update_install::pick_sums(&release.assets);
-        // Kept in settings.json until it is installed: it reads back the same.
-        let json = serde_json::to_string(&release).expect("a release is written");
-        let back: update::Release = serde_json::from_str(&json).expect("a release reads back");
-        assert_eq!(back, release);
-    }
-    // The link checks, on any text (a redirect's Location, a hand-edited settings.json).
-    let text = String::from_utf8_lossy(data);
-    let _ = update::is_release_page(&text);
-    let _ = update::is_release_download(&text);
-    let _ = update_install::allowed_url(&text, &update_install::Net::REAL);
-}
-
-/// A release's `SHA256SUMS.txt`, as "Download and install" reads it (as lossy UTF-8). Every
-/// name kept is a plain file name, and is found again by its own name.
-pub fn sha256sums(data: &[u8]) {
-    let text = String::from_utf8_lossy(data);
-    let Ok(sums) = update_install::parse_sums(&text) else {
-        return;
-    };
-    for (name, sum) in &sums {
-        assert!(!name.is_empty() && name.trim() == name, "{name:?}");
-        assert!(!name.contains(['/', '\\']), "{name:?}");
-        assert_eq!(update_install::expected_sum(&sums, name), Some(*sum));
-    }
-    for name in ["ClipCraft_0.8.0_universal.dmg", "SHA256SUMS.txt"] {
-        let _ = update_install::expected_sum(&sums, name);
-        let _ = update_install::expected_sum(&sums, &name.to_uppercase());
-    }
-}
-
 /// What an AI tool with a history grant types as a search (#317): the first byte picks the mode
 /// and a filter, the rest is the search text (as lossy UTF-8, cut to the length the bridge
 /// allows), which may be a pattern written to be slow or huge. Run against a history that holds
@@ -323,21 +247,6 @@ pub fn history_search(data: &[u8]) {
     for id in 3..=7 {
         let e = history::get(&store, id, 100).expect_err("an item that may not be shared");
         assert_eq!(e.code, ErrorCode::NotFound);
-    }
-}
-
-/// A release's `SHA256SUMS.txt.minisig`, as "Download and install" reads it (as lossy UTF-8),
-/// checked against the keys built into the app. Nobody fuzzing holds a release key, so nothing
-/// may ever pass: not as the signature of a fixed file, nor of the input itself.
-pub fn minisig(data: &[u8]) {
-    let text = String::from_utf8_lossy(data);
-    let keys = update_install::SIGNING_KEYS;
-    for sums in [
-        b"".as_slice(),
-        b"0000  ClipCraft_0.8.0_universal.dmg\n",
-        data,
-    ] {
-        assert!(update_install::verify_sums(sums, &text, keys, "SHA256SUMS.txt", "0.8.0").is_err());
     }
 }
 

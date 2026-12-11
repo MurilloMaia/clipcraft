@@ -245,7 +245,7 @@ impl ShelfApp {
             ui.set_width(tok::DIALOG_W_FORM.min(300.0));
             ui.spacing_mut().item_spacing.y = 6.0;
             th::dialog_title(ui, t("Paste as"));
-            crate::snippets_ui::help_line(
+            crate::detail::note(
                 ui,
                 t("Press the letter, or ⏎ for the first one. The item itself stays as it is."),
             );

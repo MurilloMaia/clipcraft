@@ -174,6 +174,22 @@ pub fn button(ui: &mut Ui, kind: Kind, text: &str) -> Response {
 
 /// A button with an optional 16-point line icon before the label (8 apart).
 pub fn button_icon(ui: &mut Ui, kind: Kind, icon: Option<Icon>, text: &str) -> Response {
+    button_with_chevron(ui, kind, icon, text, None)
+}
+
+/// A button that opens a menu or a pop-over: a button with a chevron after the label (down while
+/// the pop-over is closed, up while `open`), 8 points from the text.
+pub fn button_menu(ui: &mut Ui, kind: Kind, text: &str, open: bool) -> Response {
+    button_with_chevron(ui, kind, None, text, Some(open))
+}
+
+fn button_with_chevron(
+    ui: &mut Ui,
+    kind: Kind,
+    icon: Option<Icon>,
+    text: &str,
+    chevron: Option<bool>,
+) -> Response {
     let text = crate::i18n::t(text);
     let pal = th::pal(ui.ctx());
     let g = galley(ui, text, font(ui, Step::Body, Weight::Medium));
@@ -182,7 +198,8 @@ pub fn button_icon(ui: &mut Ui, kind: Kind, icon: Option<Icon>, text: &str) -> R
         (true, true) => 16.0,
         (true, false) => 24.0,
     };
-    let w = (12.0 + icon_w + g.size().x + 12.0).max(tok::CONTROL_H);
+    let chevron_w = if chevron.is_some() { 24.0 } else { 0.0 };
+    let w = (12.0 + icon_w + g.size().x + chevron_w + 12.0).max(tok::CONTROL_H);
     let (rect, resp) = ui.allocate_exact_size(vec2(w, tok::CONTROL_H), Sense::click());
     let t = touch(ui, &resp);
     let p = painter(ui, t);
@@ -200,16 +217,31 @@ pub fn button_icon(ui: &mut Ui, kind: Kind, icon: Option<Icon>, text: &str) -> R
             StrokeKind::Inside,
         );
     }
-    let left = rect.center().x - (icon_w + g.size().x) / 2.0;
+    let left = rect.center().x - (icon_w + g.size().x + chevron_w) / 2.0;
     if let Some(ic) = icon {
         icons::paint_at(&p, ic, pos2(left + 8.0, rect.center().y), 16.0, fg);
     }
+    let text_w = g.size().x;
     text_at(
         &p,
         pos2(left + icon_w, rect.center().y - g.size().y / 2.0),
         g,
         fg,
     );
+    if let Some(open) = chevron {
+        let ic = if open {
+            Icon::ChevronUp
+        } else {
+            Icon::ChevronDown
+        };
+        icons::paint_at(
+            &p,
+            ic,
+            pos2(left + icon_w + text_w + 16.0, rect.center().y),
+            16.0,
+            fg,
+        );
+    }
     finish(ui, &resp, rect, radius(), egui::Role::Button, text, None);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -628,6 +660,22 @@ pub fn search_field_with_id(
     r
 }
 
+/// Give a text field its label's words, so a screen reader names it (its label is drawn
+/// above it as a separate line).
+pub(crate) fn name_field(r: &Response, name: &str) {
+    r.ctx.accesskit_node_builder(r.id, |n| n.set_label(name));
+}
+
+/// A field's label above it: `Label` in `text_secondary`. Shown as given.
+pub(crate) fn field_label(ui: &mut Ui, text: &str) {
+    let pal = th::pal(ui.ctx());
+    ui.label(
+        egui::RichText::new(text)
+            .font(th::font_at(ui.ctx(), Step::Label, Weight::Regular))
+            .color(pal.text_secondary),
+    );
+}
+
 /// A boxed field drawn around any content (the number field, an error field in the gallery):
 /// `add` gets the inside of the box.
 pub fn boxed<R>(
@@ -671,6 +719,7 @@ pub fn select_named<R>(
         egui::ComboBox::from_id_salt(id_salt)
             .selected_text(current_text)
             .width(width)
+            .wrap_mode(egui::TextWrapMode::Truncate)
             .icon(select_chevron)
             .show_ui(ui, add_menu)
             .response
@@ -1055,7 +1104,15 @@ fn menu_item_lead(
         if flags.checked.is_some() { 24.0 } else { 0.0 } + if icon.is_some() { 24.0 } else { 0.0 };
     let trail =
         s.as_ref().map_or(0.0, |s| s.size().x + 16.0) + if flags.submenu { 24.0 } else { 0.0 };
-    let w = (8.0 + lead + g.size().x + trail + 8.0).max(ui.available_width());
+    // Full width of the menu once it has its size, so the hover highlight spans it. In the
+    // popup's sizing pass the item asks for its content only: the available width there is the
+    // popup's maximum, and asking for it made every menu as wide as that.
+    let content = 8.0 + lead + g.size().x + trail + 8.0;
+    let w = if ui.is_sizing_pass() {
+        content
+    } else {
+        content.max(ui.available_width())
+    };
     let (rect, resp) = ui.allocate_exact_size(vec2(w, tok::CONTROL_H), Sense::click());
     let t = touch(ui, &resp);
     let p = painter(ui, t);
@@ -1144,11 +1201,13 @@ pub fn menu_header(ui: &mut Ui, text: &str) {
 /// `menu_header` with its text shown as given.
 pub fn menu_heading(ui: &mut Ui, text: &str) {
     let pal = th::pal(ui.ctx());
-    let (rect, _) = ui.allocate_exact_size(
-        vec2(ui.available_width(), tok::SECTION_HEADER_H),
-        Sense::hover(),
-    );
     let g = galley(ui, text, font(ui, Step::Caption, Weight::Medium));
+    let w = if ui.is_sizing_pass() {
+        g.size().x + 16.0
+    } else {
+        ui.available_width()
+    };
+    let (rect, _) = ui.allocate_exact_size(vec2(w, tok::SECTION_HEADER_H), Sense::hover());
     text_at(
         ui.painter(),
         pos2(rect.left() + 8.0, rect.center().y - g.size().y / 2.0),
@@ -1160,13 +1219,125 @@ pub fn menu_heading(ui: &mut Ui, text: &str) {
 /// A hairline between menu groups, 4 above and below.
 pub fn menu_separator(ui: &mut Ui) {
     let pal = th::pal(ui.ctx());
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
+    // Nothing to ask for while the popup is measured: the items give it its width.
+    let w = if ui.is_sizing_pass() {
+        0.0
+    } else {
+        ui.available_width()
+    };
+    let (rect, _) = ui.allocate_exact_size(vec2(w, 9.0), Sense::hover());
     let ppp = ui.ctx().pixels_per_point();
     ui.painter().hline(
         rect.x_range().shrink(8.0),
         rect.center().y,
         Stroke::new(1.0 / ppp, pal.border_subtle),
     );
+}
+
+/// What a [`choice_row`] says: words first, then one sentence, with the code in quiet text.
+pub struct ChoiceRow<'a> {
+    /// What it is, in the language of the app (already translated).
+    pub title: &'a str,
+    /// The code it puts in, as written (`{date:long}`), in `text_secondary`.
+    pub code: &'a str,
+    /// What it comes to today, after the title (`→ 11 December 2026`); None for no example.
+    pub example: Option<&'a str>,
+    /// One sentence on what it does (already translated), wrapped under the title.
+    pub what: &'a str,
+}
+
+/// A row of a pop-over that offers choices which need a sentence each (the Insert picker): the
+/// title (`Body` Medium) with its example, the code on the right (`Mono`, `text_secondary`), and
+/// under them the sentence (`Label`, `text_secondary`, wrapped). Padding 8, radius 4, the
+/// `hover` fill on hover and on the keyboard focus, which also draws the ring; the arrow keys
+/// move between rows and Enter chooses (a clickable control, so the focus order is egui's). When
+/// the title, example and code do not fit on one line, the example moves under the title. Named
+/// for a screen reader by the title, then the sentence.
+pub fn choice_row(ui: &mut Ui, row: &ChoiceRow<'_>) -> Response {
+    let pal = th::pal(ui.ctx());
+    let pad = 8.0;
+    let width = if ui.is_sizing_pass() {
+        ui.available_width().min(tok::POPOVER_W_WIDE)
+    } else {
+        ui.available_width()
+    };
+    let inner = (width - 2.0 * pad).max(40.0);
+    let title = galley(ui, row.title, font(ui, Step::Body, Weight::Medium));
+    let code = galley(ui, row.code, font(ui, Step::Mono, Weight::Regular));
+    let example = row
+        .example
+        .map(|e| galley(ui, e, font(ui, Step::Body, Weight::Regular)));
+    let gap = 12.0;
+    let one_line = example.as_ref().map_or(0.0, |e| e.size().x + 8.0);
+    let fits = title.size().x + one_line + gap + code.size().x <= inner;
+    let what = ui.painter().layout(
+        row.what.to_string(),
+        font(ui, Step::Label, Weight::Regular),
+        Color32::PLACEHOLDER,
+        inner,
+    );
+    let mut height = pad + title.size().y.max(code.size().y) + 2.0 + what.size().y + pad;
+    if let (false, Some(e)) = (fits, example.as_ref()) {
+        height += e.size().y + 2.0;
+    }
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    let t = touch(ui, &resp);
+    let p = painter(ui, t);
+    let lit = t.hover.max(if t.focus { 1.0 } else { 0.0 });
+    p.rect_filled(
+        rect,
+        cr(tok::R_BADGE),
+        th::alpha(pal.hover, (255.0 * lit) as u8),
+    );
+    let left = rect.left() + pad;
+    let mut y = rect.top() + pad;
+    let line_h = title.size().y.max(code.size().y);
+    let title_w = title.size().x;
+    text_at(
+        &p,
+        pos2(left, y + (line_h - title.size().y) / 2.0),
+        title,
+        pal.text_primary,
+    );
+    if let Some(e) = example.as_ref().filter(|_| fits) {
+        text_at(
+            &p,
+            pos2(left + title_w + 8.0, y + (line_h - e.size().y) / 2.0),
+            e.clone(),
+            pal.text_secondary,
+        );
+    }
+    text_at(
+        &p,
+        pos2(
+            rect.right() - pad - code.size().x,
+            y + (line_h - code.size().y) / 2.0,
+        ),
+        code,
+        pal.text_secondary,
+    );
+    y += line_h + 2.0;
+    if let Some(e) = example.filter(|_| !fits) {
+        let h = e.size().y;
+        text_at(&p, pos2(left, y), e, pal.text_secondary);
+        y += h + 2.0;
+    }
+    text_at(&p, pos2(left, y), what, pal.text_secondary);
+    let name = if row.what.is_empty() {
+        row.title.to_string()
+    } else {
+        format!("{}. {}", row.title, row.what)
+    };
+    finish(
+        ui,
+        &resp,
+        rect,
+        tok::R_BADGE,
+        egui::Role::MenuItem,
+        &name,
+        None,
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 // ------------------------------------------------------------------ segmented control (§4.8)
@@ -3952,6 +4123,89 @@ mod tests {
             .map(|w| w.enabled)
             .collect::<Vec<_>>();
         assert_eq!(enabled, vec![false]);
+    }
+
+    /// Draws a More-style menu (one plain item and one with a submenu) from a button at `at`
+    /// in a 1100 by 700 window, hovers the submenu row, and returns the menu's and the
+    /// submenu's rects.
+    fn menu_and_submenu(at: egui::Pos2) -> (egui::Rect, egui::Rect) {
+        let ctx = context();
+        let (mut menu, mut sub, mut row_at) = (egui::Rect::NOTHING, egui::Rect::NOTHING, None);
+        for pass in 0..8 {
+            let mut inp = input(match row_at {
+                Some(p) if pass > 2 => vec![egui::Event::PointerMoved(p)],
+                _ => vec![],
+            });
+            inp.screen_rect = Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1100.0, 700.0),
+            ));
+            let mut out = ctx.run_ui(inp, |ui| {
+                let pal = th::pal(ui.ctx());
+                let button = ui.put(
+                    egui::Rect::from_min_size(at, vec2(32.0, 32.0)),
+                    egui::Button::new("..."),
+                );
+                if pass == 0 {
+                    egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&button));
+                }
+                let m = egui::Popup::menu(&button)
+                    .frame(menu_frame(&pal))
+                    .info(egui::UiStackInfo::new(egui::UiKind::Menu))
+                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                    .show(|ui| {
+                        ui.set_min_width(232.0);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        menu_header(ui, "Actions");
+                        menu_item(ui, None, "Copy", None, MenuFlags::default());
+                        menu_separator(ui);
+                        let row = menu_item(
+                            ui,
+                            None,
+                            "Paste as",
+                            Some("Shift+Cmd+A"),
+                            MenuFlags {
+                                submenu: true,
+                                ..Default::default()
+                            },
+                        );
+                        row_at = Some(row.rect.center());
+                        egui::containers::menu::SubMenu::new()
+                            .show(ui, &row, |ui| {
+                                ui.set_min_width(200.0);
+                                menu_item(ui, None, "Trimmed", Some("T"), MenuFlags::default());
+                            })
+                            .map(|s| s.response.rect)
+                    });
+                if let Some(m) = m {
+                    menu = m.response.rect;
+                    sub = m.inner.unwrap_or(egui::Rect::NOTHING);
+                }
+            });
+            out.textures_delta.clear();
+        }
+        (menu, sub)
+    }
+
+    /// A menu is as wide as its content, and its submenu opens beside its row (to the right
+    /// when there is room, to the left otherwise), never over the menu.
+    #[test]
+    fn submenu_opens_beside_its_menu() {
+        for x in [100.0, 600.0, 1050.0] {
+            let (menu, sub) = menu_and_submenu(egui::pos2(x, 100.0));
+            assert!(menu.is_positive(), "no menu at x={x}");
+            assert!(sub.is_positive(), "no submenu at x={x}");
+            assert!(
+                menu.width() < 300.0,
+                "the menu grew to {} at x={x}",
+                menu.width()
+            );
+            let overlap = menu.intersect(sub);
+            assert!(
+                overlap.width() <= 1.0 || overlap.height() <= 1.0,
+                "submenu {sub:?} covers menu {menu:?} at x={x}"
+            );
+        }
     }
 
     /// The widgets of the last frame run (each once).

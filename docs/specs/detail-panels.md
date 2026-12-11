@@ -30,7 +30,7 @@ calls for it.
 - **Code.** The History panel is built from the parts in `detail.rs` (`header`, `action_row`,
   `content_box`, `meta_row`, `note`). The pop-up's read-only snippet panel uses some of them, and
   so does History's preview of a secret (`secrets_ui.rs::secret_preview`). The Snippets editor
-  (`snippets_ui.rs::snippet_editor`) uses none of them; it draws its own header, button row,
+  (`snippets_ui/editor.rs::snippet_editor`) uses none of them; it draws its own header, button row,
   language select and help lines. The Secrets tab's editor (`secrets_ui.rs:715-780`) is a third
   hand-drawn panel. This spec leaves it to a follow-up (§10).
 - **What people see.** The same thing appears in different forms. The language select has
@@ -43,7 +43,7 @@ each fix has to be made twice.
 
 ## 2. What exists today
 
-| Part | History (`detail.rs::history_detail`) | Snippets (`snippets_ui.rs::snippet_editor`) | Pop-up snippet (`popup.rs::popup_snippet_detail`) |
+| Part | History (`detail.rs::history_detail`) | Snippets (`snippets_ui/editor.rs::snippet_editor`) | Pop-up snippet (`popup.rs::popup_snippet_detail`) |
 |---|---|---|---|
 | Panel | `detail::reserve` / `contents`, its own drag handle and saved width; **the whole panel scrolls** (`detail.rs:69`); the content box's height comes from `reserve`'s count of the lines below it (`detail.rs:872-903`) | `Panel::right("snippet-details").resizable(true)` (`snippets_ui.rs:873`); **header and actions stay put**, only the fields scroll (`:2258`); the text box grows without limit (`desired_rows(6)`) | inside the pop-up's detail column (`tok::DETAIL_W`) |
 | Header | `detail::header`: 24-pt tile, 12 to the title, title in `Heading` as a truncating `Label` (the kind: "Text", "Code", "Picture"…), **one** badge (Temporary, Hidden or Pinned). Since 0.15.0 an item pasted from a snippet shows the snippet tile, the title "Snippet" and a note under the header ("From the snippet “{}”. Using it pastes the snippet as it is now.", or that the snippet no longer exists) | Its own header: tile, 8 to the title, the title painted with `text_elided`, **two** badges (folder, "Made by AI"), its own width maths | `detail::header`, the folder as the badge |
@@ -96,7 +96,7 @@ History does today). A block that has nothing to show is left out, and leaves no
 | 4 | Kind actions | per kind | link, files, colour, smart parts | (none) | (none) |
 | 5 | Language row | `detail::lang_row` (new) | only when shown as code; "Copy minified" for JSON | for a text snippet | (none) |
 | 6 | Description | `detail::description` (new) | (none) | the Description field (5.7) | read-only, before the content, as today |
-| 7 | Content | `detail::content_box` / `detail::content_editor` (new) | read-only | editable, height capped, "Insert" chips under it; or the picture | read-only |
+| 7 | Content | `detail::content_box` / `detail::content_editor` (new) | read-only | editable, height capped, "Insert ▾" and "?" under it (#403); or the picture | read-only |
 | 8 | Fields | `form` helpers (§6) | Title (pins), Name (pictures), inside Details | Title, Shortcut, Folder | (none) |
 | 9 | Details | `detail::details` (new) + `meta_row` | as today | Created, Times used, Made by; Dimensions for a picture | (none) |
 | 10 | Notes | `detail::note` | as today | the pop-up help line under Description | (none) |

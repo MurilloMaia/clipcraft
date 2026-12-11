@@ -2171,8 +2171,8 @@ pub(crate) mod tests {
         ("onboarding.rs", "reset_ui", 3),
         ("onboarding.rs", "clipy_block", 1),
         ("views.rs", "ask_set_history_aside", 0),
-        ("snippets_ui.rs", "import_snippets", 1),
-        ("snippets_ui.rs", "export_snippets", 1),
+        ("snippets_ui/transfer.rs", "import_snippets", 1),
+        ("snippets_ui/transfer.rs", "export_snippets", 1),
         // Export history…
         ("data_ui.rs", "export_history_button", 1),
         // Start ClipCraft when I log in.
@@ -2451,7 +2451,7 @@ pub(crate) mod tests {
             "only from Export history… in `export_history_button`, after its file dialog",
         ),
         (
-            "snippets_ui.rs",
+            "snippets_ui/transfer.rs",
             "export_to",
             1,
             "only from `export_snippets`, after its file dialog",

@@ -4,14 +4,12 @@
 use crate::app::{How, Pick, ShelfApp};
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
-use crate::snippets_ui::{
-    Answer, confirm_in_place, field_label, hairline, help_line, name_field, search_box,
-};
+use crate::snippets_ui::{Answer, confirm_in_place, hairline, search_box};
 use crate::store;
 use crate::sync::LockExt;
 use crate::theme::{self as th, Hint, Step, Weight, tok};
 use crate::tour_ui::{Anchor, TourAnchor};
-use crate::widgets::{self as w, Kind, RowSpec, TileKind};
+use crate::widgets::{self as w, Kind, RowSpec, TileKind, field_label, name_field};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Layout, Margin, Panel, RichText, Sense, pos2, vec2,
 };
@@ -171,7 +169,7 @@ impl ShelfApp {
         let place = self.store.lock_or_recover().vault.place();
         let modal_id = egui::Id::unique("secret-change-dialog");
         let resp = th::dialog(ctx, modal_id).show(ctx, |ui| {
-            ui.spacing_mut().item_spacing.y = 12.0;
+            ui.spacing_mut().item_spacing.y = crate::detail::BLOCK_GAP;
             if d.confirm {
                 ui.set_width(dialog_inner(tok::DIALOG_W_CONFIRM));
                 th::dialog_title(ui, &tf("Replace the value saved in {}?", &[&t(place)]));
@@ -194,7 +192,7 @@ impl ShelfApp {
             dialog_body(ui, &tf("The new value replaces the old one in {}. The name and everything else stay.", &[&t(place)]));
             let value_r = ui
                 .vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.spacing_mut().item_spacing.y = crate::detail::FIELD_GAP;
                     field_label(ui, t("New value"));
                     value_field(ui, &mut d.value, &mut d.show)
                 })
@@ -263,7 +261,7 @@ impl ShelfApp {
         let place = self.store.lock_or_recover().vault.place();
         let resp = th::dialog(ctx, egui::Id::unique("secret-dialog")).show(ctx, |ui| {
             ui.set_width(dialog_inner(tok::DIALOG_W_FORM));
-            ui.spacing_mut().item_spacing.y = 12.0;
+            ui.spacing_mut().item_spacing.y = crate::detail::BLOCK_GAP;
             th::dialog_title(ui, t("Save to Secrets"));
             dialog_body(
                 ui,
@@ -274,14 +272,14 @@ impl ShelfApp {
             );
             let r = ui
                 .vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.spacing_mut().item_spacing.y = crate::detail::FIELD_GAP;
                     field_label(ui, t("Name"));
                     let r = ui.add(
                         th::field(egui::TextEdit::singleline(&mut d.name))
                             .desired_width(f32::INFINITY),
                     );
                     name_field(&r, t("Name"));
-                    help_line(ui, t("e.g. Bank card, Wi-Fi at home, GitHub token"));
+                    crate::detail::note(ui, t("e.g. Bank card, Wi-Fi at home, GitHub token"));
                     r
                 })
                 .inner;
@@ -291,7 +289,7 @@ impl ShelfApp {
             }
             let value_r = ui
                 .vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.spacing_mut().item_spacing.y = crate::detail::FIELD_GAP;
                     field_label(ui, t("Secret"));
                     value_field(ui, &mut d.value, &mut d.show)
                 })
@@ -304,7 +302,7 @@ impl ShelfApp {
                 && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if let Some((plain, detail)) = &d.error {
                 w::status(ui, w::StatusKind::Danger, plain);
-                help_line(ui, detail);
+                crate::detail::note(ui, detail);
             }
             let b = w::dialog_buttons(ui, "Cancel", "Save", Kind::Primary, None);
             if b.cancel.hint_action("dialog.cancel").clicked() {
@@ -612,7 +610,7 @@ impl ShelfApp {
                 ui.set_max_width(col_w);
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                     // The note under the list: where the values really are.
-                    help_line(ui, &note);
+                    crate::detail::note(ui, &note);
                     ui.add_space(8.0);
                     ui.with_layout(Layout::top_down(Align::Min), |ui| {
                         // Search + New secret, as above the Snippets list.
@@ -842,7 +840,7 @@ impl ShelfApp {
                     ui.horizontal(|ui| {
                         if let Some(v) = &shown {
                             let n = v.chars().count();
-                            help_line(ui, &crate::i18n::tn(n, "{} character", "{} characters"));
+                            crate::detail::note(ui, &crate::i18n::tn(n, "{} character", "{} characters"));
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let (icon, label) = if shown.is_some() { (Icon::EyeOff, "Hide") } else { (Icon::Eye, "Show") };
@@ -858,7 +856,7 @@ impl ShelfApp {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         crate::views::reveal_ring(ui, self.secrets.shown_at);
                         let left = (crate::app::REVEAL_SECS - (ui.input(|i| i.time) - self.secrets.shown_at)).clamp(0.0, crate::app::REVEAL_SECS).ceil() as u64;
-                        help_line(ui, &tf("Hidden again in {} s", &[&left]));
+                        crate::detail::note(ui, &tf("Hidden again in {} s", &[&left]));
                     });
                     ctx.request_repaint_after(std::time::Duration::from_millis(100));
                 }
@@ -893,7 +891,7 @@ impl ShelfApp {
                 } else {
                     t("When you copy a secret it never enters the history.").to_string()
                 };
-                help_line(ui, &note);
+                crate::detail::note(ui, &note);
                 crate::shell::pad_for_strip(ui);
             });
         });
@@ -926,12 +924,12 @@ impl ShelfApp {
                 s.secrets.iter().find(|x| x.id == sid).cloned(),
             )
         };
-        ui.spacing_mut().item_spacing.y = 12.0;
+        ui.spacing_mut().item_spacing.y = crate::detail::BLOCK_GAP;
         header(
             ui,
             &Tile::Icon(crate::icons::Icon::Lock, TileKind::Secret),
             &name,
-            Some((t("Secret"), BadgeKind::Secret)),
+            &[(t("Secret"), BadgeKind::Secret)],
         );
         let shown = self
             .secrets
@@ -941,21 +939,25 @@ impl ShelfApp {
             .map(|(_, v)| v.clone());
         let auto_paste = self.store.lock_or_recover().settings.auto_paste;
         let mut open = false;
-        let press =
-            crate::detail::action_row(ui, auto_paste, c.pinned, "Remove from history", |ui| {
-                if crate::widgets::menu_item(
-                    ui,
-                    Some(crate::icons::Icon::External),
-                    "Open in Secrets",
-                    crate::keymap::shown("history.open_secrets").as_deref(),
-                    MenuFlags::default(),
-                )
-                .clicked()
-                {
-                    open = true;
-                    ui.close();
-                }
-            });
+        let opts = crate::detail::RowOptions {
+            pin: Some(c.pinned),
+            delete: "Remove from history",
+            asking: false,
+        };
+        let press = crate::detail::action_row(ui, auto_paste, &opts, |ui| {
+            if crate::widgets::menu_item(
+                ui,
+                Some(crate::icons::Icon::External),
+                "Open in Secrets",
+                crate::keymap::shown("history.open_secrets").as_deref(),
+                MenuFlags::default(),
+            )
+            .clicked()
+            {
+                open = true;
+                ui.close();
+            }
+        });
         if let Some(how) = press.how {
             self.pick(ctx, Pick::Secret(sid), how);
         }
@@ -1022,7 +1024,8 @@ impl ShelfApp {
             });
         });
         ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.spacing_mut().item_spacing.y = crate::detail::META_ROW_GAP;
+            crate::detail::details_heading(ui);
             if let Some(m) = &meta {
                 meta_text(ui, t("Saved on"), &store::shown_date(m.created));
                 let last = if m.last_used == 0 {

@@ -1,0 +1,48 @@
+# The fuzz targets of clipcraft-update (cargo-fuzz, libFuzzer): see fuzz/README.md at the top of the
+# repository. Not part of ClipCraft's build: its own package, workspace and Cargo.lock (and it
+# needs nightly), so `cargo build --locked` and cargo-deny at the top level never see it; the
+# root Cargo.toml lists `crates/*/fuzz` under `exclude`.
+#
+# The targets call `clipcraft_update::fuzz_api::{release_json, sha256sums, minisig}`, which that
+# crate builds under `--cfg fuzzing` (cargo fuzz sets it) and for its own tests.
+[package]
+name = "clipcraft-update-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace: never a member of anything above it.
+[workspace]
+members = ["."]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+clipcraft-update = { path = ".." }
+
+[[bin]]
+name = "release_json"
+path = "fuzz_targets/release_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sha256sums"
+path = "fuzz_targets/sha256sums.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "minisig"
+path = "fuzz_targets/minisig.rs"
+test = false
+doc = false
+bench = false
