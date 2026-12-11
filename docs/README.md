@@ -109,6 +109,7 @@ line numbers in them are those of their day.
 | [archive/cryo-console-design-2026-11.md](archive/cryo-console-design-2026-11.md) | 2026-11-24 | The "Cryo Console" design, replaced by Slate |
 | [archive/ux-review-2026-11.md](archive/ux-review-2026-11.md) | 2026-11-24 | The design and usability review that started the roadmap |
 | [archive/code-review-2026-11.md](archive/code-review-2026-11.md) | 2026-11-26 | A code review of 0.6.0 |
+| [archive/ui-density-audit-2026-12.md](archive/ui-density-audit-2026-12.md) | 2026-12-11 | The 0.18.0 visual audit of densities, interface sizes, window sizes and German (#339), with the issues it opened |
 | [archive/slate-audit-2026-11.md](archive/slate-audit-2026-11.md) | 2026-11-27 | The check that the Slate redesign lost no feature |
 | [archive/public-readiness-checklist-2026-11.md](archive/public-readiness-checklist-2026-11.md) | 2026-11-26 | The checklist for making the repository public |
 | [wireframes/CRITIQUE.md](wireframes/CRITIQUE.md) | 2026-11-26 | A critique of the first draft of the Slate proposal (kept beside the frames it refers to) |
