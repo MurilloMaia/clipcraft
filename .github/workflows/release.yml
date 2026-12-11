@@ -32,7 +32,7 @@
 #   Install-ClipCraft-Windows-x64.exe     names without the version: the website links to
 #   Install-ClipCraft-Linux-x86_64.AppImage  releases/latest/download/<name>, so it never needs
 #   Install-ClipCraft-Linux-amd64.deb     a change for a release. No "clipcraft" prefix, so the
-#                                         app's updater never picks one (update_install.rs)
+#                                         app's updater never picks one (clipcraft-update, NAME_PREFIX)
 #   SHA256SUMS.txt                        `sha256sum` format, one "<64 hex>  <name>" line for
 #                                         each of the eight installer files above (and nothing else)
 #   SHA256SUMS.txt.minisig                minisign signature of SHA256SUMS.txt by the release
@@ -40,7 +40,7 @@
 #                                         "timestamp:<unix> file:SHA256SUMS.txt version:<version>"
 #
 # The app (every version after 0.8.1) installs an update only when SHA256SUMS.txt.minisig is valid for
-# one of the public keys built into it (apps/clipcraft/src/update_install.rs, SIGNING_KEYS), so every release
+# one of the public keys built into it (crates/clipcraft-update/src/signature.rs, SIGNING_KEYS), so every release
 # must have it: the `draft` job fails without it. Check by hand with
 #   minisign -Vm SHA256SUMS.txt -P RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg
 # The private key is the secret MINISIGN_SECRET_KEY (password MINISIGN_PASSWORD) of the
@@ -253,11 +253,11 @@ jobs:
           test -s release/SHA256SUMS.txt.minisig
       - name: Check the signature as the app will
         env:
-          # The primary key: the first of SIGNING_KEYS in apps/clipcraft/src/update_install.rs.
+          # The primary key: the first of SIGNING_KEYS in crates/clipcraft-update/src/signature.rs.
           MINISIGN_PUBLIC_KEY: RWTlIqYflUhIeXJzIueNuqtzL1Odg7dBr8bUr2tOoUQVoRlCfxebAilg
         run: |
           set -euo pipefail
-          grep -qF "\"$MINISIGN_PUBLIC_KEY\"" apps/clipcraft/src/update_install.rs \
+          grep -qF "\"$MINISIGN_PUBLIC_KEY\"" crates/clipcraft-update/src/signature.rs \
             || { echo "::error::The app doesn't have the key this release is checked with"; exit 1; }
           minisign -V -P "$MINISIGN_PUBLIC_KEY" \
             -m release/SHA256SUMS.txt -x release/SHA256SUMS.txt.minisig

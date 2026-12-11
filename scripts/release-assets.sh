@@ -6,7 +6,7 @@
 # files are byte-for-byte copies of the installers under names without the version, so the
 # website can link to releases/latest/download/<name> and never needs a change for a release.
 # They don't start with "clipcraft", so no copy of the app ever picks one
-# (update_install.rs, NAME_PREFIX).
+# (crates/clipcraft-update/src/assets.rs, NAME_PREFIX).
 # Usage: scripts/release-assets.sh 0.16.0
 set -euo pipefail
 
