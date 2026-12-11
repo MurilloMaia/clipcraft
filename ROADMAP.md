@@ -22,9 +22,9 @@ Built on `release/0.18.0`, one change at a time, in this order ([milestone](http
 |---|---|---|---|
 | 1 | [#407](https://github.com/MurilloMaia/clipcraft/issues/407) | Every unit test in `<module>/tests.rs`: move only, crates first, then `clipcraft-cli`, then the app | M |
 | 2 | [#338](https://github.com/MurilloMaia/clipcraft/issues/338) | Split `Store`'s internals while keeping the `Store` facade (easier once its tests are out of `store.rs`) | L |
-| 3 | [#348](https://github.com/MurilloMaia/clipcraft/issues/348) | Baseline memory: the window's GPU surface while hidden (eframe has no supported way to drop it, so this starts with a measured research note; pictures and icons are already let go since 0.16.0) | M |
+| 3 | [#348](https://github.com/MurilloMaia/clipcraft/issues/348) | Baseline memory: the window's GPU surface while hidden. Measure and document the options (recreating the window, the drawables, a newer eframe, the Dock icon) with their cost in opening time; the owner then chooses. No behaviour change in 0.18.0 | M |
 | 4 | [#408](https://github.com/MurilloMaia/clipcraft/issues/408) | Snippets: typing `{` in the editor suggests the placeholders (the part of #403 left out) | M |
-| 5 | [#339](https://github.com/MurilloMaia/clipcraft/issues/339) | Validate UI density, typography and window sizes: a screenshot matrix, findings as focused issues (last, after the UI changes above) | L |
+| 5 | [#339](https://github.com/MurilloMaia/clipcraft/issues/339) | Validate UI density, typography and window sizes: every density and scale in English at the default size, minimum and narrow sizes in English and German, every screen once; findings become backlog issues (last, after the UI changes above) | L |
 
 ### P3: backlog
 
