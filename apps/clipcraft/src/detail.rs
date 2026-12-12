@@ -237,6 +237,7 @@ pub(crate) fn action_row(
         }
         let button =
             widgets::icon_button(ui, Icon::More, "More actions").tour_anchor(Anchor::DetailMore);
+        open_more_for_picture(ui.ctx(), &button);
         let menu = egui::Popup::menu(&button)
             .frame(widgets::menu_frame(&pal))
             .info(egui::UiStackInfo::new(egui::UiKind::Menu))
@@ -305,6 +306,69 @@ pub(crate) fn action_row(
         }
     });
     press
+}
+
+/// What a check picture opens in a snippet's More actions menu
+/// (`CLIPCRAFT_OPEN_POPOVER=snippet-more[:paste-as|:folder]`, #417).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum MoreHook {
+    /// The menu itself: Paste as, Duplicate, Move to folder, Delete.
+    Menu,
+    /// The menu with its "Paste as" submenu open.
+    PasteAs,
+    /// The menu with its "Move to folder" submenu open.
+    Folder,
+}
+
+impl MoreHook {
+    /// The hook for a `CLIPCRAFT_OPEN_POPOVER` value: `snippet-more`, `snippet-more:paste-as` or
+    /// `snippet-more:folder`; None for any other value.
+    pub(crate) fn parse(value: &str) -> Option<MoreHook> {
+        match value.trim().strip_prefix("snippet-more")? {
+            "" => Some(MoreHook::Menu),
+            ":paste-as" => Some(MoreHook::PasteAs),
+            ":folder" => Some(MoreHook::Folder),
+            _ => None,
+        }
+    }
+
+    fn key() -> egui::Id {
+        egui::Id::unique("more-actions-hook")
+    }
+
+    /// Check pictures only: have the next More actions button open its menu this way.
+    pub(crate) fn request(self, ctx: &egui::Context) {
+        ctx.data_mut(|d| d.insert_temp(Self::key(), self));
+    }
+
+    fn requested(ctx: &egui::Context) -> Option<MoreHook> {
+        ctx.data(|d| d.get_temp::<MoreHook>(Self::key()))
+    }
+}
+
+/// Check pictures only: open the More actions menu a hook asked for, once.
+fn open_more_for_picture(ctx: &egui::Context, button: &egui::Response) {
+    if MoreHook::requested(ctx).is_none() {
+        return;
+    }
+    let done = button.id.with("more-hook-done");
+    if !ctx.data(|d| d.get_temp::<bool>(done).unwrap_or(false)) {
+        ctx.data_mut(|d| d.insert_temp(done, true));
+        egui::Popup::open_id(ctx, egui::Popup::default_response_id(button));
+    }
+}
+
+/// Check pictures only: keep the submenu `which` (whose button is `button`, in a menu being
+/// drawn) open when a hook asked for it; a stationary pointer would never open it.
+pub(crate) fn open_submenu_for_picture(ui: &Ui, button: &egui::Response, which: MoreHook) {
+    if MoreHook::requested(ui.ctx()) != Some(which) {
+        return;
+    }
+    use egui::containers::menu::{MenuState, SubMenu};
+    let id = SubMenu::id_from_widget_id(button.id);
+    // The submenu's own state must exist, or the parent forgets the open item at once.
+    MenuState::from_id(ui.ctx(), id, |_| {});
+    MenuState::from_ui(ui, |state, _| state.open_item = Some(id));
 }
 
 // ------------------------------------------------------------------ the parts of the panel

@@ -2077,3 +2077,53 @@ fn the_insert_key_can_be_changed() {
     press(&ctx, &mut app, 1.2, "Mod+Alt+J");
     assert!(super::insert::is_open(&ctx), "the new key opens the picker");
 }
+
+/// #417: `CLIPCRAFT_OPEN_POPOVER=snippet-more` opens a snippet's More actions menu, and
+/// `snippet-more:paste-as` or `:folder` has that submenu open too.
+#[test]
+fn the_more_actions_hook_opens_the_menu_and_its_submenu() {
+    use crate::detail::MoreHook;
+    let var =
+        |v: &'static str| move |k: &str| (k == "CLIPCRAFT_OPEN_POPOVER").then(|| v.to_string());
+    assert_eq!(super::hook_tab(var("snippet-more")), Some(Tab::Snippets));
+    assert_eq!(
+        super::hook_tab(var("snippet-more:paste-as")),
+        Some(Tab::Snippets)
+    );
+    let shown = |hook: Option<MoreHook>| {
+        let ctx = crate::theme::tests::a11y_check::context();
+        let (mut app, _) = four(&ctx);
+        {
+            // A second folder, so "Move to folder" has somewhere to go.
+            let mut s = app.store.lock_or_recover();
+            let id = s.new_id();
+            s.folders.push(crate::store::Folder {
+                id,
+                name: "Elsewhere".into(),
+                enabled: true,
+                ..Default::default()
+            });
+        }
+        if let Some(h) = hook {
+            h.request(&ctx);
+        }
+        let mut nodes = Vec::new();
+        for i in 0..6 {
+            nodes = frame(&ctx, &mut app, 1.0 + f64::from(i) * 0.1, vec![], draw);
+        }
+        nodes
+    };
+    let duplicate = crate::i18n::t("Duplicate");
+    let trimmed = crate::i18n::t("Trimmed");
+    let choose = "Elsewhere";
+    let none = shown(None);
+    assert!(!has(&none, duplicate), "closed without the hook");
+    let menu = shown(Some(MoreHook::Menu));
+    assert!(has(&menu, duplicate), "the menu is open");
+    assert!(
+        !has(&menu, trimmed) && !has(&menu, choose),
+        "submenus closed"
+    );
+    assert!(has(&shown(Some(MoreHook::PasteAs)), trimmed));
+    assert!(has(&shown(Some(MoreHook::Folder)), choose));
+}

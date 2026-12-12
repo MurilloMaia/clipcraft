@@ -194,3 +194,19 @@ fn the_countdown_turns_danger_in_its_last_ten_seconds() {
     assert_eq!(countdown_color(&pal, 10), pal.danger);
     assert_eq!(countdown_color(&pal, 0), pal.danger);
 }
+
+/// #417: the values of `CLIPCRAFT_OPEN_POPOVER` that open a snippet's More actions menu.
+#[test]
+fn more_actions_hook_values() {
+    assert_eq!(MoreHook::parse("snippet-more"), Some(MoreHook::Menu));
+    assert_eq!(
+        MoreHook::parse("snippet-more:paste-as"),
+        Some(MoreHook::PasteAs)
+    );
+    assert_eq!(
+        MoreHook::parse("snippet-more:folder"),
+        Some(MoreHook::Folder)
+    );
+    assert_eq!(MoreHook::parse("snippet-more:nope"), None);
+    assert_eq!(MoreHook::parse("folder"), None);
+}

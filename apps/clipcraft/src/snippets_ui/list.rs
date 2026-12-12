@@ -364,6 +364,7 @@ pub(super) fn folder_submenu(ui: &mut egui::Ui, folders: &[Folder], current: u64
             ..Default::default()
         },
     );
+    crate::detail::open_submenu_for_picture(ui, &sub, crate::detail::MoreHook::Folder);
     egui::containers::menu::SubMenu::new().show(ui, &sub, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.set_min_width(200.0);
