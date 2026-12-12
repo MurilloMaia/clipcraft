@@ -1455,6 +1455,77 @@ pub fn segmented_icons<T: PartialEq + Copy>(
     segmented_any(ui, value, &items)
 }
 
+/// `segmented` for options that may not all fit in `max_width`: the track is cut into as many
+/// rows as it takes, each a track of its own (the chosen option is marked in whichever row it
+/// is), so a long translation wraps instead of running out of its pop-over. One row when they
+/// fit, which is how `segmented` looks.
+pub fn segmented_wrapping<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    value: &mut T,
+    options: &[(T, &str)],
+    max_width: f32,
+) -> bool {
+    let body = font(ui, Step::Body, Weight::Regular);
+    let medium = font(ui, Step::Body, Weight::Medium);
+    let widths: Vec<f32> = options
+        .iter()
+        .map(|(v, s)| segment_width(ui, &body, &medium, *v == *value, None, s))
+        .collect();
+    let rows = segment_rows(&widths, max_width);
+    let mut changed = false;
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 4.0;
+        for range in rows {
+            let items: Vec<(T, Option<Icon>, &str)> =
+                options[range].iter().map(|(v, s)| (*v, None, *s)).collect();
+            changed |= segmented_any(ui, value, &items);
+        }
+    });
+    changed
+}
+
+/// How `widths` (the chips of a segmented control, in order) are cut into rows no wider than
+/// `max_width` (a track adds 2 points between chips and 2 at each end); a chip wider than a row
+/// is alone in its own. Index ranges, never empty, together every chip.
+fn segment_rows(widths: &[f32], max_width: f32) -> Vec<std::ops::Range<usize>> {
+    let mut rows = Vec::new();
+    let mut start = 0;
+    let mut used = 4.0;
+    for (i, w) in widths.iter().enumerate() {
+        let add = w + if i > start { 2.0 } else { 0.0 };
+        if i > start && used + add > max_width {
+            rows.push(start..i);
+            start = i;
+            used = 4.0 + w;
+        } else {
+            used += add;
+        }
+    }
+    if start < widths.len() {
+        rows.push(start..widths.len());
+    }
+    rows
+}
+
+/// The width of one chip: its text (Medium and with a check when chosen) and 10 points each
+/// side, or 32 for an icon.
+fn segment_width(
+    ui: &Ui,
+    body: &FontId,
+    medium: &FontId,
+    chosen: bool,
+    icon: Option<Icon>,
+    name: &str,
+) -> f32 {
+    match icon {
+        Some(_) => 32.0,
+        None => {
+            let f = if chosen { medium.clone() } else { body.clone() };
+            galley(ui, crate::i18n::t(name), f).size().x + 20.0 + if chosen { 16.0 } else { 0.0 }
+        }
+    }
+}
+
 fn segmented_any<T: PartialEq + Copy>(
     ui: &mut Ui,
     value: &mut T,
@@ -1465,14 +1536,7 @@ fn segmented_any<T: PartialEq + Copy>(
     let medium = font(ui, Step::Body, Weight::Medium);
     let widths: Vec<f32> = options
         .iter()
-        .map(|(v, icon, s)| match icon {
-            Some(_) => 32.0,
-            None => {
-                let chosen = *v == *value;
-                let f = if chosen { medium.clone() } else { body.clone() };
-                galley(ui, crate::i18n::t(s), f).size().x + 20.0 + if chosen { 16.0 } else { 0.0 }
-            }
-        })
+        .map(|(v, icon, s)| segment_width(ui, &body, &medium, *v == *value, *icon, s))
         .collect();
     let total = widths.iter().sum::<f32>() + 2.0 * (options.len() as f32 - 1.0) + 4.0;
     let (track, _) = ui.allocate_exact_size(vec2(total, tok::CONTROL_H), Sense::hover());

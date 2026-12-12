@@ -433,8 +433,9 @@ pub(super) fn insert_bar(ui: &mut egui::Ui, edit_id: egui::Id) -> Option<String>
         })
         .inner;
     let pal = th::pal(&ctx);
-    let screen = ctx.content_rect();
-    let width = tok::POPOVER_W_WIDE.min((screen.width() - 16.0).max(260.0));
+    let usable = crate::shell::usable_rect(&ctx);
+    let width = tok::POPOVER_W_WIDE.min((usable.width() - 16.0).max(260.0));
+    let room = room(usable);
     // The picker.
     let seen_key = picker.with("seen");
     let was_seen = ctx.data(|d| d.get_temp::<bool>(seen_key)).unwrap_or(false);
@@ -443,21 +444,24 @@ pub(super) fn insert_bar(ui: &mut egui::Ui, edit_id: egui::Id) -> Option<String>
         .width(width)
         .frame(w::menu_frame(&pal))
         .show(|ui| {
-            ui.set_width(width - 10.0);
+            ui.set_width(width - PICKER_CHROME);
+            // The scroll, the separator and the footer meet: `FOOTER_H` counts no gap.
+            ui.spacing_mut().item_spacing.y = 0.0;
             let fresh = !was_seen && !ui.is_sizing_pass();
             if !ui.is_sizing_pass() {
                 ui.ctx().data_mut(|d| d.insert_temp(seen_key, true));
             }
-            egui::ScrollArea::vertical()
-                .max_height(tallest(&screen) - 10.0)
-                .min_scrolled_height(tallest(&screen) - 10.0)
-                .auto_shrink([false, true])
-                .show(ui, |ui| picker_contents(ui, fresh))
+            // The rows scroll, in a bar that can be seen; the offset's result and its Insert
+            // button are under them, out of the scroll.
+            let body = scrolled(ui, picker_body_max(room), |ui| picker_contents(ui, fresh));
+            let footer = offset_footer(ui);
+            (body, footer)
         });
     match shown {
         Some(r) => {
-            remember_height(&ctx, picker, r.inner.content_size.y + 10.0);
-            if let Some(code) = r.inner.inner {
+            let (body, footer) = r.inner;
+            remember_height(&ctx, picker, body.content_size.y + PICKER_CHROME + FOOTER_H);
+            if let Some(code) = body.inner.or(footer) {
                 chosen = Some(code);
                 egui::Popup::close_id(&ctx, picker);
             } else if esc {
@@ -476,43 +480,83 @@ pub(super) fn insert_bar(ui: &mut egui::Ui, edit_id: egui::Id) -> Option<String>
         .frame(w::popover_frame(&pal))
         .show(|ui| {
             ui.set_width(w::popover_inner_width(width));
-            egui::ScrollArea::vertical()
-                .max_height(tallest(&screen) - 34.0)
-                .min_scrolled_height(tallest(&screen) - 34.0)
-                .auto_shrink([false, true])
-                .show(ui, reference_contents)
+            scrolled(ui, room - HELP_CHROME, reference_contents)
         })
     {
-        remember_height(&ctx, help, r.inner.content_size.y + 34.0);
+        remember_height(&ctx, help, r.inner.content_size.y + HELP_CHROME);
     }
     chosen
 }
 
-/// The most a pop-over is tall: the window less a margin, and at least enough to read.
-fn tallest(screen: &egui::Rect) -> f32 {
-    (screen.height() - 24.0).clamp(180.0, 720.0)
+/// How far a pop-over keeps from the edges of the room it has.
+const EDGE: f32 = 12.0;
+/// The tallest a pop-over is, however tall the window.
+const MAX_H: f32 = 720.0;
+/// What the picker's frame takes from its height (its margin and edge, both sides).
+const PICKER_CHROME: f32 = 10.0;
+/// What the "?" reference's frame takes from its height.
+const HELP_CHROME: f32 = 34.0;
+/// What the picker's footer takes: a separator, the offset's row and the room around it.
+const FOOTER_H: f32 = 9.0 + 8.0 + tok::CONTROL_H + 8.0;
+
+/// The most a pop-over is tall in `usable` (the window above the status bar, `shell::usable_rect`):
+/// all of it less a margin on each side.
+pub(super) fn room(usable: egui::Rect) -> f32 {
+    (usable.height() - 2.0 * EDGE).clamp(0.0, MAX_H)
+}
+
+/// How tall the scrolling part of the picker is at most in `room`: what is left of it above the
+/// footer and the frame.
+pub(super) fn picker_body_max(room: f32) -> f32 {
+    (room - PICKER_CHROME - FOOTER_H).max(0.0)
+}
+
+/// Where the top of a pop-over `height` tall goes: that of the button it belongs to (`near_top`),
+/// moved up as far as it takes to end inside `usable`. `height` is at most [`room`], so it
+/// always can.
+pub(super) fn top_for(near_top: f32, height: f32, usable: egui::Rect) -> f32 {
+    near_top
+        .min(usable.bottom() - EDGE - height)
+        .max(usable.top() + EDGE)
+}
+
+/// A vertical scroll area at most `max_h` tall, with a bar that is always there and wide enough
+/// to see (the app's own is a thin line that shows only a part of the time), so a cut-off
+/// pop-over says that it goes on.
+fn scrolled<R>(
+    ui: &mut egui::Ui,
+    max_h: f32,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
+    let bar = &mut ui.spacing_mut().scroll;
+    *bar = egui::style::ScrollStyle::solid();
+    // The handle in the text colour (the controls' 3:1), at rest as well, and its track a little.
+    bar.foreground_color = true;
+    bar.dormant_handle_opacity = 0.7;
+    bar.dormant_background_opacity = 0.15;
+    egui::ScrollArea::vertical()
+        .max_height(max_h.max(0.0))
+        .auto_shrink([false, true])
+        .show(ui, add)
 }
 
 /// A pop-over under construction, opened by `trigger`, that sits beside `near` (the Insert button:
 /// the panel is on the right of the window, with the list to its left, so the text stays in
-/// view): its top is the button's, moved up as far as it needs to stay inside the window, by the
-/// height it had last time. Tall as it is, it then shows most of its rows at once; a short
-/// window scrolls it.
+/// view): its top is the button's, moved up as far as it needs to stay inside the window above
+/// the status bar (`top_for`), by the height it had last time, which is never more than the
+/// room. Tall as it is, it then shows most of its rows at once; a short window scrolls it.
 fn beside<'a>(
     ctx: &egui::Context,
     trigger: &egui::Response,
     near: egui::Rect,
     id: egui::Id,
 ) -> egui::Popup<'a> {
-    let screen = ctx.content_rect();
+    let usable = crate::shell::usable_rect(ctx);
     let height = ctx
         .data(|d| d.get_temp::<f32>(id.with("height")))
         .unwrap_or(f32::MAX)
-        .min(tallest(&screen));
-    let top = near
-        .top()
-        .min(screen.bottom() - 12.0 - height)
-        .max(screen.top() + 12.0);
+        .min(room(usable));
+    let top = top_for(near.top(), height, usable);
     let anchor = egui::Rect::from_min_size(egui::pos2(near.left(), top), vec2(near.width(), 1.0));
     egui::Popup::from_toggle_button_response(trigger)
         .id(id)
@@ -562,8 +606,6 @@ fn picker_contents(ui: &mut egui::Ui, fresh: bool) -> Option<String> {
     for e in when_entries() {
         chosen = chosen.or(pick(ui, e, &mut first));
     }
-    let mut form: Form = ctx.data(|d| d.get_temp(form_key())).unwrap_or_default();
-    chosen = chosen.or(offset_form(ui, &mut form, now));
     w::menu_separator(ui);
     w::menu_header(ui, "From your computer");
     for e in computer_entries() {
@@ -571,16 +613,22 @@ fn picker_contents(ui: &mut egui::Ui, fresh: bool) -> Option<String> {
     }
     w::menu_separator(ui);
     w::menu_header(ui, "Ask when pasting");
+    let mut form: Form = ctx.data(|d| d.get_temp(form_key())).unwrap_or_default();
     chosen = chosen.or(ask_form(ui, &mut form));
     w::menu_separator(ui);
     w::menu_header(ui, "Cursor");
     chosen = chosen.or(pick(ui, cursor_entry(), &mut first));
+    // The offset comes last, so that its result and its Insert button (`offset_footer`, under
+    // the scroll) are the end of its form.
+    w::menu_separator(ui);
+    chosen = chosen.or(offset_form(ui, &mut form, now));
     ctx.data_mut(|d| d.insert_temp(form_key(), form));
     chosen
 }
 
-/// "Move the date or time": a number, a direction, a unit and how it is written; shows the
-/// placeholder it builds and what it comes to. Returns it when Insert (or Enter) is pressed.
+/// "Move the date or time": a number, a direction, a unit and how it is written. What it builds
+/// and its Insert button are `offset_footer`'s, under the scroll. Returns the code when Enter is
+/// pressed in the number.
 fn offset_form(ui: &mut egui::Ui, form: &mut Form, now: Option<DateTime>) -> Option<String> {
     let mut chosen = None;
     // A time has no short form: it is written as the standard one.
@@ -591,10 +639,11 @@ fn offset_form(ui: &mut egui::Ui, form: &mut Form, now: Option<DateTime>) -> Opt
         .inner_margin(Margin::symmetric(8, 8))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, detail::FIELD_GAP * 2.0);
+            let room = ui.available_width();
             field_label(ui, t("Move the date or time"));
             detail::note(ui, t("Counted from when the snippet is pasted."));
             let amount_id = egui::Id::unique("insert-amount");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let r = ui.add(th::field(
                     egui::TextEdit::singleline(&mut form.amount)
                         .id(amount_id)
@@ -630,7 +679,8 @@ fn offset_form(ui: &mut egui::Ui, form: &mut Form, now: Option<DateTime>) -> Opt
                     &[(Unit::Hour, "hours"), (Unit::Minute, "minutes")],
                 );
             });
-            // The ways to write it, each shown as it comes out today.
+            // The ways to write it, each shown as it comes out today; one row each when they do
+            // not fit side by side.
             let (standard, short, long) = if form.unit.is_time() {
                 ("{time}", "", "{time:long}")
             } else {
@@ -646,37 +696,57 @@ fn offset_form(ui: &mut egui::Ui, form: &mut Form, now: Option<DateTime>) -> Opt
             options.push((Written::Long, label(long, "Long")));
             let options: Vec<(Written, &str)> =
                 options.iter().map(|(v, s)| (*v, s.as_str())).collect();
-            ui.horizontal_wrapped(|ui| {
-                w::segmented(ui, &mut form.written, &options);
-            });
-            let code = form.offset().and_then(|o| offset_code(&o));
-            ui.horizontal(|ui| {
-                match &code {
-                    Some(c) => {
-                        let pal = th::pal(ui.ctx());
-                        ui.label(
-                            RichText::new(c)
-                                .font(th::font_at(ui.ctx(), Step::Mono, Weight::Regular))
-                                .color(pal.text_primary),
-                        );
-                        if let Some(v) = example_of(c, now) {
-                            ui.label(
-                                RichText::new(format!("→ {v}"))
-                                    .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular))
-                                    .color(pal.text_secondary),
-                            );
-                        }
-                    }
-                    None => detail::note(ui, t("Type a number from 1 to 99999.")),
+            w::segmented_wrapping(ui, &mut form.written, &options, room);
+        });
+    chosen
+}
+
+/// Under the picker's scroll, always in view: the placeholder the offset form builds, what it
+/// comes to, and its Insert button (`FOOTER_H` tall). Returns the code when Insert is pressed.
+fn offset_footer(ui: &mut egui::Ui) -> Option<String> {
+    let ctx = ui.ctx().clone();
+    let form: Form = ctx.data(|d| d.get_temp(form_key())).unwrap_or_default();
+    let now = now();
+    let code = form.offset().and_then(|o| offset_code(&o));
+    let pal = th::pal(&ctx);
+    let mut chosen = None;
+    w::menu_separator(ui);
+    egui::Frame::new()
+        .inner_margin(Margin::symmetric(8, 8))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            // Insert is laid out first, from the right, so that the text is cut, not the button.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let ok = ui
+                    .add_enabled_ui(code.is_some(), |ui| {
+                        w::button(ui, Kind::Secondary, "Insert")
+                    })
+                    .inner;
+                if ok.clicked() {
+                    chosen = code.clone();
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let ok = ui
-                        .add_enabled_ui(code.is_some(), |ui| {
-                            w::button(ui, Kind::Secondary, "Insert")
-                        })
-                        .inner;
-                    if ok.clicked() {
-                        chosen = code.clone();
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    let Some(c) = &code else {
+                        detail::note(ui, t("Type a number from 1 to 99999."));
+                        return;
+                    };
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(c)
+                                .font(th::font_at(&ctx, Step::Mono, Weight::Regular))
+                                .color(pal.text_primary),
+                        )
+                        .truncate(),
+                    );
+                    if let Some(v) = example_of(c, now) {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(format!("→ {v}"))
+                                    .font(th::font_at(&ctx, Step::Body, Weight::Regular))
+                                    .color(pal.text_secondary),
+                            )
+                            .truncate(),
+                        );
                     }
                 });
             });

@@ -584,3 +584,32 @@ fn last_widgets(ctx: &egui::Context) -> Vec<egui::WidgetRect> {
         out
     })
 }
+
+/// A segmented control that does not fit is cut into rows that each do (#410): every chip is in
+/// exactly one row, in order, and a row is no wider than the room unless it is one chip.
+#[test]
+fn a_long_segmented_control_wraps_into_rows_that_fit() {
+    let track =
+        |widths: &[f32]| widths.iter().sum::<f32>() + 2.0 * (widths.len() as f32 - 1.0) + 4.0;
+    // What fits stays in one row.
+    assert_eq!(segment_rows(&[80.0, 90.0, 100.0], 400.0), vec![0..3]);
+    assert!(track(&[80.0, 90.0, 100.0]) <= 400.0);
+    // Otherwise as many as fit go in each row.
+    let widths = [150.0, 140.0, 170.0, 60.0];
+    let rows = segment_rows(&widths, 400.0);
+    assert!(rows.len() > 1);
+    let mut next = 0;
+    for r in &rows {
+        assert_eq!(r.start, next, "in order, none left out or twice");
+        assert!(!r.is_empty());
+        assert!(
+            r.len() == 1 || track(&widths[r.clone()]) <= 400.0,
+            "{r:?} does not fit"
+        );
+        next = r.end;
+    }
+    assert_eq!(next, widths.len());
+    // A chip wider than the room has a row of its own; nothing at all is no row.
+    assert_eq!(segment_rows(&[500.0, 40.0], 400.0), vec![0..1, 1..2]);
+    assert!(segment_rows(&[], 400.0).is_empty());
+}

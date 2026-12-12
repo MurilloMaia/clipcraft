@@ -30,6 +30,14 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+### Fixed
+- **The Insert picker, its "?" reference and the `{` list stay inside a small window (#410).** They
+  end above the status bar at every window size and interface size. The picker's rows scroll in
+  a bar you can see, while the offset's result and its Insert button stay at the bottom of the
+  picker (the "Move the date or time" form is now its last section); its format choices go onto
+  another line when they do not fit. The `{` list opens above the caret when the status bar is in
+  the way, and is cut short with a scroll when neither side has room.
+
 ## [0.18.0] - 2026-12-11
 
 ### Added

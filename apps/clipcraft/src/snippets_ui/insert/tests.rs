@@ -208,3 +208,100 @@ fn the_reference_lists_everything() {
         assert!(!r.what.is_empty(), "{} has no sentence", r.code);
     }
 }
+
+// ---------------------------------------------------------------- inside the window (#410)
+
+/// The window above the status bar of a window `w` by `h`.
+fn usable_of(w: f32, h: f32) -> egui::Rect {
+    egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(w, h - tok::STATUS_H))
+}
+
+/// How tall a pop-over may be, and where its top goes: the window above the status bar less a
+/// margin at each end, never above 720; and for any height up to that, wherever the button is,
+/// the pop-over ends inside the window, as near the button's top as it can be.
+#[test]
+fn a_popover_is_never_taller_than_the_room_and_always_inside_it() {
+    let sizes = [
+        (760.0, 480.0),
+        (860.0, 560.0),
+        (1100.0, 680.0),
+        (585.0, 369.0),
+        (1400.0, 2000.0),
+    ];
+    for (w, h) in sizes {
+        let usable = usable_of(w, h);
+        let room = room(usable);
+        assert!(room > 0.0 && room <= 720.0 && room <= usable.height() - 24.0 + 0.001);
+        // The scrolling part, its footer and its frame fit in the room.
+        assert!(picker_body_max(room) + PICKER_CHROME + FOOTER_H <= room + 0.001);
+        for height in [0.0, 100.0, room / 2.0, room] {
+            for near in [
+                -50.0,
+                0.0,
+                100.0,
+                usable.height() / 2.0,
+                usable.bottom(),
+                h + 100.0,
+            ] {
+                let top = top_for(near, height, usable);
+                let what = format!("{w}x{h}: {height} tall from {near} goes to {top}");
+                assert!(top >= usable.top() + 12.0, "{what}");
+                assert!(top + height <= usable.bottom() - 12.0 + 0.001, "{what}");
+                // It moves up only as far as it has to.
+                if near >= usable.top() + 12.0 && near + height <= usable.bottom() - 12.0 {
+                    assert_eq!(top, near, "{what}");
+                }
+            }
+        }
+    }
+}
+
+/// The picker and the "?" reference, drawn in windows of the supported sizes with the button at
+/// different heights, end inside the window above the status bar, and are no taller than the
+/// room they were given, however much they hold.
+#[test]
+fn the_pickers_height_never_exceeds_the_room() {
+    for (w, h) in [
+        (760.0, 480.0),
+        (860.0, 560.0),
+        (1100.0, 680.0),
+        (585.0, 369.0),
+    ] {
+        let usable = usable_of(w, h);
+        for which in [Hook::Picker, Hook::Help] {
+            for button_y in [0.0, 120.0, 250.0, usable.bottom() - 40.0] {
+                let ctx = crate::theme::tests::a11y_check::context();
+                request_open(&ctx, which);
+                let id = if which == Hook::Picker {
+                    picker_id()
+                } else {
+                    help_id()
+                };
+                let mut seen = None;
+                for n in 0..5 {
+                    let mut input = crate::theme::tests::a11y_check::input(vec![]);
+                    input.screen_rect =
+                        Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(w, h)));
+                    input.time = Some(1.0 + f64::from(n) * 0.1);
+                    let mut out = ctx.run_ui(input, |ui| {
+                        ui.add_space(button_y);
+                        ui.horizontal(|ui| {
+                            ui.add_space(w - 140.0);
+                            insert_bar(ui, egui::Id::unique("test-edit"));
+                        });
+                    });
+                    out.textures_delta.clear();
+                    seen = ctx.memory(|m| m.area_rect(id));
+                }
+                let r = seen.expect("the pop-over is open");
+                let what = format!("{which:?} at {w}x{h}, button at {button_y}: {r:?}");
+                assert!(
+                    r.height() <= room(usable) + 1.0,
+                    "taller than the room: {what}"
+                );
+                assert!(r.top() >= usable.top(), "above the window: {what}");
+                assert!(r.bottom() <= usable.bottom(), "over the status bar: {what}");
+            }
+        }
+    }
+}
