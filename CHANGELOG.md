@@ -30,6 +30,13 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+### Changed
+- **macOS: about 2.5 MB less memory while ClipCraft sits hidden (#348).** Inside the installed
+  `.app`, the Dock icon is handed back to the system after start-up, so the Dock shows the
+  bundle's own icon instead of a copy of the picture that ClipCraft held in memory. The icon
+  looks the same; a build run outside an `.app` (for example `cargo run`) is unchanged, and so
+  are Windows and Linux.
+
 ### Fixed
 - **The welcome sheet is as tall as its page (#416).** Pages of two or three lines no longer
   leave about 200 points of empty room above the buttons; the sheet keeps its width and its

@@ -2050,6 +2050,10 @@ impl eframe::App for ShelfApp {
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         crate::startup::first_frame();
+        // After eframe's first frame has set the Dock icon, which runs before this (#348).
+        if self.screenshot.is_none() && platform::hand_dock_icon_to_bundle() {
+            crate::startup::mark("Dock icon handed back to the bundle");
+        }
         self.evict_media_while_hidden(ctx, frame);
         self.handle_global_hotkeys(ctx);
         // A pick that goes into a field of our own window, once the window is back (#382).
