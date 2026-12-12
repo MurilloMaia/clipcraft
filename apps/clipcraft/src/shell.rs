@@ -83,6 +83,14 @@ pub fn sidebar_mode_for_width(width: f32) -> SidebarMode {
     }
 }
 
+/// The part of the window a pop-over may use: all of it above the status bar (which is on every
+/// screen, `STATUS_H` tall), so a pop-over never covers the bar (#410).
+pub fn usable_rect(ctx: &egui::Context) -> Rect {
+    let mut r = ctx.content_rect();
+    r.max.y = (r.max.y - tok::STATUS_H).max(r.min.y);
+    r
+}
+
 /// The detail (or editor) panel for a window `width` points wide, as (default, min, max): 340 by
 /// default and resizable from 300 up to what leaves the list its 320 from 900 points on; 300
 /// below that (and with the rail). The list column always keeps at least `LIST_MIN_W`.
@@ -626,8 +634,11 @@ pub fn sidebar_contents(
     let list = Rect::from_min_max(full.min, pos2(full.right(), line_y - 8.0));
     out.list_clip = list;
     let mut ids = Vec::new();
+    // The row the fade below the list must not cover: the current one, or the one holding the
+    // keyboard focus (#412).
+    let mut keep: Option<Rect> = None;
     ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
-        egui::ScrollArea::vertical()
+        let scrolled = egui::ScrollArea::vertical()
             .id_salt("sidebar-scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -740,11 +751,17 @@ pub fn sidebar_contents(
                             if resp.clicked() && !folded_now {
                                 out.activated = Some(e.target);
                             }
+                            if e.current || resp.has_focus() {
+                                keep = Some(resp.rect);
+                            }
                             ids.push(resp.id);
                             out.items.push((e.target, resp.rect));
                         }
                     });
             });
+        // More below the last visible row: the list fades into the panel there, so a list that
+        // is cut (Settings at 680 points, #412) says so beyond its thin scroll handle.
+        th::bottom_fade_keeping(ui, &scrolled, pal.sidebar, keep);
     });
     let ppp = ui.ctx().pixels_per_point();
     ui.painter().hline(
@@ -1059,20 +1076,17 @@ pub fn strip_overlay_with(
     let pal = th::pal(ctx);
     let margin = Margin::symmetric(16, 8);
     let inner_w = content.width() - margin.sum().x;
-    let max_h = ctx.content_rect().height() * 0.25 - STRIP_CHROME_H;
-    let (min_col, body_h) = match extras.columns {
-        // A short list in fixed columns (the pop-up's six keys): every line shows.
-        Some(n) => {
-            let n = n.max(1);
-            (
-                (inner_w / n as f32).floor().max(1.0),
-                lines.len().div_ceil(n) as f32 * crate::keys::STRIP_ROW_H,
-            )
-        }
-        None => (
-            crate::keys::STRIP_MIN_COL,
-            crate::keys::strip_body_height(lines.len(), inner_w, max_h),
-        ),
+    let max_h = crate::keys::strip_max_body(ctx.content_rect().height());
+    // As many columns as show every label whole (#411): a narrow window gets fewer, and a long
+    // label wraps onto a second line. The pop-up's few keys are in the columns it asks for.
+    let plan = match extras.columns {
+        Some(n) => crate::keys::StripPlan::with_columns(ctx, lines, inner_w, n),
+        None => crate::keys::StripPlan::new(ctx, lines, inner_w),
+    };
+    let body_h = match extras.columns {
+        // Every line shows (no quarter-of-the-window cap: keep such a list short).
+        Some(_) => plan.total_h(),
+        None => plan.body_height(max_h),
     };
     let frame = egui::Frame::new()
         .fill(pal.raised)
@@ -1140,7 +1154,7 @@ pub fn strip_overlay_with(
                     .min_scrolled_height(body_h)
                     .max_height(body_h)
                     .auto_shrink([false, true])
-                    .show(ui, |ui| crate::keys::shortcut_grid(ui, lines, min_col));
+                    .show(ui, |ui| crate::keys::shortcut_grid(ui, lines, &plan));
             });
         })
         .response
@@ -1211,9 +1225,6 @@ pub fn reveal_above_strip(ui: &Ui, rect: Rect) {
         None,
     );
 }
-
-/// The strip's height besides its list: the title row, the margins and the edge.
-const STRIP_CHROME_H: f32 = 48.0;
 
 // ------------------------------------------------------------------ the narrow pop-up buttons (§5.3)
 
@@ -1452,6 +1463,16 @@ impl ShelfApp {
             (!s.paused, s.settings.tab_icons)
         };
         let keys = self.recorder.key.is_none() && !self.dialog_open();
+        // Another Settings section (a key, a link, a tour) brings its row into view; the list
+        // is longer than the window is high at the default height (#412).
+        let shown_section = egui::Id::unique("sidebar-section-shown");
+        let section = (self.tab == Tab::Settings).then_some(self.settings.section);
+        let reveal_section = section.is_some()
+            && ui
+                .ctx()
+                .data(|d| d.get_temp::<Option<Section>>(shown_section))
+                != Some(section);
+        ui.ctx().data_mut(|d| d.insert_temp(shown_section, section));
         // The rail collapse animates the width (none with Reduce motion).
         let w = th::follow(
             ui.ctx(),
@@ -1473,7 +1494,7 @@ impl ShelfApp {
                     saving,
                     icons,
                     keys,
-                    std::mem::take(&mut self.snippets.reveal_folder),
+                    std::mem::take(&mut self.snippets.reveal_folder) || reveal_section,
                 );
                 // The hairline on its right edge.
                 let ppp = ui.ctx().pixels_per_point();
@@ -1704,18 +1725,19 @@ impl ShelfApp {
         }
     }
 
-    /// Settings in the narrow layout: the section pop-up button above the page title.
-    pub(crate) fn section_button(&mut self, ui: &mut Ui) {
+    /// Settings in the narrow layout: the section pop-up button, which stands in for the page
+    /// title (#413). Returns the row it took, where the section keys' hint goes.
+    pub(crate) fn section_button(&mut self, ui: &mut Ui) -> Rect {
         let entries: Vec<NavEntry> = nav_entries(&self.nav_model())
             .into_iter()
             .filter(|e| matches!(e.target, NavTarget::Section(_)))
             .collect();
         let Some(cur) = entries.iter().find(|e| e.current).or(entries.first()) else {
-            return;
+            return Rect::NOTHING;
         };
         let pal = th::pal(ui.ctx());
         let mut chosen = None;
-        ui.horizontal(|ui| {
+        let row = ui.horizontal(|ui| {
             ui.label(
                 egui::RichText::new(t("Settings"))
                     .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular))
@@ -1735,6 +1757,7 @@ impl ShelfApp {
         if let Some(target) = chosen {
             self.choose(target);
         }
+        row.response.rect
     }
 }
 

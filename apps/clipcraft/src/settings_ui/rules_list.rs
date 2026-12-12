@@ -181,7 +181,9 @@ pub(super) trait RuleList {
     /// Save the form (already checked): a new rule, or row `editing` changed.
     fn save(&mut self, editing: Option<usize>, d: &Draft);
     /// What would happen to a pasted text, in a sentence (translated). Saves it nowhere.
-    fn test(&self, text: &str) -> String;
+    /// `in_catalogue` is how many catalogue rules not in the list find it too: when none of
+    /// the list's rules does, the sentence says so rather than "no rule matches" (#415).
+    fn test(&self, text: &str, in_catalogue: usize) -> String;
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -398,7 +400,7 @@ pub(super) fn show(ui: &mut egui::Ui, state: &mut State, list: &mut dyn RuleList
             let r = text_field(ui, &mut state.test, t("Paste a text"), 360.0, false, false);
             w::name_control(r, Some(t("Text to test")));
             if !state.test.trim().is_empty() {
-                let said = list.test(&state.test);
+                let said = list.test(&state.test, 0);
                 note_plain(ui, &said);
             }
         },

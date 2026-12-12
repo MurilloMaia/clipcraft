@@ -295,6 +295,14 @@ pub fn popup_size(preview: bool) -> egui::Vec2 {
     vec2(if preview { LIST_W + PREVIEW_W } else { LIST_W }, POPUP_H)
 }
 
+/// The size a `--screenshot` run gives the pop-up's window, in screen points: what the real window
+/// would have, `popup_size` in points times the interface `scale` (egui multiplies points by the
+/// zoom), unless `explicit` (`CLIPCRAFT_SIZE`) asks for another one. Without it the window
+/// kept the size of the first frame, before the zoom applied (#417).
+pub fn popup_shot_size(preview: bool, scale: f32, explicit: Option<egui::Vec2>) -> egui::Vec2 {
+    explicit.unwrap_or_else(|| popup_size(preview) * scale.clamp(0.8, 1.4))
+}
+
 /// How tall a pop-up row is: `ROW_H` × density, and for a picture tall enough for its thumbnail
 /// at the size chosen in Settings → Pop-up → Pictures in the list (`image_h`, Small 28, Medium
 /// 40, Large 72 or a custom size, kept between 24 and 120) with 4 points above and below.
@@ -682,10 +690,25 @@ impl ShelfApp {
         self.popup_check_picture_hooks();
         ctx.send_viewport_cmd(ViewportCommand::Decorations(false));
         ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(vec2(300.0, 260.0)));
-        ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
         if self.screenshot.is_some() {
+            // The zoom of this run reaches egui a frame after the pop-up opens, so the size is
+            // given in the points of the zoom now in force: the window ends the size the real one
+            // has once the zoom applies (#417).
+            let scale = self.store.lock_or_recover().settings.ui_scale;
+            let explicit = crate::hooks::var("CLIPCRAFT_SIZE")
+                .and_then(|v| crate::window::parse_size(&v))
+                .map(|[w, h]| vec2(w, h));
+            let shot = popup_shot_size(
+                preview && !crate::hooks::is_set("CLIPCRAFT_POPUP_DESC"),
+                scale,
+                explicit,
+            );
+            let native = ctx.native_pixels_per_point().unwrap_or(1.0).max(0.1);
+            let zoom_now = (ctx.pixels_per_point() / native).max(0.1);
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(shot / zoom_now));
             return;
         }
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
         ctx.send_viewport_cmd(ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop));
         let ppp = ctx.pixels_per_point();
         let screen = platform::screen_under_cursor(ppp);

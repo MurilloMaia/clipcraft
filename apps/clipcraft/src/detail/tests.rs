@@ -194,3 +194,60 @@ fn the_countdown_turns_danger_in_its_last_ten_seconds() {
     assert_eq!(countdown_color(&pal, 10), pal.danger);
     assert_eq!(countdown_color(&pal, 0), pal.danger);
 }
+
+/// #417: the values of `CLIPCRAFT_OPEN_POPOVER` that open a snippet's More actions menu.
+#[test]
+fn more_actions_hook_values() {
+    assert_eq!(MoreHook::parse("snippet-more"), Some(MoreHook::Menu));
+    assert_eq!(
+        MoreHook::parse("snippet-more:paste-as"),
+        Some(MoreHook::PasteAs)
+    );
+    assert_eq!(
+        MoreHook::parse("snippet-more:folder"),
+        Some(MoreHook::Folder)
+    );
+    assert_eq!(MoreHook::parse("snippet-more:nope"), None);
+    assert_eq!(MoreHook::parse("folder"), None);
+}
+
+/// The buttons an action row draws in `room` points, with or without actions of its own for
+/// More actions.
+fn row_buttons(room: f32, more: bool) -> usize {
+    let ctx = egui::Context::default();
+    th::install_fonts(&ctx);
+    th::apply_style(&ctx);
+    let opts = RowOptions {
+        pin: Some(false),
+        delete: "Delete",
+        asking: false,
+        more,
+    };
+    let mut out = ctx.run_ui(Default::default(), |ui| {
+        let area = Rect::from_min_size(pos2(10.0, 10.0), vec2(room, 60.0));
+        ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
+            action_row(ui, true, &opts, |_| {});
+        });
+    });
+    out.textures_delta.clear();
+    ctx.viewport(|v| {
+        v.prev_pass
+            .widgets
+            .layer_ids()
+            .flat_map(|l| v.prev_pass.widgets.get_layer(l))
+            .filter(|w| w.sense.senses_click())
+            .count()
+    })
+}
+
+/// A copied file has no text actions: with nothing for More actions and room for every
+/// button, the row has no More button, so no empty menu opens. In a narrow row More actions
+/// stays, because Delete and the second use button move into it.
+#[test]
+fn an_item_with_nothing_for_more_actions_has_no_more_button() {
+    let wide = tok::DETAIL_W - 2.0 * PAD;
+    assert_eq!(row_buttons(wide, false) + 1, row_buttons(wide, true));
+    let narrow = 150.0;
+    assert_eq!(row_buttons(narrow, false), row_buttons(narrow, true));
+    assert!(row_buttons(narrow, false) >= 2, "Paste and More actions");
+}

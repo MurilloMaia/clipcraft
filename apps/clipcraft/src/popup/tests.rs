@@ -1351,3 +1351,22 @@ mod in_app {
         }
     }
 }
+
+/// #417: a check picture of the pop-up is the size the real window has, `popup_size` times the
+/// interface size, and `CLIPCRAFT_SIZE` still wins when given.
+#[test]
+fn the_picture_of_the_popup_follows_its_size_and_the_scale() {
+    for preview in [false, true] {
+        for scale in [0.9, 1.0, 1.15, 1.3] {
+            let got = popup_shot_size(preview, scale, None);
+            assert_eq!(got, popup_size(preview) * scale);
+        }
+    }
+    // Bigger interface, bigger window, in proportion.
+    assert!(popup_shot_size(true, 1.3, None).x > popup_shot_size(true, 1.15, None).x);
+    // The scale is kept to the range Settings offers.
+    assert_eq!(popup_shot_size(false, 3.0, None), popup_size(false) * 1.4);
+    // An explicit size wins over the scale.
+    let asked = vec2(500.0, 400.0);
+    assert_eq!(popup_shot_size(true, 1.3, Some(asked)), asked);
+}

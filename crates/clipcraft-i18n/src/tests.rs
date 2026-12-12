@@ -176,3 +176,20 @@ fn the_picker_search_finds_a_language_by_any_of_its_names_and_its_code() {
     assert_eq!(Language::picker_matches("   "), Language::picker_order());
     assert!(Language::picker_matches("klingon").is_empty());
 }
+
+/// #414: no language puts a space before "…" or "..." ("Regel hinzufügen …"): the rest of
+/// every file closes the word up, and a label that wraps must not strand the mark.
+#[test]
+fn no_translation_has_a_space_before_an_ellipsis() {
+    let spaced = |s: &str| {
+        ["…", "..."].iter().any(|dots| {
+            s.match_indices(dots)
+                .any(|(i, _)| s[..i].chars().next_back().is_some_and(char::is_whitespace))
+        })
+    };
+    for lang in Language::TRANSLATED {
+        for (key, value) in entries_of(*lang) {
+            assert!(!spaced(&value), "{lang:?}: {key:?} -> {value:?}");
+        }
+    }
+}

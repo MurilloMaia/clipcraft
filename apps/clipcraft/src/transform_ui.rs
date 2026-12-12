@@ -52,6 +52,7 @@ pub(crate) fn paste_as_menu(
             ..Default::default()
         },
     );
+    crate::detail::open_submenu_for_picture(ui, &sub, crate::detail::MoreHook::PasteAs);
     let (mut colour, mut text) = (None, None);
     egui::containers::menu::SubMenu::new().show(ui, &sub, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;

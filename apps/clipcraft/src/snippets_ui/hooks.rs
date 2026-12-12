@@ -3,6 +3,7 @@
 
 use super::folders::set_popover_open;
 use crate::app::{ShelfApp, Tab};
+use crate::detail::MoreHook;
 use crate::hotkeys::HotAction;
 use crate::shortcuts::RecKey;
 use crate::store::Folder;
@@ -27,6 +28,14 @@ pub(crate) fn hook_tab(var: impl Fn(&str) -> Option<String>) -> Option<Tab> {
     }
     // The placeholder list under a typed `{`: `autocomplete`, or `autocomplete:da` with "da" typed.
     if var("CLIPCRAFT_OPEN_POPOVER").is_some_and(|v| v.starts_with("autocomplete")) {
+        return Some(Tab::Snippets);
+    }
+    // A snippet's More actions menu, with a submenu open or not (#417).
+    if var("CLIPCRAFT_OPEN_POPOVER")
+        .as_deref()
+        .and_then(MoreHook::parse)
+        .is_some()
+    {
         return Some(Tab::Snippets);
     }
     match (
@@ -88,6 +97,12 @@ impl ShelfApp {
                 ctx,
                 v.strip_prefix("autocomplete:").unwrap_or_default(),
             ),
+            // The More actions menu of the selected snippet, or with a submenu open (#417).
+            Some(v) if MoreHook::parse(v).is_some() => {
+                if let Some(h) = MoreHook::parse(v) {
+                    h.request(ctx);
+                }
+            }
             Some("folder-recording") => {
                 set_popover_open(ctx, true);
                 self.recorder.key =

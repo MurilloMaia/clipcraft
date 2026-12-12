@@ -8,7 +8,7 @@ use super::pasting::formatting;
 use super::popup::*;
 use super::privacy::confidential;
 use super::types::*;
-use super::{Section, SectionGroup};
+use super::{Section, SectionGroup, clamp_scroll};
 use crate::i18n::t;
 use crate::store::{self, TrayIconMark};
 use eframe::egui::{self, vec2};
@@ -715,4 +715,17 @@ fn a_drop_down_shows_a_stored_value_that_is_not_a_choice() {
         "3 spaces is shown"
     );
     assert_eq!(serde_json::to_string(&st).unwrap(), before, "and kept");
+}
+
+/// #417: a scroll value for a check picture never goes past the page's last position, nor
+/// above its top.
+#[test]
+fn the_scroll_hook_stays_inside_the_page() {
+    let room = 640.0;
+    assert_eq!(clamp_scroll(300.0, room), 300.0);
+    assert_eq!(clamp_scroll(5000.0, room), room);
+    assert_eq!(clamp_scroll(-20.0, room), 0.0);
+    // A page that fits the window can't scroll at all.
+    assert_eq!(clamp_scroll(300.0, 0.0), 0.0);
+    assert_eq!(clamp_scroll(300.0, -12.0), 0.0);
 }

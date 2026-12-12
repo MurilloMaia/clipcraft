@@ -705,6 +705,65 @@ pub fn show(ctx: &egui::Context) {
     ctx.send_viewport_cmd(ViewportCommand::Focus);
 }
 
+/// macOS: is `exe` the program of an `.app` bundle, that is `Foo.app/Contents/MacOS/foo`? A pure
+/// test of the path, so it is checked without a bundle (#348).
+#[cfg(target_os = "macos")]
+fn is_app_bundle_exe(exe: &std::path::Path) -> bool {
+    let mut up = exe.ancestors().skip(1);
+    let is = |dir: Option<&std::path::Path>, name: &str| {
+        dir.and_then(std::path::Path::file_name)
+            .is_some_and(|n| n == name)
+    };
+    let macos = up.next();
+    let contents = up.next();
+    let app = up.next();
+    is(macos, "MacOS")
+        && is(contents, "Contents")
+        && app
+            .and_then(std::path::Path::extension)
+            .is_some_and(|e| e.eq_ignore_ascii_case("app"))
+}
+
+/// macOS, inside an `.app` bundle only: give the Dock icon back to AppKit, once (#348).
+///
+/// eframe sets the Dock icon at run time from the bitmap given to `with_icon`
+/// (`setApplicationIconImage`, in its first frame, before the app's `logic`), which keeps that
+/// bitmap (about 2 MB) and more in memory for as long as the app runs. A `nil` image makes
+/// AppKit serve the Dock from the bundle's own icon (`CFBundleIconFile`) again, which it keeps
+/// outside our footprint. eframe sets the icon once and never again (its status is `Set`), so
+/// nothing undoes this. Outside a bundle there is no icon to go back to and the Dock would show
+/// the generic one, so nothing is done. Call it from the main thread, after the first frame;
+/// anywhere else it does nothing and may be called again. Returns whether the icon was handed
+/// back. Not macOS: does nothing.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code, reason = "setApplicationIconImage with nil (AppKit, FFI)")]
+pub fn hand_dock_icon_to_bundle() -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static DONE: AtomicBool = AtomicBool::new(false);
+    if DONE.load(Ordering::Relaxed) {
+        return false;
+    }
+    let in_bundle = std::env::current_exe().is_ok_and(|exe| is_app_bundle_exe(&exe));
+    let Some(mtm) = objc2_foundation::MainThreadMarker::new() else {
+        return false;
+    };
+    DONE.store(true, Ordering::Relaxed);
+    if !in_bundle {
+        return false;
+    }
+    let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+    // SAFETY: `mtm` proves the main thread, which AppKit requires; AppKit documents a nil
+    // image as "use the bundle's icon again", and holds no pointer of ours.
+    unsafe { app.setApplicationIconImage(None) };
+    true
+}
+
+/// Not macOS: nothing to hand back.
+#[cfg(not(target_os = "macos"))]
+pub fn hand_dock_icon_to_bundle() -> bool {
+    false
+}
+
 /// How a shortcut such as "CmdOrCtrl+Shift+V" reads on this computer.
 pub fn pretty_hotkey(s: &str) -> String {
     pretty_hotkey_on(s, crate::keymap::os())

@@ -301,26 +301,26 @@ impl ShelfApp {
             .show(ui, |ui| {
                 // The sections are in the sidebar (spec §5.1), or behind the section button in the
                 // narrow layout.
-                if self.shell.rail {
-                    self.section_button(ui);
-                    ui.add_space(8.0);
-                }
-                let pal = th::pal(ui.ctx());
-                let title = ui.label(
-                    RichText::new(self.settings.section.title())
-                        .font(th::font_at(ui.ctx(), Step::Title, Weight::SemiBold))
-                        .color(pal.text_primary),
-                );
+                // In the narrow layout the section menu names the page ("Settings [General v]"),
+                // so the page's own title is not drawn under it (#413): the menu is the title,
+                // and the shortcut hint sits on it.
+                let title = if self.shell.rail {
+                    self.section_button(ui)
+                } else {
+                    let pal = th::pal(ui.ctx());
+                    ui.label(
+                        RichText::new(self.settings.section.title())
+                            .font(th::font_at(ui.ctx(), Step::Title, Weight::SemiBold))
+                            .color(pal.text_primary),
+                    )
+                    .rect
+                };
                 let keys: Vec<String> = ["settings.section_prev", "settings.section_next"]
                     .iter()
                     .filter_map(|id| crate::keymap::shown(id))
                     .collect();
                 if !keys.is_empty() {
-                    th::paint_hint(
-                        ui.ctx(),
-                        title.rect.expand2(vec2(40.0, 0.0)),
-                        &keys.join(" "),
-                    );
+                    th::paint_hint(ui.ctx(), title.expand2(vec2(40.0, 0.0)), &keys.join(" "));
                 }
                 ui.add_space(4.0);
                 if self.settings.section == Section::Help {
@@ -332,11 +332,14 @@ impl ShelfApp {
                 // or leaves practice mode, which swaps the store this frame reads).
                 let mut start = None;
                 let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
-                // Check pictures only: CLIPCRAFT_SETTINGS_SCROLL=<points> starts the page that far down.
+                // Check pictures only: CLIPCRAFT_SETTINGS_SCROLL=<points> starts the page that far down,
+                // at most to the page's last position (what the previous frame measured, #417).
+                let scroll_room = egui::Id::unique("settings-scroll-room");
                 if let Some(y) = crate::hooks::var("CLIPCRAFT_SETTINGS_SCROLL")
                     .and_then(|v| v.trim().parse::<f32>().ok())
+                    && let Some(room) = ui.ctx().data(|d| d.get_temp::<f32>(scroll_room))
                 {
-                    area = area.vertical_scroll_offset(y);
+                    area = area.vertical_scroll_offset(clamp_scroll(y, room));
                 }
                 let out = area.show(ui, |ui| {
                     // A 4-point inset keeps every focus ring inside the scroll area's clip (§7.1).
@@ -424,12 +427,23 @@ impl ShelfApp {
                             }
                         });
                 });
+                if crate::hooks::active() {
+                    let room = (out.content_size.y - out.inner_rect.height()).max(0.0);
+                    ui.ctx().data_mut(|d| d.insert_temp(scroll_room, room));
+                }
                 th::bottom_fade(ui, &out);
                 if let Some((tour, step)) = start {
                     self.start_tour(ctx, tour, step.as_deref());
                 }
             });
     }
+}
+
+/// The scroll offset a check picture asks for (`CLIPCRAFT_SETTINGS_SCROLL`), kept inside the
+/// page: never below the top, never past `room`, how far the page can scroll (its content less
+/// what is in view).
+pub(crate) fn clamp_scroll(wanted: f32, room: f32) -> f32 {
+    wanted.clamp(0.0, room.max(0.0))
 }
 
 #[cfg(test)]

@@ -292,19 +292,52 @@ fn line(x: f32, y: f32) -> Rect {
 fn the_list_goes_under_the_caret_or_flips_above_it() {
     let size = vec2(300.0, 200.0);
     let under = place(line(100.0, 100.0), size, screen());
-    assert!(under.y > 120.0, "under the line");
-    assert_eq!(under.x, 100.0, "its left edge is at the caret");
+    assert!(under.min.y > 120.0, "under the line");
+    assert_eq!(under.min.x, 100.0, "its left edge is at the caret");
+    assert_eq!(under.size(), size, "it is as tall as it asked when it fits");
     let low = place(line(100.0, 520.0), size, screen());
-    assert!(low.y + size.y <= 520.0, "above the line: it ends before it");
-    // Too tall for either side: it takes the side with more room, and stays inside the window.
-    let tall = vec2(300.0, 580.0);
-    let p = place(line(100.0, 300.0), tall, screen());
-    assert!(p.y >= 8.0 && p.y + tall.y <= 592.0);
+    assert!(low.max.y <= 520.0, "above the line: it ends before it");
     // Near the right edge it moves left to fit; near the left, it stays in.
     let right = place(line(790.0, 100.0), size, screen());
-    assert_eq!(right.x, 800.0 - 8.0 - 300.0);
+    assert_eq!(right.min.x, 800.0 - 8.0 - 300.0);
     let left = place(line(-30.0, 100.0), size, screen());
-    assert_eq!(left.x, 8.0);
+    assert_eq!(left.min.x, 8.0);
+}
+
+/// The list is never outside the usable rectangle (the window above the status bar), wherever
+/// the caret is and however tall the list asks to be: when neither side of the line has room
+/// for it, it is cut short on the side with more room, and does not cross the line (#410).
+#[test]
+fn the_list_stays_inside_the_usable_rectangle() {
+    // A window 480 tall with a 32-point status bar: the usable part ends at 448.
+    let usable = Rect::from_min_max(pos2(0.0, 0.0), pos2(760.0, 448.0));
+    for height in [60.0, 200.0, 392.0, 600.0] {
+        for y in [0.0, 40.0, 150.0, 224.0, 300.0, 400.0, 428.0, 440.0] {
+            for x in [-20.0, 0.0, 300.0, 700.0, 759.0] {
+                let caret = line(x, y);
+                let size = vec2(360.0, height);
+                let at = place(caret, size, usable);
+                let what = format!("caret ({x}, {y}), asked {height}: {at:?}");
+                assert!(
+                    at.min.x >= 8.0
+                        && at.max.x <= usable.right() - 8.0
+                        && at.min.y >= 8.0
+                        && at.max.y <= usable.bottom() - 8.0,
+                    "inside the usable rectangle: {what}"
+                );
+                assert!(at.height() <= height, "never taller than asked: {what}");
+                assert!(
+                    at.max.y <= caret.top() || at.min.y >= caret.bottom(),
+                    "does not cover the caret's line: {what}"
+                );
+            }
+        }
+    }
+    // Under the line when there is room under it, above it when only there is.
+    let under = place(line(100.0, 100.0), vec2(300.0, 200.0), usable);
+    assert!(under.min.y >= 120.0);
+    let above = place(line(100.0, 400.0), vec2(300.0, 200.0), usable);
+    assert!(above.max.y <= 400.0);
 }
 
 // ---------------------------------------------------------------- the box

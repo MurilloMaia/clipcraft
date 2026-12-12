@@ -75,6 +75,7 @@ impl ShelfApp {
             pin: None,
             delete: "Delete snippet",
             asking,
+            more: true,
         };
         let mut target = folder.id;
         let last_transform = self.store.lock_or_recover().settings.last_transform;
