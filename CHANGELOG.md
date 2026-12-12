@@ -38,6 +38,10 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
   are Windows and Linux.
 
 ### Fixed
+- **A copied file no longer has an empty More actions menu.** History's More actions holds
+  only text actions (Paste as, formatting, Save to Secrets, Make temporary, Edit text, Add to
+  snippets), so for a file it opened empty. The button is gone when the item has nothing for it
+  and the row has room for every other button; in a narrow row it stays for Copy only and Delete.
 - **The welcome sheet is as tall as its page (#416).** Pages of two or three lines no longer
   leave about 200 points of empty room above the buttons; the sheet keeps its width and its
   400-point limit (longer pages and small windows still scroll), stays centred, and the buttons

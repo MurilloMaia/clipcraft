@@ -943,6 +943,7 @@ impl ShelfApp {
             pin: Some(c.pinned),
             delete: "Remove from history",
             asking: false,
+            more: true,
         };
         let press = crate::detail::action_row(ui, auto_paste, &opts, |ui| {
             if crate::widgets::menu_item(

@@ -185,6 +185,10 @@ pub(crate) struct RowOptions<'a> {
     pub delete: &'a str,
     /// Delete is waiting for its answer: its button shows it.
     pub asking: bool,
+    /// The item has actions of its own for More actions (`more` draws something). Without
+    /// them, and with the row wide enough that nothing moves into the menu, there is no More
+    /// button: an empty menu would open (a copied file has no text actions).
+    pub more: bool,
 }
 
 /// The action row (#28, spec §6.1), the same for every item: Paste (Primary; "Copy" when pasting
@@ -235,59 +239,21 @@ pub(crate) fn action_row(
                 press.pin = true;
             }
         }
-        let button =
-            widgets::icon_button(ui, Icon::More, "More actions").tour_anchor(Anchor::DetailMore);
-        open_more_for_picture(ui.ctx(), &button);
-        let menu = egui::Popup::menu(&button)
-            .frame(widgets::menu_frame(&pal))
-            .info(egui::UiStackInfo::new(egui::UiKind::Menu))
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| {
-                ui.set_min_width(232.0);
-                ui.spacing_mut().item_spacing.y = 0.0;
-                if fit == RowFit::Tight {
-                    let (label, second) = second_use(auto_paste);
-                    let keys = auto_paste
-                        .then(|| crate::keymap::shown("list.copy_only"))
-                        .flatten();
-                    let icon = if auto_paste { Icon::Copy } else { Icon::Paste };
-                    if widgets::menu_item(
-                        ui,
-                        Some(icon),
-                        label,
-                        keys.as_deref(),
-                        MenuFlags::default(),
-                    )
-                    .clicked()
-                    {
-                        press.how = Some(second);
-                        ui.close();
-                    }
-                    widgets::menu_separator(ui);
-                }
-                more(ui);
-                if fit < RowFit::All {
-                    widgets::menu_separator(ui);
-                    if widgets::menu_item(
-                        ui,
-                        Some(Icon::Trash),
-                        delete,
-                        crate::keymap::shown("list.delete").as_deref(),
-                        MenuFlags {
-                            danger: true,
-                            ..Default::default()
-                        },
-                    )
-                    .clicked()
-                    {
-                        press.delete = true;
-                        ui.close();
-                    }
-                }
-            });
+        // Nothing for the menu: the item has no actions of its own and the row has room for
+        // every button, so no More button (it would open an empty menu).
+        let menu = if !opts.more && fit == RowFit::All {
+            None
+        } else {
+            let button = widgets::icon_button(ui, Icon::More, "More actions")
+                .tour_anchor(Anchor::DetailMore);
+            open_more_for_picture(ui.ctx(), &button);
+            Some(more_menu(
+                &button, &pal, fit, auto_paste, delete, more, &mut press,
+            ))
+        };
         // The first frame the menu is open (the `detail` tour waits for it).
-        let open_key = button.id.with("tour-more-open");
-        let open = menu.is_some();
+        let open_key = ui.scope_id().with("tour-more-open");
+        let open = menu.is_some_and(|m| m);
         let was = ui
             .ctx()
             .data(|d| d.get_temp::<bool>(open_key).unwrap_or(false));
@@ -306,6 +272,65 @@ pub(crate) fn action_row(
         }
     });
     press
+}
+
+/// The More actions menu of an action row: the second use button and Delete when they moved
+/// in from a narrow row, and the item's own actions (`more`). Returns whether it is open.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the action row's state, passed once from one caller"
+)]
+fn more_menu(
+    button: &egui::Response,
+    pal: &th::Pal,
+    fit: RowFit,
+    auto_paste: bool,
+    delete: &str,
+    more: impl FnOnce(&mut Ui),
+    press: &mut RowPress,
+) -> bool {
+    let menu = egui::Popup::menu(button)
+        .frame(widgets::menu_frame(pal))
+        .info(egui::UiStackInfo::new(egui::UiKind::Menu))
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_min_width(232.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            if fit == RowFit::Tight {
+                let (label, second) = second_use(auto_paste);
+                let keys = auto_paste
+                    .then(|| crate::keymap::shown("list.copy_only"))
+                    .flatten();
+                let icon = if auto_paste { Icon::Copy } else { Icon::Paste };
+                if widgets::menu_item(ui, Some(icon), label, keys.as_deref(), MenuFlags::default())
+                    .clicked()
+                {
+                    press.how = Some(second);
+                    ui.close();
+                }
+                widgets::menu_separator(ui);
+            }
+            more(ui);
+            if fit < RowFit::All {
+                widgets::menu_separator(ui);
+                if widgets::menu_item(
+                    ui,
+                    Some(Icon::Trash),
+                    delete,
+                    crate::keymap::shown("list.delete").as_deref(),
+                    MenuFlags {
+                        danger: true,
+                        ..Default::default()
+                    },
+                )
+                .clicked()
+                {
+                    press.delete = true;
+                    ui.close();
+                }
+            }
+        });
+    menu.is_some()
 }
 
 /// What a check picture opens in a snippet's More actions menu
@@ -1489,6 +1514,13 @@ impl ShelfApp {
             pin: Some(c.pinned),
             delete: "Delete",
             asking: false,
+            // What the menu below can hold: Paste as, formatting, the text actions, Add to
+            // snippets. A copied file has none of them.
+            more: colour.is_some()
+                || transforms
+                || formatted
+                || text
+                || (c.sensitive.is_none() && c.files().is_none()),
         };
         let press = action_row(ui, auto_paste, &opts, |ui| {
             // A colour can be pasted in another spelling and a text changed: the item itself
