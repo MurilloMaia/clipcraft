@@ -1068,19 +1068,16 @@ pub fn strip_overlay_with(
     let margin = Margin::symmetric(16, 8);
     let inner_w = content.width() - margin.sum().x;
     let max_h = ctx.content_rect().height() * 0.25 - STRIP_CHROME_H;
-    let (min_col, body_h) = match extras.columns {
-        // A short list in fixed columns (the pop-up's six keys): every line shows.
-        Some(n) => {
-            let n = n.max(1);
-            (
-                (inner_w / n as f32).floor().max(1.0),
-                lines.len().div_ceil(n) as f32 * crate::keys::STRIP_ROW_H,
-            )
-        }
-        None => (
-            crate::keys::STRIP_MIN_COL,
-            crate::keys::strip_body_height(lines.len(), inner_w, max_h),
-        ),
+    // As many columns as show every label whole (#411): a narrow window gets fewer, and a long
+    // label wraps onto a second line. The pop-up's few keys are in the columns it asks for.
+    let plan = match extras.columns {
+        Some(n) => crate::keys::StripPlan::with_columns(ctx, lines, inner_w, n),
+        None => crate::keys::StripPlan::new(ctx, lines, inner_w),
+    };
+    let body_h = match extras.columns {
+        // Every line shows (no quarter-of-the-window cap: keep such a list short).
+        Some(_) => plan.row_h.iter().sum(),
+        None => crate::keys::strip_body_height(&plan.row_h, max_h),
     };
     let frame = egui::Frame::new()
         .fill(pal.raised)
@@ -1148,7 +1145,7 @@ pub fn strip_overlay_with(
                     .min_scrolled_height(body_h)
                     .max_height(body_h)
                     .auto_shrink([false, true])
-                    .show(ui, |ui| crate::keys::shortcut_grid(ui, lines, min_col));
+                    .show(ui, |ui| crate::keys::shortcut_grid(ui, lines, &plan));
             });
         })
         .response

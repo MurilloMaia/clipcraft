@@ -587,28 +587,6 @@ fn enter_follows_the_paste_setting() {
 }
 
 #[test]
-fn strip_columns_fit_the_width() {
-    assert_eq!(columns(900.0, 210.0), 4);
-    assert_eq!(columns(760.0, 210.0), 3);
-    assert_eq!(columns(392.0, 210.0), 1);
-    assert_eq!(columns(5000.0, 210.0), 4);
-}
-
-#[test]
-fn the_strip_leaves_the_list_its_room() {
-    // History at 900 × 600: its lines in four columns, all shown.
-    let n = strip_lines(crate::app::Tab::History, false, true, false).len();
-    assert_eq!(
-        strip_body_height(n, 872.0, 240.0),
-        (n.div_ceil(4)) as f32 * STRIP_ROW_H
-    );
-    // A short window: whole rows up to the cap, the rest scrolls.
-    let h = strip_body_height(n, 600.0, 100.0);
-    assert!(h <= 100.0 && h % STRIP_ROW_H == 0.0);
-    assert_eq!(strip_body_height(n, 600.0, 10.0), 2.0 * STRIP_ROW_H);
-}
-
-#[test]
 fn edit_keys_go_to_the_list_only_when_nothing_is_being_typed() {
     assert!(list_may_take_edit_keys(false, false, ""));
     assert!(list_may_take_edit_keys(true, true, ""));
@@ -970,4 +948,71 @@ fn the_readme_lists_the_registrys_keys() {
         missing.join("\n")
     );
     crate::keymap::install(crate::keymap::build(&crate::store::Settings::default()));
+}
+
+// The strip shows every label whole (#411).
+
+#[test]
+fn the_strip_leaves_the_list_its_room() {
+    // Whole rows up to the cap, at least two, and the rest scrolls.
+    let rows = [24.0, 24.0, 40.0, 24.0, 24.0, 24.0];
+    assert_eq!(strip_body_height(&rows, 1000.0), rows.iter().sum::<f32>());
+    let h = strip_body_height(&rows, 100.0);
+    assert!((88.0..=100.0).contains(&h), "{h}");
+    assert_eq!(strip_body_height(&rows, 10.0), 48.0);
+    // A taller row (a wrapped label) never lets the strip pass the cap with more than two rows.
+    for cap in [60.0, 90.0, 120.0, 200.0] {
+        let h = strip_body_height(&rows, cap);
+        assert!(h <= cap || h == 48.0, "{cap}: {h}");
+    }
+}
+
+/// With the real labels in every language (German has the longest), at both interface sizes,
+/// from the smallest window up: every description is laid out whole (no "…", no word past its
+/// room, at most two lines), a wider strip never has fewer columns, and the rows' heights are
+/// those the grid is drawn with. The grid cuts a label only when this fails.
+#[test]
+fn no_strip_label_is_cut_at_any_language_size_or_window() {
+    use crate::i18n::Language;
+    use crate::theme::tests::a11y_check::context;
+    // The smallest window is 760 wide (window::MIN_SIZE): less the narrow sidebar and the
+    // strip's margins.
+    let narrowest = crate::window::MIN_SIZE[0] - 56.0 - 32.0;
+    for lang in [
+        Language::English,
+        Language::German,
+        Language::French,
+        Language::Spanish,
+        Language::Portuguese,
+    ] {
+        crate::i18n::set_language(lang);
+        for tab in [crate::app::Tab::History, crate::app::Tab::Snippets] {
+            for auto_paste in [true, false] {
+                let lines = strip_lines(tab, false, auto_paste, false);
+                for scale in [1.0_f32, 1.3] {
+                    let ctx = context();
+                    ctx.set_fonts(crate::fonts::definitions(true));
+                    ctx.set_zoom_factor(scale);
+                    ctx.run_ui(egui::RawInput::default(), |_| {})
+                        .textures_delta
+                        .clear();
+                    let mut last_cols = 0;
+                    // At a larger interface size the same window holds fewer points.
+                    for w in [narrowest / scale, 900.0 / scale, 1200.0 / scale, 1600.0] {
+                        let plan = StripPlan::new(&ctx, &lines, w);
+                        let what = format!("{lang:?} {tab:?} scale {scale} width {w}");
+                        for (i, (_, label)) in lines.iter().enumerate() {
+                            assert!(!plan.is_cut(i), "{what}: {label:?} is cut");
+                        }
+                        assert!(plan.most_lines() <= STRIP_MAX_LINES, "{what}");
+                        assert!(plan.cols >= last_cols, "{what}: fewer columns than before");
+                        last_cols = plan.cols;
+                        // Wrapped rows are taller, the rest are one line.
+                        assert!(plan.row_h.iter().all(|h| *h >= STRIP_ROW_H), "{what}");
+                    }
+                }
+            }
+        }
+    }
+    crate::i18n::set_language(Language::English);
 }

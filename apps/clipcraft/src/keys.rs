@@ -294,80 +294,214 @@ pub fn strip_lines(
     out
 }
 
-/// How many columns of at least `min_col` points fit in `width` (one to four).
-pub fn columns(width: f32, min_col: f32) -> usize {
-    ((width / min_col).floor() as usize).clamp(1, 4)
-}
+/// The most columns the strip has.
+pub const STRIP_MAX_COLS: usize = 4;
+
+/// The most lines a description takes before the strip uses fewer columns.
+const STRIP_MAX_LINES: usize = 2;
 
 /// One line of the strip: a 20-point keycap and 4 points around it (spec §5.3, `01-12`).
 pub const STRIP_ROW_H: f32 = 24.0;
 
-/// The minimum width of one column of the strip.
-pub const STRIP_MIN_COL: f32 = 210.0;
+/// The space between a column's description and the next column's keycap.
+const STRIP_COL_GAP: f32 = 16.0;
+
+/// The space between a keycap and its description.
+const STRIP_KEY_GAP: f32 = 12.0;
 
 /// How tall the strip's list is: every row when they fit in `max_h`, else as many whole rows
 /// as fit (at least two), and the rest scrolls. The list it documents keeps the room (#32).
-pub fn strip_body_height(lines: usize, width: f32, max_h: f32) -> f32 {
-    let rows = lines.div_ceil(columns(width, STRIP_MIN_COL));
-    let fit = ((max_h / STRIP_ROW_H).floor() as usize).max(2);
-    rows.min(fit) as f32 * STRIP_ROW_H
+/// `row_h` is each row's height: a row whose description wraps is taller.
+pub fn strip_body_height(row_h: &[f32], max_h: f32) -> f32 {
+    let mut total = 0.0;
+    for (n, h) in row_h.iter().enumerate() {
+        if n >= 2 && total + h > max_h {
+            break;
+        }
+        total += h;
+    }
+    total
 }
 
-/// The shortcuts in columns, filled top to bottom: each key as a neutral keycap (spec §4.12,
+/// How the strip's lines sit in a width: the columns, the rows' heights and each description
+/// laid out (wrapped) for the room its column gives it.
+pub struct StripPlan {
+    pub cols: usize,
+    /// The height of each row (`STRIP_ROW_H`, more when a description wraps).
+    pub row_h: Vec<f32>,
+    /// The width of each column's keycaps, with the gap after them.
+    key_w: Vec<f32>,
+    /// Per line: its laid-out keycap text and description.
+    cells: Vec<(std::sync::Arc<egui::Galley>, std::sync::Arc<egui::Galley>)>,
+    /// Per line: the room its description had.
+    room: Vec<f32>,
+}
+
+impl StripPlan {
+    /// The rows laid out in `cols` columns of `width` points; the descriptions wrap onto at most
+    /// two lines (`all_fit` says whether they all do, whole and within their room).
+    fn lay_out(
+        ctx: &egui::Context,
+        lines: &[(String, &'static str)],
+        width: f32,
+        cols: usize,
+    ) -> (Self, bool) {
+        use th::{Step, Weight};
+        let cols = cols.clamp(1, STRIP_MAX_COLS);
+        let rows = lines.len().div_ceil(cols).max(1);
+        let key_font = th::font_at(ctx, Step::Caption, Weight::Medium);
+        let what_font = th::font_at(ctx, Step::Label, Weight::Regular);
+        let col_w = width / cols as f32;
+        let ink = th::pal(ctx).text_secondary;
+        let mut all_fit = true;
+        let (keys, key_w) = ctx.fonts_mut(|f| {
+            let keys: Vec<_> = lines
+                .iter()
+                .map(|(k, _)| f.layout_no_wrap(k.clone(), key_font.clone(), ink))
+                .collect();
+            let key_w: Vec<f32> = keys
+                .chunks(rows)
+                .map(|c| c.iter().map(|g| cap_width(g)).fold(0.0, f32::max) + STRIP_KEY_GAP)
+                .collect();
+            (keys, key_w)
+        });
+        let mut cells = Vec::with_capacity(lines.len());
+        let mut room = Vec::with_capacity(lines.len());
+        let mut row_h = vec![STRIP_ROW_H; rows];
+        for (i, ((_, what), key)) in lines.iter().zip(keys).enumerate() {
+            let r = (col_w - key_w[i / rows] - STRIP_COL_GAP).max(10.0);
+            let mut job =
+                egui::text::LayoutJob::simple((*what).to_string(), what_font.clone(), ink, r);
+            job.wrap.max_rows = STRIP_MAX_LINES;
+            job.wrap.overflow_character = Some('…');
+            let g = ctx.fonts_mut(|f| f.layout_job(job));
+            // Whole: nothing elided, and no word wider than the room (it would run on).
+            all_fit &= !g.elided && g.size().x <= r + 0.5;
+            row_h[i % rows] = row_h[i % rows].max(g.size().y + 8.0);
+            room.push(r);
+            cells.push((key, g));
+        }
+        (
+            Self {
+                cols,
+                row_h,
+                key_w,
+                cells,
+                room,
+            },
+            all_fit,
+        )
+    }
+
+    /// The layout for `lines` in `width`: the most columns (up to four) in which every
+    /// description shows whole on one or two lines, so a roomy window keeps its short rows and
+    /// a narrow one gets fewer columns and taller rows. If even one column cuts a description
+    /// (a window much narrower than the smallest), it ends in "…" and has a tooltip.
+    pub fn new(ctx: &egui::Context, lines: &[(String, &'static str)], width: f32) -> Self {
+        for cols in (1..=STRIP_MAX_COLS).rev() {
+            let (plan, whole) = Self::lay_out(ctx, lines, width, cols);
+            if whole {
+                return plan;
+            }
+        }
+        Self::lay_out(ctx, lines, width, 1).0
+    }
+
+    /// The layout in exactly `cols` columns (the pop-up's two); a description that does not
+    /// fit ends in "…" with its tooltip.
+    pub fn with_columns(
+        ctx: &egui::Context,
+        lines: &[(String, &'static str)],
+        width: f32,
+        cols: usize,
+    ) -> Self {
+        Self::lay_out(ctx, lines, width, cols).0
+    }
+
+    /// Does the description of `line` end in "…" (so it needs its tooltip)?
+    pub fn is_cut(&self, line: usize) -> bool {
+        let g = &self.cells[line].1;
+        g.elided || g.size().x > self.room[line] + 0.5
+    }
+
+    /// The most lines any description takes.
+    #[cfg(test)]
+    pub fn most_lines(&self) -> usize {
+        self.cells
+            .iter()
+            .map(|(_, g)| g.rows.len())
+            .max()
+            .unwrap_or(0)
+    }
+}
+
+/// The width of a keycap for a laid-out key.
+fn cap_width(key: &egui::Galley) -> f32 {
+    (key.size().x + 8.0).max(th::tok::KEYCAP_H)
+}
+
+/// The shortcuts of `plan`, filled top to bottom: each key as a neutral keycap (spec §4.12,
 /// §5.3: `hover` fill, `Caption` Medium `text_secondary`, Inter, so "⌘O" never reads "⌘0"), then
-/// what it does in `Label` `text_secondary`. Each column's keycaps get the room they need, and a
-/// description that doesn't fit what is left ends in "…": nothing is drawn over anything.
-pub fn shortcut_grid(ui: &mut egui::Ui, lines: &[(String, &'static str)], min_col: f32) {
-    use th::{Step, Weight, tok};
+/// what it does in `Label` `text_secondary`, wrapped onto a second line when it needs one. A
+/// description is cut with "…" only when its column cannot hold it even so, and then its whole
+/// text is the row's tooltip: nothing is drawn over anything.
+pub fn shortcut_grid(ui: &mut egui::Ui, lines: &[(String, &'static str)], plan: &StripPlan) {
+    use th::tok;
     if lines.is_empty() {
         return;
     }
     let pal = th::pal(ui.ctx());
     let w = ui.available_width();
-    let cols = columns(w, min_col);
-    let col_w = w / cols as f32;
-    let rows = lines.len().div_ceil(cols);
-    let (rect, _) = ui.allocate_exact_size(vec2(w, rows as f32 * STRIP_ROW_H), Sense::hover());
+    let rows = plan.row_h.len();
+    let (rect, _) = ui.allocate_exact_size(vec2(w, plan.row_h.iter().sum()), Sense::hover());
     let painter = ui.painter_at(rect);
-    let key_font = th::font_at(ui.ctx(), Step::Caption, Weight::Medium);
-    let what_font = th::font_at(ui.ctx(), Step::Label, Weight::Regular);
     let cap_fill = th::over(pal.hover, pal.raised);
     let hc = pal.theme == th::ColorTheme::HighContrast;
-    for (c, chunk) in lines.chunks(rows).enumerate() {
+    let col_w = w / plan.cols as f32;
+    let tops: Vec<f32> = plan
+        .row_h
+        .iter()
+        .scan(rect.top(), |y, h| {
+            let top = *y;
+            *y += h;
+            Some(top)
+        })
+        .collect();
+    for (i, (_, what)) in lines.iter().enumerate() {
+        let (c, r) = (i / rows, i % rows);
         let x = rect.left() + c as f32 * col_w;
-        let keys: Vec<_> = chunk
-            .iter()
-            .map(|(k, _)| painter.layout_no_wrap(k.clone(), key_font.clone(), pal.text_secondary))
-            .collect();
-        let cap_w = |g: &std::sync::Arc<egui::Galley>| (g.size().x + 8.0).max(tok::KEYCAP_H);
-        let key_w = keys.iter().map(cap_w).fold(0.0, f32::max) + 12.0;
-        for (r, ((_, what), key)) in chunk.iter().zip(keys).enumerate() {
-            let y = rect.top() + (r as f32 + 0.5) * STRIP_ROW_H;
-            let cap = egui::Rect::from_min_size(
-                pos2(x, y - tok::KEYCAP_H / 2.0),
-                vec2(cap_w(&key), tok::KEYCAP_H),
+        let y = tops[r] + STRIP_ROW_H / 2.0;
+        let (key, desc) = &plan.cells[i];
+        let cap = egui::Rect::from_min_size(
+            pos2(x, y - tok::KEYCAP_H / 2.0),
+            vec2(cap_width(key), tok::KEYCAP_H),
+        );
+        painter.rect_filled(cap, egui::CornerRadius::same(tok::R_BADGE), cap_fill);
+        if hc {
+            painter.rect_stroke(
+                cap,
+                egui::CornerRadius::same(tok::R_BADGE),
+                egui::Stroke::new(1.0, pal.border_control),
+                egui::StrokeKind::Inside,
             );
-            painter.rect_filled(cap, egui::CornerRadius::same(tok::R_BADGE), cap_fill);
-            if hc {
-                painter.rect_stroke(
-                    cap,
-                    egui::CornerRadius::same(tok::R_BADGE),
-                    egui::Stroke::new(1.0, pal.border_control),
-                    egui::StrokeKind::Inside,
-                );
-            }
-            painter.galley(cap.center() - key.size() / 2.0, key, pal.text_secondary);
-            let mut job = egui::text::LayoutJob::simple_singleline(
-                what.to_string(),
-                what_font.clone(),
-                pal.text_secondary,
+        }
+        painter.galley(
+            cap.center() - key.size() / 2.0,
+            key.clone(),
+            pal.text_secondary,
+        );
+        // The description starts level with the keycap's middle (its first line does).
+        let first_line_h = desc.rows.first().map_or(0.0, |row| row.height());
+        let at = pos2(x + plan.key_w[c], y - first_line_h / 2.0);
+        painter.galley(at, desc.clone(), pal.text_secondary);
+        if plan.is_cut(i) {
+            // The last resort: the whole text stays available on hover.
+            let cell = egui::Rect::from_min_size(
+                pos2(x, tops[r]),
+                vec2(col_w - STRIP_COL_GAP, plan.row_h[r]),
             );
-            job.wrap.max_width = (col_w - key_w - 12.0).max(10.0);
-            job.wrap.max_rows = 1;
-            job.wrap.break_anywhere = true;
-            job.wrap.overflow_character = Some('…');
-            let g = ui.fonts_mut(|f| f.layout_job(job));
-            painter.galley(pos2(x + key_w, y - g.size().y / 2.0), g, pal.text_secondary);
+            let id = ui.make_persistent_id(("strip-row", i));
+            ui.interact(cell, id, Sense::hover()).on_hover_text(*what);
         }
     }
 }
