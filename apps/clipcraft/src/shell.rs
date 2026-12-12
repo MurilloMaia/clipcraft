@@ -1731,18 +1731,19 @@ impl ShelfApp {
         }
     }
 
-    /// Settings in the narrow layout: the section pop-up button above the page title.
-    pub(crate) fn section_button(&mut self, ui: &mut Ui) {
+    /// Settings in the narrow layout: the section pop-up button, which stands in for the page
+    /// title (#413). Returns the row it took, where the section keys' hint goes.
+    pub(crate) fn section_button(&mut self, ui: &mut Ui) -> Rect {
         let entries: Vec<NavEntry> = nav_entries(&self.nav_model())
             .into_iter()
             .filter(|e| matches!(e.target, NavTarget::Section(_)))
             .collect();
         let Some(cur) = entries.iter().find(|e| e.current).or(entries.first()) else {
-            return;
+            return Rect::NOTHING;
         };
         let pal = th::pal(ui.ctx());
         let mut chosen = None;
-        ui.horizontal(|ui| {
+        let row = ui.horizontal(|ui| {
             ui.label(
                 egui::RichText::new(t("Settings"))
                     .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular))
@@ -1762,6 +1763,7 @@ impl ShelfApp {
         if let Some(target) = chosen {
             self.choose(target);
         }
+        row.response.rect
     }
 }
 

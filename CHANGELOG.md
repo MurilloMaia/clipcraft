@@ -37,6 +37,12 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
   picker (the "Move the date or time" form is now its last section); its format choices go onto
   another line when they do not fit. The `{` list opens above the caret when the status bar is in
   the way, and is cut short with a scroll when neither side has room.
+- **Settings sections stay reachable at the default height, and the narrow layout says the section once (#412, #413).**
+  The sidebar's section list is longer than a 680-point window, so it now fades at its foot while
+  there is more below, and a section opened with its keys (or a link) scrolls its row into view,
+  so Backup & data, Help and About are never lost off the bottom. Below 860 points the section
+  menu is the page's title: the title under it is gone, which gives the first setting about 40
+  points back at the 760 x 480 minimum.
 
 ## [0.18.0] - 2026-12-11
 
