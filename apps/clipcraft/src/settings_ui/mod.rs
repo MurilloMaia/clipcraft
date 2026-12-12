@@ -332,11 +332,14 @@ impl ShelfApp {
                 // or leaves practice mode, which swaps the store this frame reads).
                 let mut start = None;
                 let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
-                // Check pictures only: CLIPCRAFT_SETTINGS_SCROLL=<points> starts the page that far down.
+                // Check pictures only: CLIPCRAFT_SETTINGS_SCROLL=<points> starts the page that far down,
+                // at most to the page's last position (what the previous frame measured, #417).
+                let scroll_room = egui::Id::unique("settings-scroll-room");
                 if let Some(y) = crate::hooks::var("CLIPCRAFT_SETTINGS_SCROLL")
                     .and_then(|v| v.trim().parse::<f32>().ok())
+                    && let Some(room) = ui.ctx().data(|d| d.get_temp::<f32>(scroll_room))
                 {
-                    area = area.vertical_scroll_offset(y);
+                    area = area.vertical_scroll_offset(clamp_scroll(y, room));
                 }
                 let out = area.show(ui, |ui| {
                     // A 4-point inset keeps every focus ring inside the scroll area's clip (§7.1).
@@ -424,12 +427,23 @@ impl ShelfApp {
                             }
                         });
                 });
+                if crate::hooks::active() {
+                    let room = (out.content_size.y - out.inner_rect.height()).max(0.0);
+                    ui.ctx().data_mut(|d| d.insert_temp(scroll_room, room));
+                }
                 th::bottom_fade(ui, &out);
                 if let Some((tour, step)) = start {
                     self.start_tour(ctx, tour, step.as_deref());
                 }
             });
     }
+}
+
+/// The scroll offset a check picture asks for (`CLIPCRAFT_SETTINGS_SCROLL`), kept inside the
+/// page: never below the top, never past `room`, how far the page can scroll (its content less
+/// what is in view).
+pub(crate) fn clamp_scroll(wanted: f32, room: f32) -> f32 {
+    wanted.clamp(0.0, room.max(0.0))
 }
 
 #[cfg(test)]
