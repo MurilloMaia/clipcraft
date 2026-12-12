@@ -74,6 +74,10 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 
 - `CLIPCRAFT_SIZE=WxH` opens the window at that size in points (e.g. `760x480`; the
   minimum window size still applies).
+  With `CLIPCRAFT_OPEN_POPUP` the picture is the pop-up's own size: `popup_size()` in points (720 x
+  480, or 380 x 480 without the preview) times `CLIPCRAFT_SCALE`, so `CLIPCRAFT_SCALE=1.3` gives
+  936 x 624, as the real window is at that interface size (#417). `CLIPCRAFT_SIZE=WxH` still wins
+  when given.
 - `CLIPCRAFT_THEME=system|light|dark|midnight|sepia|forest|high-contrast` picks the theme
   card (the sample data is dark otherwise).
 - `CLIPCRAFT_ACCENT=coral|cyan|blue|violet|emerald|amber|rose` picks the accent (Light and Dark).
@@ -162,7 +166,7 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 - `CLIPCRAFT_COUNTRY=<code>|none` sets the country that orders the rule catalogue (#369: the person's country first, then Global, then the rest) in a `--screenshot` run, instead of the system's, so two machines draw the same picture. Unset, it is Brazil for `CLIPCRAFT_LANG=pt` and none otherwise.
 - `CLIPCRAFT_OPEN_DIALOG=rules-search|rules-tags|rules-try` open the catalogue of the Text rules list (#369) with the words "tax brazil" ("fiscal brasil" in Portuguese) typed (the first row selected), with the tags Brazil and Tax ID chosen, or in "Try a text" with a made-up text that two rules find.
 - `CLIPCRAFT_OPEN_DIALOG=rules-catalogue|rules-form|rules-test` open the catalogue, the form for a new rule (filled with a pattern that matches too much, to show the warning) or "Test a text" (opened, with a text in it) of the Text rules list (#360). The `ignore-catalogue|ignore-form|ignore-test` names from when Exclusions had a list of its own still work and open the same list (the test text is a 6-digit code).
-- `CLIPCRAFT_SETTINGS_SCROLL=<points>` starts the Settings page that many points down, to picture a part below the first screen.
+- `CLIPCRAFT_SETTINGS_SCROLL=<points>` starts the Settings page that many points down, to picture a part below the first screen. A value past the end of the page is kept at its last position (the page is measured on the first frame; #417), so a large number such as `9999` always shows the foot of a page. `CLIPCRAFT_OPEN_DIALOG=rules-test` (and `ignore-test`) opens the Text rules list's "Test a text" part, which is in the middle of Privacy & secrets, not at its top: with `CLIPCRAFT_START_TAB=settings:privacy` and `CLIPCRAFT_SIZE=900x600` use `CLIPCRAFT_SETTINGS_SCROLL=800` (the page's top, scroll 0, shows nothing of it; other sizes need another value).
 - `CLIPCRAFT_KEYMAP=changed|listening|blocked|clash|advice|restore` shows Settings → Shortcuts
   (`CLIPCRAFT_START_TAB=settings:shortcuts`) with a few shortcuts changed (Open history, Pause, Go
   to tab 1 and Clear history without a key; #366). `listening` also has the box under Pause
@@ -227,6 +231,9 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
   after it, and opens the list of placeholders that typing it offers (#408); `autocomplete:da` types
   "da" after the brace, which filters the list. Plain text only: with `CLIPCRAFT_SELECT_CODE=1` the
   list stays off. The text is changed in the sample data only.
+  `CLIPCRAFT_OPEN_POPOVER=snippet-more` opens the More actions menu (`···`) of the selected snippet
+  (Paste as, Duplicate, Move to folder; #417), for `CLIPCRAFT_START_TAB=snippets`;
+  `snippet-more:paste-as` and `snippet-more:folder` also open that submenu.
   `CLIPCRAFT_OPEN_POPOVER=language` opens the language drop-down's menu with its search field
   (Settings → Appearance with `CLIPCRAFT_START_TAB=settings:appearance`, or the welcome with
   `CLIPCRAFT_OPEN_WELCOME=1`); `language:ger` also types "ger" in the search.
