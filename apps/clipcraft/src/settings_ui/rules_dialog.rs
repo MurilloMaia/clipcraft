@@ -289,14 +289,19 @@ pub(super) fn page(
     let browse = cat.mode == Mode::Browse;
     let query_words = words(&cat.search);
     if !browse && cat.tried.as_ref().is_none_or(|t| t.text != cat.try_text) {
+        let rows = list.try_rows(&cat.try_text);
+        let in_catalogue = rows
+            .iter()
+            .filter(|r| r.section == TrySection::Catalogue)
+            .count();
         cat.tried = Some(Tried {
             text: cat.try_text.clone(),
             verdict: if cat.try_text.trim().is_empty() {
                 String::new()
             } else {
-                list.test(&cat.try_text)
+                list.test(&cat.try_text, in_catalogue)
             },
-            rows: list.try_rows(&cat.try_text),
+            rows,
         });
     }
     let keys: Vec<String> = if browse {
@@ -703,9 +708,6 @@ fn draw_row(ui: &mut egui::Ui, r: &RowView, selected: bool, scroll: bool) -> Row
                 second = format!("{second} · {d}");
             }
             indent(ui, |ui| quiet(ui, &second));
-            if let Some(x) = r.excerpt {
-                indent(ui, |ui| excerpt_line(ui, x));
-            }
             if r.broad {
                 indent(ui, |ui| {
                     w::status(
@@ -715,8 +717,9 @@ fn draw_row(ui: &mut egui::Ui, r: &RowView, selected: bool, scroll: bool) -> Row
                     );
                 });
             }
-            if let (true, Some((yes, no))) = (selected, r.examples) {
-                indent(ui, |ui| examples(ui, yes, no));
+            let examples = r.examples.filter(|_| selected);
+            if r.excerpt.is_some() || examples.is_some() {
+                indent(ui, |ui| detail_lines(ui, &r.key, r.excerpt, examples));
             }
             ui.add_space(6.0);
         });
@@ -826,38 +829,68 @@ fn indent(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     });
 }
 
-/// "Finds" and "Does not find", the two values in one column.
-fn examples(ui: &mut egui::Ui, yes: &str, no: &str) {
+/// What a row shows under its description, as one table so that every value starts at the same
+/// x: in "Try a text" the part of the tried text it finds ("In your text", the match with a
+/// fill, an underline and a heavier weight) and, for the selected row, its two examples
+/// ("Example", "Not a match"); in the catalogue only the examples ("Finds", "Does not find").
+fn detail_lines(
+    ui: &mut egui::Ui,
+    key: &str,
+    excerpt: Option<&Excerpt>,
+    examples: Option<(&str, &str)>,
+) {
     let pal = th::pal(ui.ctx());
     let mono = th::font_at(ui.ctx(), Step::Mono, Weight::Regular);
-    egui::Grid::new(ui.scope_id().with("examples"))
+    let label_font = th::font_at(ui.ctx(), Step::Label, Weight::Regular);
+    let (yes_label, no_label) = if excerpt.is_some() {
+        (t("Example"), t("Not a match"))
+    } else {
+        (t("Finds"), t("Does not find"))
+    };
+    let label = |ui: &mut egui::Ui, text: &str| {
+        ui.add(
+            egui::Label::new(
+                RichText::new(text)
+                    .font(label_font.clone())
+                    .color(pal.text_secondary),
+            )
+            .extend(),
+        );
+    };
+    egui::Grid::new(ui.scope_id().with(("details", key)))
         .num_columns(2)
         .spacing(egui::vec2(10.0, 2.0))
         .show(ui, |ui| {
-            for (label, text) in [(t("Finds"), yes), (t("Does not find"), no)] {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(label)
-                            .font(th::font_at(ui.ctx(), Step::Label, Weight::Regular))
-                            .color(pal.text_secondary),
-                    )
-                    .extend(),
-                );
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(text)
-                            .font(mono.clone())
-                            .color(pal.text_primary),
-                    )
-                    .wrap(),
-                );
+            if let Some(x) = excerpt {
+                label(ui, t("In your text"));
+                ui.vertical(|ui| {
+                    ui.add(egui::Label::new(excerpt_job(ui, x)).wrap());
+                    if x.more > 0 {
+                        quiet(ui, &tn(x.more, "and {} more", "and {} more"));
+                    }
+                });
                 ui.end_row();
+            }
+            if let Some((yes, no)) = examples {
+                for (name, text) in [(yes_label, yes), (no_label, no)] {
+                    label(ui, name);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(text)
+                                .font(mono.clone())
+                                .color(pal.text_primary),
+                        )
+                        .wrap(),
+                    );
+                    ui.end_row();
+                }
             }
         });
 }
 
-/// "Finds ...5299…": the matched part has a fill, an underline and a heavier weight.
-fn excerpt_line(ui: &mut egui::Ui, x: &Excerpt) {
+/// The part of the tried text a rule finds: the matched part has a fill, an underline and a
+/// heavier weight.
+fn excerpt_job(ui: &egui::Ui, x: &Excerpt) -> egui::text::LayoutJob {
     let pal = th::pal(ui.ctx());
     let regular = th::font_at(ui.ctx(), Step::Mono, Weight::Regular);
     let heavy = th::font_at(ui.ctx(), Step::Mono, Weight::Medium);
@@ -868,15 +901,6 @@ fn excerpt_line(ui: &mut egui::Ui, x: &Excerpt) {
     };
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = ui.available_width();
-    job.append(
-        &format!("{} ", t("Finds")),
-        0.0,
-        egui::TextFormat {
-            font_id: th::font_at(ui.ctx(), Step::Label, Weight::Regular),
-            color: pal.text_secondary,
-            ..Default::default()
-        },
-    );
     job.append(&x.before, 0.0, plain.clone());
     job.append(
         &x.found,
@@ -890,10 +914,7 @@ fn excerpt_line(ui: &mut egui::Ui, x: &Excerpt) {
         },
     );
     job.append(&x.after, 0.0, plain);
-    ui.add(egui::Label::new(job).wrap());
-    if x.more > 0 {
-        quiet(ui, &tn(x.more, "and {} more", "and {} more"));
-    }
+    job
 }
 
 #[cfg(test)]

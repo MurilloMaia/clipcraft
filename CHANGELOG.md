@@ -31,6 +31,11 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 ## [Unreleased]
 
 ### Fixed
+- **"Try a text" in the rule catalogue lines its values up and says what it means (#415).** A
+  row shows "In your text" (the match underlined), then, when opened, "Example" and "Not a
+  match", in one table so every value starts at the same place; and when none of your rules
+  finds the text but catalogue rules do, the line reads "None of your rules match this text; 2
+  in the catalogue do." instead of "No rule matches this text." above "2 found".
 - **German (and the other languages) no longer put a space before "…" or name the language in English (#414).**
   "Regel hinzufügen …" and five more German labels now close up like the rest, and the Appearance
   note about the system language reads "Sprache dieses Computers: Deutsch" instead of "auf English
