@@ -30,6 +30,8 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-12
+
 ### Changed
 - **macOS: about 2.5 MB less memory while ClipCraft sits hidden (#348).** Inside the installed
   `.app`, the Dock icon is handed back to the system after start-up, so the Dock shows the

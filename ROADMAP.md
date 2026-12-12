@@ -1,32 +1,18 @@
 # ClipCraft roadmap
 
-**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.18.0 (2026-12-11). **Last updated:** 2026-12-11.
+**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.19.0 (2026-12-12). **Last updated:** 2026-12-12.
 
 The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the [project board](https://github.com/users/MurilloMaia/projects/3), where each item has a Priority (P0 to P3, or Maintenance). This file is the readable summary of it. What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). The design and usability review that started the work is [docs/archive/ux-review-2026-11.md](docs/archive/ux-review-2026-11.md); the "Slate" interface is in [docs/wireframes/](docs/wireframes/README.md) and [docs/specs/slate.md](docs/specs/slate.md).
 
 ## How work is ordered
 
-1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0 and P1 items on the board are done; the last open P2 item, #348, is in the 0.19.0 plan.
+1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0 and P1 items on the board are done; the last P2 item, #348, shipped its Dock-icon part in 0.19.0; the surface options wait for a measurement with the screen unlocked.
 2. **P3 is the backlog:** features and reach that nobody is blocked on. They come from the Maccy and Clipy comparison of 2026-12-02 and from translation requests. Within P3, the issue's effort label (S, M, L) and the "Done when" in its body decide the order.
 3. **Maintenance** is upkeep of the project itself (CI and tooling).
 4. **Privacy bounds every feature.** Nothing is added that sends clipboard contents anywhere, reads history from a script without an explicit decision, or weakens how secrets and sensitive text are handled ([docs/user/privacy.md](docs/user/privacy.md)). The decision about AI tools was taken on 2026-12-07 ([docs/dev/mcp.md](docs/dev/mcp.md)): off by default, a grant for each tool and each thing it may do, and secrets never.
 5. **Needs a decision** means an owner call is open before work starts (labelled `needs-decision`).
 
 ## Open work
-
-### 0.19.0: planned
-
-Built on `release/0.19.0`, one change at a time, in this order ([milestone](https://github.com/MurilloMaia/clipcraft/milestone/19)). The first eight come from the 0.18.0 audit ([docs/archive/ui-density-audit-2026-12.md](docs/archive/ui-density-audit-2026-12.md)).
-
-| Order | Issue | What | Effort |
-|---|---|---|---|
-| 1 | [#417](https://github.com/MurilloMaia/clipcraft/issues/417) | Screenshot hooks: the pop-up at its real size, the snippet More menu, a scroll that stops at the end (so the fixes below can be checked) | S |
-| 2 | [#409](https://github.com/MurilloMaia/clipcraft/issues/409) | The pop-up at Large and Larger interface size: reproduce with the real size first, fix only if it overlaps | S |
-| 3 | [#410](https://github.com/MurilloMaia/clipcraft/issues/410) | The Insert picker and the `{` list stay inside a small window | S |
-| 4 | [#411](https://github.com/MurilloMaia/clipcraft/issues/411) | The keyboard shortcuts strip shows its labels whole | S |
-| 5 | [#412](https://github.com/MurilloMaia/clipcraft/issues/412), [#413](https://github.com/MurilloMaia/clipcraft/issues/413) | Settings: every section reachable at the default height; no repeated title at the minimum size | S + S |
-| 6 | [#414](https://github.com/MurilloMaia/clipcraft/issues/414), [#415](https://github.com/MurilloMaia/clipcraft/issues/415), [#416](https://github.com/MurilloMaia/clipcraft/issues/416) | German punctuation, "Try a text" labels, the welcome dialog's empty space | S × 3 |
-| 7 | [#348](https://github.com/MurilloMaia/clipcraft/issues/348) | Inside the `.app`, hand the Dock icon back to the bundle after start-up: about 5 MB less while hidden (the owner's choice from the 0.18.0 measurements) | S |
 
 ### P3: backlog
 
@@ -64,6 +50,7 @@ Releases ([CHANGELOG.md](CHANGELOG.md) has the full notes):
 
 | Version | Date | What |
 |---|---|---|
+| 0.19.0 | 2026-12-12 | The fixes from the 0.18.0 audit: the Insert picker and the `{` list stay inside a small window, the shortcuts strip shows every label whole in three columns, every Settings section reachable and the narrow page titled once, German punctuation and the language name, "Try a text" lined up, a welcome sheet as tall as its page; about 2.5 MB less memory while hidden on macOS (the Dock icon comes from the bundle); no empty More actions menu for a copied file; screenshot hooks for the pop-up's real size and the snippet More menu |
 | 0.18.0 | 2026-12-11 | Typing `{` in a snippet suggests the placeholders; every unit test moved to `<module>/tests.rs` with a lint that keeps it so; `Store`'s internals split into modules; the hidden window's memory options measured (#348, decision pending); a visual audit of densities, interface and window sizes that opened #409 to #417 |
 | 0.17.0 | 2026-12-11 | The Snippets panel laid out like History's (header and actions that stay put, More actions with Paste as… and Move to folder, a Details list), "Show as" and a Details heading in History and the pop-up too; an Insert picker that explains every placeholder (formats, offsets, ask labels) with a reference; Duplicate for snippets; submenus that open beside their menu; installers under names without the version, for links to the latest release; the updater's checks and the Snippets screen split into their own crate and modules |
 | 0.16.0 | 2026-12-10 | A pop-up opened from a ClipCraft field pastes into that field; AI tools can save up to 50 snippets in one call (`snippets_create`, one question, one Undo); XML in Show as code, and unknown languages read as plain text; linked snippets filled in at their turn when pasting several or one by one; the source app's icon in History too; pictures and app icons let go while the window stays hidden; `{selection}` on Linux checked against Exclusions; installers built once on `main` and published by the tag; faster CI; fixes from the 0.16.0 review |
