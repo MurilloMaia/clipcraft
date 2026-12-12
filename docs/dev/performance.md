@@ -158,6 +158,180 @@ timeout) and at 60 s (after it), three runs each, on a build with and without th
 an empty history there are no pictures, so little changes; fill the history with a few dozen
 PNGs and scroll the list (app icons on) before hiding to see the difference.
 
+## Options for the GPU surface (0.18.0 measurements)
+
+Measured on 2026-12-11 for [#348](https://github.com/MurilloMaia/clipcraft/issues/348), on an
+Apple M2 Max, with release builds, `--hidden`, an empty `CLIPCRAFT_DATA_DIR` per run, `footprint -p`
+(`-j`, in bytes) at 20 s (before the 30 s eviction) and 60 s (after it), three runs per variant,
+variants interleaved. The decision for 0.18.0 was to measure and document, with no change in
+behaviour; every variant is a throwaway branch, none merged.
+
+**Read this first: the surface itself could not be measured.** The Mac was at the lock screen with
+both displays asleep (`CGSSessionScreenIsLocked`). In that state the window never reaches the
+screen: winit sends no `Occluded` events (`ViewportInfo::occluded` stays `None`), so eframe takes
+the window as visible and runs a `ui` pass every second even after `NSApplication.hide` (the
+"logic without `ui`" path of the section above never engages), `footprint` shows no `IOSurface`
+at all, and a window of 3000x1800 points had the same footprint as one of 900x600. So the
+`CAMetalLayer` drawables (4.4 MB in the issue) are not in these numbers, and variants 2a and 2b,
+which only act on them, show no gain here. What the numbers below do tell: the baseline in this
+state (about 34 MB, against the issue's 42 MB), what costs memory that is not the drawables, and
+the CPU-side cost of opening. **Repeat the runs on an unlocked Mac before choosing** (the method
+is the one above; the prototypes print `proto ...` lines to stderr, see "Prototype branches").
+"Open" below is the time from the request (`clipcraft-cli show`) to the first `ui` pass and to the
+`logic` call after it (the frame before it has been painted), logged by the prototypes; it leaves
+out the compositor, which the lock screen does not run.
+
+| Variant | 20 s (MB): mean, runs | 60 s (MB): mean, runs | Saved at 60 s | Open (first ui / first frame) | To ship |
+| --- | --- | --- | --- | --- | --- |
+| **Baseline** (0.18.0, window hidden from the start) | 34.6: 34.7, 34.8, 34.2 | 34.1: 34.4, 34.2, 33.6 | | | |
+| Baseline after one show and hide (pop-up mode, hidden after 3 s) | 34.3: 33.9, 34.7, 34.3 | 31.6: 31.3, 31.9, 31.7 | | 0.1 ms / 17 ms (the window already counts as visible, see above) | |
+| Baseline after one show and hide (window mode) | 34.8: 34.6, 34.8, 35.0 | 31.5: 31.9, 31.4, 31.3 | | 4.6 ms / 7.8 ms | |
+| 1. Recreate the window, hidden from the start (`wip/348-recreate-038`) | 30.4: 30.3, 30.6, 30.3 | 30.4: 30.3, 30.6, 30.4 | 3.7 | | see below |
+| 1. Recreate, after one show and hide (window mode) | 33.2: 33.0, 33.3, 33.3 | 33.2: 33.0, 33.4, 33.3 | -1.7 against the baseline after a cycle (the eviction no longer runs) | 12 ms / 36 ms (+8 / +28 ms) | |
+| 2a. Shrink the window to 1x1 before hiding (`wip/348-shrink`) | 34.9: 34.5, 34.6, 35.6 | 34.5: 34.1, 34.2, 35.1 | 0 (not measurable here) | same as the baseline | small, see below |
+| 2a. Shrink, after one show and hide (pop-up mode) | 36.9: 36.8, 37.6, 36.4 | 34.7: 34.4, 35.1, 34.5 | -3.1 (worse) | same as the baseline | |
+| 2b. `CAMetalLayer.drawableSize` or surface drop through public API | not built | not built | | | not reachable, see below |
+| 3. eframe/egui 0.38.0 (`wip/348-eframe-038`), hidden from the start | 34.6: 34.4, 34.7, 34.8 | 34.2: 34.0, 34.1, 34.4 | 0 | | 7 source lines, see below |
+| 3. eframe 0.38.0, after one show and hide (pop-up mode) | 34.8: 35.1, 34.7, 34.6 | 31.6: 31.5, 31.8, 31.6 | 0 | same as the baseline | |
+| 4. Dock icon inside an ad-hoc signed `.app`, as shipped (`with_icon`) | 34.4: 34.3, 34.7, 34.2 | 33.9: 33.8, 34.2, 33.7 | | | |
+| 4. Same bundle, icon handed back to AppKit 3 s after start (`wip/348-dock-icon`) | 31.6: 32.0, 31.8, 31.2 | 28.6: 28.9, 28.7, 28.3 | **5.3** | none | about 8 lines of `unsafe` in `platform.rs` |
+
+### 1. Recreate the window
+
+eframe 0.37 has no way to close and recreate the root window: the root viewport and its
+`wgpu` surface live as long as the app, and `Painter::set_window(id, None)`, the only call that
+drops a surface, is reached only for a viewport that eframe itself recreates or removes. What
+eframe does support is a child viewport that exists only while the parent keeps asking for it:
+`Context::show_viewport_immediate` in each `ui` pass, and a window that is not asked for in a
+pass is destroyed together with its surface (`gc_viewports`). The prototype makes the root a 1x1
+transparent window that stays on screen, runs the whole interface (`ui` renamed `main_ui`) in
+that child, closes the child when the window hides (after `NSApplication.hide` has been held for
+3 frames) and asks for it again in `platform::show`.
+
+- **eframe 0.37 cannot do it.** The first `show_viewport_immediate` panics (`egui backend is
+  implemented incorrectly - the user callback was never called`, `egui` `context.rs`). eframe
+  0.38.0 fixes it ("Fix panic when using immediate viewports", egui #8832), so this needs the
+  update of variant 3.
+- **Memory:** 3.7 MB less with the window never opened, which is the NSWindow, its views, the
+  Core Animation layers and the surface of the main window, with the screen locked. After a show
+  and hide it is 33.2 MB against 31.5 for the baseline: the baseline's eviction of pictures and
+  icons (the drop between 20 s and 60 s) does not run in the prototype, because the pictures were
+  never drawn by the root. A shipped version would drop them when it closes the child.
+- **Open:** 12 ms to the first `ui` pass and 36 ms to the first painted frame, against 4.6 and
+  7.8 ms, so about 30 ms more for creating the window and surface (CPU side, without the
+  compositor). That is below one visible frame at 30 Hz, but it is on the path of the hotkey.
+- **What it would take:** a restructure of `app.rs` and `window.rs` (the window's own state, such
+  as its size, position, focus and close request, moves from the root viewport to a child, and
+  every `ctx.send_viewport_cmd` that targets the window must name it); a root window that must
+  stay on screen and unoccluded (a 1x1 transparent click-through window), because eframe runs no
+  `ui` for a root that is hidden or occluded and the child is created from that pass; the
+  pop-up, `--screenshot` and the tray flows re-checked; no Windows or Linux measurement. The
+  prototype handles only `show` from `clipcraft-cli`, the auto-hide and the close button. It is
+  a large, risky change: roughly 300 lines moved or touched plus tests, and a new minor of
+  eframe.
+
+### 2. Release the drawables without dropping the window
+
+- **Public API only reaches the render state.** `Frame::wgpu_render_state()` gives the
+  `RenderState` (adapter, device, queue, renderer). The `wgpu::Surface` and the
+  `CAMetalLayer` are in `egui_wgpu::winit::Painter`, which eframe keeps private. `Painter::set_window`
+  and `gc_viewports` cannot be called, and `NativeOptions::wgpu_options.surface.desired_maximum_frame_latency`
+  was already tried (no change). eframe 0.37 and 0.38 add `Frame::set_wgpu_surface_config`, which
+  takes only the present mode and the frame latency, not a size.
+- **2a, shrink the window to 1x1 before hiding it** (public API: `ViewportCommand::InnerSize` and
+  `MinInnerSize`). eframe forwards `Resized` to `Painter::on_window_resized`, so the surface is
+  reconfigured at one pixel and its drawables should become one pixel each. The window has to be
+  painted at that size before `NSApplication.hide` (the prototype waits 4 passes), so the person
+  sees the window collapse for about 60 ms. A macOS title bar keeps the window 33 points high
+  (measured: 1x33). The pop-up path undoes it, because `dismiss_popup` calls `hide_window` and
+  then `restore_full_layout`, which sends the full size; the layout would have to be restored on
+  show instead. Not measurable here (see the warning above); after one show and hide the
+  prototype was 3 MB worse, from the pop-up sizes it sets while shrunk. About 50 lines.
+- **2b, set `CAMetalLayer.drawableSize` directly.** `eframe::Frame` implements
+  `HasWindowHandle`, so the `NSView` and its layer are reachable with `objc2` (`unsafe` stays in
+  `platform.rs`). It was not built: the surface keeps painting at its configured size while the
+  layer's drawable is one pixel, which wgpu rejects (a scissor outside the target), and it could
+  only be tested with an unlocked screen. It stays an idea.
+
+### 3. A newer eframe and egui
+
+crates.io has eframe 0.38.0 (2026-12-01); 0.37.0 is in `Cargo.lock`. None of the changelogs of
+`eframe`, `egui-wgpu` and `egui-winit` mention hidden viewports, surfaces or memory. `egui-wgpu`
+0.38 only adds `Painter::set_transparent` and `set_present_with_transaction` (for the new
+`EmbeddedView`). Neither version lets the app drop a surface. What 0.38 does give: the immediate
+viewport fix variant 1 needs, and `egui::ViewportInfo` unchanged for hidden windows.
+
+The footprint is the same as 0.37 (34.2 MB hidden, 31.6 MB after a cycle) and the open time is
+the same. **The update takes** `eframe = "0.38.0"` in `apps/clipcraft/Cargo.toml`, `Cargo.lock`
+(93 lines: new `fearless_simd`, `fearless_simd_macros`, newer `fontique`, `skrifa`, `harfrust`,
+`vello_cpu` and others, whose licences `cargo deny` has not been run on), and seven source
+lines: `ColorImage::size()` and `.pixels` are now `resolution()` and `pixels()` in
+`screenshot.rs`; `Visuals::code_bg_color` is `v.code.bg_color` in `theme.rs`;
+`TextureHandle::size_vec2()` is `resolution_vec2()` (6 places, deprecated, which `-D warnings`
+turns into errors). With those, `cargo check --all-targets` passes and the release build runs.
+`cargo test`, `clippy`, `cargo deny` and the Windows and Linux checks were not run.
+
+### 4. The Dock icon inside the `.app`
+
+The issue's idea was to skip `with_icon` and let the bundle's `CFBundleIconFile` serve the Dock.
+That does not work as written: eframe 0.37 always sets the Dock icon with
+`setApplicationIconImage`, from `with_icon` or, when there is none, from its own default egui
+icon (`epi_integration.rs`). Inside the bundle the cost is the same as outside it (34 MB with
+`with_icon`, bundle built with `cargo packager` as `scripts/package-macos.sh` does and signed
+ad hoc, never with the release identity). What works is to let eframe set it and hand the image
+back once it is done: `NSApplication.setApplicationIconImage(nil)` makes AppKit use the bundle's
+icon again and frees the bitmap (`CG Image`, 2.1 MB). Measured in the bundle: 31.6 MB at 20 s and
+28.6 MB at 60 s against 34.4 and 33.9, so **2.8 MB at 20 s and 5.3 MB at 60 s** (the part past
+2.1 MB is not explained; it may be memory AppKit kept for the bitmap). Not checked: that the
+Dock then shows the bundle's icon (no one looked at the Dock), that it also works with
+"hide the Dock icon in the tray" (the Accessory policy), and a run outside a bundle, where the
+reset would leave the generic icon and cost 8 MB (see "Already tried"), so it must only run when
+`NSBundle.mainBundle().bundlePath` ends in `.app`. About 8 lines.
+
+### Recommendation
+
+1. **Do item 4 first.** It is the only change here that saves memory in the measured state
+   (about 5 MB at 60 s, an eighth of the 42 MB), costs no opening time and is small. Verify the
+   Dock icon and the Accessory policy by eye, and run it only from a bundle.
+2. **Do not recreate the window in 0.18.0.** It saved 3.7 MB here but needs eframe 0.38, a
+   restructure of the window code, a permanent 1x1 root window and costs about 30 ms to open,
+   and what it frees (the window and surface) is the part that cannot be seen on a locked
+   screen. Reconsider it after measuring on an unlocked Mac, where the drawables are in the
+   numbers.
+3. **Measure the surface (2a, 2b, 1) on an unlocked Mac** with the prototype branches before any
+   decision on them. If the drawables are 4 MB there, 2a is the cheapest to try (50 lines, public
+   API) but its collapse is visible and the pop-up path has to change.
+4. **Update to eframe 0.38 on its own merits**, not for this issue: no memory gain, seven source
+   lines, a new set of dependencies to check with `cargo deny`.
+
+### Prototype branches (local, not pushed, not merged)
+
+All of them start from `release/0.18.0` (23cec6f) and the commit `wip/348-instrument`, which logs
+`proto show-request`, `show-to-first-ui` and `show-to-next-logic` to stderr and has two
+environment variables for measuring only: `CLIPCRAFT_PROTO_AUTOHIDE=<s>` (hide again that many
+seconds after the first drawn frame, through the app's own `hide_window`) and
+`CLIPCRAFT_PROTO_UILOG`, `CLIPCRAFT_PROTO_SIZE=WxH`.
+
+| Branch | Head | What |
+| --- | --- | --- |
+| `wip/348-instrument` | c6c265e | the timing marks and hooks above |
+| `wip/348-shrink` | 159cebe | variant 2a |
+| `wip/348-recreate` | 7c07037 | variant 1 on eframe 0.37 (panics at the first show) |
+| `wip/348-recreate-038` | d101501 | variant 1 on eframe 0.38 |
+| `wip/348-eframe-038` | 4e1629e | variant 3 |
+| `wip/348-dock-icon` | 23a0d3d | variant 4 (`CLIPCRAFT_PROTO_RESET_ICON=1` turns it on) |
+
+### How it was run
+
+Per run: `timeout 75 <binary> --hidden` with `CLIPCRAFT_DATA_DIR=$(mktemp -d)`; for the show
+and hide cycle, `clipcraft-cli show` (with the same `CLIPCRAFT_DATA_DIR`) at 8 s and the
+auto-hide 3 s after the first drawn frame; `footprint -p <pid> -j` at 20 s and 60 s; the process
+killed by its own PID and the folder deleted. "Window mode" is a `settings.json` with
+`{"open_mode":"Window"}`; the other runs use the default pop-up. The measurements were
+taken one app at a time, with nothing else of ClipCraft's running but the other sessions'
+`clipcraft-cli mcp` servers. A caveat on the open times: they come from one machine with a locked
+screen, so only their differences between variants mean something.
+
 ## Already tried, without a gain
 
 | Change | Result |

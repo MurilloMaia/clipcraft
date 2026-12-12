@@ -56,7 +56,7 @@ fn tick(ctx: &egui::Context, app: &mut ShelfApp, window: Vec2) {
 }
 
 fn welcome_at(key: &str) -> (egui::Context, ShelfApp) {
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     app.open_tour_at(&ctx, &WELCOME, step(key), None);
     for _ in 0..3 {
@@ -138,7 +138,7 @@ fn check_step(
     phase: Option<&str>,
 ) -> (Vec<String>, bool) {
     let s = &tour.steps[i];
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     {
         let mut st = app.store.lock_or_recover();
@@ -532,7 +532,7 @@ fn w2_says_why_a_copy_wasnt_saved() {
 /// shortcuts unavailable, Show me opens the pop-up.
 #[test]
 fn w3_follows_the_shortcut() {
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     app.store.lock_or_recover().settings.hotkey_history.clear();
     app.open_tour_at(&ctx, &WELCOME, step("open-anywhere"), None);
@@ -567,7 +567,7 @@ fn w3_follows_the_shortcut() {
 /// outside the tour.
 #[test]
 fn w4_follows_the_mode_and_the_paste_permission() {
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     app.store.lock_or_recover().settings.open_mode = crate::store::OpenMode::Window;
     app.open_tour_at(&ctx, &WELCOME, step("pick-one"), None);
@@ -635,7 +635,7 @@ static NOTING: Tour = Tour {
 /// tour it enters practice mode first, so no setup ever runs against the real store.
 #[test]
 fn a_hook_opened_step_runs_every_setup_in_practice_mode() {
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     SETUPS.with(|s| s.borrow_mut().clear());
     app.open_tour_at(&ctx, &NOTING, 2, None);
@@ -648,7 +648,7 @@ fn a_hook_opened_step_runs_every_setup_in_practice_mode() {
 
     // The welcome tour at its last step: the earlier setups opened the pop-up and chose a
     // sample to pin, none of it in the real store.
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     let real = Arc::clone(&app.store);
     let before = data(&real.lock_or_recover());
@@ -723,7 +723,7 @@ fn the_whole_welcome_tour_leaves_real_data_and_the_clipboard_alone() {
     let (dir, real) = real_store("welcome-tour-safety");
     let before_files = files(&dir);
     let before = data(&real);
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     app.store = Arc::new(Mutex::new(real));
     app.history.selected = None;
@@ -837,7 +837,7 @@ fn an_unfinished_welcome_is_offered_once_more() {
 #[test]
 fn show_me_around_starts_the_welcome_tour() {
     for tour in [false, true] {
-        let ctx = crate::theme::a11y_check::context();
+        let ctx = crate::theme::tests::a11y_check::context();
         let mut app = test_app(&ctx);
         let real = Arc::clone(&app.store);
         let title_length = real.lock_or_recover().settings.title_length;
@@ -871,7 +871,7 @@ fn show_me_around_starts_the_welcome_tour() {
         assert_eq!(app.practising(), tour);
     }
     // With the hub there (T5), the sheet offers it.
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut app = test_app(&ctx);
     app.dialogs.open_welcome();
     assert!(app.dialogs.welcome.as_ref().unwrap().offer_tour);

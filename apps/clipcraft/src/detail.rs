@@ -1770,19 +1770,31 @@ pub(crate) fn content_editor_max_h(panel_h: f32) -> f32 {
     (panel_h / 2.0).max(6.0 * Step::Body.line_height() + 2.0 * CONTENT_PAD)
 }
 
+/// What [`content_editor`] drew.
+pub(crate) struct ContentEdit {
+    /// The text box's response: `changed()` says the text was edited.
+    pub(crate) response: egui::Response,
+    /// Where the caret is (characters), when the box has the focus and nothing is selected.
+    pub(crate) caret: Option<usize>,
+    /// The caret's line on the screen, for what is anchored under it.
+    pub(crate) caret_rect: Option<egui::Rect>,
+}
+
 /// The content of a snippet, editable (spec §5.5): the look of `content_box` (`window` fill,
 /// `R_CARD`, with a text field's edge and padding) around a text box without a frame of its own, colored by
 /// `code::highlight` as you type when `lang` says it is code, with the focus ring on the box. It
 /// grows with the text up to `max_h` and then scrolls inside, so what is under it stays in
-/// reach. `id` is the text box's id (the Insert picker finds the caret with it). The
-/// response is the text box's: `changed()` says the text was edited.
+/// reach. `id` is the text box's id (the Insert picker finds the caret with it). With
+/// `keep_tab_esc`, Tab and Esc stay with the box (the focus does not move away or leave on
+/// them) while a list of its own handles them (the placeholders under a typed `{`).
 pub(crate) fn content_editor(
     ui: &mut Ui,
     id: egui::Id,
     text: &mut String,
     lang: Option<crate::code::Lang>,
     max_h: f32,
-) -> egui::Response {
+    keep_tab_esc: bool,
+) -> ContentEdit {
     let pal = th::pal(ui.ctx());
     let shown = egui::Frame::new()
         .fill(pal.window)
@@ -1807,6 +1819,14 @@ pub(crate) fn content_editor(
                         } else {
                             egui::TextStyle::Body
                         });
+                    if keep_tab_esc {
+                        let filter = edit.get_event_filter();
+                        edit = edit.event_filter(egui::EventFilter {
+                            tab: true,
+                            escape: true,
+                            ..filter
+                        });
+                    }
                     // Code is colored as you type.
                     let mut layouter = |ui: &Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
                         let job = crate::code::highlight(
@@ -1821,11 +1841,25 @@ pub(crate) fn content_editor(
                     if lang.is_some() {
                         edit = edit.layouter(&mut layouter);
                     }
-                    ui.add(edit)
+                    let out = edit.show(ui);
+                    let caret = out
+                        .cursor_range
+                        .filter(|r| r.primary.index == r.secondary.index)
+                        .map(|r| r.primary);
+                    let caret_rect = caret.map(|c| {
+                        out.galley
+                            .pos_from_cursor(c)
+                            .translate(out.galley_pos.to_vec2())
+                    });
+                    ContentEdit {
+                        response: out.response.response,
+                        caret: caret.map(|c| c.index.0),
+                        caret_rect,
+                    }
                 })
                 .inner
         });
-    if th::shows_focus(&shown.inner) {
+    if th::shows_focus(&shown.inner.response) {
         th::paint_focus_ring(ui.painter(), shown.response.rect, tok::R_CARD);
     }
     shown.inner
@@ -1844,201 +1878,4 @@ pub(crate) fn details_heading(ui: &mut Ui) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// #28: the action row keeps its buttons in place; when the panel is too narrow, Delete and
-    /// then the second use button go into More actions instead of overlapping.
-    #[test]
-    fn action_row_gives_way_from_the_end() {
-        // Main 64, second 84, More 32, icon buttons 32, gaps 8: 144 / 236 / 276 points.
-        let fit = |room| RowFit::for_room(room, Some(32.0), 64.0, 84.0, 32.0);
-        assert_eq!(fit(400.0), RowFit::All);
-        assert_eq!(fit(276.0), RowFit::All);
-        assert_eq!(fit(275.0), RowFit::NoDelete);
-        assert_eq!(fit(236.0), RowFit::NoDelete);
-        assert_eq!(fit(235.0), RowFit::Tight);
-        assert_eq!(fit(100.0), RowFit::Tight);
-    }
-
-    /// A row without Pin (a snippet's) drops the icon and its gap, so it keeps more of the row
-    /// at the same width (spec §5.2).
-    #[test]
-    fn action_row_without_pin_drops_its_icon_and_gap() {
-        // Main 64, second 84, More 32, gaps 8, no Pin: 104 / 196 / 236 points.
-        let fit = |room| RowFit::for_room(room, None, 64.0, 84.0, 32.0);
-        assert_eq!(fit(236.0), RowFit::All);
-        assert_eq!(fit(235.0), RowFit::NoDelete);
-        assert_eq!(fit(196.0), RowFit::NoDelete);
-        assert_eq!(fit(195.0), RowFit::Tight);
-        // The same room that only fits the tight row with Pin shows more without it.
-        let with_pin = RowFit::for_room(235.0, Some(32.0), 64.0, 84.0, 32.0);
-        assert!(fit(235.0) > with_pin);
-    }
-
-    /// Spec §5.1: a badge is capped at 120 points, and two long ones still leave the title at
-    /// least 40 points in the narrowest panel (the badges give way, not the title).
-    #[test]
-    fn two_long_badges_leave_the_title_its_room() {
-        let w = badge_widths(&[300.0], 1000.0);
-        assert_eq!(w, vec![BADGE_MAX_W]);
-        let w = badge_widths(&[300.0, 90.0], 1000.0);
-        assert_eq!(w, vec![BADGE_MAX_W, 90.0]);
-
-        let ctx = egui::Context::default();
-        th::install_fonts(&ctx);
-        th::apply_style(&ctx);
-        let narrow = tok::DETAIL_W_NARROW - 2.0 * PAD;
-        let long = "A folder with a very long name indeed, longer than any badge";
-        let mut title_w = 0.0;
-        let mut out = ctx.run_ui(Default::default(), |ui| {
-            let area = Rect::from_min_size(pos2(10.0, 10.0), vec2(narrow, 80.0));
-            ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
-                let r = header(
-                    ui,
-                    &Tile::Icon(Icon::Snippet, TileKind::Neutral),
-                    "A title",
-                    &[(long, BadgeKind::Neutral), (long, BadgeKind::Accent)],
-                );
-                title_w = r.width();
-                assert!(r.right() <= area.right() + 0.5);
-            });
-        });
-        out.textures_delta.clear();
-        assert!(title_w >= TITLE_MIN_W - 0.5, "the title got {title_w}");
-    }
-
-    /// Spec §7.4: the whole action row fits the 340-point panel, and at least both use buttons
-    /// fit the 300-point narrow one, in English and in Portuguese ("Apenas copiar"), measured with
-    /// the fonts the app draws with.
-    #[test]
-    fn detail_actions_fit_in_both_languages() {
-        use crate::i18n::{Language, set_language};
-        let ctx = egui::Context::default();
-        th::install_fonts(&ctx);
-        th::apply_style(&ctx);
-        for lang in Language::CONCRETE.iter().copied() {
-            set_language(lang);
-            for auto_paste in [true, false] {
-                let mut got = Vec::new();
-                let mut out = ctx.run_ui(Default::default(), |ui| {
-                    got.push(row_fit_in(ui, tok::DETAIL_W - 2.0 * PAD, auto_paste, true));
-                    got.push(row_fit_in(
-                        ui,
-                        tok::DETAIL_W_NARROW - 2.0 * PAD,
-                        auto_paste,
-                        true,
-                    ));
-                });
-                out.textures_delta.clear();
-                assert_eq!(
-                    got[0],
-                    RowFit::All,
-                    "{lang:?} at 340 (auto paste {auto_paste})"
-                );
-                assert!(
-                    got[1] >= RowFit::NoDelete,
-                    "{lang:?} at 300 (auto paste {auto_paste}): {:?}",
-                    got[1]
-                );
-            }
-        }
-        set_language(Language::English);
-    }
-
-    /// FEATURES §14: text that is one web address gets the chain-link tile; a colour code its
-    /// swatch; code, hidden and temporary items their own tiles.
-    #[test]
-    fn a_single_url_text_gets_the_link_tile() {
-        let mut s = crate::store::Store::empty(None);
-        for t in [
-            "https://example.com/docs/getting-started",
-            "see https://example.com",
-            "#4078FF",
-            "plain words",
-        ] {
-            s.add_text(t.into());
-        }
-        let tile = |text: &str| {
-            let c = s.clips.iter().find(|c| c.text() == Some(text)).unwrap();
-            match text_tile(c, &s.settings) {
-                Tile::Icon(i, _) => format!("{i:?}"),
-                Tile::Swatch(_) => "swatch".into(),
-                Tile::Picture(_) => "picture".into(),
-            }
-        };
-        assert_eq!(tile("https://example.com/docs/getting-started"), "Link");
-        assert_eq!(tile("see https://example.com"), "Text");
-        assert_eq!(tile("#4078FF"), "swatch");
-        assert_eq!(tile("plain words"), "Text");
-        assert!(is_link("http://a.b/c") && !is_link("https://") && !is_link("ftp://x"));
-    }
-
-    /// #219: each spelling of a colour gets the swatch tile; a text that only has one in it, and
-    /// the two spellings that are off by default, do not (until Settings turns them on).
-    #[test]
-    fn every_colour_spelling_gets_a_swatch_and_other_text_does_not() {
-        let mut s = crate::store::Store::empty(None);
-        let colours = [
-            "#fff",
-            "#4078FF",
-            "#4078FF80",
-            "rgb(64, 120, 255)",
-            "rgba(64 120 255 / 50%)",
-            "hsl(222, 100%, 63%)",
-            "hsla(222, 100%, 63%, 0.5)",
-        ];
-        let words = [
-            "background: #4078FF;",
-            "4078FF",
-            "tan",
-            "see rgb(1, 2, 3)",
-            "plain words",
-        ];
-        for t in colours.iter().chain(&words) {
-            s.add_text((*t).into());
-        }
-        let tile = |s: &crate::store::Store, text: &str| {
-            let c = s.clips.iter().find(|c| c.text() == Some(text)).unwrap();
-            matches!(text_tile(c, &s.settings), Tile::Swatch(_))
-        };
-        for t in colours {
-            assert!(tile(&s, t), "{t}");
-        }
-        for t in words {
-            assert!(!tile(&s, t), "{t}");
-        }
-        // See-through colours keep their opacity in the swatch.
-        let c = s
-            .clips
-            .iter()
-            .find(|c| c.text() == Some("#4078FF80"))
-            .unwrap();
-        match text_tile(c, &s.settings) {
-            Tile::Swatch(col) => {
-                assert_eq!((col.r, col.g, col.b, col.a), (0x40, 0x78, 0xff, 0x80));
-            }
-            _ => panic!("a swatch"),
-        }
-        s.settings.color_bare_hex = true;
-        s.settings.color_names = true;
-        assert!(tile(&s, "4078FF") && tile(&s, "tan"));
-        assert!(!tile(&s, "background: #4078FF;") && !tile(&s, "plain words"));
-        // A hidden item never gets one, even when it is a colour.
-        let i = s
-            .clips
-            .iter()
-            .position(|c| c.text() == Some("#fff"))
-            .unwrap();
-        s.clips[i].sensitive = Some(store::Sensitive::Manual);
-        assert!(!tile(&s, "#fff"));
-    }
-
-    #[test]
-    fn the_countdown_turns_danger_in_its_last_ten_seconds() {
-        let pal = th::palette_for(false, &th::Prefs::default());
-        assert_eq!(countdown_color(&pal, 11), pal.temporary);
-        assert_eq!(countdown_color(&pal, 10), pal.danger);
-        assert_eq!(countdown_color(&pal, 0), pal.danger);
-    }
-}
+mod tests;

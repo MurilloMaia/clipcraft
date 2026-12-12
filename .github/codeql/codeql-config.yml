@@ -8,5 +8,3 @@ paths-ignore:
   - "**/tests.rs"
   - "**/tests/**"
   - "**/testdata/**"
-  # Older `<topic>_tests.rs` files, until #407 moves them under `tests/`; then this line goes.
-  - "**/*_tests.rs"

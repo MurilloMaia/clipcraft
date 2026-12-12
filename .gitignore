@@ -23,8 +23,9 @@ target/
 /design/fable-err.txt
 *.log
 
-# A global "Icon?" rule (for macOS Icon\r files) would hide this folder.
+# A global "Icon?" rule (for macOS Icon\r files) would hide these folders.
 !/assets/icons/
+!/apps/clipcraft/src/icons/
 
 # The website's film (site/video): npm packages, the fonts and icon render.sh copies in, and
 # HyperFrames' own state. The rendered film itself is committed in site/media/.

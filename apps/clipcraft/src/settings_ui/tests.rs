@@ -366,7 +366,7 @@ fn sections_are_grouped_and_stepped_in_the_sidebar_order() {
 /// slider, a select that picks its first choice) would show up here.
 #[test]
 fn untouched_settings_round_trip_through_the_new_controls() {
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut files = vec![store::Settings::from_file(OLD_SETTINGS.as_bytes()).unwrap()];
     for card in ThemeCard::ALL {
         let mut st = store::Settings::default();
@@ -397,7 +397,7 @@ fn untouched_settings_round_trip_through_the_new_controls() {
 /// (System → theme System + colour theme Default, so the title bar gets SystemDefault).
 #[test]
 fn clicking_a_theme_card_applies_both_fields() {
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let draw = |ui: &mut egui::Ui, st: &mut store::Settings| appearance(ui, st);
     let mut st = store::Settings::from_file(OLD_SETTINGS.as_bytes()).unwrap();
     let mut order = ThemeCard::ALL.to_vec();
@@ -431,7 +431,7 @@ fn clicking_a_theme_card_applies_both_fields() {
 /// and Background rows are too, with "High contrast draws no effects.".
 #[test]
 fn accent_and_effects_are_disabled_where_the_theme_decides() {
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let draw = |ui: &mut egui::Ui, st: &mut store::Settings| appearance(ui, st);
     let mut st = store::Settings::default();
     ThemeCard::Midnight.apply(&mut st);
@@ -478,7 +478,7 @@ fn accent_and_effects_are_disabled_where_the_theme_decides() {
 #[test]
 fn new_controls_have_names_roles_and_states() {
     use egui::accesskit::{Role, Toggled};
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut st = store::Settings::from_file(OLD_SETTINGS.as_bytes()).unwrap();
     let nodes = probe(&ctx, vec![], &mut st, &|ui, st| appearance(ui, st));
     let system = find(&nodes, "System");
@@ -545,7 +545,7 @@ fn new_controls_have_names_roles_and_states() {
 #[test]
 fn drop_downs_and_number_fields_have_names() {
     use egui::accesskit::Role;
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut st = store::Settings::from_file(OLD_SETTINGS.as_bytes()).unwrap();
     let pages: [(&str, &PageRef); 5] = [
         ("pop-up", &|ui, st| {
@@ -591,7 +591,7 @@ fn drop_downs_and_number_fields_have_names() {
 /// Picking from a drop-down and a segmented control writes the setting (and only it).
 #[test]
 fn new_controls_write_what_is_picked() {
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut st = store::Settings::from_file(OLD_SETTINGS.as_bytes()).unwrap();
     let draw = |ui: &mut egui::Ui, st: &mut store::Settings| appearance(ui, st);
     click(&ctx, &mut st, &draw, "Spacious");
@@ -618,7 +618,7 @@ fn new_controls_write_what_is_picked() {
 
 #[test]
 fn tray_icon_picker_shows_accessible_icon_name_options_and_selection() {
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut st = store::Settings::default();
     let draw = |ui: &mut egui::Ui, st: &mut store::Settings| {
         let mut mark = st.effective_tray_icon_mark(crate::tray::default_mark());
@@ -689,7 +689,7 @@ impl ThemeCard {
 fn a_drop_down_shows_a_stored_value_that_is_not_a_choice() {
     assert_eq!(with_current(&[0u32, 1, 2, 3, 5], 4), vec![0, 1, 2, 3, 4, 5]);
     assert_eq!(with_current(&[2usize, 4, 8], 4), vec![2, 4, 8]);
-    let ctx = crate::theme::a11y_check::context();
+    let ctx = crate::theme::tests::a11y_check::context();
     let mut st = store::Settings::from_file(OLD_SETTINGS.as_bytes()).unwrap();
     st.popup_desc_secs = 4;
     st.code_indent = 3;

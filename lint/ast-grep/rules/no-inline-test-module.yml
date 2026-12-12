@@ -1,0 +1,31 @@
+id: no-inline-test-module
+language: rust
+severity: error
+message: Put the tests in `<module>/tests.rs` (or `<module>/tests/`) and declare them with `#[cfg(test)] mod tests;`, not inline. See docs/dev/testing.md#where-a-test-goes.
+note: >-
+  One layout for every crate (#405, #407): the tests of `foo.rs` are in `foo/tests.rs`, or in
+  `foo/tests/mod.rs` and `foo/tests/<topic>.rs` when there are several. Source files then hold
+  only code, a contributor knows where a module's tests are, and CodeQL can leave test code out
+  of its analysis, which it can do for whole files only (`.github/codeql/codeql-config.yml`).
+  The rule reports any `mod name { ... }` with a body that carries a `#[cfg(...)]` naming
+  `test` (`cfg(test)`, `cfg(all(test, ...))`), in a test module or a test helper. A
+  `mod name;` declaration, a `cfg(not(test))` module and a module without a test cfg are not
+  reported. The fuzz crates under `crates/` and `apps/` are scanned with the rest; `fuzz/` is
+  not on the CI command line, and none of them holds a test module.
+rule:
+  kind: mod_item
+  has:
+    field: body
+    kind: declaration_list
+  follows:
+    kind: attribute_item
+    all:
+      - regex: 'cfg\(.*\btest\b'
+      - not:
+          regex: 'not\(\s*test\s*\)'
+    stopBy:
+      not:
+        any:
+          - kind: attribute_item
+          - kind: line_comment
+          - kind: block_comment

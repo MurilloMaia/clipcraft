@@ -47,7 +47,7 @@ in the app and reaches them through small seams: `theme::AccentColors` turns `Ac
 colours, `tours::Tour` implements `TourMeta` (what `ToursState` asks of a tour), and
 `store::first_install_settings` asks the system for Reduce motion and hands it to
 `Settings::first_install`. `Store` (the files, the save thread, the vault and the platform calls) is
-still in `store.rs`, with the clock (`now_secs`, which a `--screenshot` run pins, and so `shown_date`) and `read_or_set_aside` (settings and secrets use it too; the snippet files reach it through `files::Host`). The rest of what `Store` used from its file is moved: the hashes and the time zone helpers (`clipcraft-model`), `starter_folders` and `SnippetProblem` (`clipcraft-snippets`); `store.rs` re-exports them.
+still in the app, in `store.rs` and the private modules under `store/` (below), with the clock (`now_secs`, which a `--screenshot` run pins, and so `shown_date`) and `read_or_set_aside` (settings and secrets use it too; the snippet files reach it through `files::Host`). The rest of what `Store` used from its file is moved: the hashes and the time zone helpers (`clipcraft-model`), `starter_folders` and `SnippetProblem` (`clipcraft-snippets`); `store.rs` re-exports them.
 `folder_tree`, `placeholders` and `search` are in `clipcraft-snippets` and `clipcraft-search`; the app re-imports
 them in `main.rs` (`use clipcraft_snippets::{folder_tree, placeholders}`, `use clipcraft_search as search`), so
 `crate::folder_tree::…`, `crate::placeholders::…` and `crate::search::…` did not change. A crate's public API is only what the app uses.
@@ -131,7 +131,8 @@ subfolders hold only tests. `color`, `link`, `selection` and `transform` are not
 
 | Module | What it does |
 | --- | --- |
-| `store.rs` | The data model (`Store`; `Settings`, `Clip`, `Folder` and the other plain types are in `clipcraft-model` and re-exported here), adding and expiring items, the sensitive-text detector (`detect_sensitive`), loading (`Store::load_from`), taking a save's snapshot (`Store::begin_save`) and its result (`Store::finish_save`), and the vault calls made with the store unlocked (`read_secret_in`, `add_secret_in`, …). |
+| `store.rs` | The facade of the history and the data files: `Store` (the struct and its fields, whose parts are in `store/`; `Settings`, `Clip`, `Folder` and the other plain types are in `clipcraft-model` and re-exported here), the paths the rest of the app reaches the parts by (`store::detect_sensitive`, `store::now_secs`, `store::read_secret_in`, …), `LastCopy`, `first_install_settings` and the AI tools' pairing and activity calls. |
+| `store/` | `Store`'s implementation, one private module per concern (see "The `store/` modules" below). Each adds an `impl Store` or free functions and is re-exported from `store.rs` where the app uses it; the tests are in `store/tests/`. |
 | `save.rs` | Writing a save with the store unlocked: the snapshot (`SaveJob`), the files on disk behind their own lock (`Disk`), the `store-save` thread (`Saver`) and `save_now` for the final save. |
 | `sync.rs` | `LockExt::lock_or_recover`, the one way every `Mutex` is locked: it survives a thread that panicked while holding it. |
 | `db.rs` | `HistoryDb`: the history in SQLite (`history.db`, WAL), one row per item, writing only rows that changed, and the full-text index over the texts (schema 8, `clips_fts`: a contentless FTS5 trigram table the app fills from `sync` with the folded text, so it holds no copy of any text; rebuilt from the rows when missing or not matching; never the source of truth). |
@@ -166,7 +167,7 @@ subfolders hold only tests. `color`, `link`, `selection` and `transform` are not
 | `history_pick.rs`, `files_ui.rs`, `smart_ui.rs`, `marks.rs` | Parts of History and the detail panel: picking several items (#223), copied files and their actions (#221), smart details of common text (#226), and the marks for spaces and invisible characters (#232). |
 | `transform_ui.rs`, `ask_ui.rs` | "Paste as ▸" (#224), and the sheet that asks for a snippet's `{ask:Label}` fields (#225). |
 | `popup.rs` | The quick pop-up (`PopupState`): the same window turned into a small borderless list. |
-| `snippets_ui.rs`, `snippets_ui/` | The Snippets screen (#337), a parent file and one private module per area, as `ai_bridge.rs` with `ai_bridge/` is. The parent has `SnippetsState`, `snippets_tab` (the entry point: the keys, the three columns and applying what they asked for), `View` and the re-exports the rest of the app uses (`delete_button`, `confirm_in_place`, `popover_open`, `hook_tab`, `no_file_dialog_in_tests`, …). `folders` is the Folder pop-over and what makes, renames, folds, moves and deletes a folder; `list` the rows, the move menu, a drag (#249) and a new snippet; `multi` the panel for several picked snippets (#248); `editor` the snippet editor panel (`snippet_editor`) and the edits it makes; `transfer` Import… and Export… with their file dialogs and the system question about the shortcuts a file came with (the one `MessageBoxW` call); `controls` the small controls Secrets shares (search box, wrapped checkbox, Delete button, hairline, `confirm_in_place`, pick badge); `hooks` the check-picture hooks (`hook_tab`, `snippet_hooks`). `screen_tests.rs` (headless checks that `popup`, `history_ui`, `secrets_ui` and others reuse) and `tests.rs` (the screen's own tests) are test-only. |
+| `snippets_ui.rs`, `snippets_ui/` | The Snippets screen (#337), a parent file and one private module per area, as `ai_bridge.rs` with `ai_bridge/` is. The parent has `SnippetsState`, `snippets_tab` (the entry point: the keys, the three columns and applying what they asked for), `View` and the re-exports the rest of the app uses (`delete_button`, `confirm_in_place`, `popover_open`, `hook_tab`, `no_file_dialog_in_tests`, …). `folders` is the Folder pop-over and what makes, renames, folds, moves and deletes a folder; `list` the rows, the move menu, a drag (#249) and a new snippet; `multi` the panel for several picked snippets (#248); `editor` the snippet editor panel (`snippet_editor`) and the edits it makes; `transfer` Import… and Export… with their file dialogs and the system question about the shortcuts a file came with (the one `MessageBoxW` call); `controls` the small controls Secrets shares (search box, wrapped checkbox, Delete button, hairline, `confirm_in_place`, pick badge); `hooks` the check-picture hooks (`hook_tab`, `snippet_hooks`). `tests/screen.rs` (headless checks that `popup`, `history_ui`, `secrets_ui` and others reuse) and `tests/mod.rs` (the screen's own tests) are test-only. |
 | `secrets_ui.rs` | The Secrets screen and its dialogs (`SecretsState`). |
 | `settings_ui/` | The Settings screen, one module per section under a parent `mod.rs` (`SettingsState`, `Section::ALL`, `SectionGroup`, `settings_tab`, which picks the section). The 14 sections sit under four sidebar headings ([docs/specs/settings-ia.md](docs/specs/settings-ia.md) says what is where): `general`, `appearance` (also the theme cards and title-bar helpers), `popup`, `menu`, `shortcuts`; `history` (limit, age, order, automatic deletion, Clear history), `types` (Content types), `pasting` (also the Formatting group); `privacy` (also Confidential copies), `exclude` (Exclusions: apps and Skip one copy), `sensitive_rules` and `rules_list` (Privacy & secrets → Text rules, one list with three actions, #367). Shared: `controls` (form lines, drop-downs, number and text fields), `language` (the language drop-down), `lowering` (the "Lower the history limit?" question). `tests.rs` holds the cross-section tests (older settings files, controls through the accessibility tree); the other tests sit beside their code. |
 | `about_ui.rs` | The About section, with the update check UI and its switch. Backup & data is `data_ui.rs`, Help is `help_ui.rs`, AI tools `ai_tools_ui.rs`. |
@@ -191,6 +192,21 @@ subfolders hold only tests. `color`, `link`, `selection` and `transform` are not
 | --- | --- |
 | `i18n.rs` | Re-exports `clipcraft-i18n` (`t("…")`, `tf`, `tn`: English source text, swapped for the current language); the crate holds the code and `locales/*.yml`, one translation file per language with the English text as the key. |
 | `i18n_check.rs` | Test-only: scans the UI source so every visible English literal has an entry in every language file, and every entry is still used. |
+
+**The `store/` modules.** `store.rs` keeps `Store`'s struct and fields, the plain types and re-exports (the paths the app, `clipcraft-cli`'s tests and the fuzz crate use are the same as before the split, #338) and the AI tools' pairing and activity calls. Everything else is an `impl Store` or free functions in a private module that sees the fields through its parent, so no field is wider than `store`; a method one module calls in another is `pub(super)`. The split moved code only: the locking, the order of side effects and where I/O happens (outside the store lock) are as they were.
+
+| Module | Responsibility |
+| --- | --- |
+| `store/load.rs` | Start-up: `Store::empty`, `load` and `load_from` (every data file, with the defaults for a file that can't be read, kept as it is), `load_history`, moving the snippets to files, `set_history_aside`, and `read_or_set_aside`. |
+| `store/persist.rs` | Saving from the store's side: `new_id`, `touch` (the change counter), `save_due`, `save`, `begin_save` (the snapshot) and `finish_save` (its result), the scrub requests, and `SaveError` / `SaveFailure`. The writing is `save.rs`. |
+| `store/clips.rs` | Adding and changing history items: text (also temporary, and the rich-text copies), files, pictures, code language, names. |
+| `store/import.rs` | What an import adds: `import_room`, `place_pins`, `import_text` and the verdict for each text. |
+| `store/history.rs` | What the history keeps and its order: trimming to the limits, `remove`, `clear`, expiry, `ordered`, automatic clearing, `mark_used` and the history export. |
+| `store/snippets.rs` | Snippets and folders in the store: finding, adding, removing, saving one from a copy, recording a paste, and the history items that link to a snippet. |
+| `store/vault.rs` | Secrets: their saved names, the fingerprints that recognise a copied value, and the `*_secret_in` calls made with the store unlocked. |
+| `store/copy_rules.rs` | What a new copy is checked against: ignored text patterns, the sensitive-text rules and the apps excluded. |
+| `store/sensitive.rs` | The sensitive-text detector (`detect_sensitive`) and `mask`; plain functions. |
+| `store/clock.rs` | `now_secs` and `shown_date`. |
 
 **Operating system**
 
@@ -559,7 +575,7 @@ The data folder is `Store::default_dir()`: `CLIPCRAFT_DATA_DIR` if set, otherwis
   tree, and shows every sub-folder as a folder of its own, but it can't read the `snippets`
   folder.)
 - **`Settings`.** Fields use `#[serde(default)]`, so older files still load and older builds can
-  read newer files. Tests in `store.rs` and `settings_ui/` load settings files from earlier
+  read newer files. Tests in `store/tests/` and `settings_ui/` load settings files from earlier
   versions. A field whose value a later version may change shape reads leniently
   (`theme::lenient_color_theme`, `tours::lenient_state`), so one value this build can't read
   costs only that field, never the whole file. In `tours`, a single tour's record this build
@@ -946,13 +962,13 @@ an MCP session from pairing to every tool).
   migration to SQLite), search, the sensitive-text detector, shortcuts, the update logic and
   more. Every test that touches disk uses its own temporary folder (`Store::load_from(dir)`)
   and never the real data folder or Keychain.
-- **Headless egui tests.** `theme::a11y_check::context()` creates an `egui::Context` with
+- **Headless egui tests.** `theme::tests::a11y_check::context()` creates an `egui::Context` with
   AccessKit on. Tests run frames of a single widget or of the whole `ShelfApp` (the `test_app`
   helper in `app.rs`, on the demo data) without a window or GPU, then check the AccessKit tree.
   They cover screen-reader names, tab order, the focus ring, rows that never read a value
   aloud, and no overlap on narrow windows, at every interface size and in both languages.
 - **Contrast and parity tests.** Every text and control colour pair meets WCAG AA in all six
-  themes (`theme::contrast_tests`, `widgets::component_colours_reach_contrast`). The Rust
+  themes (`theme::tests::contrast`, `widgets::component_colours_reach_contrast`). The Rust
   tokens match `tokens.py`. Every visible string has a translation (`i18n_check`). Settings
   files from older versions still load.
 - **Screenshot hooks.** `--screenshot <file.png>` draws any screen, dialog or state from demo
@@ -986,7 +1002,7 @@ an MCP session from pairing to every tool).
 | You want to… | Look at |
 | --- | --- |
 | Add a setting | The `Settings` struct in `crates/clipcraft-model/src/settings.rs` (with `#[serde(default)]`; `store::Settings` re-exports it), its row in the matching section module of `settings_ui/`, a line in each `crates/clipcraft-i18n/locales/*.yml`, and a load test for older files. |
-| Change what gets saved from the clipboard | `monitor.rs` (when) and `Store::add_text_marked` / `add_image` in `store.rs` (what). |
+| Change what gets saved from the clipboard | `monitor.rs` (when) and `Store::add_text_marked` / `add_image` in `store/clips.rs` (what). |
 | Change sensitive-text detection | `store::detect_sensitive` and its tests. |
 | Change how something looks | The token in `theme.rs` (and `tokens.py`), or the component in `widgets.rs`. Then render before and after with `--screenshot`. |
 | Add or change visible text | Write it in English inside `t("…")` or an app widget, and add the translations to `crates/clipcraft-i18n/locales/*.yml`. `cargo test` tells you what's missing. |

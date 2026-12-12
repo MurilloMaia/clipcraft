@@ -1534,7 +1534,7 @@ existing `reduce_motion` (`theme::reduce_motion`). Its default already follows t
 ### 6.4 Contrast
 
 The card uses only token pairs slate.md §7.3 already checks (text on `raised`, the buttons,
-badges, keycaps, status lines). New checks join `theme::contrast_tests`, across all 36 palettes:
+badges, keycaps, status lines). New checks join `theme::tests::contrast`, across all 36 palettes:
 
 1. **Ring:** `accent_fill` against `window`, `sidebar`, `surface`, `raised`, `selected` and
    `hover`, each undimmed and dimmed (`over(tour_dim(pal), bg)`), at ≥ 3.0. The anchor is
@@ -2109,11 +2109,11 @@ The state machine is pure, so these tests need no egui:
   - `compact_when_docked_would_cover`
 - **Dim:**
   - `tour_dim_keeps_tertiary_text_at_aa` (36 palettes), and the contrast checks in §6.4,
-    added to `theme::contrast_tests`.
+    added to `theme::tests::contrast`.
 
 ### 9.3 Tests of detection and data safety (headless `ShelfApp`)
 
-These use `app::tests::test_app` and `theme::a11y_check::context()`, like
+These use `app::tests::test_app` and `theme::tests::a11y_check::context()`, like
 `history_tab_order_is_reading_order`:
 
 - **Every emitter fires.** For each `TourEvent`, a test does the action the real way (a
@@ -2441,7 +2441,7 @@ Where it and sections 1 to 11 disagree, this section says what the app does.
   covers neither its anchor (except docked and compact) nor a toast, that the anchor is in
   the window, that the ring with its stroke is whole, and that no "none of its anchors on
   screen" warning was printed. About 1,400 cases.
-- **Contrast** is the two §6.4 tests in `theme::contrast_tests` over all 36 palettes (the
+- **Contrast** is the two §6.4 tests in `theme::tests::contrast` over all 36 palettes (the
   dim keeps text at AA, the ring stands out at 3:1 dimmed and not); the card's own text and
   buttons are token pairs that `token_pairs_reach_aa_in_every_theme_and_accent` checks on
   `raised`. They needed no change.

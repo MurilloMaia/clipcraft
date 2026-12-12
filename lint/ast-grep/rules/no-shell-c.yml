@@ -6,9 +6,12 @@ note: >-
   `-c` makes the shell parse a string as a command line. The one exception is the update swap
   helper in `apps/clipcraft/src/update_install.rs` (a script fixed at compile time, with the
   paths passed as positional arguments); that file is excluded by `ignores` below, while a
-  script host such as `cmd` or `powershell` in it is still reported by `no-script-host`.
+  script host such as `cmd` or `powershell` in it is still reported by `no-script-host`. Its
+  tests, which run that helper script and `sh -c` as the app does, are in
+  `apps/clipcraft/src/update_install/tests.rs` (#407) and are excluded the same way.
 ignores:
   - apps/clipcraft/src/update_install.rs
+  - apps/clipcraft/src/update_install/tests.rs
 rule:
   kind: call_expression
   all:

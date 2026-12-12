@@ -1,0 +1,78 @@
+id: no-inline-test-module
+valid:
+  - |
+    #[cfg(test)]
+    mod tests;
+  - |
+    #[cfg(test)]
+    pub(crate) mod tests;
+  - |
+    /// The screen's own tests.
+    #[cfg(all(test, target_os = "macos"))]
+    mod macos;
+  - |
+    mod tests_helpers {
+        fn f() {}
+    }
+  - |
+    #[cfg(windows)]
+    mod pipe {
+        fn f() {}
+    }
+  - |
+    #[cfg(not(test))]
+    mod real {
+        fn f() {}
+    }
+  - |
+    #[cfg(test)]
+    fn helper() {}
+    mod plain {
+        fn f() {}
+    }
+  - |
+    #[cfg(test)]
+    use std::fmt;
+
+    mod plain {
+        fn f() {}
+    }
+invalid:
+  - |
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn works() {}
+    }
+  - |
+    #[cfg(test)]
+    pub(crate) mod tests {
+        #[test]
+        fn works() {}
+    }
+  - |
+    #[cfg(all(test, target_os = "macos"))]
+    mod mac_tests {
+        #[test]
+        fn works() {}
+    }
+  - |
+    /// Checks of the pop-up.
+    #[cfg(test)]
+    // a comment between
+    #[allow(clippy::too_many_lines, reason = "one scenario per test")]
+    mod popup_tests {
+        #[test]
+        fn works() {}
+    }
+  - |
+    #[cfg(windows)]
+    mod pipe {
+        #[cfg(test)]
+        mod tests {
+            #[test]
+            fn works() {}
+        }
+    }

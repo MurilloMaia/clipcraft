@@ -30,8 +30,8 @@ barely checked at all.
 
 | Layer | Where | What it does |
 |---|---|---|
-| Sensitive detection | `store::detect_sensitive` (`store.rs`, "sensitive detection"); Settings group "Passwords, cards, keys" (`settings_ui.rs::privacy`) | A card number (Luhn) or a password-like word **when the text is nothing else**. A secret key on its own, **and also inside a text of up to 4096 bytes**: a URL with a password, an `Authorization` header, a `.env` line, a hex secret with a key word nearby. A private-key block at any size. The copy becomes **sensitive** (`Sensitive`, a `Copy` enum in `clipcraft-model/src/clip.rs`), and `sensitive_action` applies: temporary, not recorded, or kept hidden. It is never written to disk, masked until Show, and never given to an AI tool |
-| "Don't save text like this" | `Settings.ignore_patterns` (`clipcraft-model/src/settings_file.rs`), presets in `settings_ui.rs::ignore_text` | A matching copy is never saved. It runs **before** detection (`store.rs`, the copy path). MCP re-checks it at read time |
+| Sensitive detection | `store::detect_sensitive` (`store/sensitive.rs`); Settings group "Passwords, cards, keys" (`settings_ui.rs::privacy`) | A card number (Luhn) or a password-like word **when the text is nothing else**. A secret key on its own, **and also inside a text of up to 4096 bytes**: a URL with a password, an `Authorization` header, a `.env` line, a hex secret with a key word nearby. A private-key block at any size. The copy becomes **sensitive** (`Sensitive`, a `Copy` enum in `clipcraft-model/src/clip.rs`), and `sensitive_action` applies: temporary, not recorded, or kept hidden. It is never written to disk, masked until Show, and never given to an AI tool |
+| "Don't save text like this" | `Settings.ignore_patterns` (`clipcraft-model/src/settings_file.rs`), presets in `settings_ui.rs::ignore_text` | A matching copy is never saved. It runs **before** detection (`store/clips.rs`, the copy path). MCP re-checks it at read time |
 | MCP read-time check, history | `ai_bridge/history.rs::shared_text`, `flagged`, `has_secret_word` | Runs the detector again when a tool reads, a window at a time, and asks every word on its own. Stricter than for saving |
 | MCP, snippets | `ai_bridge.rs::offered`, `list`, `render`; `ai_bridge/files.rs::exportable` | `snippets_list`, `snippet_get` and `snippet_render` check nothing in the text. **`snippets_export` already leaves out** a snippet that is a saved secret's value or that `detect_sensitive` flags. So today `snippet_get` returns what export withholds |
 | `status.never_available` | `apps/clipcraft-cli/src/mcp/tools.rs::never_available` | A fixed list of English sentences in the CLI |
@@ -322,7 +322,7 @@ their text away from AI tools.
 
 Code layout, for the implementer: the catalogue table, the checks and the sample texts belong in
 a crate with no egui, such as `clipcraft-text::identifiers`, with a fuzz target. The built-in
-checks stay in `store.rs`. Moving `detect_sensitive` is a separate move PR.
+checks stay in `store/sensitive.rs`. Moving `detect_sensitive` is a separate move PR.
 
 ## 10. Decisions
 

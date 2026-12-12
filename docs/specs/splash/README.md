@@ -132,7 +132,7 @@ Measured contrast (WCAG 2.x, from `tools/contrast.json`):
 All text is above 4.5:1 and the icon's tile above 3:1 on `raised` in every theme. The margin is
 smallest on the light bases (3.3 to 3.4). That is the reason the card is `raised` and not `window`:
 on Sepia's `window` (`#F4ECDD`) the tile would be about 2.9:1. Add these pairs to
-`theme::contrast_tests` when implementing.
+`theme::tests::contrast` when implementing.
 
 ## 6. Text
 
