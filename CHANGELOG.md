@@ -30,6 +30,8 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-11
+
 ### Added
 - **Typing `{` in a snippet's text suggests the placeholders (#408).** A small list opens under
   the caret with the same entries, names and today's values as the Insert picker: date, time,
