@@ -31,6 +31,10 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 ## [Unreleased]
 
 ### Fixed
+- **The welcome sheet is as tall as its page (#416).** Pages of two or three lines no longer
+  leave about 200 points of empty room above the buttons; the sheet keeps its width and its
+  400-point limit (longer pages and small windows still scroll), stays centred, and the buttons
+  sit a little higher or lower from one page to the next.
 - **"Try a text" in the rule catalogue lines its values up and says what it means (#415).** A
   row shows "In your text" (the match underlined), then, when opened, "Example" and "Not a
   match", in one table so every value starts at the same place; and when none of your rules

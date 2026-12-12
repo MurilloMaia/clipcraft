@@ -340,10 +340,14 @@ impl ShelfApp {
         // Enter and Esc belong to the shortcut box while it is recording.
         let keys_free = self.recorder.key.is_none();
         th::dialog(ctx, modal_id).show(ctx, |ui| {
-            // A 480 × 400 sheet (padding 20): the page, then the footer.
+            // A 480-wide sheet (padding 20): the page, then the footer. The sheet is as tall as
+            // its page, up to 400, so a page of two lines is not followed by 200 points of
+            // nothing (#416); the buttons move a little between pages, and the sheet stays
+            // centred, instead of the text floating above a gap.
             ui.set_width(tok::DIALOG_W_FORM - 40.0);
             let offer_tour = wl.offer_tour && wl.step(mac) == WelcomeStep::Finish;
-            // A second row of buttons comes out of the page, so the sheet keeps its height.
+            // A second row of buttons comes out of the page's room, so the sheet never grows
+            // past its largest height.
             let extra_row = if offer_tour && footer_needs_two_rows(ui, tok::DIALOG_W_FORM - 40.0) {
                 tok::CONTROL_H + ui.spacing().item_spacing.y
             } else {
@@ -351,7 +355,6 @@ impl ShelfApp {
             };
             let page_h = (400.0 - 40.0 - tok::CONTROL_H - DOTS_H - 32.0 - extra_row).min(ctx.content_rect().height() - 160.0 - extra_row).max(160.0);
             egui::ScrollArea::vertical().id_salt("welcome-page").max_height(page_h).auto_shrink([false, true]).show(ui, |ui| {
-                ui.set_min_height(page_h);
                 ui.spacing_mut().item_spacing.y = 12.0;
                 match wl.page(mac) {
                     WelcomePage::Start => self.welcome_start(ui, &mut wl),
