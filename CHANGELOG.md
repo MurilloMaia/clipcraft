@@ -62,6 +62,12 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
   picker (the "Move the date or time" form is now its last section); its format choices go onto
   another line when they do not fit. The `{` list opens above the caret when the status bar is in
   the way, and is cut short with a scroll when neither side has room.
+- **The keyboard shortcuts strip shows every label whole (#411).** It cut five labels with "…"
+  (more in German). A long label now wraps onto more lines and makes only its own cell taller,
+  the three columns stay at the default window (two or one only when the room is under 200
+  points a column), and the strip may take up to 40% of the window (it was 25%), so about
+  17 to 21 shortcuts show at once instead of 12. A narrow window or a larger interface size
+  gets fewer columns, and the list under the strip keeps room for three items.
 - **Settings sections stay reachable at the default height, and the narrow layout says the section once (#412, #413).**
   The sidebar's section list is longer than a 680-point window, so it now fades at its foot while
   there is more below, and a section opened with its keys (or a link) scrolls its row into view,

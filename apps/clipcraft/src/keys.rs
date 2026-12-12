@@ -294,81 +294,272 @@ pub fn strip_lines(
     out
 }
 
-/// How many columns of at least `min_col` points fit in `width` (one to four).
-pub fn columns(width: f32, min_col: f32) -> usize {
-    ((width / min_col).floor() as usize).clamp(1, 4)
-}
+/// The most columns the strip has.
+pub const STRIP_MAX_COLS: usize = 4;
+
+/// The least width of a column (a keycap, the gap and the description's room): the strip has as
+/// many columns as fit this, up to `STRIP_MAX_COLS`, so a window of the default size keeps its
+/// three columns and a label that does not fit one line wraps onto more (#411).
+pub const STRIP_MIN_COL: f32 = 200.0;
+
+/// The share of the window's height the strip may take (its title row included).
+pub const STRIP_MAX_SHARE: f32 = 0.40;
+
+/// The height the list under the strip keeps at least: its search row, three item rows and the
+/// status bar, so the strip never covers the list it documents (#32).
+pub const STRIP_LIST_MIN_H: f32 = 260.0;
+
+/// The title row and the strip's margins, above its list of shortcuts.
+pub const STRIP_CHROME_H: f32 = 48.0;
 
 /// One line of the strip: a 20-point keycap and 4 points around it (spec §5.3, `01-12`).
 pub const STRIP_ROW_H: f32 = 24.0;
 
-/// The minimum width of one column of the strip.
-pub const STRIP_MIN_COL: f32 = 210.0;
+/// The space between a column's description and the next column's keycap.
+const STRIP_COL_GAP: f32 = 16.0;
 
-/// How tall the strip's list is: every row when they fit in `max_h`, else as many whole rows
-/// as fit (at least two), and the rest scrolls. The list it documents keeps the room (#32).
-pub fn strip_body_height(lines: usize, width: f32, max_h: f32) -> f32 {
-    let rows = lines.div_ceil(columns(width, STRIP_MIN_COL));
-    let fit = ((max_h / STRIP_ROW_H).floor() as usize).max(2);
-    rows.min(fit) as f32 * STRIP_ROW_H
+/// The space between a keycap and its description.
+const STRIP_KEY_GAP: f32 = 12.0;
+
+/// The padding above and below a description that is taller than one row.
+const STRIP_CELL_PAD: f32 = 8.0;
+
+/// How tall the strip's list of shortcuts may be in a window `window_h` points high: the share
+/// above, but never so much that the list under it has less than `STRIP_LIST_MIN_H`.
+pub fn strip_max_body(window_h: f32) -> f32 {
+    let room = (window_h * STRIP_MAX_SHARE).min(window_h - STRIP_LIST_MIN_H);
+    (room - STRIP_CHROME_H).max(0.0)
 }
 
-/// The shortcuts in columns, filled top to bottom: each key as a neutral keycap (spec §4.12,
-/// §5.3: `hover` fill, `Caption` Medium `text_secondary`, Inter, so "⌘O" never reads "⌘0"), then
-/// what it does in `Label` `text_secondary`. Each column's keycaps get the room they need, and a
-/// description that doesn't fit what is left ends in "…": nothing is drawn over anything.
-pub fn shortcut_grid(ui: &mut egui::Ui, lines: &[(String, &'static str)], min_col: f32) {
-    use th::{Step, Weight, tok};
+type Cell = (std::sync::Arc<egui::Galley>, std::sync::Arc<egui::Galley>);
+
+/// How the strip's lines sit in a width: each column is its own stack of shortcuts (a long label
+/// wraps onto more lines and makes only its own cell taller), the columns are filled top to
+/// bottom, and the lines are split between them so they end about level.
+pub struct StripPlan {
+    pub cols: usize,
+    /// Per line: its column, its top inside the column and its height.
+    place: Vec<(usize, f32, f32)>,
+    /// The width of each column's keycaps, with the gap after them.
+    key_w: Vec<f32>,
+    /// Per line: its laid-out keycap text and description.
+    cells: Vec<Cell>,
+    /// Per line: the room its description had.
+    room: Vec<f32>,
+}
+
+impl StripPlan {
+    /// The columns of `STRIP_MIN_COL` or more that fit `width`.
+    pub fn columns_for(width: f32) -> usize {
+        ((width / STRIP_MIN_COL).floor() as usize).clamp(1, STRIP_MAX_COLS)
+    }
+
+    /// The layout for `lines` in `width`: as many columns as `columns_for` gives, a description
+    /// wrapping onto as many lines as it needs, so none is cut.
+    pub fn new(ctx: &egui::Context, lines: &[(String, &'static str)], width: f32) -> Self {
+        Self::with_columns(ctx, lines, width, Self::columns_for(width))
+    }
+
+    /// The layout in exactly `cols` columns (the pop-up's two).
+    pub fn with_columns(
+        ctx: &egui::Context,
+        lines: &[(String, &'static str)],
+        width: f32,
+        cols: usize,
+    ) -> Self {
+        use th::{Step, Weight};
+        let cols = cols.clamp(1, STRIP_MAX_COLS);
+        let key_font = th::font_at(ctx, Step::Caption, Weight::Medium);
+        let what_font = th::font_at(ctx, Step::Label, Weight::Regular);
+        let col_w = width / cols as f32;
+        let ink = th::pal(ctx).text_secondary;
+        let keys: Vec<_> = ctx.fonts_mut(|f| {
+            lines
+                .iter()
+                .map(|(k, _)| f.layout_no_wrap(k.clone(), key_font.clone(), ink))
+                .collect()
+        });
+        let caps: Vec<f32> = keys.iter().map(|g| cap_width(g)).collect();
+        let describe = |what: &str, room: f32| {
+            let job = |break_anywhere: bool| {
+                let mut job =
+                    egui::text::LayoutJob::simple(what.to_string(), what_font.clone(), ink, room);
+                job.wrap.break_anywhere = break_anywhere;
+                job
+            };
+            let g = ctx.fonts_mut(|f| f.layout_job(job(false)));
+            if g.size().x > room + 0.5 {
+                // A single word wider than the room: break it rather than cut or overrun it.
+                return ctx.fonts_mut(|f| f.layout_job(job(true)));
+            }
+            g
+        };
+        let cell_h = |g: &egui::Galley| STRIP_ROW_H.max(g.size().y + STRIP_CELL_PAD);
+        // Split the lines between the columns with the widest keycap's room (a column's own
+        // keycaps are never wider), the least height each column needs.
+        let widest = caps.iter().copied().fold(0.0, f32::max) + STRIP_KEY_GAP;
+        let est: Vec<f32> = lines
+            .iter()
+            .map(|(_, what)| cell_h(&describe(what, (col_w - widest - STRIP_COL_GAP).max(10.0))))
+            .collect();
+        let ends = split_level(&est, cols);
+        let mut key_w = Vec::new();
+        let mut cells = Vec::with_capacity(lines.len());
+        let mut room = Vec::with_capacity(lines.len());
+        let mut place = Vec::with_capacity(lines.len());
+        let mut start = 0;
+        for (c, end) in ends.into_iter().enumerate() {
+            let kw = caps[start..end].iter().copied().fold(0.0, f32::max) + STRIP_KEY_GAP;
+            key_w.push(kw);
+            let mut top = 0.0;
+            for i in start..end {
+                let r = (col_w - kw - STRIP_COL_GAP).max(10.0);
+                let g = describe(lines[i].1, r);
+                let h = cell_h(&g);
+                place.push((c, top, h));
+                room.push(r);
+                cells.push((keys[i].clone(), g));
+                top += h;
+            }
+            start = end;
+        }
+        key_w.resize(cols, STRIP_KEY_GAP);
+        Self {
+            cols,
+            place,
+            key_w,
+            cells,
+            room,
+        }
+    }
+
+    /// The height of the tallest column: what the strip needs to show everything.
+    pub fn total_h(&self) -> f32 {
+        let mut col = vec![0.0_f32; self.cols];
+        for &(c, top, h) in &self.place {
+            col[c] = col[c].max(top + h);
+        }
+        col.into_iter().fold(0.0, f32::max)
+    }
+
+    /// How tall the strip's list is: all of it when it fits in `max_h`, else a height at the end
+    /// of some shortcut, near `max_h` (within a fifth of it, never under two rows), where the
+    /// fewest shortcuts are cut in two; the rest scrolls.
+    pub fn body_height(&self, max_h: f32) -> f32 {
+        let total = self.total_h();
+        if total <= max_h {
+            return total;
+        }
+        let floor = (2.0 * STRIP_ROW_H).max(max_h * 0.8);
+        let cap = max_h.max(2.0 * STRIP_ROW_H);
+        let cut_at = |y: f32| {
+            self.place
+                .iter()
+                .filter(|&&(_, t, h)| t < y - 0.01 && t + h > y + 0.01)
+                .count()
+        };
+        self.place
+            .iter()
+            .map(|&(_, top, h)| top + h)
+            .filter(|&y| y <= cap && y >= floor.min(cap))
+            // The fewest cut, then the tallest.
+            .min_by(|&a, &b| cut_at(a).cmp(&cut_at(b)).then(b.total_cmp(&a)))
+            .unwrap_or(cap)
+    }
+
+    /// How many shortcuts show whole in a list `body_h` tall.
+    #[cfg(test)]
+    pub fn visible_lines(&self, body_h: f32) -> usize {
+        self.place
+            .iter()
+            .filter(|&&(_, top, h)| top + h <= body_h + 0.01)
+            .count()
+    }
+
+    /// Is the description of `line` laid out whole: nothing elided, and none past its room?
+    pub fn is_whole(&self, line: usize) -> bool {
+        let g = &self.cells[line].1;
+        !g.elided && g.size().x <= self.room[line] + 0.5
+    }
+}
+
+/// Where each of `cols` columns ends, when the heights `h` are split in order into columns of
+/// the least height that holds them all (a column may stay empty).
+fn split_level(h: &[f32], cols: usize) -> Vec<usize> {
+    let pack = |limit: f32| {
+        let mut ends = Vec::with_capacity(cols);
+        let mut y = 0.0;
+        for (i, &x) in h.iter().enumerate() {
+            if y + x > limit + 0.001 && y > 0.0 {
+                ends.push(i);
+                y = 0.0;
+            }
+            y += x;
+        }
+        ends.push(h.len());
+        (ends.len() <= cols).then_some(ends)
+    };
+    let (mut lo, mut hi) = (h.iter().copied().fold(0.0, f32::max), h.iter().sum::<f32>());
+    for _ in 0..40 {
+        let mid = (lo + hi) / 2.0;
+        if pack(mid).is_some() {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    let mut ends = pack(hi).unwrap_or_else(|| vec![h.len()]);
+    ends.resize(cols, h.len());
+    ends
+}
+
+/// The width of a keycap for a laid-out key.
+fn cap_width(key: &egui::Galley) -> f32 {
+    (key.size().x + 8.0).max(th::tok::KEYCAP_H)
+}
+
+/// The shortcuts of `plan`, each column filled top to bottom: each key as a neutral keycap (spec
+/// §4.12, §5.3: `hover` fill, `Caption` Medium `text_secondary`, Inter, so "⌘O" never reads
+/// "⌘0"), then what it does in `Label` `text_secondary`, wrapped onto as many lines as it needs:
+/// no description is cut, and nothing is drawn over anything.
+pub fn shortcut_grid(ui: &mut egui::Ui, lines: &[(String, &'static str)], plan: &StripPlan) {
+    use th::tok;
     if lines.is_empty() {
         return;
     }
     let pal = th::pal(ui.ctx());
     let w = ui.available_width();
-    let cols = columns(w, min_col);
-    let col_w = w / cols as f32;
-    let rows = lines.len().div_ceil(cols);
-    let (rect, _) = ui.allocate_exact_size(vec2(w, rows as f32 * STRIP_ROW_H), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(w, plan.total_h()), Sense::hover());
     let painter = ui.painter_at(rect);
-    let key_font = th::font_at(ui.ctx(), Step::Caption, Weight::Medium);
-    let what_font = th::font_at(ui.ctx(), Step::Label, Weight::Regular);
     let cap_fill = th::over(pal.hover, pal.raised);
     let hc = pal.theme == th::ColorTheme::HighContrast;
-    for (c, chunk) in lines.chunks(rows).enumerate() {
+    let col_w = w / plan.cols as f32;
+    for (i, (&(c, top, _), (key, desc))) in plan.place.iter().zip(&plan.cells).enumerate() {
+        debug_assert!(plan.is_whole(i), "a strip label is cut");
         let x = rect.left() + c as f32 * col_w;
-        let keys: Vec<_> = chunk
-            .iter()
-            .map(|(k, _)| painter.layout_no_wrap(k.clone(), key_font.clone(), pal.text_secondary))
-            .collect();
-        let cap_w = |g: &std::sync::Arc<egui::Galley>| (g.size().x + 8.0).max(tok::KEYCAP_H);
-        let key_w = keys.iter().map(cap_w).fold(0.0, f32::max) + 12.0;
-        for (r, ((_, what), key)) in chunk.iter().zip(keys).enumerate() {
-            let y = rect.top() + (r as f32 + 0.5) * STRIP_ROW_H;
-            let cap = egui::Rect::from_min_size(
-                pos2(x, y - tok::KEYCAP_H / 2.0),
-                vec2(cap_w(&key), tok::KEYCAP_H),
+        let y = rect.top() + top + STRIP_ROW_H / 2.0;
+        let cap = egui::Rect::from_min_size(
+            pos2(x, y - tok::KEYCAP_H / 2.0),
+            vec2(cap_width(key), tok::KEYCAP_H),
+        );
+        painter.rect_filled(cap, egui::CornerRadius::same(tok::R_BADGE), cap_fill);
+        if hc {
+            painter.rect_stroke(
+                cap,
+                egui::CornerRadius::same(tok::R_BADGE),
+                egui::Stroke::new(1.0, pal.border_control),
+                egui::StrokeKind::Inside,
             );
-            painter.rect_filled(cap, egui::CornerRadius::same(tok::R_BADGE), cap_fill);
-            if hc {
-                painter.rect_stroke(
-                    cap,
-                    egui::CornerRadius::same(tok::R_BADGE),
-                    egui::Stroke::new(1.0, pal.border_control),
-                    egui::StrokeKind::Inside,
-                );
-            }
-            painter.galley(cap.center() - key.size() / 2.0, key, pal.text_secondary);
-            let mut job = egui::text::LayoutJob::simple_singleline(
-                what.to_string(),
-                what_font.clone(),
-                pal.text_secondary,
-            );
-            job.wrap.max_width = (col_w - key_w - 12.0).max(10.0);
-            job.wrap.max_rows = 1;
-            job.wrap.break_anywhere = true;
-            job.wrap.overflow_character = Some('…');
-            let g = ui.fonts_mut(|f| f.layout_job(job));
-            painter.galley(pos2(x + key_w, y - g.size().y / 2.0), g, pal.text_secondary);
         }
+        painter.galley(
+            cap.center() - key.size() / 2.0,
+            key.clone(),
+            pal.text_secondary,
+        );
+        // The description starts level with the keycap's middle (its first line does).
+        let first_line_h = desc.rows.first().map_or(0.0, |row| row.height());
+        let at = pos2(x + plan.key_w[c], y - first_line_h / 2.0);
+        painter.galley(at, desc.clone(), pal.text_secondary);
     }
 }
 
