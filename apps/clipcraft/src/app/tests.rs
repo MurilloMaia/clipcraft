@@ -659,3 +659,46 @@ pub(crate) fn tab_key(shift: bool) -> egui::Event {
         },
     }
 }
+
+/// Settings at the default height (1100 x 680): the section list is longer than the window is
+/// high, so every section must still be reachable (#412). Opening a section (a key, a link) scrolls
+/// its row into the sidebar's visible band, above the pinned Saving row. The sidebar is searched
+/// by the sections' names, in two languages.
+#[test]
+fn every_settings_section_is_reachable_at_the_default_height() {
+    use crate::settings_ui::Section;
+    let size = vec2(1100.0, 680.0);
+    for lang in [
+        crate::i18n::Language::English,
+        crate::i18n::Language::German,
+    ] {
+        let ctx = crate::theme::tests::a11y_check::context();
+        let mut app = test_app(&ctx);
+        app.store.lock_or_recover().settings.language = lang;
+        app.tab = Tab::Settings;
+        for section in Section::ALL {
+            app.settings.section = section;
+            let mut nodes = Vec::new();
+            for _ in 0..40 {
+                nodes = app_frame_bounds(&ctx, &mut app, size);
+            }
+            let sidebar_w = app.shell.content_left;
+            // The list's band ends at the Saving row.
+            let saving = nodes
+                .iter()
+                .filter(|n| n.0 == egui::accesskit::Role::Switch && n.3.right() <= sidebar_w)
+                .map(|n| n.3.top())
+                .fold(f32::MAX, f32::min);
+            let row = nodes
+                .iter()
+                .find(|n| n.3.right() <= sidebar_w && n.1.contains(section.title()))
+                .unwrap_or_else(|| panic!("{lang:?}: no row for {section:?}"));
+            assert!(
+                row.3.top() >= 0.0 && row.3.bottom() <= saving,
+                "{lang:?}: {section:?} at {:?} is outside the list (it ends at {saving})",
+                row.3
+            );
+        }
+    }
+    crate::i18n::set_language(crate::i18n::Language::English);
+}
