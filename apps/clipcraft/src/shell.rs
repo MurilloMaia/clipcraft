@@ -83,6 +83,14 @@ pub fn sidebar_mode_for_width(width: f32) -> SidebarMode {
     }
 }
 
+/// The part of the window a pop-over may use: all of it above the status bar (which is on every
+/// screen, `STATUS_H` tall), so a pop-over never covers the bar (#410).
+pub fn usable_rect(ctx: &egui::Context) -> Rect {
+    let mut r = ctx.content_rect();
+    r.max.y = (r.max.y - tok::STATUS_H).max(r.min.y);
+    r
+}
+
 /// The detail (or editor) panel for a window `width` points wide, as (default, min, max): 340 by
 /// default and resizable from 300 up to what leaves the list its 320 from 900 points on; 300
 /// below that (and with the rail). The list column always keeps at least `LIST_MIN_W`.

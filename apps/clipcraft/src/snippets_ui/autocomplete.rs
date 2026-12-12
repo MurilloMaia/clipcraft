@@ -23,7 +23,7 @@ use crate::detail;
 use crate::i18n::t;
 use crate::theme as th;
 use crate::widgets::{self as w, SUGGESTION_ROW_H, SuggestionRow};
-use eframe::egui::{self, Pos2, Rect, Vec2, pos2, vec2};
+use eframe::egui::{self, Rect, Vec2, pos2, vec2};
 
 // ---------------------------------------------------------------- the rules
 
@@ -190,27 +190,31 @@ pub(super) fn accept(text: &mut String, open: &Open, caret: usize, code: &str) -
     Some(insert::insert_at(text, open.brace, code))
 }
 
-/// Where the list's top left goes: under the caret's line, or above it when the list does not
-/// fit below and there is more room above; kept inside `screen` with a margin.
-pub(super) fn place(caret: Rect, size: Vec2, screen: Rect) -> Pos2 {
+/// Where the list goes: under the caret's line, or above it when it does not fit below and there
+/// is more room above; kept inside `screen` (the window above the status bar,
+/// `shell::usable_rect`) with a margin. The rectangle is `size`, except that it is shorter when
+/// neither side has room for the whole of it: it then takes the side with more room, and its
+/// rows scroll.
+pub(super) fn place(caret: Rect, size: Vec2, screen: Rect) -> Rect {
     const GAP: f32 = 4.0;
     const MARGIN: f32 = 8.0;
     let below = caret.bottom() + GAP;
-    let room_below = screen.bottom() - MARGIN - below;
-    let room_above = caret.top() - GAP - (screen.top() + MARGIN);
-    let y = if size.y <= room_below || room_below >= room_above {
-        below
+    let room_below = (screen.bottom() - MARGIN - below).max(0.0);
+    let room_above = (caret.top() - GAP - (screen.top() + MARGIN)).max(0.0);
+    let (y, height) = if size.y <= room_below || (size.y > room_above && room_below >= room_above) {
+        (below, size.y.min(room_below))
     } else {
-        caret.top() - GAP - size.y
+        let height = size.y.min(room_above);
+        (caret.top() - GAP - height, height)
     };
     let y = y
-        .min(screen.bottom() - MARGIN - size.y)
+        .min(screen.bottom() - MARGIN - height)
         .max(screen.top() + MARGIN);
     let x = caret
         .left()
         .min(screen.right() - MARGIN - size.x)
         .max(screen.left() + MARGIN);
-    pos2(x, y)
+    Rect::from_min_size(pos2(x, y), vec2(size.x, height))
 }
 
 // ---------------------------------------------------------------- the keys
@@ -456,11 +460,14 @@ fn list_under(
     selected: usize,
 ) -> ListOut {
     let pal = th::pal(ctx);
-    let screen = ctx.content_rect();
+    let screen = crate::shell::usable_rect(ctx);
     let width = LIST_W.min((screen.width() - 16.0).max(200.0));
     let rows = entries.len().min(MAX_ROWS);
-    let height = rows as f32 * SUGGESTION_ROW_H;
-    let size = vec2(width, height + 2.0 * FRAME);
+    let size = vec2(width, rows as f32 * SUGGESTION_ROW_H + 2.0 * FRAME);
+    // Above the status bar, whichever side of the caret has the room: the rows scroll when the
+    // list is cut short.
+    let at = place(caret, size, screen);
+    let height = (at.height() - 2.0 * FRAME).max(0.0);
     let now = insert::now();
     let selected = selected.min(entries.len().saturating_sub(1));
     let moved_key = id.with("highlighted");
@@ -472,7 +479,7 @@ fn list_under(
     };
     egui::Area::new(id)
         .order(egui::Order::Foreground)
-        .fixed_pos(place(caret, size, screen))
+        .fixed_pos(at.min)
         .constrain(true)
         .interactable(true)
         .role(egui::accesskit::Role::ListBox)
