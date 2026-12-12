@@ -659,3 +659,102 @@ pub(crate) fn tab_key(shift: bool) -> egui::Event {
         },
     }
 }
+
+/// Settings at the default height (1100 x 680): the section list is longer than the window is
+/// high, so every section must still be reachable (#412). Opening a section (a key, a link) scrolls
+/// its row into the sidebar's visible band, above the pinned Saving row. The sidebar is searched
+/// by the sections' names, in two languages.
+#[test]
+fn every_settings_section_is_reachable_at_the_default_height() {
+    use crate::settings_ui::Section;
+    let size = vec2(1100.0, 680.0);
+    for lang in [
+        crate::i18n::Language::English,
+        crate::i18n::Language::German,
+    ] {
+        let ctx = crate::theme::tests::a11y_check::context();
+        let mut app = test_app(&ctx);
+        app.store.lock_or_recover().settings.language = lang;
+        app.tab = Tab::Settings;
+        for section in Section::ALL {
+            app.settings.section = section;
+            let mut nodes = Vec::new();
+            for _ in 0..40 {
+                nodes = app_frame_bounds(&ctx, &mut app, size);
+            }
+            let sidebar_w = app.shell.content_left;
+            // The list's band ends at the Saving row.
+            let saving = nodes
+                .iter()
+                .filter(|n| n.0 == egui::accesskit::Role::Switch && n.3.right() <= sidebar_w)
+                .map(|n| n.3.top())
+                .fold(f32::MAX, f32::min);
+            let row = nodes
+                .iter()
+                .find(|n| n.3.right() <= sidebar_w && n.1.contains(section.title()))
+                .unwrap_or_else(|| panic!("{lang:?}: no row for {section:?}"));
+            assert!(
+                row.3.top() >= 0.0 && row.3.bottom() <= saving,
+                "{lang:?}: {section:?} at {:?} is outside the list (it ends at {saving})",
+                row.3
+            );
+        }
+    }
+    crate::i18n::set_language(crate::i18n::Language::English);
+}
+
+/// At the minimum size the section menu is the page's title: the section is named once (#413),
+/// by the menu, and the first setting starts close to the top in every section and two
+/// languages. The accessible name of the menu still says which page this is.
+#[test]
+fn the_narrow_settings_page_names_its_section_once() {
+    use crate::settings_ui::Section;
+    use egui::accesskit::Role;
+    let size = vec2(760.0, 480.0);
+    for lang in [
+        crate::i18n::Language::English,
+        crate::i18n::Language::German,
+    ] {
+        let ctx = crate::theme::tests::a11y_check::context();
+        let mut app = test_app(&ctx);
+        app.store.lock_or_recover().settings.language = lang;
+        app.tab = Tab::Settings;
+        for section in Section::ALL {
+            app.settings.section = section;
+            let mut nodes = Vec::new();
+            for _ in 0..4 {
+                nodes = app_frame_bounds(&ctx, &mut app, size);
+            }
+            let content_left = app.shell.content_left;
+            let tag = format!("{lang:?} {section:?}");
+            let title = section.title();
+            let menu = nodes
+                .iter()
+                .find(|n| {
+                    n.3.left() >= content_left
+                        && n.1.starts_with(crate::i18n::t("Settings section"))
+                })
+                .unwrap_or_else(|| panic!("{tag}: no section menu"));
+            assert!(
+                menu.1.contains(title),
+                "{tag}: the menu is named {:?}",
+                menu.1
+            );
+            let drawn_as_text = nodes
+                .iter()
+                .filter(|n| n.0 == Role::Label && n.1 == title && n.3.left() >= content_left)
+                .count();
+            assert_eq!(drawn_as_text, 0, "{tag}: the title is drawn under the menu");
+            // The first thing under the menu starts above 120 points from the top.
+            let first = nodes
+                .iter()
+                .filter(|n| {
+                    n.3.left() >= content_left && n.3.top() > menu.3.bottom() && n.3.is_positive()
+                })
+                .map(|n| n.3.top())
+                .fold(f32::MAX, f32::min);
+            assert!(first < 120.0, "{tag}: the page starts at {first}");
+        }
+    }
+    crate::i18n::set_language(crate::i18n::Language::English);
+}

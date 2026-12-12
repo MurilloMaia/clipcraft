@@ -10,7 +10,7 @@ use super::rules_dialog;
 use super::rules_list::{
     self, CatalogEntry, Choice, Draft, Row, RuleList, Shape, TagInfo, TryRow, TrySection,
 };
-use crate::i18n::{t, tf};
+use crate::i18n::{t, tf, tn};
 use crate::rules::{self, Hit, Verdict};
 use crate::store::{self, SensitiveAction};
 use clipcraft_model::rules::{BUILTIN_IDS, RuleAction, RuleEntry, RuleKind, SensitiveRule};
@@ -836,9 +836,14 @@ impl RuleList for SensitiveList<'_> {
             )));
     }
 
-    fn test(&self, text: &str) -> String {
+    fn test(&self, text: &str, in_catalogue: usize) -> String {
         match rules::test(self.st, text) {
-            Verdict::None => t("No rule matches this text.").to_string(),
+            Verdict::None if in_catalogue == 0 => t("No rule matches this text.").to_string(),
+            Verdict::None => tn(
+                in_catalogue,
+                "None of your rules match this text; {} in the catalogue does.",
+                "None of your rules match this text; {} in the catalogue do.",
+            ),
             Verdict::DontSave(hit) => tf("Not saved: it matches {}.", &[&shown_name(&hit)]),
             Verdict::Sensitive(hit) => tf(
                 "Matches {}: a copy of it would be {}.",

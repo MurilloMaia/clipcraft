@@ -219,13 +219,13 @@ fn test_a_text_says_what_would_happen_in_words() {
             RuleAction::AiOnly,
         )));
     let list = SensitiveList { st: &mut st };
-    assert_eq!(list.test("hello"), "No rule matches this text.");
+    assert_eq!(list.test("hello", 0), "No rule matches this text.");
     assert!(
-        list.test("CPF 529.982.247-25")
+        list.test("CPF 529.982.247-25", 0)
             .contains("no AI tool gets it")
     );
     assert!(
-        list.test("4111 1111 1111 1111")
+        list.test("4111 1111 1111 1111", 0)
             .starts_with("Matches Card number:")
     );
 }
@@ -323,14 +323,28 @@ fn what_the_old_list_made_is_shown_edited_and_tested_like_any_rule() {
     let d = list.draft(0).expect("a word can be edited");
     assert!(d.plain && d.pattern == "password" && d.action == 0);
     assert_eq!(
-        list.test("My Password is here"),
+        list.test("My Password is here", 0),
         "Not saved: it matches Contains \u{201c}password\u{201d}."
     );
     assert!(
-        list.test("482913")
+        list.test("482913", 0)
             .starts_with("Not saved: it matches 6-digit codes")
     );
-    assert_eq!(list.test("4829131"), "No rule matches this text.");
+    assert_eq!(list.test("4829131", 0), "No rule matches this text.");
+    // #415: none of the list's rules finds it, but catalogue rules not added do: the sentence
+    // says which side the "found" count is about, and never reads as a contradiction.
+    let none = list.test("4829131", 2);
+    assert!(
+        none.starts_with("None of your rules match this text;"),
+        "{none}"
+    );
+    assert!(none.contains('2'), "{none}");
+    assert!(list.test("4829131", 1).ends_with("does."));
+    // A hit by the list is the sentence it was, whatever the catalogue finds besides.
+    assert_eq!(
+        list.test("My Password is here", 2),
+        list.test("My Password is here", 0)
+    );
     // Changing the action keeps the rule; it no longer stops the copy.
     list.choose(0, 2);
     assert!(

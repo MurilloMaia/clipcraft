@@ -288,6 +288,45 @@ Dock then shows the bundle's icon (no one looked at the Dock), that it also work
 reset would leave the generic icon and cost 8 MB (see "Already tried"), so it must only run when
 `NSBundle.mainBundle().bundlePath` ends in `.app`. About 8 lines.
 
+#### Shipped in 0.19.0
+
+Item 4 shipped as the owner decided (2026-12-12): `platform::hand_dock_icon_to_bundle`
+(`platform.rs`, the one `unsafe` call, `setApplicationIconImage(nil)`), called once from
+`ShelfApp::logic` on the main thread, after eframe's first frame.
+
+- **Only in a bundle.** `is_app_bundle_exe` tests the path of the running program
+  (`Foo.app/Contents/MacOS/foo`, unit-tested without a bundle). Outside one, a bare binary, `cargo
+  run` and the tests, nothing is done, because the Dock would show the generic icon. Windows and
+  Linux have a function that returns `false`. `--screenshot` never runs it (the check is in the
+  caller, and a picture is not taken from a bundle anyway).
+- **After eframe, and eframe does not undo it.** eframe's `AppTitleIconSetter` runs in
+  `pre_update`, before `logic` in the same pass, and stops as soon as it has set the icon (status
+  `Set`); nothing in eframe 0.37 or winit calls `setApplicationIconImage` again, not on show, hide
+  or resize. So the reset runs in the first `logic` call and is never re-applied by eframe. A
+  hidden start gets a `logic` call too, about 0.2 to 0.5 s after launch.
+- **The icon in use.** A diagnostic build (not kept) printed `NSApp.applicationIconImage` after the
+  call: an image with one representation of 128 x 128 points, which is the bundle's `clipcraft.icns`
+  (eframe's bitmap is the 2 MB `CG Image`). `CLIPCRAFT_STARTUP_TIMING=1` prints "Dock icon handed
+  back to the bundle". The Mac was locked, so nobody looked at the Dock, and "Hide the Dock icon
+  while hidden" (the Accessory policy, `platform::hide` and `show`) was not seen working either: it
+  changes the activation policy and does not touch the icon image, so the bundle's icon comes
+  back with the Dock tile, but check both by eye on an unlocked Mac.
+- **Measured** (ad-hoc signed `.app` from the same release build with and without the call, `--hidden`,
+  empty data folder, `footprint` at 20 s and 60 s):
+
+  | Build | 20 s (MB): runs | 60 s (MB): runs |
+  | --- | --- | --- |
+  | Without the call | 33.0 (31.8, 33.5, 33.7) | 33.2 (33.2, 33.1, 33.3); six runs: 32.7 |
+  | With the call, first frame (shipped) | 30.3 (29.3, 30.7, 30.8) | 30.4 (30.5, 30.3, 30.3) |
+
+  **Saved: about 2.7 MB at 20 s and 2.3 to 2.8 MB at 60 s**, not the 5.3 MB of the 0.18.0 numbers. The
+  `CG Image` of 2.1 MB is gone in every run. The rest of the 0.18.0 saving did not come back: that
+  prototype, run again on this Mac, saved 4.3 MB (32.7 to 28.4), so the runs of this tree
+  start 1 to 2 MB lower after the call than the prototype's, and the spread between runs of one
+  build is up to 2 MB (31.2 to 33.3 without the call). A variant that waits 3 s before the call (the
+  prototype's timing) measured 29.9 over six runs, a gain inside that spread, and was not kept.
+  The saving does not need a window: it is the same hidden or shown.
+
 ### Recommendation
 
 1. **Do item 4 first.** It is the only change here that saves memory in the measured state

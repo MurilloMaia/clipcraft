@@ -30,17 +30,46 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+### Changed
+- **macOS: about 2.5 MB less memory while ClipCraft sits hidden (#348).** Inside the installed
+  `.app`, the Dock icon is handed back to the system after start-up, so the Dock shows the
+  bundle's own icon instead of a copy of the picture that ClipCraft held in memory. The icon
+  looks the same; a build run outside an `.app` (for example `cargo run`) is unchanged, and so
+  are Windows and Linux.
+
 ### Fixed
+- **The welcome sheet is as tall as its page (#416).** Pages of two or three lines no longer
+  leave about 200 points of empty room above the buttons; the sheet keeps its width and its
+  400-point limit (longer pages and small windows still scroll), stays centred, and the buttons
+  sit a little higher or lower from one page to the next.
+- **"Try a text" in the rule catalogue lines its values up and says what it means (#415).** A
+  row shows "In your text" (the match underlined), then, when opened, "Example" and "Not a
+  match", in one table so every value starts at the same place; and when none of your rules
+  finds the text but catalogue rules do, the line reads "None of your rules match this text; 2
+  in the catalogue do." instead of "No rule matches this text." above "2 found".
+- **German (and the other languages) no longer put a space before "…" or name the language in English (#414).**
+  "Regel hinzufügen …" and five more German labels now close up like the rest, and the Appearance
+  note about the system language reads "Sprache dieses Computers: Deutsch" instead of "auf English
+  eingestellt" (the same fix in Spanish, French and Portuguese); a test keeps every language
+  free of a space before an ellipsis.
 - **The Insert picker, its "?" reference and the `{` list stay inside a small window (#410).** They
   end above the status bar at every window size and interface size. The picker's rows scroll in
   a bar you can see, while the offset's result and its Insert button stay at the bottom of the
   picker (the "Move the date or time" form is now its last section); its format choices go onto
   another line when they do not fit. The `{` list opens above the caret when the status bar is in
   the way, and is cut short with a scroll when neither side has room.
-- **The keyboard shortcuts strip shows every label whole (#411).** It used four fixed columns
-  and cut five labels with "…" (and more in German). It now uses as many columns as fit the
-  window, interface size and language; a long label wraps onto a second line, and a narrow window
-  gets fewer columns.
+- **The keyboard shortcuts strip shows every label whole (#411).** It cut five labels with "…"
+  (more in German). A long label now wraps onto more lines and makes only its own cell taller,
+  the three columns stay at the default window (two or one only when the room is under 200
+  points a column), and the strip may take up to 40% of the window (it was 25%), so about
+  17 to 21 shortcuts show at once instead of 12. A narrow window or a larger interface size
+  gets fewer columns, and the list under the strip keeps room for three items.
+- **Settings sections stay reachable at the default height, and the narrow layout says the section once (#412, #413).**
+  The sidebar's section list is longer than a 680-point window, so it now fades at its foot while
+  there is more below, and a section opened with its keys (or a link) scrolls its row into view,
+  so Backup & data, Help and About are never lost off the bottom. Below 860 points the section
+  menu is the page's title: the title under it is gone, which gives the first setting about 40
+  points back at the 760 x 480 minimum.
 
 ## [0.18.0] - 2026-12-11
 

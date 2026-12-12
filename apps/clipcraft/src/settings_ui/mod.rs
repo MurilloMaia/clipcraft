@@ -301,26 +301,26 @@ impl ShelfApp {
             .show(ui, |ui| {
                 // The sections are in the sidebar (spec §5.1), or behind the section button in the
                 // narrow layout.
-                if self.shell.rail {
-                    self.section_button(ui);
-                    ui.add_space(8.0);
-                }
-                let pal = th::pal(ui.ctx());
-                let title = ui.label(
-                    RichText::new(self.settings.section.title())
-                        .font(th::font_at(ui.ctx(), Step::Title, Weight::SemiBold))
-                        .color(pal.text_primary),
-                );
+                // In the narrow layout the section menu names the page ("Settings [General v]"),
+                // so the page's own title is not drawn under it (#413): the menu is the title,
+                // and the shortcut hint sits on it.
+                let title = if self.shell.rail {
+                    self.section_button(ui)
+                } else {
+                    let pal = th::pal(ui.ctx());
+                    ui.label(
+                        RichText::new(self.settings.section.title())
+                            .font(th::font_at(ui.ctx(), Step::Title, Weight::SemiBold))
+                            .color(pal.text_primary),
+                    )
+                    .rect
+                };
                 let keys: Vec<String> = ["settings.section_prev", "settings.section_next"]
                     .iter()
                     .filter_map(|id| crate::keymap::shown(id))
                     .collect();
                 if !keys.is_empty() {
-                    th::paint_hint(
-                        ui.ctx(),
-                        title.rect.expand2(vec2(40.0, 0.0)),
-                        &keys.join(" "),
-                    );
+                    th::paint_hint(ui.ctx(), title.expand2(vec2(40.0, 0.0)), &keys.join(" "));
                 }
                 ui.add_space(4.0);
                 if self.settings.section == Section::Help {
