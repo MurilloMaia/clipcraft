@@ -31,6 +31,11 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 ## [Unreleased]
 
 ### Fixed
+- **German (and the other languages) no longer put a space before "…" or name the language in English (#414).**
+  "Regel hinzufügen …" and five more German labels now close up like the rest, and the Appearance
+  note about the system language reads "Sprache dieses Computers: Deutsch" instead of "auf English
+  eingestellt" (the same fix in Spanish, French and Portuguese); a test keeps every language
+  free of a space before an ellipsis.
 - **The Insert picker, its "?" reference and the `{` list stay inside a small window (#410).** They
   end above the status bar at every window size and interface size. The picker's rows scroll in
   a bar you can see, while the offset's result and its Insert button stay at the bottom of the

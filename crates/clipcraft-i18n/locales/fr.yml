@@ -221,7 +221,7 @@
 # Settings: Appearance
 "Language": "Langue"
 "Match system": "Comme le système"
-"This computer is set to {}.": "Cet ordinateur est réglé sur {}."
+"This computer is set to {}.": "Langue de cet ordinateur : {}."
 "Theme": "Thème"
 "Accent color": "Couleur d’accent"
 "Glow": "Lueur"

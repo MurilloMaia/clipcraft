@@ -222,7 +222,7 @@
 # Settings: Appearance
 "Language": "Idioma"
 "Match system": "Igual que el sistema"
-"This computer is set to {}.": "Este equipo está en {}."
+"This computer is set to {}.": "Idioma de este equipo: {}."
 "Theme": "Tema"
 "Accent color": "Color de énfasis"
 "Glow": "Resplandor"
