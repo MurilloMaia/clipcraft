@@ -6,13 +6,27 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 ## How work is ordered
 
-1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0 and P1 items on the board are done; the last open P2 item, #348, waits on a decision between the measured options (docs/dev/performance.md).
+1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0 and P1 items on the board are done; the last open P2 item, #348, is in the 0.19.0 plan.
 2. **P3 is the backlog:** features and reach that nobody is blocked on. They come from the Maccy and Clipy comparison of 2026-12-02 and from translation requests. Within P3, the issue's effort label (S, M, L) and the "Done when" in its body decide the order.
 3. **Maintenance** is upkeep of the project itself (CI and tooling).
 4. **Privacy bounds every feature.** Nothing is added that sends clipboard contents anywhere, reads history from a script without an explicit decision, or weakens how secrets and sensitive text are handled ([docs/user/privacy.md](docs/user/privacy.md)). The decision about AI tools was taken on 2026-12-07 ([docs/dev/mcp.md](docs/dev/mcp.md)): off by default, a grant for each tool and each thing it may do, and secrets never.
 5. **Needs a decision** means an owner call is open before work starts (labelled `needs-decision`).
 
 ## Open work
+
+### 0.19.0: planned
+
+Built on `release/0.19.0`, one change at a time, in this order ([milestone](https://github.com/MurilloMaia/clipcraft/milestone/19)). The first eight come from the 0.18.0 audit ([docs/archive/ui-density-audit-2026-12.md](docs/archive/ui-density-audit-2026-12.md)).
+
+| Order | Issue | What | Effort |
+|---|---|---|---|
+| 1 | [#417](https://github.com/MurilloMaia/clipcraft/issues/417) | Screenshot hooks: the pop-up at its real size, the snippet More menu, a scroll that stops at the end (so the fixes below can be checked) | S |
+| 2 | [#409](https://github.com/MurilloMaia/clipcraft/issues/409) | The pop-up at Large and Larger interface size: reproduce with the real size first, fix only if it overlaps | S |
+| 3 | [#410](https://github.com/MurilloMaia/clipcraft/issues/410) | The Insert picker and the `{` list stay inside a small window | S |
+| 4 | [#411](https://github.com/MurilloMaia/clipcraft/issues/411) | The keyboard shortcuts strip shows its labels whole | S |
+| 5 | [#412](https://github.com/MurilloMaia/clipcraft/issues/412), [#413](https://github.com/MurilloMaia/clipcraft/issues/413) | Settings: every section reachable at the default height; no repeated title at the minimum size | S + S |
+| 6 | [#414](https://github.com/MurilloMaia/clipcraft/issues/414), [#415](https://github.com/MurilloMaia/clipcraft/issues/415), [#416](https://github.com/MurilloMaia/clipcraft/issues/416) | German punctuation, "Try a text" labels, the welcome dialog's empty space | S × 3 |
+| 7 | [#348](https://github.com/MurilloMaia/clipcraft/issues/348) | Inside the `.app`, hand the Dock icon back to the bundle after start-up: about 5 MB less while hidden (the owner's choice from the 0.18.0 measurements) | S |
 
 ### P3: backlog
 
