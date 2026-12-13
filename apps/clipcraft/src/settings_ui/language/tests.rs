@@ -147,6 +147,7 @@ fn the_menu_lists_match_system_first_then_the_languages_alphabetically() {
             "Español",
             "Français",
             "Italiano",
+            "Nederlands",
             "Português (Brasil)"
         ]
     );
@@ -199,10 +200,13 @@ fn typing_moves_the_row_enter_picks_back_to_the_first_match() {
     let mut p = Picker::new();
     p.open();
     p.type_text("an");
-    // Deutsch ("German"), Español ("Spanish"), Français, Italiano ("Italian").
-    assert_eq!(p.rows(), ["Deutsch", "Español", "Français", "Italiano"]);
+    // Deutsch ("German"), Español ("Spanish"), Français, Italiano ("Italian"), Nederlands.
+    assert_eq!(
+        p.rows(),
+        ["Deutsch", "Español", "Français", "Italiano", "Nederlands"]
+    );
     p.press(Key::ArrowDown);
-    assert_eq!(p.said(), Some("4 languages. Español"));
+    assert_eq!(p.said(), Some("5 languages. Español"));
     assert!(p.press(Key::Enter));
     assert_eq!(p.value, Language::Spanish);
 }

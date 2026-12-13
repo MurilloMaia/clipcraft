@@ -223,7 +223,7 @@ the pull request. Keep them out of the repository (`/shots/` is ignored).
 ## Translations: every visible string needs every language
 
 The interface is written in English and translated to Portuguese (Brazil), Spanish, German,
-French and Italian. Each language is one file in `crates/clipcraft-i18n/locales/` (`pt-BR.yml`, `es.yml`, `de.yml`, `fr.yml`, `it.yml`).
+French, Italian and Dutch. Each language is one file in `crates/clipcraft-i18n/locales/` (`pt-BR.yml`, `es.yml`, `de.yml`, `fr.yml`, `it.yml`, `nl.yml`).
 A line is the English text in double quotes, which is the key, then the translation:
 
 ```yaml

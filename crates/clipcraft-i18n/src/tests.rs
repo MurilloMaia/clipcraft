@@ -12,6 +12,7 @@ fn counts_follow_each_languages_plural_rule() {
         Language::Spanish,
         Language::German,
         Language::Italian,
+        Language::Dutch,
     ] {
         set_language(lang);
         let zero = tn(0, "{} line", "{} lines");
@@ -44,6 +45,7 @@ fn language_names_in_settings_files_still_load() {
         ("German", Language::German),
         ("French", Language::French),
         ("Italian", Language::Italian),
+        ("Dutch", Language::Dutch),
     ] {
         let json = format!("\"{name}\"");
         assert_eq!(serde_json::from_str::<Language>(&json).unwrap(), lang);
@@ -65,6 +67,8 @@ fn system_locales_map_to_languages() {
         ("FR_fr", Some(Language::French)),
         ("it-CH", Some(Language::Italian)),
         ("it_IT.UTF-8", Some(Language::Italian)),
+        ("nl-BE", Some(Language::Dutch)),
+        ("nl_NL.UTF-8", Some(Language::Dutch)),
         ("en-GB", Some(Language::English)),
         // Not a prefix match: Filipino is not Finnish, nor "est" Spanish.
         ("fil-PH", None),
@@ -83,6 +87,7 @@ fn languages_have_their_own_names_and_codes() {
     assert_eq!(Language::German.label(), "Deutsch");
     assert_eq!(Language::French.label(), "Français");
     assert_eq!(Language::Italian.label(), "Italiano");
+    assert_eq!(Language::Dutch.label(), "Nederlands");
     let mut codes: Vec<&str> = Language::CHOICES.iter().map(|l| l.code()).collect();
     let n = codes.len();
     codes.sort_unstable();
@@ -129,6 +134,7 @@ fn the_picker_lists_languages_alphabetically_after_match_system() {
             "Español",
             "Français",
             "Italiano",
+            "Nederlands",
             "Português (Brasil)"
         ]
     );
@@ -154,7 +160,7 @@ fn the_picker_search_finds_a_language_by_any_of_its_names_and_its_code() {
         "ger",
         "german",
         "deutsch",
-        "de",
+        "deu",
         "DEUT",
         "  German ",
         "Déutsch",
@@ -178,6 +184,14 @@ fn the_picker_search_finds_a_language_by_any_of_its_names_and_its_code() {
     assert_eq!(Language::picker_matches("Francais"), [Language::French]);
     assert_eq!(Language::picker_matches("italiano"), [Language::Italian]);
     assert_eq!(Language::picker_matches("it"), [Language::Italian]);
+    assert_eq!(Language::picker_matches("dutch"), [Language::Dutch]);
+    assert_eq!(Language::picker_matches("nederlands"), [Language::Dutch]);
+    assert_eq!(Language::picker_matches("nl"), [Language::Dutch]);
+    // A short query matches anywhere in a name: "de" is in "Deutsch" and "Nederlands".
+    assert_eq!(
+        Language::picker_matches("de"),
+        [Language::German, Language::Dutch]
+    );
     assert_eq!(Language::picker_matches("sys"), [Language::System]);
     // Matches keep the list's order; blank text matches everything.
     assert_eq!(
@@ -186,7 +200,8 @@ fn the_picker_search_finds_a_language_by_any_of_its_names_and_its_code() {
             Language::German,
             Language::Spanish,
             Language::French,
-            Language::Italian
+            Language::Italian,
+            Language::Dutch
         ]
     );
     assert_eq!(Language::picker_matches(""), Language::picker_order());
