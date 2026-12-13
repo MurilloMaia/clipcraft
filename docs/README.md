@@ -14,7 +14,7 @@ Every document in the repository, with one line each. Start from who you are.
 
 - `user/`: how ClipCraft behaves, for the people who use it and the people who check it.
 - `dev/`: how to work on the code.
-- `release/`: how installers are built, signed and published.
+- `release/`: how installers are built, signed and published, and the launch plan.
 - `specs/`: the design specs the code cites by section (`docs/specs/tours.md §4.1`).
 - `wireframes/`: the "Slate" design proposal, and the colour tokens a test reads.
 - `images/`: the pictures the README and the website show.
@@ -93,6 +93,7 @@ and [connecting an AI tool](../README.md#connect-an-ai-tool-mcp). Verifying a do
 | --- | --- |
 | [release/packaging.md](release/packaging.md) | Building the installers for each system, what CI and the release workflow do, the app icon |
 | [release/macos-signing.md](release/macos-signing.md) | The four macOS signing modes, the project's release certificate and how to check it, the local identity, troubleshooting paste permission, Developer ID set-up |
+| [release/launch-plan.md](release/launch-plan.md) | The launch plan (#306): a pre-launch checklist checked against the repository, ready-to-post texts for Show HN, Reddit, Product Hunt, Mastodon, Bluesky and LinkedIn, and prepared answers (secrets, AI tools, the unsigned Windows installer, updates, telemetry); the owner posts |
 | [packaging/README.md](../packaging/README.md) | The files the installers are built from |
 
 The release signing keys and their rotation are in
