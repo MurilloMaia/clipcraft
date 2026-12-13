@@ -37,6 +37,10 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
   whether you type İ, I, i or ı. The three were written with Maccy's clipboard words as a guide
   and have not been read by a native speaker yet; reviews are welcome.
 
+### Fixed
+- **Spanish and Portuguese: the reset help names the word to type.** It said "RESET" while the
+  dialog asks for RESTABLECER and RESTAURAR.
+
 ## [0.20.0] - 2026-12-13
 
 ### Added

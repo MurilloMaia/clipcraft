@@ -1330,7 +1330,7 @@
 "Keep a copy first": "Guarde uma cópia antes"
 "Save a backup first lets you bring things back later.": "Salvar um backup antes deixa você trazer tudo de volta depois."
 "Everything means everything": "Tudo quer dizer tudo"
-"To erase everything, you type RESET. It can't be undone.": "Para apagar tudo, você digita RESET. Não dá para desfazer."
+"To erase everything, you type RESET. It can't be undone.": "Para apagar tudo, você digita RESTAURAR. Não dá para desfazer."
 "When the history can't be read": "Quando o histórico não pode ser lido"
 "Your history couldn't be read": "O seu histórico não pôde ser lido"
 "The file is damaged, locked, or from a newer ClipCraft. ClipCraft didn't change it.": "O arquivo está danificado, bloqueado, ou é de um ClipCraft mais novo. O ClipCraft não mexeu nele."

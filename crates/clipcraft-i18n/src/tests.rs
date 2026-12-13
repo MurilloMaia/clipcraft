@@ -363,6 +363,25 @@ fn no_translation_has_a_space_before_an_ellipsis() {
     }
 }
 
+/// The sentence that explains the full reset names the word the reset dialog checks: the
+/// translation of "RESET" (`onboarding.rs` compares the typed text with it). Spanish and
+/// Portuguese once said "RESET" while the dialog wanted RESTABLECER and RESTAURAR.
+#[test]
+fn the_reset_sentence_names_the_word_the_dialog_checks() {
+    const SENTENCE: &str = "To erase everything, you type RESET. It can't be undone.";
+    for lang in Language::TRANSLATED {
+        let entries: std::collections::HashMap<String, String> =
+            entries_of(*lang).into_iter().collect();
+        let (Some(word), Some(sentence)) = (entries.get("RESET"), entries.get(SENTENCE)) else {
+            continue;
+        };
+        assert!(
+            sentence.contains(word.as_str()),
+            "{lang:?}: the dialog checks {word:?}, but the sentence says {sentence:?}"
+        );
+    }
+}
+
 /// Whether `value` addresses the person formally (#419). German uses *du* (GLOSSARY.md), so
 /// any "Ihr", "Ihre", "Ihnen" and so on is a mistake, and so is "Sie" right after a word in
 /// the same clause: a verb-first imperative ("Klicken Sie"), "was Sie", "wenn Sie". Plain
