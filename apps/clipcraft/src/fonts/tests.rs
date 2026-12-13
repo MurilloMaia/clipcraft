@@ -294,6 +294,36 @@ fn icon_glyphs_and_extra_symbols_are_covered() {
     }
 }
 
+/// #265: the Inter subset itself, with none of egui's fallback fonts behind it, draws the
+/// whole Russian, Ukrainian and Greek alphabets in all three weights, so a Cyrillic or Greek
+/// translation is drawn in Inter and not half in Ubuntu Light.
+#[test]
+fn inter_draws_cyrillic_and_greek_itself() {
+    let mut defs = FontDefinitions::empty();
+    for (name, family, bytes) in INTER {
+        defs.font_data
+            .insert((*name).to_owned(), Arc::new(FontData::from_static(bytes)));
+        let fam = match family {
+            Some(f) => FontFamily::Name((*f).into()),
+            None => FontFamily::Proportional,
+        };
+        defs.families.insert(fam, vec![(*name).to_owned()]);
+    }
+    let mut fonts = Fonts::new(TextOptions::default(), defs);
+    let letters = "АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯЁЪЫЭабвгґдеєжзиіїйклмнопрстуфхцчшщьюяёъыэ\
+                   ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩαβγδεζηθικλμνξοπρςστυφχψωάέήίόύώ";
+    for font in [FontId::proportional(13.0), medium(), semibold()] {
+        for c in letters.chars() {
+            assert!(
+                fonts.has_glyph(&font, c),
+                "U+{:04X} {c} in {:?}",
+                c as u32,
+                font.family
+            );
+        }
+    }
+}
+
 fn medium() -> FontId {
     FontId::new(13.0, FontFamily::Name(MEDIUM.into()))
 }
