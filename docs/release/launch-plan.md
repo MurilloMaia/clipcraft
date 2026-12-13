@@ -35,8 +35,8 @@ State on 2026-12-13, checked against the repository and the public GitHub page. 
 | [ ] | **winget (#304)** | Not done | Open issue |
 | [ ] | **Linux packages: AUR, Flathub evaluation (#305)** | Not done | Open issue; `.deb` and AppImage only |
 | [ ] | Decide whether to wait for #303 and #304 | Owner | The issue asks to launch after Homebrew and winget, so installing is one command. The texts below work without them; each has an optional install line to add when they exist |
-| [ ] | README "Install" note says "version 0.13" | Stale | `README.md` Install: "ClipCraft is young (version 0.13)". Fix it in its own change before launch; visitors read it first |
-| [ ] | README and SECURITY.md disagree on where the update-check switch is | Stale | README: "Privacy & secrets"; `SECURITY.md` and `docs/user/updates.md`: "Settings → About". Check the app and fix whichever is wrong, since a reader will check it |
+| [x] | README "Install" note no longer names a version | Done | `README.md` Install: "ClipCraft is young (version 0.x)" (fixed with this plan, 0.20.0) |
+| [x] | README, SECURITY.md and docs/user/updates.md agree on where the update-check switch is | Done | Settings → About (`apps/clipcraft/src/about_ui.rs`); README fixed with this plan (0.20.0) |
 | [ ] | Social preview image set in the repository's settings | Check on the day | `docs/images/social-preview.png` exists; the GitHub setting is not visible from the repository |
 | [ ] | Try the install on a clean machine of each system, from the website's links | Owner | macOS first-run steps ("Open Anyway"), Windows SmartScreen steps, Linux `.deb` and AppImage. The posts promise a first-run warning on macOS and Windows; make sure the steps in the README match what you see |
 | [ ] | Make a throwaway profile or machine to answer "does it work on X" | Optional | Windows and Linux see less daily use (README "Project status") |
