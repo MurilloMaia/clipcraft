@@ -200,6 +200,7 @@ translated_languages! {
     Dutch, "nl", "nl", "Nederlands", "Dutch", "nl", OneOther;
     Polish, "pl", "pl", "Polski", "Polish", "pl", OneFewMany;
     Ukrainian, "uk", "uk", "Українська", "Ukrainian", "uk", OneFewManyEast;
+    Russian, "ru", "ru", "Русский", "Russian", "ru", OneFewManyEast;
     Turkish, "tr", "tr", "Türkçe", "Turkish", "tr", OneOther;
     Swedish, "sv", "sv", "Svenska", "Swedish", "sv", OneOther;
 }

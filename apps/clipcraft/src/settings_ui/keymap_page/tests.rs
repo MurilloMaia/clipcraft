@@ -693,12 +693,20 @@ fn the_shortcut_search_finds_turkish_text_typed_in_any_case() {
 #[test]
 fn the_shortcut_search_finds_cyrillic_text_typed_in_any_case() {
     use crate::i18n::{Language, fold, set_language, t};
-    for (lang, shown, typed, other) in [(
-        Language::Ukrainian,
-        "Типи вмісту",
-        ["ТИПИ", "типи", "Вміст"],
-        "типі",
-    )] {
+    for (lang, shown, typed, other) in [
+        (
+            Language::Ukrainian,
+            "Типи вмісту",
+            ["ТИПИ", "типи", "Вміст"],
+            "типі",
+        ),
+        (
+            Language::Russian,
+            "Типы данных",
+            ["ТИПЫ", "типы", "Данных"],
+            "типи",
+        ),
+    ] {
         set_language(lang);
         assert_eq!(t("Content types"), shown, "{lang:?}");
         for q in typed {

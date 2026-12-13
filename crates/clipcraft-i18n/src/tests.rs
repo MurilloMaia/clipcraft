@@ -16,6 +16,7 @@ fn counts_follow_each_languages_plural_rule() {
         Language::Swedish,
         Language::Polish,
         Language::Ukrainian,
+        Language::Russian,
     ] {
         set_language(lang);
         let zero = tn(0, "{} line", "{} lines");
@@ -54,8 +55,16 @@ fn plural_rules_are_the_languages_own() {
     assert_eq!(Language::French.plural(), Plural::ZeroOne);
     assert_eq!(Language::Polish.plural(), Plural::OneFewMany);
     assert_eq!(Language::Ukrainian.plural(), Plural::OneFewManyEast);
+    assert_eq!(Language::Russian.plural(), Plural::OneFewManyEast);
     for lang in Language::CONCRETE {
-        if ![Language::French, Language::Polish, Language::Ukrainian].contains(lang) {
+        if ![
+            Language::French,
+            Language::Polish,
+            Language::Ukrainian,
+            Language::Russian,
+        ]
+        .contains(lang)
+        {
             assert_eq!(lang.plural(), Plural::OneOther, "{lang:?}");
         }
     }
@@ -143,7 +152,7 @@ fn polish_counts_take_one_few_or_many() {
 #[test]
 fn ukrainian_and_russian_counts_take_one_few_or_many() {
     use Form::{Few, Many, One};
-    for lang in [Language::Ukrainian] {
+    for lang in [Language::Ukrainian, Language::Russian] {
         let rule = lang.plural();
         for (n, want) in [
             (0, Many),
@@ -182,7 +191,7 @@ fn ukrainian_and_russian_counts_take_one_few_or_many() {
     assert_eq!(Language::Polish.plural().form(101), Many);
     // The text follows the form: 1, 21 and 101 the same words, 2 and 24 the same words, 5 and
     // 11 the same words, and the three are different (the number is the first word).
-    for lang in [Language::Ukrainian] {
+    for lang in [Language::Ukrainian, Language::Russian] {
         set_language(lang);
         let noun = |n| {
             let s = tn(n, "{} line", "{} lines");
@@ -251,6 +260,7 @@ fn language_names_in_settings_files_still_load() {
         ("Turkish", Language::Turkish),
         ("Swedish", Language::Swedish),
         ("Ukrainian", Language::Ukrainian),
+        ("Russian", Language::Russian),
     ] {
         let json = format!("\"{name}\"");
         assert_eq!(serde_json::from_str::<Language>(&json).unwrap(), lang);
@@ -282,6 +292,9 @@ fn system_locales_map_to_languages() {
         ("sv_FI.UTF-8", Some(Language::Swedish)),
         ("uk-UA", Some(Language::Ukrainian)),
         ("uk_UA.UTF-8", Some(Language::Ukrainian)),
+        ("ru-RU", Some(Language::Russian)),
+        ("ru_RU.UTF-8", Some(Language::Russian)),
+        ("ru_UA", Some(Language::Russian)),
         ("en-GB", Some(Language::English)),
         // Not a prefix match: Filipino is not Finnish, nor "est" Spanish.
         ("fil-PH", None),
@@ -305,6 +318,7 @@ fn languages_have_their_own_names_and_codes() {
     assert_eq!(Language::Turkish.label(), "Türkçe");
     assert_eq!(Language::Swedish.label(), "Svenska");
     assert_eq!(Language::Ukrainian.label(), "Українська");
+    assert_eq!(Language::Russian.label(), "Русский");
     let mut codes: Vec<&str> = Language::CHOICES.iter().map(|l| l.code()).collect();
     let n = codes.len();
     codes.sort_unstable();
@@ -356,6 +370,7 @@ fn the_picker_lists_languages_alphabetically_after_match_system() {
             "Português (Brasil)",
             "Svenska",
             "Türkçe",
+            "Русский",
             "Українська"
         ]
     );
@@ -417,7 +432,11 @@ fn the_picker_search_finds_a_language_by_any_of_its_names_and_its_code() {
     assert_eq!(Language::picker_matches("svenska"), [Language::Swedish]);
     assert_eq!(Language::picker_matches("swedish"), [Language::Swedish]);
     assert_eq!(Language::picker_matches("sv"), [Language::Swedish]);
-    // The Cyrillic name is found by what is typed in either case and by the English name and code.
+    // Cyrillic names are found by what is typed in either case and by the English name and code.
+    assert_eq!(Language::picker_matches("русский"), [Language::Russian]);
+    assert_eq!(Language::picker_matches("РУССК"), [Language::Russian]);
+    assert_eq!(Language::picker_matches("russian"), [Language::Russian]);
+    assert_eq!(Language::picker_matches("ru"), [Language::Russian]);
     assert_eq!(
         Language::picker_matches("українська"),
         [Language::Ukrainian]
@@ -440,6 +459,7 @@ fn the_picker_search_finds_a_language_by_any_of_its_names_and_its_code() {
             Language::French,
             Language::Italian,
             Language::Dutch,
+            Language::Russian,
             Language::Ukrainian
         ]
     );

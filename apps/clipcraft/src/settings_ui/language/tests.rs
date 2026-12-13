@@ -152,6 +152,7 @@ fn the_menu_lists_match_system_first_then_the_languages_alphabetically() {
             "Português (Brasil)",
             "Svenska",
             "Türkçe",
+            "Русский",
             "Українська"
         ]
     );
@@ -205,7 +206,7 @@ fn typing_moves_the_row_enter_picks_back_to_the_first_match() {
     p.open();
     p.type_text("an");
     // Deutsch ("German"), Español ("Spanish"), Français, Italiano ("Italian"), Nederlands, and
-    // the English name "Ukrainian".
+    // the English names "Russian" and "Ukrainian".
     assert_eq!(
         p.rows(),
         [
@@ -214,11 +215,12 @@ fn typing_moves_the_row_enter_picks_back_to_the_first_match() {
             "Français",
             "Italiano",
             "Nederlands",
+            "Русский",
             "Українська"
         ]
     );
     p.press(Key::ArrowDown);
-    assert_eq!(p.said(), Some("6 languages. Español"));
+    assert_eq!(p.said(), Some("7 languages. Español"));
     assert!(p.press(Key::Enter));
     assert_eq!(p.value, Language::Spanish);
 }
