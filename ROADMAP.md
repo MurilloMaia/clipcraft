@@ -6,7 +6,7 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 ## How work is ordered
 
-1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0 and P1 items on the board are done; the last P2 item, #348, shipped its Dock-icon part in 0.19.0; its surface options are measured (0.20.0) and wait for three more checks before the drawable route is built.
+1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0 and P1 items on the board are done; the last P2 item, #348, shipped its Dock-icon part in 0.19.0; its drawable route is in the 0.21.0 plan.
 2. **P3 is the backlog:** features and reach that nobody is blocked on. They come from the Maccy and Clipy comparison of 2026-12-02 and from translation requests. Within P3, the issue's effort label (S, M, L) and the "Done when" in its body decide the order.
 3. **Maintenance** is upkeep of the project itself (CI and tooling).
 4. **Privacy bounds every feature.** Nothing is added that sends clipboard contents anywhere, reads history from a script without an explicit decision, or weakens how secrets and sensitive text are handled ([docs/user/privacy.md](docs/user/privacy.md)). The decision about AI tools was taken on 2026-12-07 ([docs/dev/mcp.md](docs/dev/mcp.md)): off by default, a grant for each tool and each thing it may do, and secrets never.
@@ -14,14 +14,22 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 ## Open work
 
+### 0.21.0: planned
+
+Built on `release/0.21.0`, one change at a time, in this order ([milestone](https://github.com/MurilloMaia/clipcraft/milestone/21)):
+
+| Order | Issue | What | Effort |
+|---|---|---|---|
+| 1 | [#264](https://github.com/MurilloMaia/clipcraft/issues/264) | More languages, round 2, the rest: Polish (several plural forms), Turkish (dotted and dotless i), Swedish, each with a native-review issue | M |
+| 2 | [#265](https://github.com/MurilloMaia/clipcraft/issues/265) | Cyrillic and Greek: extend the bundled font subset (size cost shown), then Ukrainian and Russian | M |
+| 3 | [#348](https://github.com/MurilloMaia/clipcraft/issues/348) | The hidden window's drawable route: first the three open checks (the 16.8 MB run, pop-up mode, another screen scale), then build it only if they hold (about 2.4 MB, no opening cost) | M |
+
 ### P3: backlog
 
 | Issue | What | Effort |
 |---|---|---|
 | [#303](https://github.com/MurilloMaia/clipcraft/issues/303), [#304](https://github.com/MurilloMaia/clipcraft/issues/304) | Homebrew tap and winget, updated by the release workflow (the owner creates the tap, the fork and their tokens) | S + S |
 | [#305](https://github.com/MurilloMaia/clipcraft/issues/305) | Linux packages: AUR (`clipcraft-bin`), and evaluate Flathub | M |
-| [#264](https://github.com/MurilloMaia/clipcraft/issues/264) | More languages, round 2, the rest: Polish, Turkish, Swedish (Italian and Dutch shipped in 0.20.0) | M |
-| [#265](https://github.com/MurilloMaia/clipcraft/issues/265) | Cyrillic and Greek: check font coverage, then Ukrainian and Russian | M |
 | [#266](https://github.com/MurilloMaia/clipcraft/issues/266) | Japanese and Chinese (CJK): system font fallback, then the languages | L |
 | [#267](https://github.com/MurilloMaia/clipcraft/issues/267) | Right-to-left languages (Arabic, Hebrew, Persian): research and prototype (needs a decision) | L |
 
