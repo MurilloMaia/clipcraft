@@ -173,7 +173,7 @@ ClipCraft holds everything you copy, so it is built to keep that to itself.
   Releases whether a newer version exists. The request carries only the app version and the
   name of your operating system, never anything you copied (GitHub sees your IP address, as
   with any web request). Switch it off in Settings →
-  Privacy & secrets. The details are in [docs/user/updates.md](docs/user/updates.md).
+  About. The details are in [docs/user/updates.md](docs/user/updates.md).
 
 How detection, temporary items and secrets work, step by step:
 [docs/user/privacy.md](docs/user/privacy.md). To report a security problem, see
@@ -182,7 +182,7 @@ How detection, temporary items and secrets work, step by step:
 ## Install
 
 > [!IMPORTANT]
-> ClipCraft is young (version 0.13). Installers are published on the
+> ClipCraft is young (version 0.x). Installers are published on the
 > [Releases page](https://github.com/MurilloMaia/clipcraft/releases); you can also
 > [build it from source](#build-from-source).
 >
