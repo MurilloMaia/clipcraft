@@ -1,12 +1,12 @@
 # ClipCraft roadmap
 
-**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.19.0 (2026-12-12). **Last updated:** 2026-12-12.
+**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.20.0 (2026-12-13). **Last updated:** 2026-12-13.
 
 The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the [project board](https://github.com/users/MurilloMaia/projects/3), where each item has a Priority (P0 to P3, or Maintenance). This file is the readable summary of it. What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). The design and usability review that started the work is [docs/archive/ux-review-2026-11.md](docs/archive/ux-review-2026-11.md); the "Slate" interface is in [docs/wireframes/](docs/wireframes/README.md) and [docs/specs/slate.md](docs/specs/slate.md).
 
 ## How work is ordered
 
-1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0 and P1 items on the board are done; the last P2 item, #348, shipped its Dock-icon part in 0.19.0; the surface options wait for a measurement with the screen unlocked.
+1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0 and P1 items on the board are done; the last P2 item, #348, shipped its Dock-icon part in 0.19.0; its surface options are measured (0.20.0) and wait for three more checks before the drawable route is built.
 2. **P3 is the backlog:** features and reach that nobody is blocked on. They come from the Maccy and Clipy comparison of 2026-12-02 and from translation requests. Within P3, the issue's effort label (S, M, L) and the "Done when" in its body decide the order.
 3. **Maintenance** is upkeep of the project itself (CI and tooling).
 4. **Privacy bounds every feature.** Nothing is added that sends clipboard contents anywhere, reads history from a script without an explicit decision, or weakens how secrets and sensitive text are handled ([docs/user/privacy.md](docs/user/privacy.md)). The decision about AI tools was taken on 2026-12-07 ([docs/dev/mcp.md](docs/dev/mcp.md)): off by default, a grant for each tool and each thing it may do, and secrets never.
@@ -20,8 +20,7 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 |---|---|---|
 | [#303](https://github.com/MurilloMaia/clipcraft/issues/303), [#304](https://github.com/MurilloMaia/clipcraft/issues/304) | Homebrew tap and winget, updated by the release workflow (the owner creates the tap, the fork and their tokens) | S + S |
 | [#305](https://github.com/MurilloMaia/clipcraft/issues/305) | Linux packages: AUR (`clipcraft-bin`), and evaluate Flathub | M |
-| [#306](https://github.com/MurilloMaia/clipcraft/issues/306) | Launch plan: checklist and ready-to-post texts | S |
-| [#264](https://github.com/MurilloMaia/clipcraft/issues/264) | More languages, round 2: Italian, then Dutch, Polish, Turkish, Swedish | M |
+| [#264](https://github.com/MurilloMaia/clipcraft/issues/264) | More languages, round 2, the rest: Polish, Turkish, Swedish (Italian and Dutch shipped in 0.20.0) | M |
 | [#265](https://github.com/MurilloMaia/clipcraft/issues/265) | Cyrillic and Greek: check font coverage, then Ukrainian and Russian | M |
 | [#266](https://github.com/MurilloMaia/clipcraft/issues/266) | Japanese and Chinese (CJK): system font fallback, then the languages | L |
 | [#267](https://github.com/MurilloMaia/clipcraft/issues/267) | Right-to-left languages (Arabic, Hebrew, Persian): research and prototype (needs a decision) | L |
@@ -50,6 +49,7 @@ Releases ([CHANGELOG.md](CHANGELOG.md) has the full notes):
 
 | Version | Date | What |
 |---|---|---|
+| 0.20.0 | 2026-12-13 | ClipCraft in Italian and Dutch (seven languages); German says *du* everywhere, with a test; a launch plan with ready-to-post texts (docs/release/launch-plan.md); the GPU surface options measured with the screen unlocked (#348: the drawable route is the candidate) |
 | 0.19.0 | 2026-12-12 | The fixes from the 0.18.0 audit: the Insert picker and the `{` list stay inside a small window, the shortcuts strip shows every label whole in three columns, every Settings section reachable and the narrow page titled once, German punctuation and the language name, "Try a text" lined up, a welcome sheet as tall as its page; about 2.5 MB less memory while hidden on macOS (the Dock icon comes from the bundle); no empty More actions menu for a copied file; screenshot hooks for the pop-up's real size and the snippet More menu |
 | 0.18.0 | 2026-12-11 | Typing `{` in a snippet suggests the placeholders; every unit test moved to `<module>/tests.rs` with a lint that keeps it so; `Store`'s internals split into modules; the hidden window's memory options measured (#348, decision pending); a visual audit of densities, interface and window sizes that opened #409 to #417 |
 | 0.17.0 | 2026-12-11 | The Snippets panel laid out like History's (header and actions that stay put, More actions with Paste as… and Move to folder, a Details list), "Show as" and a Details heading in History and the pop-up too; an Insert picker that explains every placeholder (formats, offsets, ask labels) with a reference; Duplicate for snippets; submenus that open beside their menu; installers under names without the version, for links to the latest release; the updater's checks and the Snippets screen split into their own crate and modules |

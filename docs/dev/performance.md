@@ -371,6 +371,113 @@ taken one app at a time, with nothing else of ClipCraft's running but the other 
 `clipcraft-cli mcp` servers. A caveat on the open times: they come from one machine with a locked
 screen, so only their differences between variants mean something.
 
+### GPU surface, measured with the screen unlocked (0.20.0)
+
+Measured on 2026-12-13 for [#348](https://github.com/MurilloMaia/clipcraft/issues/348), the repeat
+the 0.18.0 section asked for. This time the screen was unlocked (`CGSessionCopyCurrentDictionary`:
+`CGSSessionScreenIsLocked` absent) and the window reached the screen: `footprint` shows an
+`IOSurface` category (4.3 MB at rest, 8 to 19 regions), and a screenshot of the window's own region
+(`screencapture -l <window id>`) showed it drawn. So the surface options can be judged. Nothing in
+the app changed; every variant is a throwaway branch.
+
+**Method.** Release builds of each prototype, packed in an ad-hoc signed `.app` copied from the
+0.19.0 measurement (so every variant has the shipped Dock-icon change and runs as a bundle), start
+with `--hidden`, an empty `CLIPCRAFT_DATA_DIR` per run, `open_mode` Window. `clipcraft-cli show` at
+8 s, the prototype's auto-hide 3 s after the first drawn frame (through the app's own `hide_window`),
+`footprint -p -j` 1.5 s after the show, then 2, 20 and 60 s after the hide. Three runs per variant,
+interleaved (base, shrink, recreate, eframe 0.38, round by round), one app at a time. The pop-up
+mode (the default) was **not** measured in this round. The prototypes sit on `release/0.20.0` plus
+the three instrument commits of 0.18.0 (cherry-picked; one trivial conflict in `logic`).
+
+| Variant | Hidden from the start | Window shown | 20 s after hide (MB): mean (runs) | 60 s after hide (MB): mean (runs) | `IOSurface` at 60 s (MB, per run) | Saved at 60 s | Open: first `ui` / painted (ms, median, range) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Baseline** (0.20.0 + instrument) | 40.9 | 45.9 | 39.3 (39.0, 39.6, 39.2) | 38.7 (38.4, 39.6, 38.2) | 4.3, 4.3, 8.6 | | 5.5 (3.0 to 35.6) / 25.1 (4.5 to 36.8) |
+| 2a. Shrink to 1x1 before hiding (`wip/348b-shrink`) | 34.7 | 47.9 | 37.2 (38.5, 37.1, 36.1) | 34.7 (34.5, 35.2, 34.3) | 0.0, 0.0, 0.1 | **4.0** | 38.9 (34.4 to 40.8) / 46.2 (36.7 to 57.0) |
+| 1. Recreate the window, eframe 0.38 (`wip/348b-recreate-038`) | 31.9 | 57.2 (52.0, 67.2, 52.6) | 41.1 (42.1, 40.0, 41.1) | 39.1 (41.6, 39.7, 36.1) | 4.3, 0.1, 0.0 | none (-0.4) | 52.4 (51.6 to 56.7) / 97.7 (77.7 to 97.8) |
+| 3. eframe 0.38 alone (`wip/348b-eframe-038`) | 40.2 | 46.0 | 39.8 (38.9, 41.9, 38.4) | 39.4 (37.8, 41.9, 38.4) | 4.3, 4.3, 4.3 | none (-0.7) | 12.4 (6.6 to 45.7) / 34.4 (31.6 to 47.0) |
+| 2b. `CAMetalLayer.drawableSize` only (`wip/348b-drawable`, `=size`) | 44.7 | 49.6 | 39.0 (35.8, 36.5, 44.9) | 39.2 (35.8, 36.7, 45.1) | 2.2, 2.2, 16.8 | none on the mean, 2.0 on the median | 9.4 (5.4 to 9.5) / 26.1 (11.4 to 32.2) |
+| 2b. Same, then take one drawable so the pool is rebuilt (`=alloc`) | 48.4 | 53.9 | 36.4 (35.9, 37.2, 36.1) | 36.3 (35.6, 37.3, 36.1) | 2.2, 0.0, 0.0 | **2.4** | 5.8 (4.5 to 8.7) / 27.0 (5.6 to 33.8) |
+
+**Reading the numbers.** The spread of one build is 1 to 3 MB (and the `IOSurface` figure of a
+run is 4.3, 8.6 or 16.8 MB depending on how the window was backed that run), so the means are good
+to about 1.5 MB and the open times are noisy (the first run of a build is often the slowest; a
+single show on a cold window). What is solid:
+
+- **The drawables are real: 4.3 MB at rest** (two drawables), more when the window sits on a
+  Retina backing (8.6 or 16.8 MB seen). Nothing releases them in the baseline or with eframe 0.38:
+  `IOSurface` is the same after 60 s hidden.
+- **Shrink (2a) frees all of it**: `IOSurface` falls to 0.0 in every run and the footprint to
+  34.7 MB, 4.0 MB under the baseline, the same as the surface itself. The cost is visible and on the
+  open path: the window collapses to 1x1 (a macOS title bar keeps it 33 points high) for about
+  4 frames before `NSApplication.hide`, and opening grows from 5 / 25 ms to about 39 / 46 ms
+  (about 20 ms more to the first painted frame by the medians, and the window is resized back). The pop-up path
+  was shown in 0.18.0 to undo the shrink (`dismiss_popup` restores the full size before the
+  hide completes) and was not repeated here. No screenshot after a cycle showed a broken layout.
+- **Recreating the window (1) saves nothing once the window has been shown**: a hidden start is
+  the lowest (31.9 MB), but a cycle puts it back at 39.1 MB, the surface was freed in two of three
+  runs (`IOSurface` 4.3, 0.1, 0.0), the window while shown peaks higher (57 MB, one run 16.8 MB of
+  `IOSurface`), and opening takes 52 ms to the first pass and about 98 ms to a painted frame, 70 ms
+  more than the baseline. It also needs eframe 0.38 and a restructure of the window code
+  (see "1. Recreate the window" above). The screenshot after the cycle was right.
+- **eframe 0.38 alone changes nothing** (39.4 against 38.7 MB; its open times are within the
+  noise).
+- **2b is reachable, cheaply.** `NSApplication.windows` -> `contentView.layer` -> the `CAMetalLayer`
+  (wgpu hangs it as a sublayer; found by `isKindOfClass:` over the layer tree), then
+  `setDrawableSize:` with plain `msg_send!` on `AnyObject`, so no new crate and no eframe change:
+  76 lines in `platform.rs`, called before `NSApplication.hide` and undone before `unhide`. The
+  `unsafe` stays in `platform.rs`. Setting the size alone halves `IOSurface` (4.3 to 2.2 MB; why one half stays is not known) but one run kept 16.8 MB, so the mean is unchanged; also taking one
+  drawable (`nextDrawable`, dropped at once) rebuilds the pool at 1x1 and gave 2.2, 0.0, 0.0 MB,
+  36.3 MB, **2.4 MB under the baseline**, with no visible change (the window is not resized, the
+  screenshot after the cycle was right) and no extra opening time (5.8 / 27.0 ms, the same as the
+  baseline). It is not as complete as 2a (the footprint saved is 2.4 against 4.0 MB and run to run
+  it was less steady), it is an undocumented use of a Core Animation property behind wgpu's back
+  (wgpu's `Surface::configure` sets the same property and could race with it if a resize arrives
+  while hidden), and a window dragged to a screen of another scale while hidden would come back
+  at the old size until the next resize. A test would have to be a unit test of the layer search
+  only: the saving cannot be asserted without a window.
+
+**What each option frees.** The `IOSurface` category, 4.3 MB in the common case (8.6 or more on a
+Retina backing). Recreating the window also frees the `NSWindow`, its views and layers (the
+0.18.0 figure, about 3.7 MB with the window never shown), which a cycle does not keep: after the
+first show the recreate prototype is no lighter than the baseline.
+
+**What shipping would take.**
+
+| Option | Work | Risk |
+| --- | --- | --- |
+| 2b (`alloc`) | about 80 lines of `unsafe` in `platform.rs`, behind `cfg(target_os = "macos")`; the window must be hidden through `platform::hide` and shown through `platform::show` (they are); a layer-search unit test; screenshots of the window on a 1x and a 2x screen after a hide and show; check Windows and Linux are untouched | an undocumented interaction with wgpu's surface; a resize while hidden; one test run with a surprise 16.8 MB, not explained |
+| 2a (shrink) | the pop-up and window layouts restored on show instead of on hide, one frame painted at 1x1 before hiding, the collapse hidden from the person (for instance by hiding first and shrinking while hidden, which would need a repaint of a hidden window that eframe does not run) | visible collapse, about 20 ms slower to open, the hotkey path |
+| 1 (recreate) | eframe 0.38 (`cargo deny` not run), a permanent 1x1 root window, about 300 lines moved in `app.rs` and `window.rs` | largest change, slowest to open, no saving after a cycle |
+| 3 (eframe 0.38) | 7 source lines and a lockfile of 93 lines | none for #348 |
+
+**Recommendation.** Do nothing for the surface in 0.20.0, as decided. For a later version, **2b is
+the only option worth building**: it recovers about 2 to 4 MB (5 to 10 % of the baseline), costs no
+opening time and shows no change on screen; **2a would save more (4.0 MB) but its collapse is
+visible and it slows the hotkey**, and **recreating the window and updating eframe alone are not
+worth it for #348**. Before building 2b, find out why one run kept 16.8 MB, measure the pop-up
+mode and an external screen of another scale, and decide with the owner whether 2 to 4 MB, of a
+baseline of about 39 MB in the bundle, is worth an `unsafe` block that depends on how wgpu uses
+`CAMetalLayer`.
+
+**Not measured.** The pop-up (default) mode; the hotkey and the tray as the trigger (the control
+channel's `show` was used, as in 0.18.0); the moment of the collapse of 2a on screen (not
+captured); Windows and Linux; a window on a screen of another scale (one run's window backed 16.8
+MB, why is unknown); the history with many pictures; the Accessory activation policy. No
+`cargo test`, `clippy` or `cargo deny` was run on any prototype.
+
+**Prototype branches** (local, not pushed, not merged; they are the 0.18.0 ones re-applied on
+`origin/release/0.20.0`, plus 2b):
+
+| Branch | Head | What |
+| --- | --- | --- |
+| `wip/348b-base` | 6daf7c2 | `release/0.20.0` + the three instrument commits (timing marks, `CLIPCRAFT_PROTO_AUTOHIDE`) |
+| `wip/348b-shrink` | 6b8e48d | variant 2a |
+| `wip/348b-recreate-038` | 68a8fd4 | variant 1 on eframe 0.38 |
+| `wip/348b-eframe-038` | 7c4d740 | variant 3 |
+| `wip/348b-drawable` | d8dfa56 | variant 2b; `CLIPCRAFT_PROTO_DRAWABLE=size` or `=alloc` turns it on |
+
+The 0.18.0 branches `wip/348-*` are unchanged.
+
 ## Already tried, without a gain
 
 | Change | Result |

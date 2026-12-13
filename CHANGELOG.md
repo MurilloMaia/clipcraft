@@ -30,6 +30,20 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-13
+
+### Added
+- **The app in Italian and Dutch (#264).** Pick Italiano or Nederlands in Settings → Appearance
+  → Language, or let "Match system" follow your computer. Both were written with the clipboard
+  words of Maccy and Clipy as a guide and have not been read by a native speaker yet; reviews
+  are welcome.
+
+### Fixed
+- **German: the last strings that said Sie now say du (#419).** Six texts (the Rules tester,
+  its empty states, "Your rules" and the note about snippets in the history) used the formal
+  address; they now follow the glossary, like the rest of the German translation. A test fails
+  if a German text addresses you with Ihr, Ihnen or "... Sie" again.
+
 ## [0.19.0] - 2026-12-12
 
 ### Changed

@@ -143,6 +143,8 @@ translated_languages! {
     Spanish, "es", "es", "Español", "Spanish", "es", false;
     German, "de", "de", "Deutsch", "German", "de", false;
     French, "fr", "fr", "Français", "French", "fr", true;
+    Italian, "it", "it", "Italiano", "Italian", "it", false;
+    Dutch, "nl", "nl", "Nederlands", "Dutch", "nl", false;
 }
 
 impl Language {

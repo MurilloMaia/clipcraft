@@ -146,10 +146,16 @@ fn the_menu_lists_match_system_first_then_the_languages_alphabetically() {
             "English",
             "Español",
             "Français",
+            "Italiano",
+            "Nederlands",
             "Português (Brasil)"
         ]
     );
-    assert_eq!(p.said(), Some("6 languages. Match system"));
+    let n = Language::CHOICES.len();
+    assert_eq!(
+        p.said(),
+        Some(format!("{n} languages. Match system").as_str())
+    );
 }
 
 /// The search has the keys when the menu opens: typing filters, one match left and Enter
@@ -173,13 +179,17 @@ fn arrows_move_and_enter_picks_the_row_they_are_on() {
     // Match system, then Deutsch, English.
     p.press(Key::ArrowDown);
     p.press(Key::ArrowDown);
-    assert_eq!(p.said(), Some("6 languages. English"));
+    let n = Language::CHOICES.len();
+    assert_eq!(p.said(), Some(format!("{n} languages. English").as_str()));
     p.press(Key::ArrowUp);
-    assert_eq!(p.said(), Some("6 languages. Deutsch"));
+    assert_eq!(p.said(), Some(format!("{n} languages. Deutsch").as_str()));
     // Up from the first row goes to the last: the keys never run out.
     p.press(Key::ArrowUp);
     p.press(Key::ArrowUp);
-    assert_eq!(p.said(), Some("6 languages. Português (Brasil)"));
+    assert_eq!(
+        p.said(),
+        Some(format!("{n} languages. Português (Brasil)").as_str())
+    );
     assert!(p.press(Key::Enter));
     assert_eq!(p.value, Language::Portuguese);
     assert!(!p.is_open());
@@ -190,10 +200,13 @@ fn typing_moves_the_row_enter_picks_back_to_the_first_match() {
     let mut p = Picker::new();
     p.open();
     p.type_text("an");
-    // Deutsch ("German"), Español ("Spanish"), Français.
-    assert_eq!(p.rows(), ["Deutsch", "Español", "Français"]);
+    // Deutsch ("German"), Español ("Spanish"), Français, Italiano ("Italian"), Nederlands.
+    assert_eq!(
+        p.rows(),
+        ["Deutsch", "Español", "Français", "Italiano", "Nederlands"]
+    );
     p.press(Key::ArrowDown);
-    assert_eq!(p.said(), Some("3 languages. Español"));
+    assert_eq!(p.said(), Some("5 languages. Español"));
     assert!(p.press(Key::Enter));
     assert_eq!(p.value, Language::Spanish);
 }
@@ -219,7 +232,11 @@ fn escape_closes_without_picking_and_the_next_open_starts_empty() {
     assert!(!p.is_open());
     assert_eq!(p.value, Language::System);
     p.open();
-    assert_eq!(p.rows().len(), 6, "the old search is gone");
+    assert_eq!(
+        p.rows().len(),
+        Language::CHOICES.len(),
+        "the old search is gone"
+    );
 }
 
 /// The welcome and Settings → Appearance show the same component, so a change (the order,

@@ -7,7 +7,13 @@ fn counts_follow_each_languages_plural_rule() {
     assert_eq!(tn(0, "{} line", "{} lines"), "0 ligne");
     assert_eq!(tn(1, "{} line", "{} lines"), "1 ligne");
     assert_eq!(tn(2, "{} line", "{} lines"), "2 lignes");
-    for lang in [Language::English, Language::Spanish, Language::German] {
+    for lang in [
+        Language::English,
+        Language::Spanish,
+        Language::German,
+        Language::Italian,
+        Language::Dutch,
+    ] {
         set_language(lang);
         let zero = tn(0, "{} line", "{} lines");
         assert!(zero.starts_with("0 ") && zero != tn(1, "{} line", "{} lines"));
@@ -38,6 +44,8 @@ fn language_names_in_settings_files_still_load() {
         ("Spanish", Language::Spanish),
         ("German", Language::German),
         ("French", Language::French),
+        ("Italian", Language::Italian),
+        ("Dutch", Language::Dutch),
     ] {
         let json = format!("\"{name}\"");
         assert_eq!(serde_json::from_str::<Language>(&json).unwrap(), lang);
@@ -57,6 +65,10 @@ fn system_locales_map_to_languages() {
         ("de_DE.UTF-8", Some(Language::German)),
         ("fr-CA", Some(Language::French)),
         ("FR_fr", Some(Language::French)),
+        ("it-CH", Some(Language::Italian)),
+        ("it_IT.UTF-8", Some(Language::Italian)),
+        ("nl-BE", Some(Language::Dutch)),
+        ("nl_NL.UTF-8", Some(Language::Dutch)),
         ("en-GB", Some(Language::English)),
         // Not a prefix match: Filipino is not Finnish, nor "est" Spanish.
         ("fil-PH", None),
@@ -74,6 +86,8 @@ fn languages_have_their_own_names_and_codes() {
     assert_eq!(Language::Spanish.label(), "Español");
     assert_eq!(Language::German.label(), "Deutsch");
     assert_eq!(Language::French.label(), "Français");
+    assert_eq!(Language::Italian.label(), "Italiano");
+    assert_eq!(Language::Dutch.label(), "Nederlands");
     let mut codes: Vec<&str> = Language::CHOICES.iter().map(|l| l.code()).collect();
     let n = codes.len();
     codes.sort_unstable();
@@ -119,6 +133,8 @@ fn the_picker_lists_languages_alphabetically_after_match_system() {
             "English",
             "Español",
             "Français",
+            "Italiano",
+            "Nederlands",
             "Português (Brasil)"
         ]
     );
@@ -144,7 +160,7 @@ fn the_picker_search_finds_a_language_by_any_of_its_names_and_its_code() {
         "ger",
         "german",
         "deutsch",
-        "de",
+        "deu",
         "DEUT",
         "  German ",
         "Déutsch",
@@ -166,11 +182,27 @@ fn the_picker_search_finds_a_language_by_any_of_its_names_and_its_code() {
     assert_eq!(Language::picker_matches("spanish"), [Language::Spanish]);
     assert_eq!(Language::picker_matches("fr"), [Language::French]);
     assert_eq!(Language::picker_matches("Francais"), [Language::French]);
+    assert_eq!(Language::picker_matches("italiano"), [Language::Italian]);
+    assert_eq!(Language::picker_matches("it"), [Language::Italian]);
+    assert_eq!(Language::picker_matches("dutch"), [Language::Dutch]);
+    assert_eq!(Language::picker_matches("nederlands"), [Language::Dutch]);
+    assert_eq!(Language::picker_matches("nl"), [Language::Dutch]);
+    // A short query matches anywhere in a name: "de" is in "Deutsch" and "Nederlands".
+    assert_eq!(
+        Language::picker_matches("de"),
+        [Language::German, Language::Dutch]
+    );
     assert_eq!(Language::picker_matches("sys"), [Language::System]);
     // Matches keep the list's order; blank text matches everything.
     assert_eq!(
         Language::picker_matches("an"),
-        [Language::German, Language::Spanish, Language::French]
+        [
+            Language::German,
+            Language::Spanish,
+            Language::French,
+            Language::Italian,
+            Language::Dutch
+        ]
     );
     assert_eq!(Language::picker_matches(""), Language::picker_order());
     assert_eq!(Language::picker_matches("   "), Language::picker_order());
@@ -191,5 +223,74 @@ fn no_translation_has_a_space_before_an_ellipsis() {
         for (key, value) in entries_of(*lang) {
             assert!(!spaced(&value), "{lang:?}: {key:?} -> {value:?}");
         }
+    }
+}
+
+/// Whether `value` addresses the person formally (#419). German uses *du* (GLOSSARY.md), so
+/// any "Ihr", "Ihre", "Ihnen" and so on is a mistake, and so is "Sie" right after a word in
+/// the same clause: a verb-first imperative ("Klicken Sie"), "was Sie", "wenn Sie". Plain
+/// "Sie" at the start of a sentence or clause is how German writes "they" and "it" (the
+/// feminine or plural noun of the sentence before) and stays allowed; so does a lower-case
+/// "sie". The rule is by shape, not by meaning, so it cannot tell a "Sie" that means "you" at
+/// the start of a sentence from one that means "they": that case is left to review.
+fn has_formal_address(value: &str) -> bool {
+    const POSSESSIVE: [&str; 7] = ["Ihr", "Ihre", "Ihren", "Ihrem", "Ihrer", "Ihres", "Ihnen"];
+    let words: Vec<&str> = value.split_whitespace().collect();
+    let bare = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_owned();
+    words.iter().enumerate().any(|(i, word)| {
+        let b = bare(word);
+        if POSSESSIVE.contains(&b.as_str()) {
+            return true;
+        }
+        // The previous word closing a sentence or clause ("…: Sie öffnet") makes "Sie" the
+        // start of a new one.
+        let after_a_break =
+            i == 0 || words[i - 1].ends_with(['.', ':', ';', '!', '?', '(', '“', '«']);
+        b == "Sie" && !after_a_break
+    })
+}
+
+/// #419: no German string uses the formal address, and nothing slips in again.
+#[test]
+fn german_addresses_the_person_with_du() {
+    // Strings that keep a capitalised Ihr-form or "Sie" on purpose, by English key, with the
+    // reason. Anything else that matches is a mistake.
+    const ALLOWED: [&str; 1] = [
+        // "Ihre Werte" starts a sentence and means "their values" (the secrets named just
+        // before), not "your values".
+        "The backup lists secrets this computer doesn't have: {}. Their values are never in a backup, so add them again in Secrets.",
+    ];
+    let mut bad = Vec::new();
+    for (key, value) in entries_of(Language::German) {
+        if has_formal_address(&value) && !ALLOWED.contains(&key.as_str()) {
+            bad.push(format!("{key:?} -> {value:?}"));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "formal German address, use du:\n{}",
+        bad.join("\n")
+    );
+}
+
+#[test]
+fn the_formal_address_check_catches_ihr_forms_and_imperatives() {
+    for formal in [
+        "Ihre Regeln",
+        "Klicken Sie auf Speichern.",
+        "Nichts, was Sie hier eingeben, wird gespeichert.",
+        "Ein Snippet, das Sie einfügen oder kopieren.",
+        "Das gehört Ihnen.",
+    ] {
+        assert!(has_formal_address(formal), "{formal}");
+    }
+    for informal in [
+        "Deine Regeln",
+        "Klicke auf Speichern.",
+        "Die Leiste gehört zum Fenster: Sie öffnet sich nie.",
+        "Sie werden nie auf die Festplatte geschrieben.",
+        "Nichts wird gesichert. Sie bleiben verborgen.",
+    ] {
+        assert!(!has_formal_address(informal), "{informal}");
     }
 }
