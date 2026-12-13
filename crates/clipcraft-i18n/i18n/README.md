@@ -1,20 +1,20 @@
 # Translations
 
-* `../locales/<tag>.yml`: one file per language (`pt-BR`, `es`, `de`, `fr`, `it`, `nl`, `pl`, `tr`, `sv`). The English text
+* `../locales/<tag>.yml`: one file per language (`pt-BR`, `es`, `de`, `fr`, `it`, `nl`, `pl`, `tr`, `sv`, `uk`, `ru`). The English text
   is the key. Compiled into the program with the `rust-i18n` crate.
 * `template.yml`: every key with an empty translation, to start a new language from. Refresh it
   with `cargo test write_i18n_template -- --ignored` after adding an English string; a test
   fails when it is out of date.
-* `GLOSSARY.md`: the clipboard-manager words Spanish, German, French, Italian, Dutch, Polish, Turkish and Swedish use, and where they
+* `GLOSSARY.md`: the clipboard-manager words Spanish, German, French, Italian, Dutch, Polish, Turkish, Swedish, Ukrainian and Russian use, and where they
   come from.
 
 How to add a language: [CONTRIBUTING.md](../../../CONTRIBUTING.md#add-a-language).
 
 ## Reviews
 
-Spanish, German, French, Italian, Dutch, Polish, Turkish and Swedish were written with the Maccy and Clipy
+Spanish, German, French, Italian, Dutch, Polish, Turkish, Swedish, Ukrainian and Russian were written with the Maccy and Clipy
 localizations as the reference for clipboard vocabulary. Spanish had a first review by a native
-speaker (#260); German, French, Italian, Dutch, Polish, Turkish and Swedish have not been
+speaker (#260); German, French, Italian, Dutch, Polish, Turkish, Swedish, Ukrainian and Russian have not been
 reviewed by one yet. Review is welcome
 (one issue per language, labelled `i18n` and `help wanted`): read the screens in
 `CLIPCRAFT_LANG=<code>` and send a pull request that changes the lines.
@@ -22,12 +22,14 @@ reviewed by one yet. Review is welcome
 ## Credits
 
 Terminology in `GLOSSARY.md`, and the choice of single words and short stock phrases in
-`../locales/es.yml`, `de.yml`, `fr.yml`, `it.yml`, `nl.yml`, `pl.yml`, `tr.yml` and `sv.yml` ("Clear history", "Paste automatically", "Launch at
+`../locales/es.yml`, `de.yml`, `fr.yml`, `it.yml`, `nl.yml`, `pl.yml`, `tr.yml`, `sv.yml`, `uk.yml` and `ru.yml` ("Clear history", "Paste automatically", "Launch at
 login" and similar), follow the localizations of two MIT-licensed clipboard managers. No
 sentence was copied; where a phrase is the same as theirs it is because it is the usual word.
 The Italian and Dutch vocabulary was read from the same files for `it` and `nl` on 2026-12-13
 (Maccy `it` and `nl`; Clipy `it`), and the Polish, Turkish and Swedish vocabulary from Maccy's
-`pl`, `tr` and `sv` files the same day (the Swedish files are mostly empty). Only the words
+`pl`, `tr` and `sv` files the same day (the Swedish files are mostly empty), and the Ukrainian and
+Russian vocabulary from Maccy's `uk` and `ru` files and Clipy's `uk` table, also the same day
+(Clipy has no Russian). Only the words
 listed in `GLOSSARY.md` were taken.
 
 * **Maccy**, <https://github.com/p0deje/Maccy>. Copyright (c) 2025 Alex Rodionov.
@@ -51,9 +53,9 @@ el, eo, es, fa, fi, fr, he, hi, hr, hu, id, it, ja, km, ko, lt, lv, nb, nl, pl, 
 ru, sl, sv, ta, th, tr, uk, uz, vi, zh-Hans, zh-Hant. Clipy (`Clipy/Resources/*.xcstrings`)
 has: de, fa, it, ja, pt-BR, uk, zh-Hans.
 
-The bundled font is a Latin subset of Inter, so the next round is Latin-script languages that
-Maccy covers: Italian, Dutch, Polish, Turkish and Swedish are done (#264); Catalan, Czech,
-Hungarian and Romanian can follow if reviewers come forward. Cyrillic and
-Greek (Russian, Ukrainian, Greek) need the font checked first. Japanese, Chinese and Korean
+The bundled font is a subset of Inter with Latin, Cyrillic and Greek (#265), so the next round
+is languages in those scripts that Maccy covers: Italian, Dutch, Polish, Turkish and Swedish are
+done (#264), Ukrainian and Russian too (#265); Greek, Bulgarian, Belarusian, Serbian, Catalan,
+Czech, Hungarian and Romanian can follow if reviewers come forward. Japanese, Chinese and Korean
 need fonts beyond the bundled subset; Arabic, Hebrew and Persian need right-to-left layout.
 Those stay out of scope until that work is done.

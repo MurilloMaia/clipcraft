@@ -1,14 +1,15 @@
-# Translation glossary (Spanish, German, French, Italian, Dutch, Polish, Turkish, Swedish)
+# Translation glossary (Spanish, German, French, Italian, Dutch, Polish, Turkish, Swedish, Ukrainian, Russian)
 
 Clipboard-manager words are not invented here. People who use Maccy or Clipy already know
 them, so ClipCraft uses the same ones where the meaning matches. Sources, both MIT licensed:
 
 * Maccy, <https://github.com/p0deje/Maccy>: `Maccy/<lang>.lproj/Localizable.strings` and
   `Maccy/Settings/<lang>.lproj/*.strings` for `es`, `de`, `fr` (read 2026-12-06), for `it`
-  and `nl` (read 2026-12-13), and for `pl`, `tr` and `sv` (read 2026-12-13; the Swedish files
-  are mostly empty, so most Swedish words are ClipCraft's own).
+  and `nl` (read 2026-12-13), for `pl`, `tr` and `sv` (read 2026-12-13; the Swedish files
+  are mostly empty, so most Swedish words are ClipCraft's own), and for `uk` and `ru` (read
+  2026-12-13; some Maccy lines are mistranslated, noted in the table).
 * Clipy, <https://github.com/Clipy/Clipy>: `Clipy/Resources/Localizable.xcstrings` and
-  `Settings.xcstrings` (it has `de` and `it`, not `es`, `fr` or `nl`).
+  `Settings.xcstrings` (it has `de`, `it` and `uk`, not `es`, `fr`, `nl` or `ru`).
 
 Only single words and short stock phrases ("Clear history", "Paste automatically") were taken
 over; where ClipCraft's own sentence is longer, it is ClipCraft's own. See "Credits" in
@@ -17,7 +18,10 @@ over; where ClipCraft's own sentence is longer, it is ClipCraft's own. See "Cred
 ClipCraft's own tone is plain and short: no jokes, no exclamation marks, informal address in
 the way Maccy does it (Spanish *tú*, German *du*, French *vous*, Italian *tu*, Dutch *je*), because the buttons and
 settings talk to one person. Polish uses *ty* ("Możesz", "Wybierz"), Turkish *sen* ("yapabilirsin",
-"Seç"; Maccy's Turkish files say *siz*, ClipCraft does not) and Swedish *du* ("du kan", "Välj").
+"Seç"; Maccy's Turkish files say *siz*, ClipCraft does not) Swedish *du* ("du kan", "Välj"), Ukrainian *ти* ("Вибери", "Додай", "Натисни"; not the polite
+*ви*, which Maccy and Clipy use) and Russian *ты* ("Выбери", "Добавь", "Нажми"; Maccy's Russian
+files say *вы*, ClipCraft does not). A button or an option label may be an infinitive in
+Russian ("Удалить", "Показывать"); an instruction is an imperative.
 
 ## Words kept in English in every language
 
@@ -33,49 +37,49 @@ genitive plural *snippetów*, *secretów*); Turkish *snippet*, *secret* with no 
 
 ## Terms
 
-| English | Spanish | German | French | Italian | Dutch | Polish | Turkish | Swedish | Source |
-|---|---|---|---|---|---|---|---|---|---|
-| clipboard | portapapeles | Zwischenablage | presse-papiers | appunti | klembord | schowek | pano | urklipp | Maccy es/de/fr, Clipy de; Maccy it/nl, Clipy it; Maccy pl, tr, sv |
-| history | historial | Verlauf | historique | cronologia | geschiedenis | historia | geçmiş | historik | Maccy, Clipy; Clipy it, Maccy nl; Maccy pl, tr, sv |
-| copy | copiar | kopieren | copier | copiare | kopiëren | kopiuj | kopyala | kopiera | Maccy; Maccy pl, tr, sv |
-| paste | pegar | einfügen | coller | incollare | plakken | wklej | yapıştır | klistra in | Maccy; Maccy pl, tr, sv |
-| paste without formatting | pegar sin formato | ohne Formatierung einfügen | coller sans formatage | incolla senza formattazione | plakken zonder opmaak | wklej bez formatowania | biçimlendirme olmadan yapıştır | klistra in utan formatering | Maccy; Maccy pl, tr, sv |
-| paste automatically | pegar automáticamente | automatisch einfügen | coller automatiquement | incolla automaticamente | automatisch plakken | wklej automatycznie | otomatik yapıştır | klistra in automatiskt | Maccy; Maccy, Clipy it; Maccy pl, tr, sv |
-| pin / pinned | anclar / anclado | anheften / angeheftet | épingler / épinglé | bloccare / bloccato | vastmaken / vastgemaakt | przypnij / przypięty | sabitle / sabitlenmiş (Maccy tr also says "iğnele") | fäst / fäst | Maccy; Maccy pl, tr, sv |
-| unpin | desanclar | lösen (Maccy), "nicht mehr anheften" in a sentence | détacher | sbloccare | losmaken | odepnij | sabitlemeyi kaldır | lossa | Maccy; Maccy it; Maccy pl, tr, sv |
-| delete (one item) | eliminar | löschen | supprimer | eliminare | verwijderen | usuń | sil | radera ("ta bort" takes an item out of a list) | Maccy; Maccy pl, tr, sv |
-| clear (the history) | limpiar / borrar el historial | Verlauf löschen | effacer l'historique | cancellare la cronologia | geschiedenis wissen | wyczyść historię | geçmişi temizle | rensa historik | Maccy, Clipy de; Maccy, Clipy it; Maccy pl, tr, sv |
-| clear all | limpiar todo | alle löschen | tout supprimer | cancella tutto | alles wissen | wyczyść wszystkie | hepsini temizle | rensa allt | Maccy; Maccy nl, Clipy it; Maccy pl, tr |
-| search | buscar / búsqueda | Suche / suchen | recherche / rechercher | ricerca / cercare | zoeken | wyszukiwanie / szukaj | arama / ara | sökning / sök | Maccy; Maccy pl, tr, sv |
-| preview | vista previa | Vorschau | aperçu | anteprima | voorbeeld | podgląd | önizleme | förhandsvisning | Maccy; Maccy pl, tr, sv |
-| settings | Configuración (the section), preferencias (in general) | Einstellungen | préférences | Impostazioni | Instellingen | Ustawienia | Ayarlar (Maccy tr: "Tercihler") | Inställningar | Maccy es/fr (macOS-style "preferences"), de; Clipy it, macOS names; Maccy pl; macOS names |
-| general | general | Allgemein | général | Generali | Algemeen | Ogólne | Genel | Allmänt | Maccy; Maccy pl, tr, sv |
-| appearance | apariencia | Erscheinungsbild | apparence | Aspetto | Weergave | Wygląd | Görünüm (Maccy tr: "Görünüş") | Utseende | Maccy; Maccy pl, tr |
-| advanced | avanzado | Erweitert | avancé | Avanzate | Geavanceerd | Zaawansowane | Gelişmiş | Avancerat | Maccy; Maccy pl, tr, sv |
-| about | acerca de | Über | à propos | Informazioni | Over | O aplikacji | Hakkında | Om | Maccy; Maccy pl, tr, sv |
-| quit | salir | beenden | quitter | chiudere | afsluiten | wyjdź | çık | avsluta | Maccy; Maccy pl, tr, sv |
-| cancel | cancelar | abbrechen | annuler | annullare | annuleren | anuluj | iptal | avbryt | Maccy; Maccy pl, tr, sv |
-| launch at login | abrir al iniciar sesión | beim Anmelden starten | lancer au démarrage | avviare al login | starten bij inloggen | uruchom przy logowaniu | girişte başlat | starta vid inloggning | Maccy, Clipy de; Maccy, Clipy it; Maccy pl, tr, sv |
-| ignore (apps, types) | ignorar | ignorieren (Clipy de: ausschließen) | ignorer | ignorare | negeren | ignoruj | yok say | ignorera | Maccy, Clipy; Maccy pl, tr, sv |
-| Exclusions (the section; "Exclude apps" until 0.13) | qué ignorar | Ignorieren | à ignorer | da ignorare | negeren | Ignorowane | Hariç tutma | Ignorera | the ignore word of Maccy and Clipy; the ignore word of Maccy; ClipCraft |
-| menu bar | barra de menús | Menüleiste | barre des menus | barra dei menu | menubalk | pasek menu | menü çubuğu | menyrad | Maccy; Maccy, Clipy it; Maccy tr; ClipCraft |
-| menu bar icon | icono de la barra de menús | Menüleistensymbol | icône du menu | icona nella barra dei menu | menubalkpictogram | ikona menu | menü simgesi | menyradsikon | Maccy; Clipy it; Maccy pl, tr; ClipCraft |
-| pop-up | ventana emergente | Popup-Fenster | fenêtre / popup | popup | pop-up | okienko | açılır pencere | popup | Maccy; Maccy pl, tr; ClipCraft |
-| shortcut | atajo | Tastenkürzel | raccourci | scorciatoia | sneltoets | skrót | kısayol | genväg | Clipy de, Maccy; Clipy it, Maccy nl; Maccy tr; ClipCraft |
-| image(s) / text / files | imagen(es) / texto / archivos | Bild(er) / Text / Dateien | image(s) / texte / fichiers | immagine/i / testo / file | afbeelding(en) / tekst / bestanden | obraz(y) / tekst / pliki | görsel(ler) / metin / dosyalar | bild(er) / text / filer | Maccy; Maccy pl, tr, sv |
-| regular expressions | expresiones regulares | reguläre Ausdrücke | expressions régulières | espressioni regolari | reguliere expressies | wyrażenia regularne | düzenli ifadeler | reguljära uttryck | Maccy; Maccy pl, tr, sv |
-| exact / fuzzy / mixed (search) | exacta / aproximada / mezclada | exakt / fuzzy / gemischt | exacte / approximative / mixte | esatta / approssimata / mista | exact / vaag / gemengd | dokładne / rozmyte / mieszane | kesin / bulanık / karışık | exakt / ungefärlig / blandad | Maccy; Maccy pl, tr, sv |
-| active screen | pantalla activa | aktiver Bildschirm | écran actif | schermo attivo | actief scherm | aktywny ekran | etkin ekran (Maccy tr: "aktif") | aktiv skärm | Maccy; Maccy pl, tr; ClipCraft |
-| size on disk | tamaño | Größe | taille | dimensione | grootte | rozmiar | boyut | storlek | Maccy; Maccy pl, tr; ClipCraft |
-| updates / check for updates | actualizaciones / buscar actualizaciones | Updates / nach Updates suchen | mises à jour / vérifier les mises à jour | aggiornamenti / verifica aggiornamenti | updates / controleren op updates | aktualizacje / sprawdź aktualizacje | güncellemeler / güncellemeleri denetle | uppdateringar / sök efter uppdateringar | Maccy, Clipy; Maccy, Clipy it; Maccy pl, tr, sv |
-| universal clipboard | portapapeles universal | universelle Zwischenablage | presse-papiers universel | Appunti universali | universeel klembord | Schowek uniwersalny | Evrensel Pano | Universellt urklipp | Clipy de; Clipy it; macOS names |
-| accessibility | accesibilidad | Bedienungshilfen (macOS) | accessibilité | Accessibilità | Toegankelijkheid | Dostępność | Erişilebilirlik | Hjälpmedel | macOS names; macOS names |
-| privacy | privacidad | Datenschutz | confidentialité | privacy | privacy | prywatność | gizlilik | sekretess | Maccy; macOS names |
-| reset | restablecer | zurücksetzen | réinitialiser | reimpostare | terugzetten | zresetuj | sıfırla | nollställ | Maccy; Maccy nl; Maccy pl, tr (sv: "återställ", kept for restore) |
-| restore (from a backup; never the word for reset, #260) | restaurar | wiederherstellen | restaurer | ripristinare | herstellen | przywróć | geri yükle | återställ | ClipCraft; ClipCraft |
-| AI tools (the Settings section) | herramientas de IA | KI-Werkzeuge | outils d’IA | strumenti IA | AI-tools | narzędzia AI | YZ araçları | AI-verktyg | ClipCraft; ClipCraft |
-| rule (a sensitive-text rule) / catalogue / AI only | regla / catálogo / solo IA | Regel / Katalog / nur KI | règle / catalogue / IA seulement | regola / catalogo / solo IA | regel / catalogus / alleen AI | reguła / katalog / tylko AI | kural / katalog / yalnızca YZ | regel / katalog / bara AI | ClipCraft; ClipCraft |
-| temporary (an item that removes itself) | temporal | temporär | temporaire | temporaneo | tijdelijk | tymczasowy | geçici | tillfällig | ClipCraft; ClipCraft |
+| English | Spanish | German | French | Italian | Dutch | Polish | Turkish | Swedish | Ukrainian | Russian | Source |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| clipboard | portapapeles | Zwischenablage | presse-papiers | appunti | klembord | schowek | pano | urklipp | буфер обміну | буфер обмена | Maccy es/de/fr, Clipy de; Maccy it/nl, Clipy it; Maccy pl, tr, sv; Maccy uk, Clipy uk; Maccy ru |
+| history | historial | Verlauf | historique | cronologia | geschiedenis | historia | geçmiş | historik | історія | история | Maccy, Clipy; Clipy it, Maccy nl; Maccy pl, tr, sv; Maccy uk, Clipy uk; Maccy ru |
+| copy | copiar | kopieren | copier | copiare | kopiëren | kopiuj | kopyala | kopiera | копіювати | копировать | Maccy; Maccy pl, tr, sv; Maccy uk; Maccy ru |
+| paste | pegar | einfügen | coller | incollare | plakken | wklej | yapıştır | klistra in | вставити | вставить | Maccy; Maccy pl, tr, sv; Maccy uk, Clipy uk; Maccy ru |
+| paste without formatting | pegar sin formato | ohne Formatierung einfügen | coller sans formatage | incolla senza formattazione | plakken zonder opmaak | wklej bez formatowania | biçimlendirme olmadan yapıştır | klistra in utan formatering | вставити | вставить | Maccy; Maccy pl, tr, sv; Maccy uk, Clipy uk; Maccy ru |
+| paste automatically | pegar automáticamente | automatisch einfügen | coller automatiquement | incolla automaticamente | automatisch plakken | wklej automatycznie | otomatik yapıştır | klistra in automatiskt | вставити | вставить | Maccy; Maccy, Clipy it; Maccy pl, tr, sv; Maccy uk, Clipy uk; Maccy ru |
+| pin / pinned | anclar / anclado | anheften / angeheftet | épingler / épinglé | bloccare / bloccato | vastmaken / vastgemaakt | przypnij / przypięty | sabitle / sabitlenmiş (Maccy tr also says "iğnele") | fäst / fäst | закріпити / закріплений | закрепить / закреплённый | Maccy; Maccy pl, tr, sv; Maccy uk; Maccy ru |
+| unpin | desanclar | lösen (Maccy), "nicht mehr anheften" in a sentence | détacher | sbloccare | losmaken | odepnij | sabitlemeyi kaldır | lossa | відкріпити | открепить | Maccy; Maccy it; Maccy pl, tr, sv; Maccy uk; Maccy ru |
+| delete (one item) | eliminar | löschen | supprimer | eliminare | verwijderen | usuń | sil | radera ("ta bort" takes an item out of a list) | видалити | удалить | Maccy; Maccy pl, tr, sv; Maccy uk, Clipy uk; Maccy ru |
+| clear (the history) | limpiar / borrar el historial | Verlauf löschen | effacer l'historique | cancellare la cronologia | geschiedenis wissen | wyczyść historię | geçmişi temizle | rensa historik | очистити історію | очистить историю | Maccy, Clipy de; Maccy, Clipy it; Maccy pl, tr, sv; Maccy uk, Clipy uk; Maccy ru |
+| clear all | limpiar todo | alle löschen | tout supprimer | cancella tutto | alles wissen | wyczyść wszystkie | hepsini temizle | rensa allt | очистити все | очистить всё | Maccy; Maccy nl, Clipy it; Maccy pl, tr; Maccy uk; Maccy ru |
+| search | buscar / búsqueda | Suche / suchen | recherche / rechercher | ricerca / cercare | zoeken | wyszukiwanie / szukaj | arama / ara | sökning / sök | пошук / шукати | поиск / искать | Maccy; Maccy pl, tr, sv; Maccy uk, Clipy uk; Maccy ru |
+| preview | vista previa | Vorschau | aperçu | anteprima | voorbeeld | podgląd | önizleme | förhandsvisning | попередній перегляд | предпросмотр | Maccy; Maccy pl, tr, sv; Maccy uk, Clipy uk; Maccy ru |
+| settings | Configuración (the section), preferencias (in general) | Einstellungen | préférences | Impostazioni | Instellingen | Ustawienia | Ayarlar (Maccy tr: "Tercihler") | Inställningar | Налаштування | Настройки | Maccy es/fr (macOS-style "preferences"), de; Clipy it, macOS names; Maccy pl; macOS names; Maccy uk, Clipy uk; Maccy ru |
+| general | general | Allgemein | général | Generali | Algemeen | Ogólne | Genel | Allmänt | Загальні | Основные | Maccy; Maccy pl, tr, sv; Maccy uk, Clipy uk; Maccy ru |
+| appearance | apariencia | Erscheinungsbild | apparence | Aspetto | Weergave | Wygląd | Görünüm (Maccy tr: "Görünüş") | Utseende | Вигляд (Maccy uk: "Виявлення", a mistranslation) | Внешний вид | Maccy; Maccy pl, tr; Clipy uk; Maccy ru |
+| advanced | avanzado | Erweitert | avancé | Avanzate | Geavanceerd | Zaawansowane | Gelişmiş | Avancerat | Розширені | Дополнительно (Maccy ru: "Дополнения") | Maccy; Maccy pl, tr, sv; Maccy uk; Maccy ru |
+| about | acerca de | Über | à propos | Informazioni | Over | O aplikacji | Hakkında | Om | Про програму (Maccy uk: "Про додаток") | О программе (Maccy ru: "О приложении") | Maccy; Maccy pl, tr, sv; Maccy uk; Maccy ru |
+| quit | salir | beenden | quitter | chiudere | afsluiten | wyjdź | çık | avsluta | вийти | выйти (Maccy ru: "завершить") | Maccy; Maccy pl, tr, sv; Maccy uk; Maccy ru |
+| cancel | cancelar | abbrechen | annuler | annullare | annuleren | anuluj | iptal | avbryt | скасувати | отмена | Maccy; Maccy pl, tr, sv; Maccy uk, Clipy uk; Maccy ru |
+| launch at login | abrir al iniciar sesión | beim Anmelden starten | lancer au démarrage | avviare al login | starten bij inloggen | uruchom przy logowaniu | girişte başlat | starta vid inloggning | запускати під час входу | запускать при входе | Maccy, Clipy de; Maccy, Clipy it; Maccy pl, tr, sv; Maccy uk, Clipy uk; Maccy ru |
+| ignore (apps, types) | ignorar | ignorieren (Clipy de: ausschließen) | ignorer | ignorare | negeren | ignoruj | yok say | ignorera | ігнорувати | игнорировать | Maccy, Clipy; Maccy pl, tr, sv; Maccy uk; Maccy ru |
+| Exclusions (the section; "Exclude apps" until 0.13) | qué ignorar | Ignorieren | à ignorer | da ignorare | negeren | Ignorowane | Hariç tutma | Ignorera | Ігнорування | Игнорирование | the ignore word of Maccy and Clipy; the ignore word of Maccy; ClipCraft; the ignore word of Maccy uk; the ignore word of Maccy ru |
+| menu bar | barra de menús | Menüleiste | barre des menus | barra dei menu | menubalk | pasek menu | menü çubuğu | menyrad | рядок меню | строка меню | Maccy; Maccy, Clipy it; Maccy tr; ClipCraft; Clipy uk; ClipCraft |
+| menu bar icon | icono de la barra de menús | Menüleistensymbol | icône du menu | icona nella barra dei menu | menubalkpictogram | ikona menu | menü simgesi | menyradsikon | рядок меню | строка меню | Maccy; Clipy it; Maccy pl, tr; ClipCraft; Clipy uk; ClipCraft |
+| pop-up | ventana emergente | Popup-Fenster | fenêtre / popup | popup | pop-up | okienko | açılır pencere | popup | спливне вікно | всплывающее окно | Maccy; Maccy pl, tr; ClipCraft; Maccy uk; Maccy ru |
+| shortcut | atajo | Tastenkürzel | raccourci | scorciatoia | sneltoets | skrót | kısayol | genväg | скорочення | сочетание клавиш | Clipy de, Maccy; Clipy it, Maccy nl; Maccy tr; ClipCraft; Clipy uk; ClipCraft |
+| image(s) / text / files | imagen(es) / texto / archivos | Bild(er) / Text / Dateien | image(s) / texte / fichiers | immagine/i / testo / file | afbeelding(en) / tekst / bestanden | obraz(y) / tekst / pliki | görsel(ler) / metin / dosyalar | bild(er) / text / filer | зображення / текст / файли | изображения / текст / файлы | Maccy; Maccy pl, tr, sv; Maccy uk; Maccy ru |
+| regular expressions | expresiones regulares | reguläre Ausdrücke | expressions régulières | espressioni regolari | reguliere expressies | wyrażenia regularne | düzenli ifadeler | reguljära uttryck | регулярні вирази | регулярные выражения | Maccy; Maccy pl, tr, sv; Maccy uk; Maccy ru |
+| exact / fuzzy / mixed (search) | exacta / aproximada / mezclada | exakt / fuzzy / gemischt | exacte / approximative / mixte | esatta / approssimata / mista | exact / vaag / gemengd | dokładne / rozmyte / mieszane | kesin / bulanık / karışık | exakt / ungefärlig / blandad | точний / нечіткий / змішаний | точный / нечёткий / смешанный | Maccy; Maccy pl, tr, sv; Maccy uk; Maccy ru |
+| active screen | pantalla activa | aktiver Bildschirm | écran actif | schermo attivo | actief scherm | aktywny ekran | etkin ekran (Maccy tr: "aktif") | aktiv skärm | активний екран | активный экран | Maccy; Maccy pl, tr; ClipCraft; Maccy uk, Clipy uk; Maccy ru |
+| size on disk | tamaño | Größe | taille | dimensione | grootte | rozmiar | boyut | storlek | розмір | размер | Maccy; Maccy pl, tr; ClipCraft; Maccy uk; Maccy ru |
+| updates / check for updates | actualizaciones / buscar actualizaciones | Updates / nach Updates suchen | mises à jour / vérifier les mises à jour | aggiornamenti / verifica aggiornamenti | updates / controleren op updates | aktualizacje / sprawdź aktualizacje | güncellemeler / güncellemeleri denetle | uppdateringar / sök efter uppdateringar | оновлення / перевірити оновлення | обновления / проверить обновления | Maccy, Clipy; Maccy, Clipy it; Maccy pl, tr, sv; Maccy uk, Clipy uk; ClipCraft |
+| universal clipboard | portapapeles universal | universelle Zwischenablage | presse-papiers universel | Appunti universali | universeel klembord | Schowek uniwersalny | Evrensel Pano | Universellt urklipp | універсальний буфер обміну | универсальный буфер обмена | Clipy de; Clipy it; macOS names; Clipy uk; macOS names |
+| accessibility | accesibilidad | Bedienungshilfen (macOS) | accessibilité | Accessibilità | Toegankelijkheid | Dostępność | Erişilebilirlik | Hjälpmedel | доступність (macOS: "Універсальний доступ") | универсальный доступ (macOS), специальные возможности (Windows) | macOS names; macOS names; macOS names; macOS names |
+| privacy | privacidad | Datenschutz | confidentialité | privacy | privacy | prywatność | gizlilik | sekretess | конфіденційність | конфиденциальность | Maccy; macOS names; Maccy uk; Maccy ru |
+| reset | restablecer | zurücksetzen | réinitialiser | reimpostare | terugzetten | zresetuj | sıfırla | nollställ | скинути | сбросить | Maccy; Maccy nl; Maccy pl, tr (sv: "återställ", kept for restore); Maccy uk; Maccy ru |
+| restore (from a backup; never the word for reset, #260) | restaurar | wiederherstellen | restaurer | ripristinare | herstellen | przywróć | geri yükle | återställ | відновити | восстановить | ClipCraft; ClipCraft; ClipCraft; ClipCraft |
+| AI tools (the Settings section) | herramientas de IA | KI-Werkzeuge | outils d’IA | strumenti IA | AI-tools | narzędzia AI | YZ araçları | AI-verktyg | інструменти ШІ | ИИ-инструменты | ClipCraft; ClipCraft; ClipCraft; ClipCraft |
+| rule (a sensitive-text rule) / catalogue / AI only | regla / catálogo / solo IA | Regel / Katalog / nur KI | règle / catalogue / IA seulement | regola / catalogo / solo IA | regel / catalogus / alleen AI | reguła / katalog / tylko AI | kural / katalog / yalnızca YZ | regel / katalog / bara AI | правило / каталог / лише ШІ | правило / каталог / только ИИ | ClipCraft; ClipCraft; ClipCraft; ClipCraft |
+| temporary (an item that removes itself) | temporal | temporär | temporaire | temporaneo | tijdelijk | tymczasowy | geçici | tillfällig | тимчасовий | временный | ClipCraft; ClipCraft; ClipCraft; ClipCraft |
 
 When a macOS or Windows setting is named (System Settings, Accessibility, Privacy), use the
 name that system shows in that language.
@@ -118,6 +122,30 @@ English and Dutch compounds are long: "Elimina", not "Elimina elemento"; a Dutch
   something out of a list; reset is "nollställ" and restore (from a backup) "återställ", which
   Maccy uses for both.
 
+## Ukrainian and Russian
+
+* Both are written in Cyrillic, drawn by the bundled Inter subset (#265). Ukrainian has ґ є і ї
+  and the apostrophe ’ (written ’ everywhere, never the ASCII '); Russian has ё, which is
+  written where the word has it ("всё", "ещё"). The two are alike but not the same: do not copy
+  a word from one file to the other (Ukrainian "Налаштування" and "відкріпити", Russian
+  "Настройки" and "открепить").
+* "Snippets" and "Secrets" stay in English and are never declined: one snippet is "snippet", and
+  a count is written after a label so that no Cyrillic ending is needed ("Snippets: {}",
+  "Secrets: {}", the same text in the three plural forms).
+* Ukrainian: pinned is "закріплений", pin "закріпити", unpin "відкріпити"; entries are
+  "елементи"; a folder is "тека"; reset is "скинути" and restore (from a backup) "відновити".
+  Russian: pinned is "закреплённый", unpin "открепить"; entries are "элементы"; a folder is
+  "папка"; reset is "сбросить" and restore (from a backup) "восстановить".
+* Texts that talk to the reader avoid the past tense of a verb whose ending shows gender
+  ("ти скопіював" / "ты скопировал"): write the thing that was done ("скопійоване",
+  "скопированное") or a passive. No text assumes who the reader is.
+* The word typed to confirm a reset stays `RESET`, in Latin letters, in both languages (a test
+  checks it): a Cyrillic word would need the right keyboard layout.
+* Maccy's Ukrainian "Виявлення" for Appearance is a mistranslation; Clipy's "Вигляд" is used.
+* Searching: `fold` lowers Cyrillic case ("РУССКИЙ" finds "русский") and does not merge letters
+  that only look alike (й is not и, ё is not е, ї is not і), so a Russian search typed with е
+  does not find ё. That is the same for the history search, whose index is built with `fold`.
+
 ### Plural forms
 
 `tn` picks the text of a count from the language's rule (`Plural` in
@@ -130,3 +158,11 @@ entry for *few*: the plural English text with the prefix `few|` ("few|{} files":
 A test lists every count in the code and fails when `pl.yml` lacks the `few|` entry of one, or
 when another language has such an entry. A sentence whose verb must agree with the count is
 written so that one wording is right for every form ("Włączono: {}"), or in three forms.
+
+Ukrainian and Russian have the same three forms with other boundaries (`OneFewManyEast`):
+*one* is every count ending in 1 except 11 ("1 елемент", "21 елемент", "101 элемент"), *few* is
+2 to 4, 22 to 24 and so on except 12 to 14 ("2 елементи", "24 элемента"), and *many* is 0, 5 to
+20, 25 to 30 ... ("5 елементів", "11 элементов"). The entry of the English singular text is the
+one form, the entry of the plural text the many form and the `few|` entry the few form, as in
+Polish; the tests list the counts for all three languages. A sentence whose verb must agree is
+written in three forms, or with a label before the number ("Видалено елементів: {}").

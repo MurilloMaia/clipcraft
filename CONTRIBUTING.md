@@ -223,7 +223,7 @@ the pull request. Keep them out of the repository (`/shots/` is ignored).
 ## Translations: every visible string needs every language
 
 The interface is written in English and translated to Portuguese (Brazil), Spanish, German,
-French, Italian, Dutch, Polish, Turkish and Swedish. Each language is one file in `crates/clipcraft-i18n/locales/` (`pt-BR.yml`, `es.yml`, `de.yml`, `fr.yml`, `it.yml`, `nl.yml`, `pl.yml`, `tr.yml`, `sv.yml`).
+French, Italian, Dutch, Polish, Turkish, Swedish, Ukrainian and Russian. Each language is one file in `crates/clipcraft-i18n/locales/` (`pt-BR.yml`, `es.yml`, `de.yml`, `fr.yml`, `it.yml`, `nl.yml`, `pl.yml`, `tr.yml`, `sv.yml`, `uk.yml`, `ru.yml`).
 A line is the English text in double quotes, which is the key, then the translation:
 
 ```yaml
@@ -252,10 +252,12 @@ A line is the English text in double quotes, which is the key, then the translat
 Five steps. Only one place in the Rust code lists languages.
 
 1. **Copy the template.** `cp crates/clipcraft-i18n/i18n/template.yml crates/clipcraft-i18n/locales/<tag>.yml`, where `<tag>` is the language
-   tag (`it`, `nl`, `pt-PT`, `zh-Hans`). Latin-script languages work with the bundled font (a
-   Latin subset of Inter); Cyrillic, Greek, right-to-left and CJK languages need font or layout
-   work first (check the characters of your language against `apps/clipcraft/src/fonts.rs`) and are not
-   accepted yet.
+   tag (`it`, `nl`, `pt-PT`, `zh-Hans`). Languages written in the Latin, Cyrillic or Greek
+   script work with the bundled font (a subset of Inter that keeps those three scripts; a test in
+   `apps/clipcraft/src/fonts/tests.rs` checks every character of every language file); a language
+   with a character the font lacks needs the ranges of `scripts/make-inter-fonts.sh` extended
+   first, with the size cost in the pull request. Right-to-left and CJK languages need font or
+   layout work first and are not accepted yet.
 2. **Translate every line.** Fill each `""` with the translation, in plain, short words. Read
    [GLOSSARY.md](crates/clipcraft-i18n/i18n/GLOSSARY.md) and `crates/clipcraft-i18n/locales/pt-BR.yml` for the vocabulary, and write a
    few comment lines at the top of your file about the choices you made. Do not change a key.
@@ -264,8 +266,8 @@ Five steps. Only one place in the Rust code lists languages.
    the language in its own words (the picker shows it), its English name (the picker's search
    finds a language by it), the first part of the system locale it answers to, and how it
    counts, a `Plural` rule (`OneOther` for most, `ZeroOne` for French, whose 0 is singular,
-   `OneFewMany` for Polish). A language with another rule needs a new `Plural` case and a
-   test of its numbers (CLDR has the rules). Polish has a third text for 2 to 4: add a line
+   `OneFewMany` for Polish, `OneFewManyEast` for Ukrainian and Russian). A language with another rule needs a new `Plural` case and a
+   test of its numbers (CLDR has the rules). Polish, Ukrainian and Russian have a third text for 2 to 4: add a line
    `"few|{} files": "{} pliki"` after each plural text, as GLOSSARY.md describes; the tests
    list the counts and fail on a missing one. The picker sorts itself: do not place the line
    by alphabet.

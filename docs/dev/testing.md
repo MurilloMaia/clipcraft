@@ -85,7 +85,7 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 - `CLIPCRAFT_DENSITY=compact|comfortable|spacious` sets the density.
 - `CLIPCRAFT_SCALE=<factor>` sets Settings → Appearance → Interface size (`0.9`, `1.0`,
   `1.15`, `1.3`).
-- `CLIPCRAFT_LANG=pt|es|de|fr|it|nl|pl|tr|sv|en` shows the interface in that language (the codes of
+- `CLIPCRAFT_LANG=pt|es|de|fr|it|nl|pl|tr|sv|uk|ru|en` shows the interface in that language (the codes of
   `translated_languages!` in `crates/clipcraft-i18n/src/lib.rs`).
 - `CLIPCRAFT_GALLERY=1` draws the components gallery (every control in every state) instead
   of the app.

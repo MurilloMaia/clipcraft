@@ -31,6 +31,13 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 ## [Unreleased]
 
 ### Added
+- **The app in Ukrainian and Russian, and Cyrillic and Greek letters in the interface font
+  (#265).** Pick Українська or Русский in Settings → Appearance → Language, or let "Match
+  system" follow your computer. The bundled Inter subset now has Cyrillic and Greek (about
+  97 KB more in the program), counts have Ukrainian and Russian's three forms ("1 файл",
+  "2 файли", "5 файлів"), and searching works whatever the case you type. Both were written
+  with Maccy's and Clipy's clipboard words as a guide and have not been read by a native
+  speaker yet; reviews are welcome.
 - **The app in Polish, Turkish and Swedish (#264).** Pick Polski, Türkçe or Svenska in Settings →
   Appearance → Language, or let "Match system" follow your computer. Polish counts have their
   three forms ("1 plik", "2 pliki", "5 plików"), and searching the shortcuts finds Turkish text
