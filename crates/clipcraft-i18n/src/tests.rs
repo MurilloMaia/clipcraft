@@ -193,3 +193,72 @@ fn no_translation_has_a_space_before_an_ellipsis() {
         }
     }
 }
+
+/// Whether `value` addresses the person formally (#419). German uses *du* (GLOSSARY.md), so
+/// any "Ihr", "Ihre", "Ihnen" and so on is a mistake, and so is "Sie" right after a word in
+/// the same clause: a verb-first imperative ("Klicken Sie"), "was Sie", "wenn Sie". Plain
+/// "Sie" at the start of a sentence or clause is how German writes "they" and "it" (the
+/// feminine or plural noun of the sentence before) and stays allowed; so does a lower-case
+/// "sie". The rule is by shape, not by meaning, so it cannot tell a "Sie" that means "you" at
+/// the start of a sentence from one that means "they": that case is left to review.
+fn has_formal_address(value: &str) -> bool {
+    const POSSESSIVE: [&str; 7] = ["Ihr", "Ihre", "Ihren", "Ihrem", "Ihrer", "Ihres", "Ihnen"];
+    let words: Vec<&str> = value.split_whitespace().collect();
+    let bare = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_owned();
+    words.iter().enumerate().any(|(i, word)| {
+        let b = bare(word);
+        if POSSESSIVE.contains(&b.as_str()) {
+            return true;
+        }
+        // The previous word closing a sentence or clause ("…: Sie öffnet") makes "Sie" the
+        // start of a new one.
+        let after_a_break =
+            i == 0 || words[i - 1].ends_with(['.', ':', ';', '!', '?', '(', '“', '«']);
+        b == "Sie" && !after_a_break
+    })
+}
+
+/// #419: no German string uses the formal address, and nothing slips in again.
+#[test]
+fn german_addresses_the_person_with_du() {
+    // Strings that keep a capitalised Ihr-form or "Sie" on purpose, by English key, with the
+    // reason. Anything else that matches is a mistake.
+    const ALLOWED: [&str; 1] = [
+        // "Ihre Werte" starts a sentence and means "their values" (the secrets named just
+        // before), not "your values".
+        "The backup lists secrets this computer doesn't have: {}. Their values are never in a backup, so add them again in Secrets.",
+    ];
+    let mut bad = Vec::new();
+    for (key, value) in entries_of(Language::German) {
+        if has_formal_address(&value) && !ALLOWED.contains(&key.as_str()) {
+            bad.push(format!("{key:?} -> {value:?}"));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "formal German address, use du:\n{}",
+        bad.join("\n")
+    );
+}
+
+#[test]
+fn the_formal_address_check_catches_ihr_forms_and_imperatives() {
+    for formal in [
+        "Ihre Regeln",
+        "Klicken Sie auf Speichern.",
+        "Nichts, was Sie hier eingeben, wird gespeichert.",
+        "Ein Snippet, das Sie einfügen oder kopieren.",
+        "Das gehört Ihnen.",
+    ] {
+        assert!(has_formal_address(formal), "{formal}");
+    }
+    for informal in [
+        "Deine Regeln",
+        "Klicke auf Speichern.",
+        "Die Leiste gehört zum Fenster: Sie öffnet sich nie.",
+        "Sie werden nie auf die Festplatte geschrieben.",
+        "Nichts wird gesichert. Sie bleiben verborgen.",
+    ] {
+        assert!(!has_formal_address(informal), "{informal}");
+    }
+}
