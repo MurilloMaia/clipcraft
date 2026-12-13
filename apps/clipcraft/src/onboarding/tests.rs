@@ -218,6 +218,27 @@ fn reset_word_is_asked_only_for_everything() {
     assert!(reset_allowed(ResetLevel::Everything, " reset "));
 }
 
+/// #264: the word is compared with ASCII case rules only, so in every language it is plain
+/// letters (a Turkish "SIFIRLA" typed as "sıfırla", or a Swedish "NOLLSTÄLL" typed in lower
+/// case, would never match).
+#[test]
+fn the_reset_word_is_plain_letters_and_typeable_in_lower_case_in_every_language() {
+    use crate::i18n::{Language, set_language, t};
+    for lang in Language::CONCRETE {
+        set_language(*lang);
+        let word = t("RESET");
+        assert!(
+            !word.is_empty() && word.chars().all(|c| c.is_ascii_uppercase()),
+            "{lang:?}: {word}"
+        );
+        assert!(
+            reset_allowed(ResetLevel::Everything, &word.to_ascii_lowercase()),
+            "{lang:?}"
+        );
+    }
+    set_language(Language::English);
+}
+
 /// The review's finding on #116: on the last page the dots sat on "Back" ("Voltar" in pt).
 /// Every page, in both languages, at the sheet's width: the dots touch no button.
 #[test]

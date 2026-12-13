@@ -47,6 +47,50 @@ mod store {
     }
 }
 
+/// How a language counts, in the CLDR plural rules for whole numbers (#264). `tn` picks the form
+/// from this; a language that needs a form the others do not has the extra entries in its file
+/// (see [`Plural::OneFewMany`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Plural {
+    /// 1 takes the singular, every other count the plural: English, Portuguese, Spanish,
+    /// German, Italian, Dutch, Turkish, Swedish.
+    OneOther,
+    /// 0 and 1 take the singular: French ("0 ligne", "1 ligne", "2 lignes").
+    ZeroOne,
+    /// Polish: one (1), few (2 to 4, 22 to 24, 32 to 34 ... but not 12 to 14) and many (0, 5 to
+    /// 21, 25 to 31 ...). The singular text is the one form and the plural text the many form;
+    /// the few form is the entry `"few|<plural text>"` of the language file.
+    OneFewMany,
+}
+
+/// The form of a count: which of a language's texts goes with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    One,
+    Few,
+    Many,
+}
+
+impl Plural {
+    /// The form the number `n` takes.
+    pub fn form(self, n: usize) -> Form {
+        match self {
+            Plural::OneOther if n == 1 => Form::One,
+            Plural::ZeroOne if n <= 1 => Form::One,
+            Plural::OneFewMany if n == 1 => Form::One,
+            Plural::OneFewMany if matches!(n % 10, 2..=4) && !matches!(n % 100, 12..=14) => {
+                Form::Few
+            }
+            _ => Form::Many,
+        }
+    }
+
+    /// Whether a file of this language carries `"few|..."` entries (one per plural text).
+    pub fn has_few(self) -> bool {
+        self == Plural::OneFewMany
+    }
+}
+
 /// The languages with a translation file, and the one place to list a new one (#235).
 ///
 /// Each line: the name of the `Language` variant (also what `settings.json` stores, so never
@@ -54,10 +98,10 @@ mod store {
 /// language tag, which can carry a region: "pt-BR"), the language in its own words (the picker
 /// shows it), its English name (the picker's search finds a language by it: "German"), the
 /// system language it stands for (the first part of a locale: "es" for es-MX),
-/// and whether a count of 0 takes the singular (French: "0 ligne", "1 ligne", "2 lignes";
-/// English and the others use the singular for 1 only).
+/// and its plural rule, a [`Plural`] (`ZeroOne` for French: "0 ligne", "1 ligne", "2 lignes";
+/// `OneFewMany` for Polish; English and the others use the singular for 1 only).
 macro_rules! translated_languages {
-    ($($variant:ident, $code:literal, $tag:literal, $native:literal, $english:literal, $locale:literal, $zero_is_singular:literal;)*) => {
+    ($($variant:ident, $code:literal, $tag:literal, $native:literal, $english:literal, $locale:literal, $plural:ident;)*) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
         pub enum Language {
             System,
@@ -128,10 +172,11 @@ macro_rules! translated_languages {
                 }
             }
 
-            fn zero_is_singular(self) -> bool {
+            /// How this language counts (English and "Match system": 1 is the singular).
+            pub fn plural(self) -> Plural {
                 match self {
-                    $(Language::$variant => $zero_is_singular,)*
-                    _ => false,
+                    $(Language::$variant => Plural::$plural,)*
+                    _ => Plural::OneOther,
                 }
             }
         }
@@ -139,12 +184,15 @@ macro_rules! translated_languages {
 }
 
 translated_languages! {
-    Portuguese, "pt", "pt-BR", "Português (Brasil)", "Portuguese (Brazil)", "pt", false;
-    Spanish, "es", "es", "Español", "Spanish", "es", false;
-    German, "de", "de", "Deutsch", "German", "de", false;
-    French, "fr", "fr", "Français", "French", "fr", true;
-    Italian, "it", "it", "Italiano", "Italian", "it", false;
-    Dutch, "nl", "nl", "Nederlands", "Dutch", "nl", false;
+    Portuguese, "pt", "pt-BR", "Português (Brasil)", "Portuguese (Brazil)", "pt", OneOther;
+    Spanish, "es", "es", "Español", "Spanish", "es", OneOther;
+    German, "de", "de", "Deutsch", "German", "de", OneOther;
+    French, "fr", "fr", "Français", "French", "fr", ZeroOne;
+    Italian, "it", "it", "Italiano", "Italian", "it", OneOther;
+    Dutch, "nl", "nl", "Nederlands", "Dutch", "nl", OneOther;
+    Polish, "pl", "pl", "Polski", "Polish", "pl", OneFewMany;
+    Turkish, "tr", "tr", "Türkçe", "Turkish", "tr", OneOther;
+    Swedish, "sv", "sv", "Svenska", "Swedish", "sv", OneOther;
 }
 
 impl Language {
@@ -325,8 +373,13 @@ pub fn tc<'a>(context: &str, text: &'a str) -> &'a str {
 
 /// Like `t`, then fills each `{}` in order with the given values.
 pub fn tf(template: &str, args: &[&dyn std::fmt::Display]) -> String {
+    fill(t(template), args)
+}
+
+/// `text` with each `{}` filled in order with the given values.
+fn fill(text: &str, args: &[&dyn std::fmt::Display]) -> String {
     let mut out = String::new();
-    let mut rest = t(template);
+    let mut rest = text;
     for a in args {
         match rest.find("{}") {
             Some(i) => {
@@ -341,12 +394,28 @@ pub fn tf(template: &str, args: &[&dyn std::fmt::Display]) -> String {
     out
 }
 
+/// The text of a count of 2 to 4 (Polish): the language file's `"few|<plural text>"`, or the
+/// plural text itself when the file has no such entry.
+fn few(other: &str) -> &str {
+    if let Some(tag) = current_language().tag()
+        && let Some(tr) = store::lookup(tag, &format!("few|{other}"))
+    {
+        return tr;
+    }
+    t(other)
+}
+
 /// A count with its noun: `one` when `n` is 1, `other` otherwise, each a template with `{}`
 /// for the number ("{} line" / "{} lines"). The singular is for 1 only, except in French,
-/// where 0 takes it too.
+/// where 0 takes it too, and in Polish, which has a third text for 2 to 4 (22 to 24 ...): the
+/// language file's `"few|{} lines"`, or the plural text when the file has none.
 pub fn tn(n: usize, one: &str, other: &str) -> String {
-    let singular = n == 1 || (n == 0 && current_language().zero_is_singular());
-    tf(if singular { one } else { other }, &[&n])
+    let text = match current_language().plural().form(n) {
+        Form::One => t(one),
+        Form::Few => few(other),
+        Form::Many => t(other),
+    };
+    fill(text, &[&n])
 }
 
 /// The translation of `key` in `lang` (the app's tests read it too).

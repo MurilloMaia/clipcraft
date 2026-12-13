@@ -13,11 +13,124 @@ fn counts_follow_each_languages_plural_rule() {
         Language::German,
         Language::Italian,
         Language::Dutch,
+        Language::Swedish,
+        Language::Polish,
     ] {
         set_language(lang);
         let zero = tn(0, "{} line", "{} lines");
         assert!(zero.starts_with("0 ") && zero != tn(1, "{} line", "{} lines"));
     }
+    // Turkish puts the noun in the singular after any number.
+    set_language(Language::Turkish);
+    let noun = |n| {
+        tn(n, "{} line", "{} lines")
+            .split_once(' ')
+            .map(|(_, w)| w.to_owned())
+    };
+    assert!(noun(1).is_some() && noun(0) == noun(1) && noun(2) == noun(1) && noun(5) == noun(1));
+    set_language(Language::English);
+}
+
+/// #264: the rule of each language, in CLDR's terms. Every language but Polish has no "few";
+/// only French counts 0 as the singular.
+#[test]
+fn plural_rules_are_the_languages_own() {
+    for lang in Language::CONCRETE {
+        let rule = lang.plural();
+        for n in 0..300 {
+            let want = match rule {
+                Plural::OneOther => n == 1,
+                Plural::ZeroOne => n <= 1,
+                Plural::OneFewMany => n == 1,
+            };
+            assert_eq!(rule.form(n) == Form::One, want, "{lang:?} {n}");
+            if !rule.has_few() {
+                assert_ne!(rule.form(n), Form::Few, "{lang:?} {n}");
+            }
+        }
+    }
+    assert_eq!(Language::French.plural(), Plural::ZeroOne);
+    assert_eq!(Language::Polish.plural(), Plural::OneFewMany);
+    for lang in Language::CONCRETE {
+        if ![Language::French, Language::Polish].contains(lang) {
+            assert_eq!(lang.plural(), Plural::OneOther, "{lang:?}");
+        }
+    }
+}
+
+/// `tn` still picks the singular or the plural text as it did before there was a third form:
+/// the same strings for every language that has two.
+#[test]
+fn counts_in_two_form_languages_pick_one_or_the_other_text() {
+    for lang in Language::CONCRETE {
+        if lang.plural().has_few() {
+            continue;
+        }
+        set_language(*lang);
+        for n in 0..120 {
+            let singular = n == 1 || (n == 0 && *lang == Language::French);
+            let want = tf(if singular { "{} line" } else { "{} lines" }, &[&n]);
+            assert_eq!(tn(n, "{} line", "{} lines"), want, "{lang:?} {n}");
+        }
+    }
+    set_language(Language::English);
+}
+
+/// #264: Polish has one (1), few (2 to 4, 22 to 24 ... but not 12 to 14) and many (0, 5 to 21,
+/// 25 to 31 ...), as CLDR defines it for whole numbers.
+#[test]
+fn polish_counts_take_one_few_or_many() {
+    use Form::{Few, Many, One};
+    let rule = Language::Polish.plural();
+    for (n, want) in [
+        (0, Many),
+        (1, One),
+        (2, Few),
+        (3, Few),
+        (4, Few),
+        (5, Many),
+        (11, Many),
+        (12, Many),
+        (13, Many),
+        (14, Many),
+        (15, Many),
+        (21, Many),
+        (22, Few),
+        (24, Few),
+        (25, Many),
+        (31, Many),
+        (32, Few),
+        (100, Many),
+        (101, Many),
+        (102, Few),
+        (112, Many),
+        (1002, Few),
+    ] {
+        assert_eq!(rule.form(n), want, "{n}");
+    }
+    // The three texts of a count are three different ones in the file, and the text follows
+    // the form: the words after the number are the same within a form.
+    set_language(Language::Polish);
+    let noun = |n| {
+        let s = tn(n, "{} line", "{} lines");
+        s.strip_prefix(&format!("{n} "))
+            .map(str::to_owned)
+            .unwrap_or(s)
+    };
+    let (one, few, many) = (noun(1), noun(2), noun(5));
+    assert!(
+        one != few && few != many && one != many,
+        "{one} {few} {many}"
+    );
+    for n in [2, 3, 4, 22, 23, 24, 102] {
+        assert_eq!(noun(n), few, "{n}");
+    }
+    for n in [0, 5, 11, 12, 13, 14, 21, 25, 100, 112] {
+        assert_eq!(noun(n), many, "{n}");
+    }
+    assert_eq!(noun(1), one);
+    // With no few entry in the file, the many text stands in (a text no file has: English).
+    assert_eq!(tn(3, "{} nothing", "{} nothings"), "3 nothings");
     set_language(Language::English);
 }
 
@@ -46,6 +159,9 @@ fn language_names_in_settings_files_still_load() {
         ("French", Language::French),
         ("Italian", Language::Italian),
         ("Dutch", Language::Dutch),
+        ("Polish", Language::Polish),
+        ("Turkish", Language::Turkish),
+        ("Swedish", Language::Swedish),
     ] {
         let json = format!("\"{name}\"");
         assert_eq!(serde_json::from_str::<Language>(&json).unwrap(), lang);
@@ -69,6 +185,12 @@ fn system_locales_map_to_languages() {
         ("it_IT.UTF-8", Some(Language::Italian)),
         ("nl-BE", Some(Language::Dutch)),
         ("nl_NL.UTF-8", Some(Language::Dutch)),
+        ("pl-PL", Some(Language::Polish)),
+        ("pl_PL.UTF-8", Some(Language::Polish)),
+        ("tr-TR", Some(Language::Turkish)),
+        ("tr_TR.UTF-8", Some(Language::Turkish)),
+        ("sv-SE", Some(Language::Swedish)),
+        ("sv_FI.UTF-8", Some(Language::Swedish)),
         ("en-GB", Some(Language::English)),
         // Not a prefix match: Filipino is not Finnish, nor "est" Spanish.
         ("fil-PH", None),
@@ -88,6 +210,9 @@ fn languages_have_their_own_names_and_codes() {
     assert_eq!(Language::French.label(), "Français");
     assert_eq!(Language::Italian.label(), "Italiano");
     assert_eq!(Language::Dutch.label(), "Nederlands");
+    assert_eq!(Language::Polish.label(), "Polski");
+    assert_eq!(Language::Turkish.label(), "Türkçe");
+    assert_eq!(Language::Swedish.label(), "Svenska");
     let mut codes: Vec<&str> = Language::CHOICES.iter().map(|l| l.code()).collect();
     let n = codes.len();
     codes.sort_unstable();
@@ -135,7 +260,10 @@ fn the_picker_lists_languages_alphabetically_after_match_system() {
             "Français",
             "Italiano",
             "Nederlands",
-            "Português (Brasil)"
+            "Polski",
+            "Português (Brasil)",
+            "Svenska",
+            "Türkçe"
         ]
     );
     // Every language is there once, and the order does not depend on the interface language.
@@ -187,6 +315,15 @@ fn the_picker_search_finds_a_language_by_any_of_its_names_and_its_code() {
     assert_eq!(Language::picker_matches("dutch"), [Language::Dutch]);
     assert_eq!(Language::picker_matches("nederlands"), [Language::Dutch]);
     assert_eq!(Language::picker_matches("nl"), [Language::Dutch]);
+    assert_eq!(Language::picker_matches("polski"), [Language::Polish]);
+    assert_eq!(Language::picker_matches("pl"), [Language::Polish]);
+    assert_eq!(Language::picker_matches("turkish"), [Language::Turkish]);
+    // "Türkçe" is found by its plain spelling and by its code.
+    assert_eq!(Language::picker_matches("turkce"), [Language::Turkish]);
+    assert_eq!(Language::picker_matches("tr"), [Language::Turkish]);
+    assert_eq!(Language::picker_matches("svenska"), [Language::Swedish]);
+    assert_eq!(Language::picker_matches("swedish"), [Language::Swedish]);
+    assert_eq!(Language::picker_matches("sv"), [Language::Swedish]);
     // A short query matches anywhere in a name: "de" is in "Deutsch" and "Nederlands".
     assert_eq!(
         Language::picker_matches("de"),

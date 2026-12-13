@@ -583,7 +583,7 @@ impl ShelfApp {
         if let (Some(chord), Some(users)) = (self.keys.editor.find, &users) {
             self.find_result(ui, &km, chord, users);
         }
-        let query = self.keys.editor.search.trim().to_lowercase();
+        let query = crate::i18n::fold(self.keys.editor.search.trim());
         let filter = self.keys.editor.filter;
         let mut shown_any = false;
         for (scope, ids) in changeable(&km) {
@@ -591,10 +591,7 @@ impl ShelfApp {
                 .into_iter()
                 .filter(|id| {
                     let name = km.action(id).map_or("", |a| a.name);
-                    query.is_empty()
-                        || name.to_lowercase().contains(&query)
-                        || t(name).to_lowercase().contains(&query)
-                        || t(scope.title()).to_lowercase().contains(&query)
+                    query.is_empty() || action_matches(&query, name, scope.title())
                 })
                 .filter(|id| match filter {
                     Filter::All => true,
@@ -1536,6 +1533,16 @@ fn note_inline(ui: &mut egui::Ui, text: &str) {
         )
         .wrap(),
     );
+}
+
+/// Whether the search box's text (already `fold`ed) is in an action's name or its section's title,
+/// in English or as the interface shows it. Compared without case or accents, the way
+/// `Language::picker_matches` does: Turkish "İ" lower-cases to "i" and a combining dot, so a
+/// plain `to_lowercase` would never find "İçerik" by typing "içerik" (#264).
+fn action_matches(query: &str, name: &str, scope_title: &str) -> bool {
+    [name, t(name), t(scope_title)]
+        .iter()
+        .any(|text| crate::i18n::fold(text).contains(query))
 }
 
 #[cfg(test)]

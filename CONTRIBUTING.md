@@ -223,7 +223,7 @@ the pull request. Keep them out of the repository (`/shots/` is ignored).
 ## Translations: every visible string needs every language
 
 The interface is written in English and translated to Portuguese (Brazil), Spanish, German,
-French, Italian and Dutch. Each language is one file in `crates/clipcraft-i18n/locales/` (`pt-BR.yml`, `es.yml`, `de.yml`, `fr.yml`, `it.yml`, `nl.yml`).
+French, Italian, Dutch, Polish, Turkish and Swedish. Each language is one file in `crates/clipcraft-i18n/locales/` (`pt-BR.yml`, `es.yml`, `de.yml`, `fr.yml`, `it.yml`, `nl.yml`, `pl.yml`, `tr.yml`, `sv.yml`).
 A line is the English text in double quotes, which is the key, then the translation:
 
 ```yaml
@@ -262,9 +262,13 @@ Five steps. Only one place in the Rust code lists languages.
 3. **Add one line to `translated_languages!` in `crates/clipcraft-i18n/src/lib.rs`:** the variant name (also what
    `settings.json` stores, so it never changes), the code for `CLIPCRAFT_LANG`, the file's tag,
    the language in its own words (the picker shows it), its English name (the picker's search
-   finds a language by it), the first part of the system locale it answers to, and whether a
-   count of 0 takes the singular (only French does of ours). The picker sorts itself: do not
-   place the line by alphabet.
+   finds a language by it), the first part of the system locale it answers to, and how it
+   counts, a `Plural` rule (`OneOther` for most, `ZeroOne` for French, whose 0 is singular,
+   `OneFewMany` for Polish). A language with another rule needs a new `Plural` case and a
+   test of its numbers (CLDR has the rules). Polish has a third text for 2 to 4: add a line
+   `"few|{} files": "{} pliki"` after each plural text, as GLOSSARY.md describes; the tests
+   list the counts and fail on a missing one. The picker sorts itself: do not place the line
+   by alphabet.
 4. **Run the checks.** `cargo test` fails on any untranslated, repeated or empty line, on
    placeholders that do not match, and on window layouts that overflow in your language. Fix the
    words that do not fit (shorter is better) rather than the layout.
