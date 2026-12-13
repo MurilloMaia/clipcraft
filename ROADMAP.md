@@ -28,6 +28,16 @@ Built on `release/0.21.0`, one change at a time, in this order ([milestone](http
 
 | Issue | What | Effort |
 |---|---|---|
+| [#424](https://github.com/MurilloMaia/clipcraft/issues/424) | Search: filter History by source app and by date | M |
+| [#425](https://github.com/MurilloMaia/clipcraft/issues/425) | Paste as: search and replace | S |
+| [#426](https://github.com/MurilloMaia/clipcraft/issues/426) | Paste as: converters (Base64, URL encoding, SHA-256, counts) | S |
+| [#427](https://github.com/MurilloMaia/clipcraft/issues/427) | Screenshots into the history (opt-in) | M |
+| [#428](https://github.com/MurilloMaia/clipcraft/issues/428) | Emoji and symbol picker in the pop-up | M |
+| [#429](https://github.com/MurilloMaia/clipcraft/issues/429) | Text expansion by typing an abbreviation (needs a decision: reads every key) | L |
+| [#430](https://github.com/MurilloMaia/clipcraft/issues/430) | Sync between computers, end-to-end encrypted and opt-in (needs a decision) | L |
+| [#431](https://github.com/MurilloMaia/clipcraft/issues/431) | AI suggestions that run on the computer (needs a decision) | L |
+| [#432](https://github.com/MurilloMaia/clipcraft/issues/432) | Shared snippet folders for teams (needs a decision) | L |
+| [#433](https://github.com/MurilloMaia/clipcraft/issues/433) | Recorded macros (needs a decision) | L |
 | [#303](https://github.com/MurilloMaia/clipcraft/issues/303), [#304](https://github.com/MurilloMaia/clipcraft/issues/304) | Homebrew tap and winget, updated by the release workflow (the owner creates the tap, the fork and their tokens) | S + S |
 | [#305](https://github.com/MurilloMaia/clipcraft/issues/305) | Linux packages: AUR (`clipcraft-bin`), and evaluate Flathub | M |
 | [#266](https://github.com/MurilloMaia/clipcraft/issues/266) | Japanese and Chinese (CJK): system font fallback, then the languages | L |
