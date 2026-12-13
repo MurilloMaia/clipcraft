@@ -14,14 +14,23 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 ## Open work
 
+### 0.20.0: planned
+
+Built on `release/0.20.0`, one change at a time, in this order ([milestone](https://github.com/MurilloMaia/clipcraft/milestone/20)):
+
+| Order | Issue | What | Effort |
+|---|---|---|---|
+| 1 | [#419](https://github.com/MurilloMaia/clipcraft/issues/419) | German says *du* everywhere, as the glossary asks | S |
+| 2 | [#264](https://github.com/MurilloMaia/clipcraft/issues/264) | More languages, round 2, first part: Italian, then Dutch (each with a native-review issue) | M |
+| 3 | [#306](https://github.com/MurilloMaia/clipcraft/issues/306) | Launch plan: a checklist and ready-to-post texts (the owner posts them) | S |
+| 4 | [#348](https://github.com/MurilloMaia/clipcraft/issues/348) | The GPU surface options measured with the screen unlocked (recreating the window, the drawables), for the owner's decision; no behaviour change | M |
+
 ### P3: backlog
 
 | Issue | What | Effort |
 |---|---|---|
 | [#303](https://github.com/MurilloMaia/clipcraft/issues/303), [#304](https://github.com/MurilloMaia/clipcraft/issues/304) | Homebrew tap and winget, updated by the release workflow (the owner creates the tap, the fork and their tokens) | S + S |
 | [#305](https://github.com/MurilloMaia/clipcraft/issues/305) | Linux packages: AUR (`clipcraft-bin`), and evaluate Flathub | M |
-| [#306](https://github.com/MurilloMaia/clipcraft/issues/306) | Launch plan: checklist and ready-to-post texts | S |
-| [#264](https://github.com/MurilloMaia/clipcraft/issues/264) | More languages, round 2: Italian, then Dutch, Polish, Turkish, Swedish | M |
 | [#265](https://github.com/MurilloMaia/clipcraft/issues/265) | Cyrillic and Greek: check font coverage, then Ukrainian and Russian | M |
 | [#266](https://github.com/MurilloMaia/clipcraft/issues/266) | Japanese and Chinese (CJK): system font fallback, then the languages | L |
 | [#267](https://github.com/MurilloMaia/clipcraft/issues/267) | Right-to-left languages (Arabic, Hebrew, Persian): research and prototype (needs a decision) | L |
