@@ -30,6 +30,13 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+### Added
+- **The app in Polish, Turkish and Swedish (#264).** Pick Polski, Türkçe or Svenska in Settings →
+  Appearance → Language, or let "Match system" follow your computer. Polish counts have their
+  three forms ("1 plik", "2 pliki", "5 plików"), and searching the shortcuts finds Turkish text
+  whether you type İ, I, i or ı. The three were written with Maccy's clipboard words as a guide
+  and have not been read by a native speaker yet; reviews are welcome.
+
 ## [0.20.0] - 2026-12-13
 
 ### Added
