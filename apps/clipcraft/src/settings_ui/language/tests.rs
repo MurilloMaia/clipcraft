@@ -150,6 +150,7 @@ fn the_menu_lists_match_system_first_then_the_languages_alphabetically() {
             "Nederlands",
             "Polski",
             "Português (Brasil)",
+            "Svenska",
             "Türkçe"
         ]
     );

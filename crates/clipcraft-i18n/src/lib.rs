@@ -192,6 +192,7 @@ translated_languages! {
     Dutch, "nl", "nl", "Nederlands", "Dutch", "nl", OneOther;
     Polish, "pl", "pl", "Polski", "Polish", "pl", OneFewMany;
     Turkish, "tr", "tr", "Türkçe", "Turkish", "tr", OneOther;
+    Swedish, "sv", "sv", "Svenska", "Swedish", "sv", OneOther;
 }
 
 impl Language {
