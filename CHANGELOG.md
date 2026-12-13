@@ -30,6 +30,8 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-13
+
 ### Added
 - **The app in Italian and Dutch (#264).** Pick Italiano or Nederlands in Settings → Appearance
   → Language, or let "Match system" follow your computer. Both were written with the clipboard
