@@ -30,6 +30,12 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+### Added
+- **The app in Italian and Dutch (#264).** Pick Italiano or Nederlands in Settings → Appearance
+  → Language, or let "Match system" follow your computer. Both were written with the clipboard
+  words of Maccy and Clipy as a guide and have not been read by a native speaker yet; reviews
+  are welcome.
+
 ### Fixed
 - **German: the last strings that said Sie now say du (#419).** Six texts (the Rules tester,
   its empty states, "Your rules" and the note about snippets in the history) used the formal
