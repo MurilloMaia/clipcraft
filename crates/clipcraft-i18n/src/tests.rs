@@ -19,6 +19,14 @@ fn counts_follow_each_languages_plural_rule() {
         let zero = tn(0, "{} line", "{} lines");
         assert!(zero.starts_with("0 ") && zero != tn(1, "{} line", "{} lines"));
     }
+    // Turkish puts the noun in the singular after any number.
+    set_language(Language::Turkish);
+    let noun = |n| {
+        tn(n, "{} line", "{} lines")
+            .split_once(' ')
+            .map(|(_, w)| w.to_owned())
+    };
+    assert!(noun(1).is_some() && noun(0) == noun(1) && noun(2) == noun(1) && noun(5) == noun(1));
     set_language(Language::English);
 }
 
@@ -151,6 +159,7 @@ fn language_names_in_settings_files_still_load() {
         ("Italian", Language::Italian),
         ("Dutch", Language::Dutch),
         ("Polish", Language::Polish),
+        ("Turkish", Language::Turkish),
     ] {
         let json = format!("\"{name}\"");
         assert_eq!(serde_json::from_str::<Language>(&json).unwrap(), lang);
@@ -176,6 +185,8 @@ fn system_locales_map_to_languages() {
         ("nl_NL.UTF-8", Some(Language::Dutch)),
         ("pl-PL", Some(Language::Polish)),
         ("pl_PL.UTF-8", Some(Language::Polish)),
+        ("tr-TR", Some(Language::Turkish)),
+        ("tr_TR.UTF-8", Some(Language::Turkish)),
         ("en-GB", Some(Language::English)),
         // Not a prefix match: Filipino is not Finnish, nor "est" Spanish.
         ("fil-PH", None),
@@ -196,6 +207,7 @@ fn languages_have_their_own_names_and_codes() {
     assert_eq!(Language::Italian.label(), "Italiano");
     assert_eq!(Language::Dutch.label(), "Nederlands");
     assert_eq!(Language::Polish.label(), "Polski");
+    assert_eq!(Language::Turkish.label(), "Türkçe");
     let mut codes: Vec<&str> = Language::CHOICES.iter().map(|l| l.code()).collect();
     let n = codes.len();
     codes.sort_unstable();
@@ -245,6 +257,7 @@ fn the_picker_lists_languages_alphabetically_after_match_system() {
             "Nederlands",
             "Polski",
             "Português (Brasil)",
+            "Türkçe"
         ]
     );
     // Every language is there once, and the order does not depend on the interface language.
@@ -298,6 +311,10 @@ fn the_picker_search_finds_a_language_by_any_of_its_names_and_its_code() {
     assert_eq!(Language::picker_matches("nl"), [Language::Dutch]);
     assert_eq!(Language::picker_matches("polski"), [Language::Polish]);
     assert_eq!(Language::picker_matches("pl"), [Language::Polish]);
+    assert_eq!(Language::picker_matches("turkish"), [Language::Turkish]);
+    // "Türkçe" is found by its plain spelling and by its code.
+    assert_eq!(Language::picker_matches("turkce"), [Language::Turkish]);
+    assert_eq!(Language::picker_matches("tr"), [Language::Turkish]);
     // A short query matches anywhere in a name: "de" is in "Deutsch" and "Nederlands".
     assert_eq!(
         Language::picker_matches("de"),

@@ -150,6 +150,7 @@ fn the_menu_lists_match_system_first_then_the_languages_alphabetically() {
             "Nederlands",
             "Polski",
             "Português (Brasil)",
+            "Türkçe"
         ]
     );
     let n = Language::CHOICES.len();
@@ -187,12 +188,9 @@ fn arrows_move_and_enter_picks_the_row_they_are_on() {
     // Up from the first row goes to the last: the keys never run out.
     p.press(Key::ArrowUp);
     p.press(Key::ArrowUp);
-    assert_eq!(
-        p.said(),
-        Some(format!("{n} languages. Português (Brasil)").as_str())
-    );
+    assert_eq!(p.said(), Some(format!("{n} languages. Türkçe").as_str()));
     assert!(p.press(Key::Enter));
-    assert_eq!(p.value, Language::Portuguese);
+    assert_eq!(p.value, Language::Turkish);
     assert!(!p.is_open());
 }
 

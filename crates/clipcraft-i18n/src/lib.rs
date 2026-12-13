@@ -191,6 +191,7 @@ translated_languages! {
     Italian, "it", "it", "Italiano", "Italian", "it", OneOther;
     Dutch, "nl", "nl", "Nederlands", "Dutch", "nl", OneOther;
     Polish, "pl", "pl", "Polski", "Polish", "pl", OneFewMany;
+    Turkish, "tr", "tr", "Türkçe", "Turkish", "tr", OneOther;
 }
 
 impl Language {
