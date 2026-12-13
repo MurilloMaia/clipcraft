@@ -148,7 +148,8 @@ fn the_menu_lists_match_system_first_then_the_languages_alphabetically() {
             "Français",
             "Italiano",
             "Nederlands",
-            "Português (Brasil)"
+            "Polski",
+            "Português (Brasil)",
         ]
     );
     let n = Language::CHOICES.len();
