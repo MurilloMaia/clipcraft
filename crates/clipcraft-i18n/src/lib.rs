@@ -61,6 +61,11 @@ pub enum Plural {
     /// 21, 25 to 31 ...). The singular text is the one form and the plural text the many form;
     /// the few form is the entry `"few|<plural text>"` of the language file.
     OneFewMany,
+    /// Ukrainian and Russian (#265): one (1, 21, 31 ... but not 11), few (2 to 4, 22 to 24 ...
+    /// but not 12 to 14) and many (0, 5 to 20, 25 to 30 ...). Like [`Plural::OneFewMany`], the
+    /// singular text is the one form, the plural text the many form and the few form is the
+    /// entry `"few|<plural text>"`; unlike Polish, 21 and 101 take the one form ("21 файл").
+    OneFewManyEast,
 }
 
 /// The form of a count: which of a language's texts goes with it.
@@ -78,7 +83,10 @@ impl Plural {
             Plural::OneOther if n == 1 => Form::One,
             Plural::ZeroOne if n <= 1 => Form::One,
             Plural::OneFewMany if n == 1 => Form::One,
-            Plural::OneFewMany if matches!(n % 10, 2..=4) && !matches!(n % 100, 12..=14) => {
+            Plural::OneFewManyEast if n % 10 == 1 && n % 100 != 11 => Form::One,
+            Plural::OneFewMany | Plural::OneFewManyEast
+                if matches!(n % 10, 2..=4) && !matches!(n % 100, 12..=14) =>
+            {
                 Form::Few
             }
             _ => Form::Many,
@@ -87,7 +95,7 @@ impl Plural {
 
     /// Whether a file of this language carries `"few|..."` entries (one per plural text).
     pub fn has_few(self) -> bool {
-        self == Plural::OneFewMany
+        matches!(self, Plural::OneFewMany | Plural::OneFewManyEast)
     }
 }
 
@@ -99,7 +107,7 @@ impl Plural {
 /// shows it), its English name (the picker's search finds a language by it: "German"), the
 /// system language it stands for (the first part of a locale: "es" for es-MX),
 /// and its plural rule, a [`Plural`] (`ZeroOne` for French: "0 ligne", "1 ligne", "2 lignes";
-/// `OneFewMany` for Polish; English and the others use the singular for 1 only).
+/// `OneFewMany` for Polish, `OneFewManyEast` for Ukrainian and Russian; English and the others use the singular for 1 only).
 macro_rules! translated_languages {
     ($($variant:ident, $code:literal, $tag:literal, $native:literal, $english:literal, $locale:literal, $plural:ident;)*) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -191,6 +199,7 @@ translated_languages! {
     Italian, "it", "it", "Italiano", "Italian", "it", OneOther;
     Dutch, "nl", "nl", "Nederlands", "Dutch", "nl", OneOther;
     Polish, "pl", "pl", "Polski", "Polish", "pl", OneFewMany;
+    Ukrainian, "uk", "uk", "Українська", "Ukrainian", "uk", OneFewManyEast;
     Turkish, "tr", "tr", "Türkçe", "Turkish", "tr", OneOther;
     Swedish, "sv", "sv", "Svenska", "Swedish", "sv", OneOther;
 }
@@ -394,7 +403,7 @@ fn fill(text: &str, args: &[&dyn std::fmt::Display]) -> String {
     out
 }
 
-/// The text of a count of 2 to 4 (Polish): the language file's `"few|<plural text>"`, or the
+/// The text of a count of 2 to 4 (Polish, Ukrainian, Russian): the language file's `"few|<plural text>"`, or the
 /// plural text itself when the file has no such entry.
 fn few(other: &str) -> &str {
     if let Some(tag) = current_language().tag()
@@ -407,7 +416,7 @@ fn few(other: &str) -> &str {
 
 /// A count with its noun: `one` when `n` is 1, `other` otherwise, each a template with `{}`
 /// for the number ("{} line" / "{} lines"). The singular is for 1 only, except in French,
-/// where 0 takes it too, and in Polish, which has a third text for 2 to 4 (22 to 24 ...): the
+/// where 0 takes it too, and in Polish, Ukrainian and Russian, which have a third text for 2 to 4 (22 to 24 ...): the
 /// language file's `"few|{} lines"`, or the plural text when the file has none.
 pub fn tn(n: usize, one: &str, other: &str) -> String {
     let text = match current_language().plural().form(n) {

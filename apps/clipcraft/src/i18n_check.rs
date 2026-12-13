@@ -754,7 +754,7 @@ fn plural_texts() -> Vec<String> {
     out
 }
 
-/// A language with a few form (Polish) has the entry `"few|<plural text>"` for every count the
+/// A language with a few form (Polish, Ukrainian, Russian) has the entry `"few|<plural text>"` for every count the
 /// app words with `tn`, so no count falls back to the many form by mistake. The others have
 /// none (`language_files_are_well_formed`).
 #[test]
@@ -829,7 +829,7 @@ fn template_text(from: Language) -> String {
          # key written \"context|text\" is the same English word shown in two places that need\n\
          # different words (\"item|Pinned\" is the badge on one item, \"Pinned\" the filter). A key\n\
          # written \"few|{} files\" is the form of a count for 2 to 4 in a language that has a third\n\
-         # plural (Polish); other languages leave those out (GLOSSARY.md, \"Plural forms\").\n",
+         # plural (Polish, Ukrainian, Russian); other languages leave those out (GLOSSARY.md, \"Plural forms\").\n",
     );
     // Skip the file's own header: everything up to the first blank line.
     let text = file_text(from);

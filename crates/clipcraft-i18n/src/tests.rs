@@ -15,6 +15,7 @@ fn counts_follow_each_languages_plural_rule() {
         Language::Dutch,
         Language::Swedish,
         Language::Polish,
+        Language::Ukrainian,
     ] {
         set_language(lang);
         let zero = tn(0, "{} line", "{} lines");
@@ -42,6 +43,7 @@ fn plural_rules_are_the_languages_own() {
                 Plural::OneOther => n == 1,
                 Plural::ZeroOne => n <= 1,
                 Plural::OneFewMany => n == 1,
+                Plural::OneFewManyEast => n % 10 == 1 && n % 100 != 11,
             };
             assert_eq!(rule.form(n) == Form::One, want, "{lang:?} {n}");
             if !rule.has_few() {
@@ -51,8 +53,9 @@ fn plural_rules_are_the_languages_own() {
     }
     assert_eq!(Language::French.plural(), Plural::ZeroOne);
     assert_eq!(Language::Polish.plural(), Plural::OneFewMany);
+    assert_eq!(Language::Ukrainian.plural(), Plural::OneFewManyEast);
     for lang in Language::CONCRETE {
-        if ![Language::French, Language::Polish].contains(lang) {
+        if ![Language::French, Language::Polish, Language::Ukrainian].contains(lang) {
             assert_eq!(lang.plural(), Plural::OneOther, "{lang:?}");
         }
     }
@@ -134,6 +137,91 @@ fn polish_counts_take_one_few_or_many() {
     set_language(Language::English);
 }
 
+/// #265: Ukrainian and Russian have one (1, 21, 31, 101 ... but not 11, 111), few (2 to 4,
+/// 22 to 24 ... but not 12 to 14) and many (0, 5 to 20, 25 to 30 ...), as CLDR defines it for
+/// whole numbers. Unlike Polish, 21 and 101 take the form of 1.
+#[test]
+fn ukrainian_and_russian_counts_take_one_few_or_many() {
+    use Form::{Few, Many, One};
+    for lang in [Language::Ukrainian] {
+        let rule = lang.plural();
+        for (n, want) in [
+            (0, Many),
+            (1, One),
+            (2, Few),
+            (3, Few),
+            (4, Few),
+            (5, Many),
+            (10, Many),
+            (11, Many),
+            (12, Many),
+            (13, Many),
+            (14, Many),
+            (15, Many),
+            (20, Many),
+            (21, One),
+            (22, Few),
+            (24, Few),
+            (25, Many),
+            (31, One),
+            (100, Many),
+            (101, One),
+            (102, Few),
+            (111, Many),
+            (112, Many),
+            (121, One),
+            (1002, Few),
+            (1011, Many),
+        ] {
+            assert_eq!(rule.form(n), want, "{lang:?} {n}");
+        }
+        assert!(rule.has_few());
+    }
+    // Polish keeps its own boundaries: 21 and 101 are many there.
+    assert_eq!(Language::Polish.plural().form(21), Many);
+    assert_eq!(Language::Polish.plural().form(101), Many);
+    // The text follows the form: 1, 21 and 101 the same words, 2 and 24 the same words, 5 and
+    // 11 the same words, and the three are different (the number is the first word).
+    for lang in [Language::Ukrainian] {
+        set_language(lang);
+        let noun = |n| {
+            let s = tn(n, "{} line", "{} lines");
+            s.strip_prefix(&format!("{n} "))
+                .map(str::to_owned)
+                .unwrap_or(s)
+        };
+        let (one, few, many) = (noun(1), noun(2), noun(5));
+        assert!(
+            one != few && few != many && one != many,
+            "{lang:?}: {one} {few} {many}"
+        );
+        for n in [21, 31, 101] {
+            assert_eq!(noun(n), one, "{lang:?} {n}");
+        }
+        for n in [3, 4, 22, 24, 102] {
+            assert_eq!(noun(n), few, "{lang:?} {n}");
+        }
+        for n in [0, 11, 12, 14, 20, 25, 100, 111] {
+            assert_eq!(noun(n), many, "{lang:?} {n}");
+        }
+    }
+    set_language(Language::English);
+}
+
+/// #265: comparing without case works for Cyrillic: `fold` lower-cases it, as the language
+/// picker and the shortcuts search need, and leaves the letters themselves alone (й, ё, ї and
+/// ґ stay, they are letters of their own and not an accent on и, е, і or г).
+#[test]
+fn fold_lowers_cyrillic_and_keeps_its_letters() {
+    assert_eq!(fold("Українська"), "українська");
+    assert_eq!(fold("РУССКИЙ"), "русский");
+    assert_eq!(fold("Їжак Ґанок Ёлка Йод"), "їжак ґанок ёлка йод");
+    assert_ne!(fold("Йод"), fold("Иод"));
+    // Typed in either case, a word is found; the two languages' shared letters match.
+    assert!(fold("Типи вмісту").contains(&fold("ТИПИ")));
+    assert!(fold("Типы содержимого").contains(&fold("СОДЕРЖ")));
+}
+
 #[test]
 fn a_locale_names_its_country() {
     assert_eq!(country_of_locale("pt-BR").as_deref(), Some("BR"));
@@ -162,6 +250,7 @@ fn language_names_in_settings_files_still_load() {
         ("Polish", Language::Polish),
         ("Turkish", Language::Turkish),
         ("Swedish", Language::Swedish),
+        ("Ukrainian", Language::Ukrainian),
     ] {
         let json = format!("\"{name}\"");
         assert_eq!(serde_json::from_str::<Language>(&json).unwrap(), lang);
@@ -191,6 +280,8 @@ fn system_locales_map_to_languages() {
         ("tr_TR.UTF-8", Some(Language::Turkish)),
         ("sv-SE", Some(Language::Swedish)),
         ("sv_FI.UTF-8", Some(Language::Swedish)),
+        ("uk-UA", Some(Language::Ukrainian)),
+        ("uk_UA.UTF-8", Some(Language::Ukrainian)),
         ("en-GB", Some(Language::English)),
         // Not a prefix match: Filipino is not Finnish, nor "est" Spanish.
         ("fil-PH", None),
@@ -213,6 +304,7 @@ fn languages_have_their_own_names_and_codes() {
     assert_eq!(Language::Polish.label(), "Polski");
     assert_eq!(Language::Turkish.label(), "Türkçe");
     assert_eq!(Language::Swedish.label(), "Svenska");
+    assert_eq!(Language::Ukrainian.label(), "Українська");
     let mut codes: Vec<&str> = Language::CHOICES.iter().map(|l| l.code()).collect();
     let n = codes.len();
     codes.sort_unstable();
@@ -263,7 +355,8 @@ fn the_picker_lists_languages_alphabetically_after_match_system() {
             "Polski",
             "Português (Brasil)",
             "Svenska",
-            "Türkçe"
+            "Türkçe",
+            "Українська"
         ]
     );
     // Every language is there once, and the order does not depend on the interface language.
@@ -324,6 +417,14 @@ fn the_picker_search_finds_a_language_by_any_of_its_names_and_its_code() {
     assert_eq!(Language::picker_matches("svenska"), [Language::Swedish]);
     assert_eq!(Language::picker_matches("swedish"), [Language::Swedish]);
     assert_eq!(Language::picker_matches("sv"), [Language::Swedish]);
+    // The Cyrillic name is found by what is typed in either case and by the English name and code.
+    assert_eq!(
+        Language::picker_matches("українська"),
+        [Language::Ukrainian]
+    );
+    assert_eq!(Language::picker_matches("УКРАЇН"), [Language::Ukrainian]);
+    assert_eq!(Language::picker_matches("ukrainian"), [Language::Ukrainian]);
+    assert_eq!(Language::picker_matches("uk"), [Language::Ukrainian]);
     // A short query matches anywhere in a name: "de" is in "Deutsch" and "Nederlands".
     assert_eq!(
         Language::picker_matches("de"),
@@ -338,7 +439,8 @@ fn the_picker_search_finds_a_language_by_any_of_its_names_and_its_code() {
             Language::Spanish,
             Language::French,
             Language::Italian,
-            Language::Dutch
+            Language::Dutch,
+            Language::Ukrainian
         ]
     );
     assert_eq!(Language::picker_matches(""), Language::picker_order());

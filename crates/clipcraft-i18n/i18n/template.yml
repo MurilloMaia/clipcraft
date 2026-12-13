@@ -7,7 +7,7 @@
 # key written "context|text" is the same English word shown in two places that need
 # different words ("item|Pinned" is the badge on one item, "Pinned" the filter). A key
 # written "few|{} files" is the form of a count for 2 to 4 in a language that has a third
-# plural (Polish); other languages leave those out (GLOSSARY.md, "Plural forms").
+# plural (Polish, Ukrainian, Russian); other languages leave those out (GLOSSARY.md, "Plural forms").
 
 # Tabs, sections, common words
 "History": ""

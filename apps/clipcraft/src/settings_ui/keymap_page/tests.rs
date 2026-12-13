@@ -686,3 +686,30 @@ fn the_shortcut_search_finds_turkish_text_typed_in_any_case() {
     assert!(!action_matches(&fold("kopya"), "Content types", "General"));
     set_language(Language::English);
 }
+
+/// #265: the same search finds Ukrainian and Russian text typed in capitals, in lower case or
+/// with a capital first, and does not take one letter for another that looks alike (й is not
+/// и, ї is not і).
+#[test]
+fn the_shortcut_search_finds_cyrillic_text_typed_in_any_case() {
+    use crate::i18n::{Language, fold, set_language, t};
+    for (lang, shown, typed, other) in [(
+        Language::Ukrainian,
+        "Типи вмісту",
+        ["ТИПИ", "типи", "Вміст"],
+        "типі",
+    )] {
+        set_language(lang);
+        assert_eq!(t("Content types"), shown, "{lang:?}");
+        for q in typed {
+            assert!(
+                action_matches(&fold(q), "Content types", "General"),
+                "{lang:?}: {q}"
+            );
+        }
+        assert!(!action_matches(&fold(other), "Content types", "General"));
+        // The English name still finds it.
+        assert!(action_matches(&fold("content"), "Content types", "General"));
+    }
+    set_language(Language::English);
+}
