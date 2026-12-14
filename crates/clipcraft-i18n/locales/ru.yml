@@ -2665,3 +2665,4 @@
 "Press {} to switch between History, Snippets and Symbols.": "Нажми {}, чтобы переключаться между историей, Snippets и символами."
 "These are your Snippets. Press {} to go on to Symbols, and once more to come back to History.": "Это твои Snippets. Нажми {}, чтобы перейти к символам, и ещё раз, чтобы вернуться к истории."
 "Click the tabs to switch between History, Snippets and Symbols.": "Нажимай на вкладки, чтобы переключаться между историей, Snippets и символами."
+"Symbols could not be loaded": "Не удалось загрузить символы"

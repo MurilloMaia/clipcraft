@@ -346,3 +346,40 @@ fn the_strip_lists_the_grid_keys() {
     assert!(names.contains(&"History / Snippets / Symbols"), "{names:?}");
     assert!(lines.len() >= 5);
 }
+
+/// With the names unreadable the tab says so and does not panic, whatever is typed or pressed.
+#[test]
+fn the_tab_says_so_when_the_symbols_cannot_be_loaded() {
+    use crate::snippets_ui::tests::screen::has;
+    let ctx = crate::theme::tests::a11y_check::context();
+    let mut app = test_app(&ctx);
+    crate::symbols::set_broken_for_tests(true);
+    app.open_popup(&ctx, PopupTab::Symbols);
+    let mut said = false;
+    for n in 0..4 {
+        let events = match n {
+            2 => vec![egui::Event::Text("heart".into())],
+            3 => vec![
+                press(Key::Enter, Modifiers::NONE),
+                press(Key::ArrowRight, Modifiers::NONE),
+            ],
+            _ => vec![],
+        };
+        let mut input = crate::theme::tests::a11y_check::input(events);
+        input.time = Some(1.0 + f64::from(n));
+        let c = ctx.clone();
+        let mut out = ctx.run_ui(input, |ui| {
+            crate::theme::track_hold(&c);
+            if app.popup.open.is_some() {
+                app.popup_ui(ui, &c);
+            }
+        });
+        out.textures_delta.clear();
+        if let Some(update) = out.platform_output.accesskit_update.take() {
+            said |= has(&update.nodes, "Symbols could not be loaded");
+        }
+    }
+    crate::symbols::set_broken_for_tests(false);
+    assert!(said, "the message is on screen");
+    assert_eq!(pasted(&app), None, "Enter pasted nothing");
+}

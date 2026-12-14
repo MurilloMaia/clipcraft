@@ -206,7 +206,7 @@ struct Names {
 }
 
 struct Row {
-    name: &'static str,
+    name: String,
     /// Lower case, without accents, a space before each word: " right pointing arrow".
     name_words: String,
     /// The same for the search words.
@@ -218,20 +218,23 @@ const LANGUAGES: [&str; 12] = [
     "en", "pt", "es", "de", "fr", "it", "nl", "pl", "tr", "sv", "uk", "ru",
 ];
 
-fn source(code: &str) -> &'static str {
+/// The names of a language as compiled in: raw deflate (made by scripts/make-symbols-data.py),
+/// about a quarter of the size of the text. Nothing reads or inflates them until the Symbols
+/// tab is used.
+fn source(code: &str) -> &'static [u8] {
     match code {
-        "pt" => include_str!("../../../assets/symbols/names-pt.tsv"),
-        "es" => include_str!("../../../assets/symbols/names-es.tsv"),
-        "de" => include_str!("../../../assets/symbols/names-de.tsv"),
-        "fr" => include_str!("../../../assets/symbols/names-fr.tsv"),
-        "it" => include_str!("../../../assets/symbols/names-it.tsv"),
-        "nl" => include_str!("../../../assets/symbols/names-nl.tsv"),
-        "pl" => include_str!("../../../assets/symbols/names-pl.tsv"),
-        "tr" => include_str!("../../../assets/symbols/names-tr.tsv"),
-        "sv" => include_str!("../../../assets/symbols/names-sv.tsv"),
-        "uk" => include_str!("../../../assets/symbols/names-uk.tsv"),
-        "ru" => include_str!("../../../assets/symbols/names-ru.tsv"),
-        _ => include_str!("../../../assets/symbols/names-en.tsv"),
+        "pt" => include_bytes!("../../../assets/symbols/names-pt.tsv.z"),
+        "es" => include_bytes!("../../../assets/symbols/names-es.tsv.z"),
+        "de" => include_bytes!("../../../assets/symbols/names-de.tsv.z"),
+        "fr" => include_bytes!("../../../assets/symbols/names-fr.tsv.z"),
+        "it" => include_bytes!("../../../assets/symbols/names-it.tsv.z"),
+        "nl" => include_bytes!("../../../assets/symbols/names-nl.tsv.z"),
+        "pl" => include_bytes!("../../../assets/symbols/names-pl.tsv.z"),
+        "tr" => include_bytes!("../../../assets/symbols/names-tr.tsv.z"),
+        "sv" => include_bytes!("../../../assets/symbols/names-sv.tsv.z"),
+        "uk" => include_bytes!("../../../assets/symbols/names-uk.tsv.z"),
+        "ru" => include_bytes!("../../../assets/symbols/names-ru.tsv.z"),
+        _ => include_bytes!("../../../assets/symbols/names-en.tsv.z"),
     }
 }
 
@@ -248,30 +251,70 @@ fn spaced(text: &str) -> String {
     out
 }
 
-fn names(code: &str) -> &'static Names {
-    static TABLES: [OnceLock<Names>; 12] = [const { OnceLock::new() }; 12];
+/// Inflate and read one language's names. None when the bytes are not valid deflate, not
+/// UTF-8, or not one line for each of `count` entries.
+fn decode(bytes: &[u8], count: usize) -> Option<Names> {
+    let raw = miniz_oxide::inflate::decompress_to_vec(bytes).ok()?;
+    let text = String::from_utf8(raw).ok()?;
+    let rows: Vec<Row> = text
+        .lines()
+        .map(|line| {
+            let (name, words) = line.split_once('\t').unwrap_or((line, ""));
+            Row {
+                name: name.to_string(),
+                name_words: spaced(name),
+                other_words: spaced(&words.replace('|', " ")),
+            }
+        })
+        .collect();
+    (rows.len() == count).then_some(Names { rows })
+}
+
+/// The names of language `code`, inflated on first use and kept. None when they cannot be
+/// read: the tab then says so (`available`).
+fn names(code: &str) -> Option<&'static Names> {
+    static TABLES: [OnceLock<Option<Names>>; 12] = [const { OnceLock::new() }; 12];
     let at = LANGUAGES.iter().position(|c| *c == code).unwrap_or(0);
-    TABLES[at].get_or_init(|| Names {
-        rows: source(LANGUAGES[at])
-            .lines()
-            .map(|line| {
-                let (name, words) = line.split_once('\t').unwrap_or((line, ""));
-                Row {
-                    name,
-                    name_words: spaced(name),
-                    other_words: spaced(&words.replace('|', " ")),
-                }
-            })
-            .collect(),
-    })
+    TABLES[at]
+        .get_or_init(|| decode(source(LANGUAGES[at]), entries().len()))
+        .as_ref()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test that wants the names unreadable sets this on its own thread.
+    static BROKEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// For a test of another module: make the names unreadable on this thread, or readable again.
+#[cfg(test)]
+pub fn set_broken_for_tests(on: bool) {
+    BROKEN.with(|b| b.set(on));
+}
+
+/// Can the names be read? English is the one every language falls back on, so without it the
+/// tab has nothing to search and says so instead of showing a grid it cannot name.
+pub fn available() -> bool {
+    #[cfg(test)]
+    if BROKEN.with(std::cell::Cell::get) {
+        return false;
+    }
+    names("en").is_some()
 }
 
 /// The name of entry `i` in language `code` ("de"), or in English when that language has none
 /// for it (the keys and the Greek letters are named in English only). Empty for no name at all.
 pub fn name(i: usize, code: &str) -> &'static str {
-    let own = names(code).rows.get(i).map_or("", |r| r.name);
+    if !available() {
+        return "";
+    }
+    let own = names(code)
+        .and_then(|n| n.rows.get(i))
+        .map_or("", |r| r.name.as_str());
     if own.is_empty() {
-        names("en").rows.get(i).map_or("", |r| r.name)
+        names("en")
+            .and_then(|n| n.rows.get(i))
+            .map_or("", |r| r.name.as_str())
     } else {
         own
     }
@@ -308,6 +351,9 @@ pub fn search(query: &str, code: &str, recent: &[String]) -> Vec<usize> {
         .map(str::to_string)
         .collect();
     let typed = format!(" {}", words.join(" "));
+    if !available() {
+        return Vec::new();
+    }
     let own = names(code);
     let english = names("en");
     let all = entries();
@@ -317,9 +363,10 @@ pub fn search(query: &str, code: &str, recent: &[String]) -> Vec<usize> {
         // The typed character itself.
         let literal = entry.text.trim_end_matches('\u{fe0f}') == query.trim_end_matches('\u{fe0f}')
             || (query.chars().count() == 1 && !query.is_ascii() && entry.text.contains(query));
-        let rows: Vec<&Row> = [own.rows.get(i), english.rows.get(i)]
+        let rows: Vec<&Row> = [own, english]
             .into_iter()
             .flatten()
+            .filter_map(|n| n.rows.get(i))
             .collect();
         let mut total = 0u32;
         let mut hit = !words.is_empty();
@@ -369,6 +416,9 @@ pub fn recent_entries(recent: &[String]) -> Vec<usize> {
 
 /// What the grid shows: the search's matches, or else the chosen shelf.
 pub fn shown(query: &str, shelf: Shelf, code: &str, recent: &[String]) -> Vec<usize> {
+    if !available() {
+        return Vec::new();
+    }
     if !query.trim().is_empty() {
         return search(query, code, recent);
     }

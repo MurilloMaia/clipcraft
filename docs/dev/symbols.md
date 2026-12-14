@@ -36,17 +36,24 @@ commit before and after:
 
 | | Bytes |
 | --- | --- |
-| Binary before | 27,101,184 |
-| Binary after | 29,396,624 (**+2,295,440, +8.5 %**) |
-| of which the emoji font `assets/fonts/symbols-emoji.ttf` | 759,008 |
+| Binary before the tab | 27,101,184 |
+| Binary after, names compiled in as text | 29,396,624 (+2,295,440) |
+| **Binary after, names deflated (now)** | **28,389,440 (+1,288,256, +4.8 %)** |
+| the emoji font `assets/fonts/symbols-emoji.ttf` | 759,008 |
 | the symbol subset `symbols-dejavu.ttf`, which grew from 19,960 to 61,176 | 41,216 |
-| the names and search words, 12 languages (`assets/symbols/names-*.tsv`) | 1,380,951 |
+| the names and search words, 12 languages (`assets/symbols/names-*.tsv.z`; 1,380,951 as text) | 390,591 |
 | the list of characters (`symbols.tsv`) | 21,952 |
-| the code and the 28 new strings in 11 languages | about 92,000 |
+| the code and the new strings in 11 languages | about 76,000 |
 
-The data is compiled in as text and not compressed in the binary; an installer compresses it
-(the twelve name files together are 392,536 bytes with gzip). Only the app's language and
-English are read at run time, and only when the tab is first opened (about 3,600 short lines).
+The names are raw deflate, made by `scripts/make-symbols-data.py` with Python's `zlib` (level 9)
+and read with `miniz_oxide` (already in the dependency tree through the image and png crates;
+now a direct dependency of the app at the same version, so no new crate). Nothing inflates
+them at start-up: a language's names are inflated and indexed the first time the Symbols tab
+or its search needs them (English always, as every language falls back on it, plus the app's
+own) and kept in a `OnceLock`. That takes about 38 ms for English and Russian together in a
+release build, and holds roughly half a megabyte of text per language from then on. If inflating
+fails (damaged file, wrong number of lines) the tab shows "Symbols could not be loaded" and
+nothing else; the app goes on.
 
 ## Where the data comes from
 
@@ -69,8 +76,8 @@ SHA-256 is not the pinned one, so the output is reproducible:
   allows. Recorded in ATTRIBUTION.md and NOTICE.
 
 `symbols.tsv` has one line per character, in display order: the text that is pasted, a tab,
-the group. `names-<code>.tsv` has the same lines, in the same order: name, a tab, search words
-joined by `|`; an empty line means "use the English one".
+the group. `names-<code>.tsv.z` is, once inflated, text with the same lines in the same order: name, a
+tab, search words joined by `|`; an empty line means "use the English one".
 
 To regenerate: `python3 scripts/make-symbols-data.py`, then `scripts/make-symbol-fonts.sh`
 (Docker, `debian:bookworm`; it reads `symbols.tsv` for the characters to put in the fonts), then

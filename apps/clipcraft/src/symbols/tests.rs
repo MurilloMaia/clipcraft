@@ -24,7 +24,7 @@ fn the_data_files_agree() {
         "a character is listed twice"
     );
     for code in LANGUAGES {
-        assert_eq!(names(code).rows.len(), all.len(), "{code}");
+        assert_eq!(names(code).map(|n| n.rows.len()), Some(all.len()), "{code}");
     }
     // Every language is one `Language` of the app, and the other way round.
     let mut codes: Vec<&str> = crate::i18n::Language::CONCRETE
@@ -268,4 +268,81 @@ fn the_cursor_moves_over_the_grid() {
     assert_eq!(step(0, 0, 4, Move::Down), 0);
     assert_eq!(step(50, 10, 4, Move::Left), 8);
     assert_eq!(step(2, 10, 0, Move::Down), 3);
+}
+
+/// The compiled-in names are deflate data that inflates to one line for each entry, in every
+/// language, with the names the data was made from: the round trip from the script's output to
+/// what the app reads.
+#[test]
+fn the_compressed_names_round_trip_to_the_same_entries() {
+    let count = entries().len();
+    for code in LANGUAGES {
+        let table =
+            decode(source(code), count).unwrap_or_else(|| panic!("{code} does not inflate"));
+        assert_eq!(table.rows.len(), count, "{code}");
+        // The names are written once in the file: no stray carriage return or tab.
+        assert!(
+            table.rows.iter().all(|r| !r.name.contains(['\r', '\t'])),
+            "{code}"
+        );
+    }
+    // Entry by entry, the first and the last, in two languages.
+    let at = |text: &str| index_of(text).expect("in the picker");
+    assert_eq!(name(at("😀"), "en"), "grinning face");
+    assert_eq!(name(at("😀"), "de"), "grinsendes Gesicht");
+    assert_eq!(name(at("ω"), "en"), "Greek small letter omega");
+    // English has a name for every entry; the others leave the English-only ones empty.
+    let en = decode(source("en"), count).expect("English");
+    assert!(en.rows.iter().all(|r| !r.name.is_empty()));
+    // Deflated text is smaller than the text: the point of storing it so.
+    let packed: usize = LANGUAGES.iter().map(|c| source(c).len()).sum();
+    assert!(packed < 600_000, "{packed} bytes of names");
+}
+
+/// Names that cannot be read give nothing instead of a panic: bytes that are not deflate, deflate
+/// cut short, deflate of the wrong text, and text that is not UTF-8.
+#[test]
+fn names_that_cannot_be_inflated_are_refused_without_a_panic() {
+    let count = entries().len();
+    assert!(decode(b"this is not deflate data at all", count).is_none());
+    assert!(decode(&[], count).is_none());
+    let good = source("en");
+    assert!(
+        decode(&good[..good.len() / 2], count).is_none(),
+        "cut short"
+    );
+    // Valid deflate of the wrong number of lines.
+    let one_line = miniz_oxide::deflate::compress_to_vec(b"one\ttwo\n", 6);
+    assert!(decode(&one_line, count).is_none());
+    assert!(decode(&one_line, 1).is_some());
+    // Valid deflate that is not UTF-8.
+    let bytes = miniz_oxide::deflate::compress_to_vec(&[0xff, 0xfe, b'\n'], 6);
+    assert!(decode(&bytes, 1).is_none());
+}
+
+/// With the names unreadable nothing is found and nothing is shown, and no function panics.
+#[test]
+fn without_names_the_tab_has_nothing_to_show() {
+    assert!(available());
+    BROKEN.with(|b| b.set(true));
+    assert!(!available());
+    assert!(search("heart", "en", &[]).is_empty());
+    assert!(shown("", Shelf::Group(Category::Smileys), "en", &[]).is_empty());
+    assert_eq!(name(0, "en"), "");
+    BROKEN.with(|b| b.set(false));
+    assert!(!search("heart", "en", &[]).is_empty());
+}
+
+/// How long the first use takes (inflating English and one more language), printed with
+/// `--nocapture`; it asserts only that it is not absurd.
+#[test]
+fn inflating_the_names_is_quick() {
+    let count = entries().len();
+    let start = std::time::Instant::now();
+    for code in ["en", "ru"] {
+        assert!(decode(source(code), count).is_some());
+    }
+    let took = start.elapsed();
+    eprintln!("inflate and index en + ru: {took:?}");
+    assert!(took < std::time::Duration::from_secs(5), "{took:?}");
 }

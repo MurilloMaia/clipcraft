@@ -8,9 +8,10 @@ Standard library only. It downloads four kinds of file from fixed addresses, che
 the SHA-256 written below (a changed file stops the run), and writes:
 
   assets/symbols/symbols.tsv      one line per picker entry, in display order: text TAB group
-  assets/symbols/names-<tag>.tsv  one line per entry, same order: name TAB word|word|...
+  assets/symbols/names-<tag>.tsv.z  one line per entry, same order: name TAB word|word|...
                                   (an empty line: no name in that language, the English one
-                                  is used)
+                                  is used), as raw deflate (zlib level 9, no header), which the
+                                  app inflates the first time the tab is used
   assets/symbols/LICENSE-Unicode.txt
 
 Sources (all under the Unicode License v3, which deny.toml allows):
@@ -32,6 +33,7 @@ import json
 import pathlib
 import sys
 import urllib.request
+import zlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets" / "symbols"
@@ -296,15 +298,19 @@ def main():
             else:
                 name = a["tts"][0]
                 lines.append(f"{name}\t{'|'.join(clean_words(name, a.get('default', [])))}")
-        (OUT / f"names-{lang}.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        text = ("\n".join(lines) + "\n").encode("utf-8")
+        z = zlib.compressobj(9, zlib.DEFLATED, -15)
+        (OUT / f"names-{lang}.tsv.z").write_bytes(z.compress(text) + z.flush())
+        (OUT / f"names-{lang}.tsv").unlink(missing_ok=True)
     (OUT / "LICENSE-Unicode.txt").write_bytes(licence)
 
     # What is missing in English would show a character with no name.
     nameless = [t for t, _ in entries if not (ann["en"].get(t.replace("️", "")) or t in extra)]
     print(f"{len(entries)} entries ({emoji_count} emoji), without an English name: {''.join(nameless)!r}")
     for lang in LANGS:
-        n = sum(1 for l in (OUT / f"names-{lang}.tsv").read_text().splitlines() if l)
-        size = (OUT / f"names-{lang}.tsv").stat().st_size
+        raw = (OUT / f"names-{lang}.tsv.z").read_bytes()
+        n = sum(1 for l in zlib.decompress(raw, -15).decode().splitlines() if l)
+        size = len(raw)
         print(f"  {lang}: {n} names, {size} bytes")
 
 

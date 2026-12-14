@@ -559,6 +559,7 @@ impl ShelfApp {
     fn symbols_empty(&mut self, ui: &mut egui::Ui, searching: bool, shelf: Shelf) {
         let t = crate::i18n::t;
         let (icon, title, text) = match (searching, shelf) {
+            _ if !symbols::available() => (Icon::Warning, t("Symbols could not be loaded"), ""),
             (true, _) => (Icon::Search, t("No matches"), ""),
             (false, _) => (
                 Icon::History,
