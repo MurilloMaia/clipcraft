@@ -22,17 +22,16 @@ Built on `release/0.21.0`, one change at a time, in this order ([milestone](http
 |---|---|---|---|
 | 1 | [#264](https://github.com/MurilloMaia/clipcraft/issues/264) | More languages, round 2, the rest: Polish (several plural forms), Turkish (dotted and dotless i), Swedish, each with a native-review issue | M |
 | 2 | [#265](https://github.com/MurilloMaia/clipcraft/issues/265) | Cyrillic and Greek: extend the bundled font subset (size cost shown), then Ukrainian and Russian | M |
-| 3 | [#348](https://github.com/MurilloMaia/clipcraft/issues/348) | The hidden window's drawable route: first the three open checks (the 16.8 MB run, pop-up mode, another screen scale), then build it only if they hold (about 2.4 MB, no opening cost) | M |
+| 7 | [#348](https://github.com/MurilloMaia/clipcraft/issues/348) | The hidden window's drawable route: first the three open checks (the 16.8 MB run, pop-up mode, another screen scale), then build it only if they hold (about 2.4 MB, no opening cost) | M |
+| 3 | [#425](https://github.com/MurilloMaia/clipcraft/issues/425), [#426](https://github.com/MurilloMaia/clipcraft/issues/426) | Paste as: search and replace; converters (Base64, URL encoding, SHA-256) and counts in Details | S + S |
+| 4 | [#424](https://github.com/MurilloMaia/clipcraft/issues/424) | Search: filter History by source app and by date | M |
+| 5 | [#427](https://github.com/MurilloMaia/clipcraft/issues/427) | Screenshots into the history, off by default | M |
+| 6 | [#428](https://github.com/MurilloMaia/clipcraft/issues/428) | An emoji and symbol picker in the pop-up (font size cost shown) | M |
 
 ### P3: backlog
 
 | Issue | What | Effort |
 |---|---|---|
-| [#424](https://github.com/MurilloMaia/clipcraft/issues/424) | Search: filter History by source app and by date | M |
-| [#425](https://github.com/MurilloMaia/clipcraft/issues/425) | Paste as: search and replace | S |
-| [#426](https://github.com/MurilloMaia/clipcraft/issues/426) | Paste as: converters (Base64, URL encoding, SHA-256, counts) | S |
-| [#427](https://github.com/MurilloMaia/clipcraft/issues/427) | Screenshots into the history (opt-in) | M |
-| [#428](https://github.com/MurilloMaia/clipcraft/issues/428) | Emoji and symbol picker in the pop-up | M |
 | [#429](https://github.com/MurilloMaia/clipcraft/issues/429) | Text expansion by typing an abbreviation (needs a decision: reads every key) | L |
 | [#430](https://github.com/MurilloMaia/clipcraft/issues/430) | Sync between computers, end-to-end encrypted and opt-in (needs a decision) | L |
 | [#431](https://github.com/MurilloMaia/clipcraft/issues/431) | AI suggestions that run on the computer (needs a decision) | L |
