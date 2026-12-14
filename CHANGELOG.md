@@ -30,6 +30,9 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+### Changed
+- **Building from source now needs Rust 1.100 or later.** Installers are not affected.
+
 ## [0.21.0] - 2026-12-14
 
 ### Added

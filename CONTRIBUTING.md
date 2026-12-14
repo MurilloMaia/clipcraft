@@ -26,8 +26,8 @@ problems go through [SECURITY.md](SECURITY.md), not public issues.
 
 ## Development setup
 
-You need a recent stable Rust from [rustup](https://rustup.rs) (the 2024 edition; egui 0.37
-needs Rust 1.95 or newer) and a C compiler, since SQLite is compiled in.
+You need a recent stable Rust from [rustup](https://rustup.rs) (the 2024 edition; ClipCraft
+needs Rust 1.100 or newer) and a C compiler, since SQLite is compiled in.
 
 ```bash
 git clone https://github.com/MurilloMaia/clipcraft.git

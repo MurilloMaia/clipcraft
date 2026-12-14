@@ -17,7 +17,7 @@ keychain. Everything stays on your computer.
 [![Latest release](https://img.shields.io/github/v/release/MurilloMaia/clipcraft?include_prereleases&sort=semver)](https://github.com/MurilloMaia/clipcraft/releases)
 [![Downloads](https://img.shields.io/github/downloads/MurilloMaia/clipcraft/total)](https://github.com/MurilloMaia/clipcraft/releases)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
-[![MSRV 1.95](https://img.shields.io/badge/MSRV-1.95-orange.svg?logo=rust)](Cargo.toml)
+[![MSRV 1.100](https://img.shields.io/badge/MSRV-1.100-orange.svg?logo=rust)](Cargo.toml)
 [![Platforms: macOS | Windows | Linux](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey.svg)](#install)
 [![Built with egui](https://img.shields.io/badge/UI-egui-5b8def.svg)](https://github.com/emilk/egui)
 
@@ -642,8 +642,8 @@ rows from a damaged file.
 
 ## Build from source
 
-You need a recent stable [Rust](https://rustup.rs) (the 2024 edition; egui 0.37 needs Rust
-1.95 or newer) and a C compiler (SQLite is built in).
+You need a recent stable [Rust](https://rustup.rs) (the 2024 edition; ClipCraft needs Rust
+1.100 or newer) and a C compiler (SQLite is built in).
 
 ```bash
 git clone https://github.com/MurilloMaia/clipcraft.git
@@ -667,7 +667,7 @@ described in [docs/release/packaging.md](docs/release/packaging.md).
   UI), SQLite for the history, the system keychain for secrets. No web view, no runtime.
 - **Tested on every system.** Over 1,400 tests run on macOS, Windows and Linux in
   [CI](.github/workflows/ci.yml), together with rustfmt, Clippy, a build on the minimum
-  supported Rust (1.95) and [cargo-deny](deny.toml) for licences, advisories and sources.
+  supported Rust (1.100) and [cargo-deny](deny.toml) for licences, advisories and sources.
   Every screen can be rendered headless to a PNG with `--screenshot`, which is how UI changes
   are reviewed ([docs/dev/testing.md](docs/dev/testing.md)).
 - **Strict lints.** `unsafe` is denied except in a few documented FFI calls, `unwrap` is not

@@ -650,7 +650,7 @@ better for ClipCraft:
 ### MCP library
 
 - **`rmcp`** (the official Rust SDK, github.com/modelcontextprotocol/rust-sdk): 3.12.1
-  published 2026-12-02, **Apache-2.0** (allowed by `deny.toml`), MSRV 1.88 (ClipCraft is 1.95),
+  published 2026-12-02, **Apache-2.0** (allowed by `deny.toml`), MSRV 1.88 (ClipCraft is 1.100),
   about 60 million downloads, a release roughly every week or two. With
   `default-features = false, features = ["server", "macros", "transport-io"]` (what PhotoCraft
   uses, at 3.5) its required dependencies are `tokio`, `tokio-util`, `futures`, `tracing`,

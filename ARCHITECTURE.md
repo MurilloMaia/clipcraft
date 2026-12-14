@@ -6,7 +6,7 @@ describes the shape of the code, not every detail; the module comments (`//!` at
 each file) go deeper. If something here no longer matches the code, the code wins, and a fix
 to this page is welcome.
 
-ClipCraft is a Cargo workspace (Rust 2024, MSRV 1.95) with two binaries: the app, built on
+ClipCraft is a Cargo workspace (Rust 2024, MSRV 1.100) with two binaries: the app, built on
 [eframe/egui](https://github.com/emilk/egui) 0.37, and `clipcraft-cli`, a small command line
 that talks to the running app. The app has no web view, no network server and no async runtime:
 one UI thread, a few plain background threads, and one shared `Store`. (`clipcraft-cli mcp`
