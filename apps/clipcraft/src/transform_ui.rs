@@ -190,10 +190,7 @@ impl ShelfApp {
         tr: Transform,
         text: &str,
     ) -> Option<String> {
-        let replace = {
-            let s = self.store.lock_or_recover();
-            s.settings.last_replace.clone().unwrap_or_default()
-        };
+        let replace = self.dialogs.last_replace.clone().unwrap_or_default();
         match tr.try_apply(text, &replace) {
             Ok(out) => {
                 let mut s = self.store.lock_or_recover();

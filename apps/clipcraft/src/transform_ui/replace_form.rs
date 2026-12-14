@@ -54,9 +54,9 @@ fn with_id() -> Id {
 impl ShelfApp {
     /// Open the form for `target`, with the pair used last.
     pub(crate) fn open_replace_form(&mut self, target: Target) {
-        let (spec, texts, sep) = {
+        let spec = self.dialogs.last_replace.clone().unwrap_or_default();
+        let (texts, sep) = {
             let s = self.store.lock_or_recover();
-            let spec = s.settings.last_replace.clone().unwrap_or_default();
             let texts: Vec<String> = match &target {
                 Target::Clips(ids) => ids
                     .iter()
@@ -72,7 +72,7 @@ impl ShelfApp {
                     .map(|(_, sn)| sn.content.chars().take(PREVIEW_CHARS).collect())
                     .collect(),
             };
-            (spec, texts, s.settings.join_separator)
+            (texts, s.settings.join_separator)
         };
         let source: String = clipcraft_selection::join(&texts, sep)
             .chars()
@@ -122,11 +122,8 @@ impl ShelfApp {
         let Some(form) = self.dialogs.replace.take() else {
             return;
         };
-        {
-            let mut s = self.store.lock_or_recover();
-            s.settings.last_replace = Some(form.spec);
-            s.touch();
-        }
+        // For this session only: the words are never written to a file.
+        self.dialogs.last_replace = Some(form.spec);
         self.use_transformed_now(ctx, &form.target, Transform::SearchReplace);
     }
 

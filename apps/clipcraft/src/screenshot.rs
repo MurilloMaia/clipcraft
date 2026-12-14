@@ -1172,7 +1172,7 @@ impl ShelfApp {
                         },
                         _ => clipcraft_text::transform::Replace::default(),
                     };
-                    self.store.lock_or_recover().settings.last_replace = Some(spec);
+                    self.dialogs.last_replace = Some(spec);
                     if let Some(id) = self.history.selected {
                         self.open_replace_form(crate::transform_ui::Target::Clips(vec![id]));
                     }

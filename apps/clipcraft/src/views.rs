@@ -174,6 +174,9 @@ pub(crate) struct Dialogs {
     pub(crate) transform: Option<crate::transform_ui::Target>,
     /// "Search and replace…" of "Paste as" (#425) is asking what to replace.
     pub(crate) replace: Option<crate::transform_ui::ReplaceForm>,
+    /// The pair "Search and replace…" was used with last, offered again in its form (#425). Kept
+    /// for the session only, never saved: what is typed there can come from something sensitive.
+    pub(crate) last_replace: Option<clipcraft_text::transform::Replace>,
     /// "May this tool change your snippet?" (#316) is open: the id of the question it shows.
     pub(crate) ai_confirm: Option<u64>,
     /// When it showed that question (egui's clock): "Allow change" works only after

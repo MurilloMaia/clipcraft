@@ -92,17 +92,24 @@ fn enter_pastes_the_replaced_text_and_remembers_the_pair() {
     let s = app.store.lock_or_recover();
     assert_eq!(s.clips[0].text(), Some("a,b,c"));
     assert_eq!(s.settings.last_transform, Some(Transform::SearchReplace));
-    let kept = s.settings.last_replace.clone().unwrap();
+    drop(s);
+    let kept = app.dialogs.last_replace.clone().unwrap();
     assert_eq!((kept.find.as_str(), kept.with.as_str()), (",", " | "));
+    // Session only: nothing of the pair is in what is written to settings.json.
+    let saved = serde_json::to_string(&app.store.lock_or_recover().settings).unwrap();
+    assert!(
+        !saved.contains("last_replace") && !saved.contains(" | "),
+        "{saved}"
+    );
 }
 
-/// The pair used last is in the form the next time.
+/// The pair used last is in the form the next time (within the session).
 #[test]
 fn the_form_opens_with_the_last_pair() {
     let ctx = egui::Context::default();
     let mut app = test_app(&ctx);
     let id = add(&mut app, "x");
-    app.store.lock_or_recover().settings.last_replace = Some(Replace {
+    app.dialogs.last_replace = Some(Replace {
         find: "(a)".into(),
         with: "$1$1".into(),
         regex: true,
@@ -125,7 +132,7 @@ fn esc_cancels() {
     press(&mut app, &ctx, Key::Escape, Modifiers::NONE);
     assert!(app.dialogs.replace.is_none());
     assert_eq!(app.clipboard.last_text, None);
-    assert_eq!(app.store.lock_or_recover().settings.last_replace, None);
+    assert_eq!(app.dialogs.last_replace, None);
 }
 
 /// Several items are joined, then the pair acts on the whole text (a regex too, with a group).
@@ -157,7 +164,7 @@ fn an_invalid_pattern_pastes_nothing() {
     press(&mut app, &ctx, Key::Enter, Modifiers::COMMAND);
     assert!(app.dialogs.replace.is_some());
     assert_eq!(app.clipboard.last_text, None);
-    assert_eq!(app.store.lock_or_recover().settings.last_replace, None);
+    assert_eq!(app.dialogs.last_replace, None);
     // The preview says why, and the same text is fine as a plain search.
     let form = app.dialogs.replace.as_mut().unwrap();
     assert!(matches!(
