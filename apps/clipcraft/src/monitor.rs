@@ -42,6 +42,7 @@ fn spawn_with(
                 first: true,
                 prev_front: None,
                 gate: Gate::default(),
+                shots: crate::screen_capture::Tracker::default(),
             };
             loop {
                 if !w.first {
@@ -70,6 +71,8 @@ struct Watcher {
     prev_front: Option<AppRef>,
     /// When the clipboard need not be read again (#346).
     gate: Gate,
+    /// The screenshot folder, when Settings asks for it to be watched (#427).
+    shots: crate::screen_capture::Tracker,
 }
 
 impl Watcher {
@@ -114,6 +117,18 @@ impl Watcher {
         };
         // Automatic backups (#328): a pass is the app's tick; this only looks at the clock.
         crate::auto_backup::poll(&self.store, ctx);
+        // Screenshots saved as files (#427): looked at every few seconds, and only when on.
+        if self.shots.due(std::time::Instant::now())
+            && crate::screen_capture::poll_store(
+                &self.store,
+                &mut self.shots,
+                crate::screen_capture::SUPPORTED,
+                crate::screen_capture::current_folder,
+                std::time::SystemTime::now(),
+            )
+        {
+            ctx.request_repaint();
+        }
         if !expired.is_empty() {
             // Clear the system clipboard if it still holds an expired secret.
             if let Ok(t) = self.cb.get_text()

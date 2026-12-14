@@ -24,6 +24,10 @@ pub struct Settings {
     /// Read the text in new pictures in the background, on this computer, and find pictures by
     /// it (#227). Off by default. Added after 0.11: older settings files get false.
     pub ocr_index: bool,
+    /// Add screenshots saved as files in the system's screenshot folder to the history, as
+    /// pictures (#427). Off by default; macOS only for now. Added in 0.21: older settings files
+    /// get false.
+    pub watch_screenshots: bool,
     /// Keep files copied in a file manager (as their paths, #221). Added in 0.12: older settings
     /// files read as on.
     pub save_files: bool,
@@ -432,6 +436,7 @@ impl Default for Settings {
             save_text: true,
             save_images: true,
             ocr_index: false,
+            watch_screenshots: false,
             save_files: true,
             max_age_days: 0,
             max_age_days_last: 30,
