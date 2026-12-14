@@ -1,32 +1,18 @@
 # ClipCraft roadmap
 
-**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.20.0 (2026-12-13). **Last updated:** 2026-12-13.
+**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.21.0 (2026-12-14). **Last updated:** 2026-12-14.
 
 The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the [project board](https://github.com/users/MurilloMaia/projects/3), where each item has a Priority (P0 to P3, or Maintenance). This file is the readable summary of it. What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). The design and usability review that started the work is [docs/archive/ux-review-2026-11.md](docs/archive/ux-review-2026-11.md); the "Slate" interface is in [docs/wireframes/](docs/wireframes/README.md) and [docs/specs/slate.md](docs/specs/slate.md).
 
 ## How work is ordered
 
-1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0 and P1 items on the board are done; the last P2 item, #348, shipped its Dock-icon part in 0.19.0; its drawable route is in the 0.21.0 plan.
+1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0 and P1 items on the board are done; the last P2 item, #348, shipped its Dock-icon part in 0.19.0 and a pop-up hide that no longer resizes the hidden window in 0.21.0; the drawable route proved a no-go in pop-up mode, and what stays open is the hidden surface on a 2x display (not lower than before in the 0.21.0 measurement) and a possible pop-up-sized frame on a Dock click ([docs/dev/performance.md](docs/dev/performance.md)).
 2. **P3 is the backlog:** features and reach that nobody is blocked on. They come from the Maccy and Clipy comparison of 2026-12-02 and from translation requests. Within P3, the issue's effort label (S, M, L) and the "Done when" in its body decide the order.
 3. **Maintenance** is upkeep of the project itself (CI and tooling).
 4. **Privacy bounds every feature.** Nothing is added that sends clipboard contents anywhere, reads history from a script without an explicit decision, or weakens how secrets and sensitive text are handled ([docs/user/privacy.md](docs/user/privacy.md)). The decision about AI tools was taken on 2026-12-07 ([docs/dev/mcp.md](docs/dev/mcp.md)): off by default, a grant for each tool and each thing it may do, and secrets never.
 5. **Needs a decision** means an owner call is open before work starts (labelled `needs-decision`).
 
 ## Open work
-
-### 0.21.0: planned
-
-Built on `release/0.21.0`, one change at a time, in this order ([milestone](https://github.com/MurilloMaia/clipcraft/milestone/21)):
-
-| Order | Issue | What | Effort |
-|---|---|---|---|
-| 1 | [#264](https://github.com/MurilloMaia/clipcraft/issues/264) | More languages, round 2, the rest: Polish (several plural forms), Turkish (dotted and dotless i), Swedish, each with a native-review issue | M |
-| 2 | [#265](https://github.com/MurilloMaia/clipcraft/issues/265) | Cyrillic and Greek: extend the bundled font subset (size cost shown), then Ukrainian and Russian | M |
-| 7 | [#348](https://github.com/MurilloMaia/clipcraft/issues/348) | The hidden window's drawable route: first the three open checks (the 16.8 MB run, pop-up mode, another screen scale), then build it only if they hold (about 2.4 MB, no opening cost) | M |
-| 3 | [#425](https://github.com/MurilloMaia/clipcraft/issues/425), [#426](https://github.com/MurilloMaia/clipcraft/issues/426) | Paste as: search and replace; converters (Base64, URL encoding, SHA-256) and counts in Details | S + S |
-| 4 | [#424](https://github.com/MurilloMaia/clipcraft/issues/424) | Search: filter History by source app and by date | M |
-| 5 | [#427](https://github.com/MurilloMaia/clipcraft/issues/427) | Screenshots into the history, off by default | M |
-| 6 | [#428](https://github.com/MurilloMaia/clipcraft/issues/428) | An emoji and symbol picker in the pop-up (font size cost shown) | M |
 
 ### P3: backlog
 
@@ -66,6 +52,7 @@ Releases ([CHANGELOG.md](CHANGELOG.md) has the full notes):
 
 | Version | Date | What |
 |---|---|---|
+| 0.21.0 | 2026-12-14 | ClipCraft in Polish, Turkish, Swedish, Ukrainian and Russian (twelve languages), with Cyrillic and Greek in the interface font; a Symbols tab in the pop-up (emoji and symbols by name); Paste as ▸ Search and replace and converters (Base64, URL, SHA-256); History search by app and by date; screenshots saved as files into the history (macOS, off by default); the hidden pop-up no longer resized (#348) |
 | 0.20.0 | 2026-12-13 | ClipCraft in Italian and Dutch (seven languages); German says *du* everywhere, with a test; a launch plan with ready-to-post texts (docs/release/launch-plan.md); the GPU surface options measured with the screen unlocked (#348: the drawable route is the candidate) |
 | 0.19.0 | 2026-12-12 | The fixes from the 0.18.0 audit: the Insert picker and the `{` list stay inside a small window, the shortcuts strip shows every label whole in three columns, every Settings section reachable and the narrow page titled once, German punctuation and the language name, "Try a text" lined up, a welcome sheet as tall as its page; about 2.5 MB less memory while hidden on macOS (the Dock icon comes from the bundle); no empty More actions menu for a copied file; screenshot hooks for the pop-up's real size and the snippet More menu |
 | 0.18.0 | 2026-12-11 | Typing `{` in a snippet suggests the placeholders; every unit test moved to `<module>/tests.rs` with a lint that keeps it so; `Store`'s internals split into modules; the hidden window's memory options measured (#348, decision pending); a visual audit of densities, interface and window sizes that opened #409 to #417 |

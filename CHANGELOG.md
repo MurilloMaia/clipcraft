@@ -30,6 +30,8 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-14
+
 ### Added
 - **A Symbols tab in the pop-up (#428).** Next to History and Snippets: 1,377 emoji and 441 symbols (arrows, math, currency, ™ ©, keyboard keys, Greek letters and more) to search by name in your language and in English (CLDR names, 12 languages), browse by group and paste into the app in front, the recently used first (the last 24 are kept in `settings.json`). It works from the keyboard alone: arrows move over the grid, ⏎ pastes, ⌘⏎ copies only, ⌘[ ⌘] change group, Tab goes round the three tabs (so does `h` / `l` with Vim keys), and the cursor has the focus ring. The emoji are drawn in one colour, the same on every system, because egui cannot draw colour emoji (the app that gets the paste draws them in colour); flags, skin tones and other emoji made of several characters are not offered yet. Adds 1.3 MB to the app (27.1 to 28.4 MB on macOS; the names are stored deflated and read only when the tab is first used) ([docs/dev/symbols.md](docs/dev/symbols.md)).
 - **Paste as ▸ Search and replace… (#425).** Find a word or a pattern and paste the text with
@@ -73,9 +75,9 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ### Changed
 - **Less memory while the pop-up is hidden (#348).** Dismissing the pop-up no longer resizes the
-  hidden window back to the full size, which made its drawing surface grow again (18 MB instead
-  of 3 MB on a Retina display). The full window's size and place come back on the next show,
-  before it appears.
+  hidden window back to the full size, nor widens it to the full window's minimum, which made
+  its drawing surface grow again (once 18 MB instead of 3 MB on a Retina display). The full
+  window's size and place come back on the next show, before it appears.
 
 ### Fixed
 - **Spanish and Portuguese: the reset help names the word to type.** It said "RESET" while the
