@@ -1210,7 +1210,7 @@ impl crate::app::ShelfApp {
             self.open_popup(ctx, crate::popup::PopupTab::History);
         } else {
             self.tab = crate::app::Tab::History;
-            self.history.search.clear();
+            self.history.clear_search();
             self.history.selected = None;
             self.history.focus_search = true;
             self.show_full(ctx);

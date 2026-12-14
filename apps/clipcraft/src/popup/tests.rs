@@ -202,6 +202,7 @@ fn description_opens_after_resting_and_restarts_on_a_new_item() {
     let mut pp = Popup {
         tab: PopupTab::Snippets,
         search: String::new(),
+        chips: Vec::new(),
         sel: 0,
         focus_seen: false,
         focus_search: false,

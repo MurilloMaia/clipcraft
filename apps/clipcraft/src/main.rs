@@ -87,6 +87,7 @@ mod rules;
 mod save;
 mod screen_capture;
 mod screenshot;
+mod search_filters;
 mod secrets;
 mod secrets_ui;
 mod selection;

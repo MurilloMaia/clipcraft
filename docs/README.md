@@ -45,6 +45,7 @@ describe one crate or folder live next to it as its `README.md`.
 | Document | What it is |
 | --- | --- |
 | [user/privacy.md](user/privacy.md) | How passwords, card numbers and keys are spotted, what temporary items and secrets are, what is left on disk, text from pictures, what a paired AI tool (MCP) and a script can and cannot reach |
+| [user/search.md](user/search.md) | Narrowing the search by app and by date (`app:Safari`, `today`, `7d`, `since:2026-12-01`): the words, the chips under the box, how to remove one, and what a filter never shows |
 | [user/updates.md](user/updates.md) | The update check and "Download and install": what is sent, what is verified, the release signing keys and how they are rotated |
 
 Installing, the shortcuts, the data folder, backup and import are in the

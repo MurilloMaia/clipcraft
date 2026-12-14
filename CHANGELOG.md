@@ -43,6 +43,14 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
   says so and pastes nothing. The list now has the headings Change and Convert; the older
   letters did not move. The item's Details count characters as a person sees them (an emoji or
   an accented letter is one) and always show the lines.
+- **Search History by app and by date (#424).** Type `app:Safari` (a name that starts with it,
+  any case; `app:"Google Chrome"` for spaces), `today`, `yesterday`, `7d`, `30d`,
+  `since:2026-12-01` or `until:2026-12-31` in the search box of History or the pop-up, then a
+  space: the filter becomes a chip under the box, and Backspace in the empty box (or its x)
+  takes it away. Filters combine with the words, with the kind filter and with each other, use
+  your time zone's days, and never show hidden items or secrets by their app. The English words
+  work in every language, and each language has its own (`heute`, `gestern`, `7t`, ...). Written
+  in [docs/user/search.md](docs/user/search.md).
 - **Screenshots saved as files can go into the history (#427).** On macOS, Settings → Content
   types → "Add screenshots saved as files" (off by default) adds each new screenshot from your
   system's screenshot folder as a picture, with its text and search like any copied picture.

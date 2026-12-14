@@ -361,6 +361,8 @@ pub enum PopupTab {
 pub struct Popup {
     pub tab: PopupTab,
     pub search: String,
+    /// The filters that left the search text as chips (#424), on the History tab.
+    pub chips: Vec<clipcraft_search::filter::Filter>,
     pub sel: usize,
     /// The pop-up has had keyboard focus at least once (so losing it means "dismiss").
     pub focus_seen: bool,
@@ -628,7 +630,7 @@ impl ShelfApp {
             return false;
         };
         // Typing a search or picking several items is not stepping to one.
-        if !pp.search.is_empty() || pp.picks.is_multi() {
+        if !pp.search.is_empty() || !pp.chips.is_empty() || pp.picks.is_multi() {
             pp.release = None;
             return false;
         }
@@ -671,6 +673,7 @@ impl ShelfApp {
         self.popup.open = Some(Popup {
             tab,
             search: String::new(),
+            chips: Vec::new(),
             sel: 0,
             focus_seen: false,
             focus_search: true,
@@ -905,21 +908,35 @@ impl ShelfApp {
         let Some(pp) = &self.popup.open else {
             return Vec::new();
         };
-        let q = pp.search.trim().to_string();
+        // The History tab reads app and date filters out of the box (#424); Snippets searches the
+        // text as typed.
+        let (q, active) = match pp.tab {
+            PopupTab::History => {
+                let split = crate::search_filters::split(&pp.search, &pp.chips);
+                let active = split.active();
+                (split.text, active)
+            }
+            PopupTab::Snippets => (pp.search.trim().to_string(), Default::default()),
+        };
         let query = self.queries.get(&q);
         let s = self.store.lock_or_recover();
         match pp.tab {
             PopupTab::History => {
                 let ordered: Vec<&Clip> = s.ordered();
+                let shown = |c: &&&Clip| {
+                    crate::search_filters::passes(&active, c) && self.query_match(c, &q)
+                };
                 let mut out: Vec<Entry> = ordered
                     .iter()
-                    .filter(|c| c.pinned && self.query_match(c, &q))
+                    .filter(|c| c.pinned)
+                    .filter(shown)
                     .map(|c| Entry::Clip((*c).clone()))
                     .collect();
                 out.extend(
                     ordered
                         .iter()
-                        .filter(|c| !c.pinned && self.query_match(c, &q))
+                        .filter(|c| !c.pinned)
+                        .filter(shown)
                         .map(|c| Entry::Clip((*c).clone())),
                 );
                 out
@@ -1075,6 +1092,25 @@ impl ShelfApp {
                 .refresh_names(std::sync::Arc::as_ptr(&self.store) as usize, &s);
             s.settings.clone()
         };
+        // Filters in the box (#424): Backspace in the empty box takes the last chip away, and a
+        // finished filter becomes a chip. Only on the History tab.
+        if let Some(pp) = self
+            .popup
+            .open
+            .as_mut()
+            .filter(|p| p.tab == PopupTab::History)
+        {
+            if crate::search_filters::backspace_on_empty(
+                ctx,
+                popup_search_id(),
+                &pp.search,
+                &pp.chips,
+            ) {
+                pp.chips.pop();
+                pp.sel = 0;
+            }
+            crate::search_filters::settle_in(ctx, popup_search_id(), &mut pp.search, &mut pp.chips);
+        }
         let entries = self.popup_entries();
         let n = entries.len();
 
@@ -1161,7 +1197,11 @@ impl ShelfApp {
                     pp.search.push_str(&typed);
                     pp.sel = 0;
                 }
-                if back {
+                if back && pp.search.is_empty() && !pp.chips.is_empty() {
+                    // Nothing typed: the last filter chip goes.
+                    pp.chips.pop();
+                    pp.sel = 0;
+                } else if back {
                     pp.search.pop();
                     pp.sel = 0;
                 }
@@ -1260,6 +1300,16 @@ impl ShelfApp {
             {
                 if let Some(pp) = &mut self.popup.open {
                     pp.search.clear();
+                }
+            } else if self
+                .popup
+                .open
+                .as_ref()
+                .is_some_and(|p| !p.chips.is_empty())
+            {
+                if let Some(pp) = &mut self.popup.open {
+                    pp.chips.clear();
+                    pp.sel = 0;
                 }
             } else if self.own_field_active() {
                 // Esc from the pop-up that came from a field: back to that field, as it was.
@@ -1416,6 +1466,16 @@ impl ShelfApp {
             .as_ref()
             .map(|p| p.search.clone())
             .unwrap_or_default();
+        // What the History rows highlight (the filters are not words to find), and whether there
+        // is any narrowing at all (the text, or filters alone).
+        let (words, filtered) = match self.popup.open.as_ref() {
+            Some(p) if p.tab == PopupTab::History => {
+                let split = crate::search_filters::split(&p.search, &p.chips);
+                (split.text, !split.filters.is_empty())
+            }
+            _ => (query.clone(), false),
+        };
+        let searching = !query.trim().is_empty() || filtered;
         let tab = self
             .popup
             .open
@@ -1467,6 +1527,22 @@ impl ShelfApp {
                 } else if !query.is_empty() {
                     self.popup.filter_chip(ui, &query);
                 }
+                // The filters taken out of the box (#424), under it.
+                let chips = self
+                    .popup
+                    .open
+                    .as_ref()
+                    .filter(|p| p.tab == PopupTab::History)
+                    .map(|p| p.chips.clone())
+                    .unwrap_or_default();
+                if !chips.is_empty()
+                    && let Some(i) = crate::search_filters::chip_row(ui, &chips)
+                    && let Some(pp) = &mut self.popup.open
+                {
+                    pp.chips.remove(i);
+                    pp.sel = 0;
+                    pp.focus_search = true;
+                }
                 let mut sel_rect: Option<egui::Rect> = None;
                 let list = egui::ScrollArea::vertical()
                     .id_salt(("popup-list", tab == PopupTab::History))
@@ -1478,7 +1554,7 @@ impl ShelfApp {
                             .show(ui, |ui| {
                                 ui.spacing_mut().item_spacing.y = crate::history_ui::ROW_GAP;
                                 if entries.is_empty() {
-                                    self.popup.empty(ui, tab, &query, folder_name.is_some());
+                                    self.popup.empty(ui, tab, searching, folder_name.is_some());
                                 }
                                 for (i, e) in entries.iter().enumerate() {
                                     let picks = self.popup.open.as_ref().map(|p| &p.picks);
@@ -1499,7 +1575,7 @@ impl ShelfApp {
                                         e,
                                         i,
                                         (on, outlined, rank),
-                                        &query,
+                                        &words,
                                         &st,
                                     );
                                     if i == sel {
@@ -2259,9 +2335,9 @@ impl ShelfApp {
 
 impl PopupState {
     /// The empty and no-match states (`05-05`), centred in the list.
-    fn empty(&mut self, ui: &mut egui::Ui, tab: PopupTab, query: &str, one_folder: bool) {
+    fn empty(&mut self, ui: &mut egui::Ui, tab: PopupTab, searching: bool, one_folder: bool) {
         let t = crate::i18n::t;
-        let (icon, title, text) = match (query.trim().is_empty(), tab) {
+        let (icon, title, text) = match (!searching, tab) {
             (false, _) => (Icon::Search, t("No matches"), ""),
             (true, PopupTab::History) => (
                 Icon::History,
@@ -2284,12 +2360,13 @@ impl PopupState {
         ui.add_space(((ui.available_height() - 120.0) / 2.0).max(16.0));
         let mut clear = false;
         widgets::empty_state(ui, icon, title, text, |ui| {
-            if !query.trim().is_empty() {
+            if searching {
                 clear = widgets::button(ui, Kind::Secondary, "Clear search").clicked();
             }
         });
         if clear && let Some(pp) = &mut self.open {
             pp.search.clear();
+            pp.chips.clear();
             pp.sel = 0;
             pp.focus_search = true;
         }
@@ -2387,6 +2464,12 @@ impl PopupState {
                         (w - tools - GAP).max(120.0),
                         Some(popup_search_id()),
                     );
+                    // Filters work on the History tab (#424): say so where it is typed.
+                    let r = if tab == PopupTab::History {
+                        r.on_hover_text(crate::search_filters::tooltip())
+                    } else {
+                        r
+                    };
                     crate::tour_ui::register_rect(ui, crate::tour_ui::Anchor::PopupSearch, r.rect);
                     if focus {
                         r.request_focus();

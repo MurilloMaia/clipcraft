@@ -665,7 +665,9 @@ impl crate::app::ShelfApp {
     /// What a picture's row shows after its name while the search matches the text read from it
     /// and not its name: ` · ` and the line that matched. Nothing otherwise.
     pub(crate) fn picture_match_line(&self, c: &Clip) -> String {
-        let query = self.history.search.trim();
+        // The words only: a filter typed in the box is not something to find in the picture.
+        let words = crate::search_filters::text_without_filters(&self.history.search);
+        let query = words.trim();
         let Some(text) = c.picture_text().filter(|_| !query.is_empty()) else {
             return String::new();
         };

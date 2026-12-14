@@ -212,6 +212,7 @@ impl ShelfApp {
     /// and the All or Pinned filter. In another view the order shown is not the saved one.
     pub(crate) fn can_reorder_pins(&self) -> bool {
         self.history.search.trim().is_empty()
+            && self.history.chips.is_empty()
             && matches!(
                 self.history.filter,
                 crate::history_ui::Filter::All | crate::history_ui::Filter::Pinned

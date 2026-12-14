@@ -99,7 +99,7 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
   is Exclusions and `data` is Backup & data). `advanced`, a section until 0.13.0, still works and
   opens Backup & data, where its reset went.
 - `CLIPCRAFT_FILTER=all|text|images|files|pinned|temporary|secrets` opens History on that filter.
-- `CLIPCRAFT_SEARCH=<text>` types it into the screen's search field.
+- `CLIPCRAFT_SEARCH=<text>` types it into the screen's search field. A filter (#424) followed by a space becomes a chip, as typed: `CLIPCRAFT_SEARCH="app:Safari 7d "` shows two chips under History's box, or under the pop-up's with `CLIPCRAFT_OPEN_POPUP=1`. The sample items come from Notes, Safari and Terminal; the clock is the pinned one.
 - `CLIPCRAFT_MARKS=1` turns on "Show spaces and line breaks at the ends" and adds a link with tracking parameters and texts with blanks at their ends; `CLIPCRAFT_SELECT=marks` selects the first of those.
 - `CLIPCRAFT_COLORS=1` adds colours in each spelling, with and without opacity, newest first, and turns on the hex-without-`#` and colour-name spellings; `CLIPCRAFT_SELECT=color` selects the first.
 - `CLIPCRAFT_SMART=1` adds a Unix time, an ISO date with an offset, a number, an email address with a name, a file path and a JSON text, newest first (#226); `CLIPCRAFT_SELECT=time|number|email|path|json` selects the first of that kind.
