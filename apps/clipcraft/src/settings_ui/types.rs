@@ -26,6 +26,21 @@ pub(super) fn types(ui: &mut egui::Ui, st: &mut store::Settings, ocr: Option<&cr
         )
     });
 
+    // Screenshots saved as files (#427): only where the system's folder is watched (macOS).
+    if crate::screen_capture::SUPPORTED {
+        group(ui, "Screenshot files");
+        checkbox(
+            ui,
+            &mut st.watch_screenshots,
+            "Add screenshots saved as files",
+            None,
+        );
+        note(
+            ui,
+            "Off by default. When on, ClipCraft looks only at the folder where your system saves screenshots, and adds each new screenshot taken from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above. macOS may ask whether ClipCraft can open that folder.",
+        );
+    }
+
     // Text in pictures (#227): read on this computer, off by default.
     group(ui, "Text in pictures");
     if crate::ocr::system().is_some() {

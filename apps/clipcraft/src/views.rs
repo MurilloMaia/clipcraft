@@ -172,6 +172,11 @@ pub(crate) struct Dialogs {
     pub(crate) data: Option<crate::data_ui::DataDialog>,
     /// The "Paste as" chooser (#224) is open for these items.
     pub(crate) transform: Option<crate::transform_ui::Target>,
+    /// "Search and replace…" of "Paste as" (#425) is asking what to replace.
+    pub(crate) replace: Option<crate::transform_ui::ReplaceForm>,
+    /// The pair "Search and replace…" was used with last, offered again in its form (#425). Kept
+    /// for the session only, never saved: what is typed there can come from something sensitive.
+    pub(crate) last_replace: Option<clipcraft_text::transform::Replace>,
     /// "May this tool change your snippet?" (#316) is open: the id of the question it shows.
     pub(crate) ai_confirm: Option<u64>,
     /// When it showed that question (egui's clock): "Allow change" works only after
@@ -920,15 +925,18 @@ pub fn fold_section<R>(
     state.show_body_unindented(ui, add).map(|r| r.inner)
 }
 
-/// How long a text is: "196 characters · 20 words · 9 lines" (the singular for 1).
+/// How long a text is: "196 characters · 20 words · 9 lines" (the singular for 1). A character is
+/// what a person sees as one (a grapheme cluster: an emoji with a skin tone or `é` written with a
+/// combining accent count once), see `clipcraft_text::counts` (#426).
 pub fn text_size(text: &str, with_lines: bool) -> String {
     use crate::i18n::tn;
+    let n = clipcraft_text::counts::counts(text);
     let mut parts = vec![
-        tn(text.chars().count(), "{} character", "{} characters"),
-        tn(text.split_whitespace().count(), "{} word", "{} words"),
+        tn(n.characters, "{} character", "{} characters"),
+        tn(n.words, "{} word", "{} words"),
     ];
     if with_lines {
-        parts.push(tn(text.lines().count().max(1), "{} line", "{} lines"));
+        parts.push(tn(n.lines.max(1), "{} line", "{} lines"));
     }
     parts.join(" · ")
 }

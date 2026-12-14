@@ -1749,10 +1749,11 @@ impl ShelfApp {
             _ => 0,
         };
         if let Some(t) = transform {
-            text = t.apply(&text);
-            let mut s = self.store.lock_or_recover();
-            s.settings.last_transform = Some(t);
-            s.touch();
+            // A decode that fails, or a pattern that is not valid: nothing is pasted.
+            let Some(changed) = self.transformed(ctx, t, &text) else {
+                return;
+            };
+            text = changed;
         }
         if self.set_clipboard_text(&text, false) {
             // One history item per snippet, each with its own filled-in text and its link, so
@@ -2055,6 +2056,7 @@ impl eframe::App for ShelfApp {
             crate::startup::mark("Dock icon handed back to the bundle");
         }
         self.evict_media_while_hidden(ctx, frame);
+        self.apply_stale_full_layout(ctx);
         self.handle_global_hotkeys(ctx);
         // A pick that goes into a field of our own window, once the window is back (#382).
         self.own_paste_step(ctx);
@@ -2215,6 +2217,7 @@ impl eframe::App for ShelfApp {
         self.tour_logic(&ctx);
         self.offer_logic(&ctx);
         self.ask_keys(&ctx);
+        self.replace_keys(&ctx);
         if self.popup.open.is_some() {
             self.shell.content_left = 0.0;
             self.shell.toast_column = None;
@@ -2223,6 +2226,7 @@ impl eframe::App for ShelfApp {
             self.draw_undo(&ctx);
             self.ask_ui(&ctx);
             self.transform_chooser(&ctx);
+            self.replace_form_ui(&ctx);
             self.tour_overlay(&ctx);
             return;
         }
@@ -2258,6 +2262,7 @@ impl eframe::App for ShelfApp {
         self.secret_dialog_ui(&ctx);
         self.edit_text_dialog(&ctx);
         self.transform_chooser(&ctx);
+        self.replace_form_ui(&ctx);
         self.app_picker_ui(&ctx);
         self.welcome_ui(&ctx);
         self.reset_ui(&ctx);

@@ -13,4 +13,5 @@ workspace = true
 
 [dependencies]
 clipcraft-model.workspace = true
+jiff.workspace = true
 regex = "1.13.1"

@@ -116,6 +116,20 @@ A snippet with `{selection}` is filled with the text selected in the app that wa
 - **Excluded apps.** A picture copied from an app on the Exclude list is not saved, so it is never read; one saved before you excluded the app is not read either.
 - "Copy text" puts the text on the clipboard without adding it to the history, and hides it from clipboard watchers (as passwords are) when it looks like a secret.
 
+## 5a. Screenshots saved as files (#427)
+
+- **Off unless you ask.** Settings → Content types → "Add screenshots saved as files" is off by default. While it is off, ClipCraft looks at no folder for screenshots, not even to see whether it exists.
+- **One folder, only while it is on.** On macOS that is the folder your system saves screenshots in: the one the Screenshot app (⇧⌘5, Options) or `defaults read com.apple.screencapture location` names, otherwise the Desktop. ClipCraft reads the setting through the system's preferences, without starting a program. macOS may ask whether ClipCraft may open that folder; say no and nothing is added. About every two seconds ClipCraft checks when the folder last changed, and only then lists it. Nothing else in the folder is opened.
+- **Only new screenshots.** Only a PNG file whose name is the system's screenshot name ("Screenshot 2026-12-14 at 10.20.30.png", or its form in your language) and that was created after you turned the setting on, while ClipCraft was running, is taken. Older files are never read, and a file is read once. A file is only read: never changed, moved or deleted.
+- **The same rules as a copied picture.** The screenshot is added as a picture, from the source "Screenshot". Pause saving and Exclusions apply (exclude "Screenshot", or use "Ignore all apps except the listed ones", to leave them out), "Pictures and screenshots" must be on, and everything said in section 5 holds for the text in it. A screenshot that was also copied to the clipboard is one item, not two (the pictures are matched by their pixels).
+- **Nothing leaves this computer.** The file goes from the folder to the history, in memory, and nowhere else. Tools connected to ClipCraft (section 6) are never given a picture.
+- **Windows and Linux.** Nothing is watched there, the setting is not shown, and a `settings.json` that has it on does nothing.
+
+## 5b. The Symbols tab of the pop-up (#428)
+
+- **What is kept.** The last 24 emoji and symbols you picked there, most recent first, are in `settings.json` (`recent_symbols`), so the tab can show them first. Only the characters: never what you searched for. They are not in `history.db`, and a pick is put on the clipboard marked as seen, so ClipCraft's history never saves it as a copy and no AI tool (section 6) can read it from there.
+- **Nothing is looked up online.** The names and search words are inside the app (CLDR, Unicode License v3; [dev/symbols.md](../dev/symbols.md)). The emoji are drawn in one colour by a font inside the app; the program you paste into draws them in colour.
+
 ## 6. AI tools (MCP)
 
 AI tools are programs such as an assistant in a chat app or a code editor. ClipCraft lets them use it through MCP (the Model Context Protocol), by way of `clipcraft-cli mcp`, which talks to the running ClipCraft over the same channel only your account can open that scripts use. **What a tool can do today**: read and fill in your snippets, see ClipCraft's status (counts, never text) and pause or resume saving; with "Save snippets", save new snippets and change them (below); and, only if you give it "Read history", search and read the text of your clipboard history (see below). With "Put text on the clipboard" it can load your clipboard or the paste queue and ask you to open a Secret (below); it never pastes or types for you. With "Use files in its folders" it can export and import snippets in its two folders, and with "Pin and delete history items" it can pin history items and delete the ones you allow one by one (below). ClipCraft, not the tool, decides each request.
@@ -152,6 +166,7 @@ AI tools are programs such as an assistant in a chat app or a code editor. ClipC
 | Detection | `apps/clipcraft/src/store/sensitive.rs` | `detect_sensitive`, `is_card_number`, `is_secret_key`, `is_password_like` |
 | Confidential marks | `apps/clipcraft/src/platform.rs`, `apps/clipcraft/src/linux_clip.rs` | `clipboard_marks`, `marks_from_types` (reading); `set_concealed_text` (ClipCraft's own copies) |
 | Text from pictures | `apps/clipcraft/src/ocr.rs`, `apps/clipcraft/src/ocr_native.rs` | `looks_secret`, `Store::ocr_record` (what may be kept), the system recognisers |
+| Screenshot files | `apps/clipcraft/src/screen_capture.rs` | `Tracker::poll` (what is looked at, and nothing while off), `resolve_location`, `is_screenshot_name`, `poll_store` |
 | Temporary items | `apps/clipcraft/src/store/clips.rs`, `apps/clipcraft/src/store/history.rs` | `add_text_marked` sets the removal time; `expire` removes it |
 | Clipboard wiping | `apps/clipcraft/src/monitor.rs`, `apps/clipcraft/src/app.rs` | Clears the clipboard after an item expires; `wipe_clipboard_on_quit` |
 | Deleted data on disk | `apps/clipcraft/src/db.rs`, `apps/clipcraft/src/save.rs` | `secure_delete`, `HistoryDb::scrub`, `Store::request_scrub` |

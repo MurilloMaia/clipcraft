@@ -5,6 +5,15 @@
 //! text, the letters fuzzy search looks for and the compiled regular expression, so matching
 //! a long history doesn't build them again for every item (#131). [`QueryCache`] keeps the
 //! last few, so the screens can ask for "the query for this text" every frame.
+//!
+//! [`filter`] reads what else the search box can hold (#424): `app:Safari`, `today`, `7d`,
+//! `since:2026-12-01`, and tests an item against them.
+
+pub mod filter;
+// The entry point of the fuzz target (`crates/clipcraft-search/fuzz/`), built for `cargo fuzz` and
+// the tests only.
+#[cfg(any(fuzzing, test))]
+pub mod fuzz_api;
 
 use clipcraft_model::SearchMode;
 use std::cell::RefCell;

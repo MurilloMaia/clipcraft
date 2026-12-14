@@ -563,7 +563,7 @@ impl ShelfApp {
             }
             Some(HotAction::History) => {
                 self.tab = Tab::History;
-                self.history.search.clear();
+                self.history.clear_search();
                 self.history.selected = None;
             }
             Some(HotAction::Snippets) => self.tab = Tab::Snippets,

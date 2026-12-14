@@ -93,10 +93,12 @@ jobs:
         { target: transfer_sources, dir: fuzz }
         { target: smart, dir: crates/clipcraft-text/fuzz }
         { target: rules, dir: crates/clipcraft-text/fuzz }
+        { target: transform, dir: crates/clipcraft-text/fuzz }
         { target: decode, dir: crates/clipcraft-bridge/fuzz }
         { target: tool_args, dir: apps/clipcraft-cli/fuzz }
         { target: chord, dir: crates/clipcraft-keymap/fuzz }
         { target: keymap, dir: crates/clipcraft-keymap/fuzz }
+        { target: filter, dir: crates/clipcraft-search/fuzz }
         { target: history_search, dir: fuzz }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -156,6 +158,7 @@ jobs:
             crates/clipcraft-import/fuzz
             crates/clipcraft-keymap/fuzz
             crates/clipcraft-model/fuzz
+            crates/clipcraft-search/fuzz
             crates/clipcraft-text/fuzz
             crates/clipcraft-update/fuzz
           # Only runs on main write the cache: a pull request never writes the cache it reads.

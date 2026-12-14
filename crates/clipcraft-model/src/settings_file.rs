@@ -24,6 +24,10 @@ pub struct Settings {
     /// Read the text in new pictures in the background, on this computer, and find pictures by
     /// it (#227). Off by default. Added after 0.11: older settings files get false.
     pub ocr_index: bool,
+    /// Add screenshots saved as files in the system's screenshot folder to the history, as
+    /// pictures (#427). Off by default; macOS only for now. Added in 0.21: older settings files
+    /// get false.
+    pub watch_screenshots: bool,
     /// Keep files copied in a file manager (as their paths, #221). Added in 0.12: older settings
     /// files read as on.
     pub save_files: bool,
@@ -188,6 +192,11 @@ pub struct Settings {
     /// The "Paste as" transform used last (#224); it is offered first. Added after 0.9: older
     /// settings files get none.
     pub last_transform: Option<clipcraft_text::transform::Transform>,
+    /// The emoji and symbols picked last on the pop-up's Symbols tab (#428), most recent first,
+    /// each as the text that is pasted; at most 24. Only the picked characters, never what was
+    /// searched. Added in 0.21: older settings files get none, and an older ClipCraft ignores
+    /// the field.
+    pub recent_symbols: Vec<String>,
     /// History shows the pinned items as one line, "Pinned (7) ▸", that opens them, instead of
     /// listing them at the top (#228). Added after 0.9: older settings files get false.
     pub collapse_pins: bool,
@@ -432,6 +441,7 @@ impl Default for Settings {
             save_text: true,
             save_images: true,
             ocr_index: false,
+            watch_screenshots: false,
             save_files: true,
             max_age_days: 0,
             max_age_days_last: 30,
@@ -525,6 +535,7 @@ impl Default for Settings {
             snippet_cursor: true,
             snippet_selection_copy: false,
             last_transform: None,
+            recent_symbols: Vec::new(),
             show_marks: false,
             backup_folder: String::new(),
             last_backup: 0,

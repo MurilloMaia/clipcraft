@@ -219,7 +219,15 @@ pub fn lines(
             (k("history.paste_plain"), t("Paste as plain text")),
             (k("list.copy_only"), t("Copy only")),
             (run.clone(), quick),
-            (k("popup.switch"), t("History / Snippets")),
+            (k("popup.switch"), t("History / Snippets / Symbols")),
+            (
+                pair("symbols.left", "symbols.right"),
+                t("Move over the Symbols grid"),
+            ),
+            (
+                pair("symbols.group_prev", "symbols.group_next"),
+                t("Previous / next group of symbols"),
+            ),
             (k("history.pin"), t("Pin / unpin")),
             (k("history.show"), t("Show / hide hidden text")),
             (k("history.to_secrets"), t("Save to Secrets…")),

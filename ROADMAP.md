@@ -1,12 +1,12 @@
 # ClipCraft roadmap
 
-**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.20.0 (2026-12-13). **Last updated:** 2026-12-13.
+**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.21.0 (2026-12-14). **Last updated:** 2026-12-14.
 
 The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the [project board](https://github.com/users/MurilloMaia/projects/3), where each item has a Priority (P0 to P3, or Maintenance). This file is the readable summary of it. What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). The design and usability review that started the work is [docs/archive/ux-review-2026-11.md](docs/archive/ux-review-2026-11.md); the "Slate" interface is in [docs/wireframes/](docs/wireframes/README.md) and [docs/specs/slate.md](docs/specs/slate.md).
 
 ## How work is ordered
 
-1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0 and P1 items on the board are done; the last P2 item, #348, shipped its Dock-icon part in 0.19.0; its surface options are measured (0.20.0) and wait for three more checks before the drawable route is built.
+1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0 and P1 items on the board are done; the last P2 item, #348, shipped its Dock-icon part in 0.19.0 and a pop-up hide that no longer resizes the hidden window in 0.21.0; the drawable route proved a no-go in pop-up mode, and what stays open is the hidden surface on a 2x display (not lower than before in the 0.21.0 measurement) and a possible pop-up-sized frame on a Dock click ([docs/dev/performance.md](docs/dev/performance.md)).
 2. **P3 is the backlog:** features and reach that nobody is blocked on. They come from the Maccy and Clipy comparison of 2026-12-02 and from translation requests. Within P3, the issue's effort label (S, M, L) and the "Done when" in its body decide the order.
 3. **Maintenance** is upkeep of the project itself (CI and tooling).
 4. **Privacy bounds every feature.** Nothing is added that sends clipboard contents anywhere, reads history from a script without an explicit decision, or weakens how secrets and sensitive text are handled ([docs/user/privacy.md](docs/user/privacy.md)). The decision about AI tools was taken on 2026-12-07 ([docs/dev/mcp.md](docs/dev/mcp.md)): off by default, a grant for each tool and each thing it may do, and secrets never.
@@ -18,10 +18,13 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 | Issue | What | Effort |
 |---|---|---|
+| [#429](https://github.com/MurilloMaia/clipcraft/issues/429) | Text expansion by typing an abbreviation (needs a decision: reads every key) | L |
+| [#430](https://github.com/MurilloMaia/clipcraft/issues/430) | Sync between computers, end-to-end encrypted and opt-in (needs a decision) | L |
+| [#431](https://github.com/MurilloMaia/clipcraft/issues/431) | AI suggestions that run on the computer (needs a decision) | L |
+| [#432](https://github.com/MurilloMaia/clipcraft/issues/432) | Shared snippet folders for teams (needs a decision) | L |
+| [#433](https://github.com/MurilloMaia/clipcraft/issues/433) | Recorded macros (needs a decision) | L |
 | [#303](https://github.com/MurilloMaia/clipcraft/issues/303), [#304](https://github.com/MurilloMaia/clipcraft/issues/304) | Homebrew tap and winget, updated by the release workflow (the owner creates the tap, the fork and their tokens) | S + S |
 | [#305](https://github.com/MurilloMaia/clipcraft/issues/305) | Linux packages: AUR (`clipcraft-bin`), and evaluate Flathub | M |
-| [#264](https://github.com/MurilloMaia/clipcraft/issues/264) | More languages, round 2, the rest: Polish, Turkish, Swedish (Italian and Dutch shipped in 0.20.0) | M |
-| [#265](https://github.com/MurilloMaia/clipcraft/issues/265) | Cyrillic and Greek: check font coverage, then Ukrainian and Russian | M |
 | [#266](https://github.com/MurilloMaia/clipcraft/issues/266) | Japanese and Chinese (CJK): system font fallback, then the languages | L |
 | [#267](https://github.com/MurilloMaia/clipcraft/issues/267) | Right-to-left languages (Arabic, Hebrew, Persian): research and prototype (needs a decision) | L |
 
@@ -39,7 +42,7 @@ Native-speaker review of the Spanish ([#260](https://github.com/MurilloMaia/clip
 
 - **The Windows installer stays unsigned for now** ([#56](https://github.com/MurilloMaia/clipcraft/issues/56), closed as not planned): a certificate or Azure Trusted Signing account is the only missing piece, and the README explains the SmartScreen step. Reopen it when one is chosen.
 - **macOS builds are signed with the project's own certificate**, not an Apple Developer ID, so the first launch still shows a warning ([docs/release/macos-signing.md](docs/release/macos-signing.md)). Updates are signed and checked against keys built into the app.
-- **Languages beyond the Latin script wait for fonts and layout** (#265 to #267); the bundled font is a Latin subset of Inter.
+- **Cyrillic and Greek are covered by the bundled font; CJK and right-to-left languages still wait for fonts and layout** (#266, #267). The Inter subset (`scripts/make-inter-fonts.sh`) now keeps U+0370-03FF (Greek: 121 of 144 code points in Inter 3.019) and U+0400-04FF (Cyrillic: 254 of 256); Cyrillic Supplement (U+0500-052F) is left out because Inter has one glyph there. The three `.otf` files grew from 67,408 / 68,476 / 68,644 bytes (Regular / Medium / Semi Bold) to 100,272 / 102,072 / 101,972, and the release binary from 26,241,104 to 26,340,176 bytes (+99,072, about 97 KB, 0.4 %). The website's WOFF2 copies grew by 17 to 19 KB each (`site/assets.sh`). Ukrainian and Russian are the first Cyrillic languages (#265).
 - **Scripts control, AI tools ask.** `clipcraft-cli` has control commands only (#233): no command prints the history or a secret. Reading is offered only to an AI tool the person paired, through `clipcraft-cli mcp`, under a grant for each thing it may do; AI tools are off by default, a secret's value never goes through MCP, and no tool presses the paste key. The 13 decisions are at the top of [docs/dev/mcp.md](docs/dev/mcp.md).
 - **MCP works only while ClipCraft runs**, and only in the current MCP revision (2026-07-28). The `rmcp` SDK and `tokio` are in `clipcraft-cli` only; the app keeps no async runtime.
 
@@ -49,6 +52,7 @@ Releases ([CHANGELOG.md](CHANGELOG.md) has the full notes):
 
 | Version | Date | What |
 |---|---|---|
+| 0.21.0 | 2026-12-14 | ClipCraft in Polish, Turkish, Swedish, Ukrainian and Russian (twelve languages), with Cyrillic and Greek in the interface font; a Symbols tab in the pop-up (emoji and symbols by name); Paste as ▸ Search and replace and converters (Base64, URL, SHA-256); History search by app and by date; screenshots saved as files into the history (macOS, off by default); the hidden pop-up no longer resized (#348) |
 | 0.20.0 | 2026-12-13 | ClipCraft in Italian and Dutch (seven languages); German says *du* everywhere, with a test; a launch plan with ready-to-post texts (docs/release/launch-plan.md); the GPU surface options measured with the screen unlocked (#348: the drawable route is the candidate) |
 | 0.19.0 | 2026-12-12 | The fixes from the 0.18.0 audit: the Insert picker and the `{` list stay inside a small window, the shortcuts strip shows every label whole in three columns, every Settings section reachable and the narrow page titled once, German punctuation and the language name, "Try a text" lined up, a welcome sheet as tall as its page; about 2.5 MB less memory while hidden on macOS (the Dock icon comes from the bundle); no empty More actions menu for a copied file; screenshot hooks for the pop-up's real size and the snippet More menu |
 | 0.18.0 | 2026-12-11 | Typing `{` in a snippet suggests the placeholders; every unit test moved to `<module>/tests.rs` with a lint that keeps it so; `Store`'s internals split into modules; the hidden window's memory options measured (#348, decision pending); a visual audit of densities, interface and window sizes that opened #409 to #417 |

@@ -1,6 +1,21 @@
 use super::*;
 use Transform::*;
 
+mod convert;
+mod replace;
+
+/// The transforms that cannot fail, as the older tests below use them.
+trait Apply {
+    fn apply(self, text: &str) -> String;
+}
+
+impl Apply for Transform {
+    fn apply(self, text: &str) -> String {
+        self.try_apply(text, &Replace::default())
+            .expect("this transform does not fail")
+    }
+}
+
 #[test]
 fn trimmed_removes_spaces_and_breaks_at_the_ends_only() {
     assert_eq!(Trimmed.apply("  \n\t hello  world \r\n "), "hello  world");
@@ -110,7 +125,8 @@ fn splitting_handles_every_kind_of_break() {
 
 #[test]
 fn nothing_is_lost_or_added_on_empty_and_long_text() {
-    for t in Transform::ALL {
+    // The hash of nothing is the hash of nothing, not nothing (see `sha256_known_values`).
+    for t in Transform::ALL.into_iter().filter(|t| *t != Sha256) {
         assert_eq!(t.apply(""), "", "{t:?}");
     }
     // A very long text (a million letters in a few lines) works in one go and keeps its size
@@ -144,7 +160,7 @@ fn running_a_transform_twice_changes_nothing_more_where_it_should() {
 fn the_last_one_used_is_offered_first() {
     assert_eq!(ordered(None), Transform::ALL.to_vec());
     let o = ordered(Some(Quoted));
-    assert_eq!(o.len(), 7);
+    assert_eq!(o.len(), Transform::ALL.len());
     assert_eq!(o[0], Quoted);
     assert_eq!(o[1], Trimmed);
     assert_eq!(o.iter().filter(|t| **t == Quoted).count(), 1);
@@ -158,4 +174,89 @@ fn a_saved_choice_reads_back() {
         serde_json::from_str::<Option<Transform>>(&s).unwrap(),
         Some(Title)
     );
+}
+
+#[test]
+fn every_transform_has_its_own_letter_and_label() {
+    let mut letters: Vec<char> = Transform::ALL.iter().map(|t| t.letter()).collect();
+    letters.sort_unstable();
+    letters.dedup();
+    assert_eq!(
+        letters.len(),
+        Transform::ALL.len(),
+        "a letter is used twice"
+    );
+    // P and F are the chooser's "Plain text" and "With formatting" (#220).
+    assert!(!letters.contains(&'P') && !letters.contains(&'F'));
+    // The letters of the first seven did not move when more were added.
+    let first: String = Transform::ALL[..7].iter().map(|t| t.letter()).collect();
+    assert_eq!(first, "TOLUCEQ");
+    let mut labels: Vec<&str> = Transform::ALL.iter().map(|t| t.label()).collect();
+    labels.sort_unstable();
+    labels.dedup();
+    assert_eq!(labels.len(), Transform::ALL.len());
+}
+
+#[test]
+fn the_groups_cover_the_list_in_order() {
+    // A group is one run of the list, "Change" first: the menu shows a heading before each run.
+    let order: Vec<Group> = Transform::ALL.iter().map(|t| t.group()).collect();
+    let changes = order.iter().filter(|g| **g == Group::Change).count();
+    assert!(order[..changes].iter().all(|g| *g == Group::Change));
+    assert!(order[changes..].iter().all(|g| *g == Group::Convert));
+    assert!(changes > 0 && changes < order.len());
+    assert_eq!(SearchReplace.group(), Group::Change);
+    assert_eq!(Sha256.group(), Group::Convert);
+}
+
+#[test]
+fn a_saved_choice_of_every_transform_reads_back() {
+    for t in Transform::ALL {
+        let s = serde_json::to_string(&Some(t)).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Option<Transform>>(&s).unwrap(),
+            Some(t)
+        );
+    }
+}
+
+#[test]
+fn the_rows_list_each_transform_once_under_its_heading() {
+    for last in std::iter::once(None).chain(Transform::ALL.into_iter().map(Some)) {
+        let rows = rows(last);
+        let items: Vec<Transform> = rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::Item(t) => Some(*t),
+                Row::Heading(_) => None,
+            })
+            .collect();
+        // Every transform once, and the first item is what the first key takes.
+        let mut sorted = items.clone();
+        sorted.sort_by_key(|t| t.letter());
+        sorted.dedup();
+        assert_eq!(sorted.len(), Transform::ALL.len(), "{last:?}");
+        assert_eq!(items.first(), ordered(last).first(), "{last:?}");
+        // Each item after a heading belongs to that heading.
+        let mut under = None;
+        for (i, row) in rows.iter().enumerate() {
+            match row {
+                Row::Heading(g) => under = Some(*g),
+                Row::Item(t) if i > 0 || last.is_none() => assert_eq!(Some(t.group()), under),
+                Row::Item(_) => {}
+            }
+        }
+    }
+    // Nothing used yet: both headings, the first of them at the top.
+    assert_eq!(rows(None)[0], Row::Heading(Group::Change));
+    assert_eq!(
+        rows(None)
+            .iter()
+            .filter(|r| matches!(r, Row::Heading(_)))
+            .count(),
+        2
+    );
+    // The last one used is on top, without a heading of its own.
+    assert_eq!(rows(Some(Sha256))[0], Row::Item(Sha256));
+    assert_eq!(rows(Some(Sha256))[1], Row::Heading(Group::Change));
 }

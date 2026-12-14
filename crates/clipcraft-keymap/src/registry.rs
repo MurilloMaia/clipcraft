@@ -755,7 +755,7 @@ pub static ACTIONS: &[Action] = &[
     // ---- The pop-up only.
     a(
         "popup.switch",
-        "History / Snippets",
+        "History / Snippets / Symbols",
         &[Popup],
         &[d("Tab")],
         Remap::Free,
@@ -765,6 +765,37 @@ pub static ACTIONS: &[Action] = &[
         "Preview panel",
         &[Popup],
         &[d("Mod+Shift+Y")],
+        Remap::Free,
+    ),
+    // The Symbols tab's grid (#428): arrows move over it, ⌘[ and ⌘] (Ctrl) move between its
+    // groups (⌘← and Ctrl+← are text keys: they move the caret in the search box). The search
+    // field keeps the focus, so the arrows are taken from it.
+    a(
+        "symbols.left",
+        "Move left on the Symbols tab",
+        &[Popup],
+        &[d("ArrowLeft")],
+        Remap::Free,
+    ),
+    a(
+        "symbols.right",
+        "Move right on the Symbols tab",
+        &[Popup],
+        &[d("ArrowRight")],
+        Remap::Free,
+    ),
+    a(
+        "symbols.group_prev",
+        "Previous group on the Symbols tab",
+        &[Popup],
+        &[d("Mod+BracketLeft")],
+        Remap::Free,
+    ),
+    a(
+        "symbols.group_next",
+        "Next group on the Symbols tab",
+        &[Popup],
+        &[d("Mod+BracketRight")],
         Remap::Free,
     ),
     // ---- Dialogs, sheets, the chooser, the queue, tours.
@@ -808,6 +839,12 @@ pub static ACTIONS: &[Action] = &[
             d("C"),
             d("E"),
             d("Q"),
+            d("R"),
+            d("B"),
+            d("D"),
+            d("W"),
+            d("X"),
+            d("H"),
             d("P"),
             d("F"),
         ],

@@ -745,7 +745,7 @@ choke point that already exists. Whether a key, a click or a menu did it doesn't
 |---|---|---|
 | `HotkeyPressed(HotAction)` | `hotkeys::handle_global_hotkeys`, before acting | Also for a folder's shortcut: `FolderHotkey` |
 | `PopupOpened(PopupTab)` | `popup::open_popup` | |
-| `PopupTabChanged(PopupTab)` | The pop-up's History / Snippets switch and ⇥ | |
+| `PopupTabChanged(PopupTab)` | The pop-up's History / Snippets / Symbols switch and ⇥ (the "snippets-tab" step waits for Snippets; Symbols, #428, has no step of its own) | |
 | `PopupClosed` | `dismiss_popup`, `restore_full_layout` | |
 | `Picked { from: Window \| Popup \| Tray, how: How, kind }` | `ShelfApp::pick` (simulated in practice mode, §4.3) | `kind`: Clip, Snippet, Secret |
 | `CopySeen { saved, recopy, reason }` | Practice mode's mirror (§4.4); real tours: the store's `version` changing with a new top item | Never from ClipCraft's own writes |

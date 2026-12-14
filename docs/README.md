@@ -45,6 +45,7 @@ describe one crate or folder live next to it as its `README.md`.
 | Document | What it is |
 | --- | --- |
 | [user/privacy.md](user/privacy.md) | How passwords, card numbers and keys are spotted, what temporary items and secrets are, what is left on disk, text from pictures, what a paired AI tool (MCP) and a script can and cannot reach |
+| [user/search.md](user/search.md) | Narrowing the search by app and by date (`app:Safari`, `today`, `7d`, `since:2026-12-01`): the words, the chips under the box, how to remove one, and what a filter never shows |
 | [user/updates.md](user/updates.md) | The update check and "Download and install": what is sent, what is verified, the release signing keys and how they are rotated |
 
 Installing, the shortcuts, the data folder, backup and import are in the
@@ -60,6 +61,7 @@ and [connecting an AI tool](../README.md#connect-an-ai-tool-mcp). Verifying a do
 | [dev/text-rules.md](dev/text-rules.md) | Adding a ready-made text rule: the entry's fields, the default action, the check digits, the boundary rule, the two examples, the translations, the fuzz corpus, and the bar a rule must pass |
 | [dev/lint.md](dev/lint.md) | ClipCraft's own ast-grep source rules (`args-os`, `string-error`, `no-script-host`, `no-shell-c`): run them locally, add a rule |
 | [dev/performance.md](dev/performance.md) | How to measure idle CPU and memory on macOS, the December 2026 measurements, and what has already been tried |
+| [dev/symbols.md](dev/symbols.md) | The pop-up's Symbols tab (#428): how emoji are drawn and why in one colour, the sizes, where the names come from (CLDR, Emoji 15.1), the fonts, the keys, what is kept |
 | [dev/mcp.md](dev/mcp.md) | The MCP server (`clipcraft-cli mcp`, built in 0.13.0): the owner's decisions, the 20 tools and their scopes, what each phase built and left undone, and the survey behind it |
 | [specs/slate.md](specs/slate.md) | The "Slate" interface: tokens, components, layout and accessibility rules (built in 0.6) |
 | [specs/tours.md](specs/tours.md) | In-app tours and practice mode (built in 0.7) |

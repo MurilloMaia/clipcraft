@@ -166,7 +166,8 @@ Shared code: `keys.rs:588` (`take_list_keys`, Snippets and Secrets), `keys.rs:68
 | Paste as… | `⇧⌘A` | `Ctrl+Shift+A` | yes (and Snippets) | `transform_ui.rs:32` | L, B |
 | Paste the picked items one by one | `⇧⌘O` | `Ctrl+Shift+O` | yes | `queue.rs:554` | L |
 | Preview panel | — | — | pop-up only: `⌃Space` / `Ctrl+Space` | `popup.rs:234` | L |
-| History / Snippets | — | — | pop-up only: `⇥` / `Tab` | `popup.rs:230` | L |
+| History / Snippets / Symbols | — | — | pop-up only: `⇥` / `Tab`, going round the three tabs (#428) | `popup.rs:230` | L |
+| Move over the Symbols grid; the group before / after | — | — | pop-up only: `←` `→` and `⌘[` `⌘]` / `Ctrl+[` `Ctrl+]` (`symbols.*`; `↑` `↓` are the list keys) | `popup/symbols.rs` | L |
 | Settings, Help, Clear history… | — | — | pop-up: as in §2.2 | `popup.rs:163`, `:165`, `:235` | L |
 | Type to search with the field hidden | any letter, `⌫` | same | pop-up only | `popup.rs:1085`–`1098` | — |
 

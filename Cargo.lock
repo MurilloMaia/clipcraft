@@ -792,7 +792,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "ab_glyph",
  "arboard",
@@ -822,6 +822,7 @@ dependencies = [
  "jiff",
  "keyring",
  "minisign",
+ "miniz_oxide 0.9.1",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -849,7 +850,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-bridge"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -858,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-cli"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "clipcraft-bridge",
  "dirs 7.0.0",
@@ -873,11 +874,11 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-color"
-version = "0.20.0"
+version = "0.21.0"
 
 [[package]]
 name = "clipcraft-i18n"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "rust-i18n",
  "serde",
@@ -887,7 +888,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-import"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "base64",
  "clipcraft-i18n",
@@ -902,7 +903,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-keymap"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "clipcraft-model",
  "serde_json",
@@ -910,7 +911,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-model"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "base64",
  "clipcraft-color",
@@ -927,15 +928,16 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-search"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "clipcraft-model",
+ "jiff",
  "regex",
 ]
 
 [[package]]
 name = "clipcraft-selection"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -943,7 +945,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-snippets"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "clipcraft-i18n",
  "clipcraft-model",
@@ -956,17 +958,21 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-text"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
+ "base64",
  "jiff",
  "regex",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "unicode-segmentation",
 ]
 
 [[package]]
 name = "clipcraft-update"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "base64",
  "clipcraft-model",

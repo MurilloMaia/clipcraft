@@ -148,7 +148,12 @@ fn the_menu_lists_match_system_first_then_the_languages_alphabetically() {
             "Français",
             "Italiano",
             "Nederlands",
-            "Português (Brasil)"
+            "Polski",
+            "Português (Brasil)",
+            "Svenska",
+            "Türkçe",
+            "Русский",
+            "Українська"
         ]
     );
     let n = Language::CHOICES.len();
@@ -188,10 +193,10 @@ fn arrows_move_and_enter_picks_the_row_they_are_on() {
     p.press(Key::ArrowUp);
     assert_eq!(
         p.said(),
-        Some(format!("{n} languages. Português (Brasil)").as_str())
+        Some(format!("{n} languages. Українська").as_str())
     );
     assert!(p.press(Key::Enter));
-    assert_eq!(p.value, Language::Portuguese);
+    assert_eq!(p.value, Language::Ukrainian);
     assert!(!p.is_open());
 }
 
@@ -200,13 +205,22 @@ fn typing_moves_the_row_enter_picks_back_to_the_first_match() {
     let mut p = Picker::new();
     p.open();
     p.type_text("an");
-    // Deutsch ("German"), Español ("Spanish"), Français, Italiano ("Italian"), Nederlands.
+    // Deutsch ("German"), Español ("Spanish"), Français, Italiano ("Italian"), Nederlands, and
+    // the English names "Russian" and "Ukrainian".
     assert_eq!(
         p.rows(),
-        ["Deutsch", "Español", "Français", "Italiano", "Nederlands"]
+        [
+            "Deutsch",
+            "Español",
+            "Français",
+            "Italiano",
+            "Nederlands",
+            "Русский",
+            "Українська"
+        ]
     );
     p.press(Key::ArrowDown);
-    assert_eq!(p.said(), Some("5 languages. Español"));
+    assert_eq!(p.said(), Some("7 languages. Español"));
     assert!(p.press(Key::Enter));
     assert_eq!(p.value, Language::Spanish);
 }

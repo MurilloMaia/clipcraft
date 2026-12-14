@@ -1237,7 +1237,13 @@ impl ShelfApp {
                 ClipData::Text(text) => meta_text(
                     ui,
                     t("Size"),
-                    &crate::views::text_size(text, c.lang.is_some() || text.lines().count() > 1),
+                    // Characters, words and lines, always (#426). A count and its noun stay on one
+                    // line ("1 line" is never cut): the line breaks only at the dots.
+                    &crate::views::text_size(text, true)
+                        .split(" · ")
+                        .map(|part| part.replace(' ', "\u{a0}"))
+                        .collect::<Vec<_>>()
+                        .join(" · "),
                 ),
                 ClipData::Image { width, height } => meta_text(
                     ui,

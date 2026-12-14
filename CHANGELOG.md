@@ -30,6 +30,59 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-14
+
+### Added
+- **A Symbols tab in the pop-up (#428).** Next to History and Snippets: 1,377 emoji and 441 symbols (arrows, math, currency, ™ ©, keyboard keys, Greek letters and more) to search by name in your language and in English (CLDR names, 12 languages), browse by group and paste into the app in front, the recently used first (the last 24 are kept in `settings.json`). It works from the keyboard alone: arrows move over the grid, ⏎ pastes, ⌘⏎ copies only, ⌘[ ⌘] change group, Tab goes round the three tabs (so does `h` / `l` with Vim keys), and the cursor has the focus ring. The emoji are drawn in one colour, the same on every system, because egui cannot draw colour emoji (the app that gets the paste draws them in colour); flags, skin tones and other emoji made of several characters are not offered yet. Adds 1.3 MB to the app (27.1 to 28.4 MB on macOS; the names are stored deflated and read only when the tab is first used) ([docs/dev/symbols.md](docs/dev/symbols.md)).
+- **Paste as ▸ Search and replace… (#425).** Find a word or a pattern and paste the text with
+  something else in its place, without editing the item. The small form has Find, Replace with,
+  a "Regular expression" switch (`$1` is the first group, `\n` a line break in the replacement)
+  and a preview of the first lines of the result; Enter pastes, Esc cancels, and the last pair
+  comes back next time you open it (until you quit; it is never saved). A pattern that is not valid is said in the form and pastes nothing. It
+  works for several items joined, too (key R in the ⇧⌘A list).
+- **Paste as ▸ Convert: Base64, URL and SHA-256 (#426).** Base64 encode and decode (B and D),
+  URL encode and decode (W and X) and the SHA-256 of a text as hexadecimal (H), all computed on
+  this computer. A decode that is not valid Base64 or `%` escapes, or that does not give text,
+  says so and pastes nothing. The list now has the headings Change and Convert; the older
+  letters did not move. The item's Details count characters as a person sees them (an emoji or
+  an accented letter is one) and always show the lines.
+- **Search History by app and by date (#424).** Type `app:Safari` (a name that starts with it,
+  any case; `app:"Google Chrome"` for spaces), `today`, `yesterday`, `7d`, `30d`,
+  `since:2026-12-01` or `until:2026-12-31` in the search box of History or the pop-up, then a
+  space: the filter becomes a chip under the box, and Backspace in the empty box (or its x)
+  takes it away. Filters combine with the words, with the kind filter and with each other, use
+  your time zone's days, and never show hidden items or secrets by their app. The English words
+  work in every language, and each language has its own (`heute`, `gestern`, `7t`, ...). Written
+  in [docs/user/search.md](docs/user/search.md).
+- **Screenshots saved as files can go into the history (#427).** On macOS, Settings → Content
+  types → "Add screenshots saved as files" (off by default) adds each new screenshot from your
+  system's screenshot folder as a picture, with its text and search like any copied picture.
+  Only that folder is looked at, only while this is on, only files made after you turn it on,
+  Pause and Exclusions apply, and a screenshot that was also copied is one item. Nothing is
+  sent anywhere; Windows and Linux do not have it yet.
+- **The app in Ukrainian and Russian, and Cyrillic and Greek letters in the interface font
+  (#265).** Pick Українська or Русский in Settings → Appearance → Language, or let "Match
+  system" follow your computer. The bundled Inter subset now has Cyrillic and Greek (about
+  97 KB more in the program), counts have Ukrainian and Russian's three forms ("1 файл",
+  "2 файли", "5 файлів"), and searching works whatever the case you type. Both were written
+  with Maccy's and Clipy's clipboard words as a guide and have not been read by a native
+  speaker yet; reviews are welcome.
+- **The app in Polish, Turkish and Swedish (#264).** Pick Polski, Türkçe or Svenska in Settings →
+  Appearance → Language, or let "Match system" follow your computer. Polish counts have their
+  three forms ("1 plik", "2 pliki", "5 plików"), and searching the shortcuts finds Turkish text
+  whether you type İ, I, i or ı. The three were written with Maccy's clipboard words as a guide
+  and have not been read by a native speaker yet; reviews are welcome.
+
+### Changed
+- **Less memory while the pop-up is hidden (#348).** Dismissing the pop-up no longer resizes the
+  hidden window back to the full size, nor widens it to the full window's minimum, which made
+  its drawing surface grow again (once 18 MB instead of 3 MB on a Retina display). The full
+  window's size and place come back on the next show, before it appears.
+
+### Fixed
+- **Spanish and Portuguese: the reset help names the word to type.** It said "RESET" while the
+  dialog asks for RESTABLECER and RESTAURAR.
+
 ## [0.20.0] - 2026-12-13
 
 ### Added

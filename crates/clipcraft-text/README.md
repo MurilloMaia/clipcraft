@@ -9,7 +9,10 @@ here draws, reads the clipboard, looks at the file system or reaches the network
 split into parts. The matcher and catalogue behind the text rules (#360: sensitive-text rules and "Don't save text
 like this") are in [`src/rules/`](src/rules): one `RegexSet` of patterns, the catalogue (CPF, CNPJ, IBAN, card
 number, phone) with its checksum and boundary checks, and the sample texts for the "matches too much"
-warning. The `smart` and `rules` fuzz targets are in [`fuzz/`](fuzz).
+warning. The converters (Base64, URL escapes, SHA-256, #426), search and replace (#425) and the counts of
+a text (#426) are in [`src/transform/`](src/transform) and [`src/counts.rs`](src/counts.rs). The `smart` and `rules` fuzz targets are in
+[`fuzz/`](fuzz); `fuzz_api::transform` runs the converters and search and replace on its seed corpus in the unit tests
+(it has no fuzz target yet: that needs a line in `.github/workflows/fuzz.yml`, a workflow change of its own).
 
 An internal crate of [ClipCraft](../../README.md) (`publish = false`): its API is only what the app
 uses and can change at any time.

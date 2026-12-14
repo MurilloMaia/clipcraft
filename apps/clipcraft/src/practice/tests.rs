@@ -1443,6 +1443,8 @@ const GUARDED: &[(&str, &str, usize)] = &[
     ("app.rs", "use_color", 1),
     // Copy one part of a smart detail (#226): its clipboard write.
     ("app.rs", "copy_smart", 1),
+    // A character of the pop-up's Symbols tab (#428): its clipboard write.
+    ("popup/symbols.rs", "use_symbol", 1),
     // "Copy text" on a picture (#227): its text goes to the clipboard.
     ("ocr.rs", "put_picture_text", 1),
     // Its clipboard branch.

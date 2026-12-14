@@ -665,3 +665,59 @@ fn a_global_shortcut_that_did_not_register_says_so_and_can_be_tested() {
     let text = page_text(&ctx, &mut app, 2.1);
     assert!(text.contains("Heard it."), "{text}");
 }
+
+/// #264: the shortcuts search compares without case or accents, so Turkish text is found
+/// however it is typed: "İçerik" by "içerik", "İÇERİK", "icerik" or "ICERIK" (a plain
+/// `to_lowercase` turns "İ" into "i" and a combining dot, and "I" into "i", not "ı").
+#[test]
+fn the_shortcut_search_finds_turkish_text_typed_in_any_case() {
+    use crate::i18n::{Language, fold, set_language};
+    set_language(Language::Turkish);
+    let shown = crate::i18n::t("Content types");
+    assert!(shown.starts_with('İ'), "{shown}");
+    for typed in ["içerik", "İÇERİK", "icerik", "ICERIK", "  Içerik "] {
+        assert!(
+            action_matches(&fold(typed.trim()), "Content types", "General"),
+            "{typed}"
+        );
+    }
+    // The English name still finds it, and a word that is not there does not.
+    assert!(action_matches(&fold("content"), "Content types", "General"));
+    assert!(!action_matches(&fold("kopya"), "Content types", "General"));
+    set_language(Language::English);
+}
+
+/// #265: the same search finds Ukrainian and Russian text typed in capitals, in lower case or
+/// with a capital first, and does not take one letter for another that looks alike (й is not
+/// и, ї is not і).
+#[test]
+fn the_shortcut_search_finds_cyrillic_text_typed_in_any_case() {
+    use crate::i18n::{Language, fold, set_language, t};
+    for (lang, shown, typed, other) in [
+        (
+            Language::Ukrainian,
+            "Типи вмісту",
+            ["ТИПИ", "типи", "Вміст"],
+            "типі",
+        ),
+        (
+            Language::Russian,
+            "Типы данных",
+            ["ТИПЫ", "типы", "Данных"],
+            "типи",
+        ),
+    ] {
+        set_language(lang);
+        assert_eq!(t("Content types"), shown, "{lang:?}");
+        for q in typed {
+            assert!(
+                action_matches(&fold(q), "Content types", "General"),
+                "{lang:?}: {q}"
+            );
+        }
+        assert!(!action_matches(&fold(other), "Content types", "General"));
+        // The English name still finds it.
+        assert!(action_matches(&fold("content"), "Content types", "General"));
+    }
+    set_language(Language::English);
+}

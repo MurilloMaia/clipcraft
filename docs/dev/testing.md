@@ -85,7 +85,7 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 - `CLIPCRAFT_DENSITY=compact|comfortable|spacious` sets the density.
 - `CLIPCRAFT_SCALE=<factor>` sets Settings → Appearance → Interface size (`0.9`, `1.0`,
   `1.15`, `1.3`).
-- `CLIPCRAFT_LANG=pt|es|de|fr|en` shows the interface in that language (the codes of
+- `CLIPCRAFT_LANG=pt|es|de|fr|it|nl|pl|tr|sv|uk|ru|en` shows the interface in that language (the codes of
   `translated_languages!` in `crates/clipcraft-i18n/src/lib.rs`).
 - `CLIPCRAFT_GALLERY=1` draws the components gallery (every control in every state) instead
   of the app.
@@ -99,7 +99,7 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
   is Exclusions and `data` is Backup & data). `advanced`, a section until 0.13.0, still works and
   opens Backup & data, where its reset went.
 - `CLIPCRAFT_FILTER=all|text|images|files|pinned|temporary|secrets` opens History on that filter.
-- `CLIPCRAFT_SEARCH=<text>` types it into the screen's search field.
+- `CLIPCRAFT_SEARCH=<text>` types it into the screen's search field. A filter (#424) followed by a space becomes a chip, as typed: `CLIPCRAFT_SEARCH="app:Safari 7d "` shows two chips under History's box, or under the pop-up's with `CLIPCRAFT_OPEN_POPUP=1`. The sample items come from Notes, Safari and Terminal; the clock is the pinned one.
 - `CLIPCRAFT_MARKS=1` turns on "Show spaces and line breaks at the ends" and adds a link with tracking parameters and texts with blanks at their ends; `CLIPCRAFT_SELECT=marks` selects the first of those.
 - `CLIPCRAFT_COLORS=1` adds colours in each spelling, with and without opacity, newest first, and turns on the hex-without-`#` and colour-name spellings; `CLIPCRAFT_SELECT=color` selects the first.
 - `CLIPCRAFT_SMART=1` adds a Unix time, an ISO date with an offset, a number, an email address with a name, a file path and a JSON text, newest first (#226); `CLIPCRAFT_SELECT=time|number|email|path|json` selects the first of that kind.
@@ -123,6 +123,12 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
   line.
 - `CLIPCRAFT_OPEN_DIALOG=edit-text` opens "Edit text" for the selected item (use
   `CLIPCRAFT_SELECT=text`).
+- `CLIPCRAFT_OPEN_DIALOG=paste-as` opens the "Paste as" chooser (⇧⌘A) for the selected item, and
+  `CLIPCRAFT_OPEN_DIALOG=replace-form` the form of "Search and replace…" (#425), empty;
+  `replace-form:filled` (a word and its replacement), `replace-form:regex` (a pattern with
+  groups) and `replace-form:error` (a pattern that is not valid) show it with a made-up pair. Use
+  `CLIPCRAFT_SELECT=text`. The same list is in the More actions menu: `CLIPCRAFT_START_TAB=snippets
+  CLIPCRAFT_OPEN_POPOVER=snippet-more:paste-as`.
 - `CLIPCRAFT_DRAG=2,4` opens Snippets with the 2nd row held in a drag, the drop line before the
   4th row (leave the second number out for the end of the list): the lifted row and the line.
 - `CLIPCRAFT_NESTED=1` adds folders in folders (a folded one too) and snippets in no folder to the
@@ -241,7 +247,11 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
   question.
 - `CLIPCRAFT_OPEN_PICKER=1` opens "Choose apps to exclude".
 - `CLIPCRAFT_OPEN_TRAY_ICON_STYLE=1` opens the menu-bar icon style drop-down in Settings → Menu bar.
-- `CLIPCRAFT_OPEN_POPUP=1` opens the quick pop-up; `CLIPCRAFT_POPUP_DESC=1` starts it on a
+- `CLIPCRAFT_OPEN_POPUP=1` opens the quick pop-up (`=snippets` on its Snippets tab, `=symbols` on
+  the Symbols tab, #428; there `CLIPCRAFT_SYMBOLS=<group>` picks the group: `smileys`, `animals`,
+  `food`, `travel`, `activities`, `objects`, `signs`, `arrows`, `math`, `currency`, `marks`,
+  `shapes`, `keys`, `greek`, or `recent`, which also seeds a few recent characters, and
+  `CLIPCRAFT_SEARCH=<text>` types a search); `CLIPCRAFT_POPUP_DESC=1` starts it on a
   snippet with its description; `CLIPCRAFT_POPUP_PICTURES=small|medium|large|<points>` sets
   its picture size. `CLIPCRAFT_POPUP_PREVIEW=off` opens it without the preview panel
   (380 × 480).

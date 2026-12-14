@@ -85,7 +85,9 @@ mod queue;
 mod reorder;
 mod rules;
 mod save;
+mod screen_capture;
 mod screenshot;
+mod search_filters;
 mod secrets;
 mod secrets_ui;
 mod selection;
@@ -100,6 +102,7 @@ mod splash;
 mod startup;
 mod storage;
 mod store;
+mod symbols;
 mod sync;
 #[cfg(test)]
 mod synthetic;

@@ -210,7 +210,8 @@ impl ShelfApp {
     /// Is the sheet open? (Lists, the pop-up's keys and the window's shortcuts leave their keys
     /// to it.)
     pub(crate) fn ask_open(&self) -> bool {
-        self.dialogs.ask.is_some()
+        // The form of "Search and replace…" (#425) is such a sheet: it has text fields and keys.
+        self.dialogs.ask.is_some() || self.dialogs.replace.is_some()
     }
 
     /// For check pictures (`CLIPCRAFT_OPEN_DIALOG=ask`): the sheet for a snippet with two fields.

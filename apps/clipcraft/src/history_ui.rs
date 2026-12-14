@@ -16,6 +16,8 @@ use eframe::egui::{
 pub(crate) struct HistoryState {
     /// The search box's text.
     pub(crate) search: String,
+    /// The filters that left the box as chips under it (#424): `app:Safari`, `today`, ...
+    pub(crate) chips: Vec<clipcraft_search::filter::Filter>,
     /// The filter chosen in the sidebar.
     pub(crate) filter: Filter,
     /// The selected item, shown in the detail panel.
@@ -60,6 +62,7 @@ impl Default for HistoryState {
     fn default() -> Self {
         Self {
             search: String::new(),
+            chips: Vec::new(),
             filter: Filter::All,
             selected: None,
             visible: Vec::new(),
@@ -408,8 +411,11 @@ fn row_icon_button(
 }
 
 impl ShelfApp {
-    fn matching(&self, c: &Clip, query: &str) -> bool {
-        self.history.filter.matches(c) && self.query_match_in(c, query, true)
+    fn matching(&self, c: &Clip, query: &str, active: &clipcraft_search::filter::Active) -> bool {
+        // The cheap tests first: the kind, the date and the app, then the text.
+        self.history.filter.matches(c)
+            && crate::search_filters::passes(active, c)
+            && self.query_match_in(c, query, true)
     }
 
     /// Does the item match the search text? (Private items match only by kind, secrets by name.)
@@ -811,6 +817,9 @@ impl ShelfApp {
                 self.history.picks.clear();
             } else if !self.history.search.is_empty() {
                 self.history.search.clear();
+            } else if !self.history.chips.is_empty() {
+                // The text goes first, then the filters under it.
+                self.history.chips.clear();
             } else if self.tours.active() {
                 // Esc leaves a tour instead of hiding the window (tours spec §6.1).
                 self.leave_tour(ctx);
@@ -851,6 +860,23 @@ impl ShelfApp {
             );
             self.history.announced = now;
         }
+        // Filters in the box (#424): Backspace in the empty box takes the last chip away (before
+        // the box is drawn, while it is still empty), and a finished filter becomes a chip.
+        if crate::search_filters::backspace_on_empty(
+            ctx,
+            history_search_id(),
+            &self.history.search,
+            &self.history.chips,
+        ) {
+            self.history.chips.pop();
+            self.history.selected = None;
+        }
+        crate::search_filters::settle_in(
+            ctx,
+            history_search_id(),
+            &mut self.history.search,
+            &mut self.history.chips,
+        );
         if !self.dialog_open() {
             self.history_keys(ctx);
         }
@@ -885,7 +911,9 @@ impl ShelfApp {
             self.history.selected = None;
         }
         // What the list shows, pinned items first (as `visible`, which the keys walk).
-        let query = self.history.search.trim().to_string();
+        let split = crate::search_filters::split(&self.history.search, &self.history.chips);
+        let query = split.text.clone();
+        let active = split.active();
         self.history.hits.borrow_mut().refresh(
             index.as_deref(),
             &clips,
@@ -893,13 +921,27 @@ impl ShelfApp {
             &query,
             self.queries.mode,
         );
-        let shown: Vec<&Clip> = clips.iter().filter(|c| self.matching(c, &query)).collect();
+        let shown: Vec<&Clip> = clips
+            .iter()
+            .filter(|c| self.matching(c, &query, &active))
+            .collect();
+        // A filter takes items out of the list: the detail panel must not go on showing one of
+        // them (#424).
+        if !active.is_empty()
+            && self
+                .history
+                .selected
+                .is_some_and(|sel| !shown.iter().any(|c| c.id == sel))
+        {
+            self.history.selected = None;
+        }
         let pinned: Vec<&Clip> = shown.iter().copied().filter(|c| c.pinned).collect();
         let rest: Vec<&Clip> = shown.iter().copied().filter(|c| !c.pinned).collect();
         // Settings can fold the pinned items into one line, "Pinned (7) ▸" (#228). Not while
         // searching or on a filter: then what matches is what is shown.
         let fold_pins = settings.collapse_pins
             && query.is_empty()
+            && active.is_empty()
             && self.history.filter == Filter::All
             && !pinned.is_empty();
         let pins_hidden = fold_pins && !self.history.pins_open;
@@ -951,7 +993,7 @@ impl ShelfApp {
                 if clips.is_empty() {
                     self.history_banner(ui, ctx, paused);
                     self.history
-                        .empty_state(ui, true, "", &settings.hotkey_history);
+                        .empty_state(ui, true, "", false, &settings.hotkey_history);
                     return;
                 }
                 let filter_w = if self.shell.rail {
@@ -989,6 +1031,16 @@ impl ShelfApp {
                 }
                 ui.advance_cursor_after_rect(row);
                 ui.add_space(8.0);
+                // The filters taken out of the box, as chips (#424).
+                if !self.history.chips.is_empty() {
+                    if let Some(i) = crate::search_filters::chip_row(ui, &self.history.chips) {
+                        self.history.chips.remove(i);
+                        self.history.selected = None;
+                        self.history.focus_search = true;
+                        ctx.request_repaint();
+                    }
+                    ui.add_space(8.0);
+                }
                 self.history_banner(ui, ctx, paused);
 
                 if shown.is_empty() {
@@ -996,6 +1048,7 @@ impl ShelfApp {
                         ui,
                         clips.is_empty(),
                         &query,
+                        !active.is_empty(),
                         &settings.hotkey_history,
                     );
                     return;
@@ -1924,6 +1977,12 @@ impl ShelfApp {
 }
 
 impl HistoryState {
+    /// Empty the search box and take the filter chips away (#424).
+    pub(crate) fn clear_search(&mut self) {
+        self.search.clear();
+        self.chips.clear();
+    }
+
     /// Show or hide a hidden item's text in the preview.
     /// (Masked again after `REVEAL_SECS`.)
     /// Returns whether it is shown now.
@@ -1959,16 +2018,18 @@ impl HistoryState {
                 } else {
                     24.0 + 8.0
                 };
-                let r = ui.add(
-                    egui::TextEdit::singleline(&mut self.search)
-                        .id(id)
-                        .frame(egui::Frame::NONE)
-                        .min_size(vec2(0.0, tok::CONTROL_H))
-                        .align(egui::Align2::LEFT_CENTER)
-                        .hint_text(crate::i18n::t("Search history"))
-                        .desired_width((ui.available_width() - trail).max(40.0))
-                        .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular)),
-                );
+                let r = ui
+                    .add(
+                        egui::TextEdit::singleline(&mut self.search)
+                            .id(id)
+                            .frame(egui::Frame::NONE)
+                            .min_size(vec2(0.0, tok::CONTROL_H))
+                            .align(egui::Align2::LEFT_CENTER)
+                            .hint_text(crate::i18n::t("Search history"))
+                            .desired_width((ui.available_width() - trail).max(40.0))
+                            .font(th::font_at(ui.ctx(), Step::Body, Weight::Regular)),
+                    )
+                    .on_hover_text(crate::search_filters::tooltip());
                 if self.search.is_empty() {
                     ui.label(
                         RichText::new(&key)
@@ -2023,7 +2084,14 @@ impl HistoryState {
 
     /// The History list with nothing to show (spec §4.15, `01-08`, `01-09`): one centred
     /// message with one action, and no detail panel.
-    fn empty_state(&mut self, ui: &mut egui::Ui, nothing_copied: bool, query: &str, hotkey: &str) {
+    fn empty_state(
+        &mut self,
+        ui: &mut egui::Ui,
+        nothing_copied: bool,
+        query: &str,
+        filtered: bool,
+        hotkey: &str,
+    ) {
         use crate::i18n::{t, tf};
         use crate::icons::Icon;
         use crate::widgets::{Kind, button, empty_state};
@@ -2044,17 +2112,21 @@ impl HistoryState {
             return;
         }
         let kind = (self.filter != Filter::All).then(|| t(self.filter.label()));
-        let text = match (query.is_empty(), kind) {
-            (false, Some(k)) => tf("Nothing matches “{}” in {}", &[&query, &k]),
-            (false, None) => tf("Nothing matches “{}”", &[&query]),
-            (true, Some(k)) => tf("Nothing in {}", &[&k]),
-            (true, None) => t("Nothing here").to_string(),
+        let text = match (query.is_empty(), kind, filtered) {
+            (false, Some(k), _) => tf("Nothing matches “{}” in {}", &[&query, &k]),
+            (false, None, true) => tf("Nothing matches “{}” with these filters", &[&query]),
+            (false, None, false) => tf("Nothing matches “{}”", &[&query]),
+            (true, Some(k), _) => tf("Nothing in {}", &[&k]),
+            (true, None, true) => t("Nothing matches these filters").to_string(),
+            (true, None, false) => t("Nothing here").to_string(),
         };
-        let (mut clear, mut all) = (false, false);
+        let (mut clear, mut all, mut unfilter) = (false, false, false);
         empty_state(ui, Icon::Search, t("No matches"), &text, |ui| {
             // One action: leave the filter, or else empty the search.
             if self.filter != Filter::All {
                 all = button(ui, Kind::Secondary, "Show all").clicked();
+            } else if filtered {
+                unfilter = button(ui, Kind::Secondary, "Clear filters").clicked();
             } else if !query.is_empty() {
                 clear = button(ui, Kind::Secondary, "Clear search").clicked();
             }
@@ -2066,7 +2138,15 @@ impl HistoryState {
         if all {
             self.filter = Filter::All;
         }
-        if clear || all {
+        if unfilter {
+            // The chips go, and so do the filters still in the box; the words stay.
+            self.chips.clear();
+            self.search = crate::search_filters::text_without_filters(&self.search)
+                .trim()
+                .to_string();
+            self.focus_search = true;
+        }
+        if clear || all || unfilter {
             self.selected = None;
         }
     }

@@ -35,6 +35,21 @@ const SYMBOL_FONTS: &[(&str, &[u8])] = &[
     ),
 ];
 
+/// Noto Emoji (monochrome, Regular), cut down to the emoji of the pop-up's Symbols tab by
+/// scripts/make-symbol-fonts.sh (#428). egui draws outlines in one colour; it cannot draw a colour
+/// emoji font (COLR or bitmaps), on any system, so the grid shows these in the text colour and
+/// the app that gets the paste draws its own, in colour.
+const EMOJI_FONT: (&str, &[u8]) = (
+    "clipcraft-emoji",
+    include_bytes!("../../../assets/fonts/symbols-emoji.ttf"),
+);
+
+/// The family the Symbols tab draws emoji with: the emoji font, then the symbol subsets.
+pub const EMOJI: &str = "clipcraft-emoji";
+/// The family it draws plain symbols with: the same fonts as `Proportional` and always the symbol
+/// subsets, also on macOS, whose own fallback fonts draw other shapes (and egui reads none).
+pub const SYMBOLS: &str = "clipcraft-symbols";
+
 /// Family names of Inter's heavier weights (Regular is `FontFamily::Proportional`).
 pub const MEDIUM: &str = "inter-medium";
 pub const SEMIBOLD: &str = "inter-semibold";
@@ -69,14 +84,17 @@ pub fn definitions(symbols: bool) -> FontDefinitions {
         .get(&FontFamily::Proportional)
         .cloned()
         .unwrap_or_default();
-    if symbols {
-        for (name, bytes) in SYMBOL_FONTS {
-            // DejaVu and Noto draw a little larger than Ubuntu Light.
-            let data = FontData::from_static(bytes).tweak(FontTweak {
-                scale: 0.9,
-                ..Default::default()
-            });
-            defs.font_data.insert((*name).to_owned(), Arc::new(data));
+    let egui_tail = tail.clone();
+    let mut subsets = Vec::new();
+    for (name, bytes) in SYMBOL_FONTS {
+        // DejaVu and Noto draw a little larger than Ubuntu Light.
+        let data = FontData::from_static(bytes).tweak(FontTweak {
+            scale: 0.9,
+            ..Default::default()
+        });
+        defs.font_data.insert((*name).to_owned(), Arc::new(data));
+        subsets.push((*name).to_owned());
+        if symbols {
             defs.families
                 .entry(FontFamily::Monospace)
                 .or_default()
@@ -84,6 +102,21 @@ pub fn definitions(symbols: bool) -> FontDefinitions {
             tail.push((*name).to_owned());
         }
     }
+    // The Symbols tab (#428) never leans on a system's fallback fonts.
+    let (emoji_name, emoji_bytes) = EMOJI_FONT;
+    defs.font_data.insert(
+        emoji_name.to_owned(),
+        Arc::new(FontData::from_static(emoji_bytes)),
+    );
+    let mut symbol_list = vec!["inter-regular".to_owned()];
+    symbol_list.extend(egui_tail);
+    symbol_list.extend(subsets);
+    let mut emoji_list = vec![emoji_name.to_owned()];
+    emoji_list.extend(symbol_list.iter().cloned());
+    defs.families
+        .insert(FontFamily::Name(SYMBOLS.into()), symbol_list);
+    defs.families
+        .insert(FontFamily::Name(EMOJI.into()), emoji_list);
     for (name, family, bytes) in INTER {
         defs.font_data
             .insert((*name).to_owned(), Arc::new(FontData::from_static(bytes)));
@@ -96,6 +129,12 @@ pub fn definitions(symbols: bool) -> FontDefinitions {
         defs.families.insert(fam, list);
     }
     defs
+}
+
+/// The font for a character of the Symbols tab, `emoji` for the emoji groups.
+pub fn grid_font(size: f32, emoji: bool) -> eframe::egui::FontId {
+    let family = if emoji { EMOJI } else { SYMBOLS };
+    eframe::egui::FontId::new(size, FontFamily::Name(family.into()))
 }
 
 /// The fonts as this system installs them.

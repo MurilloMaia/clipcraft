@@ -589,7 +589,8 @@ fn all_literals() -> std::collections::HashSet<String> {
 }
 
 /// Entries whose English text appears nowhere in the code any more: left over from a screen
-/// that changed. A `tc` entry ("context|text") counts when both parts appear.
+/// that changed. A `tc` entry ("context|text") counts when both parts appear; a plural form
+/// ("few|text", read by `tn`) counts when its text appears.
 fn unused_entries(lang: Language, literals: &std::collections::HashSet<String>) -> Vec<String> {
     translated(lang)
         .into_iter()
@@ -597,6 +598,7 @@ fn unused_entries(lang: Language, literals: &std::collections::HashSet<String>) 
         .filter(|en| {
             let used = |s: &str| literals.contains(s);
             !match en.split_once('|') {
+                Some(("few", text)) => used(text),
                 Some((ctx, text)) => used(ctx) && used(text),
                 None => used(en),
             }
@@ -715,12 +717,81 @@ fn language_files_are_well_formed() {
                     "{code}: odd context in {key:?}"
                 );
             }
+            // The plural form of a count ("few|{} files") is for the languages that have one.
+            assert!(
+                !key.starts_with("few|") || lang.plural().has_few(),
+                "{code}: {key:?} is a plural form this language does not use"
+            );
         }
     }
     let pt = translated(Language::Portuguese);
     let find = |en: &str| pt.iter().find(|(e, _)| e == en).map(|(_, p)| p.as_str());
     assert_eq!(find("Saved on"), Some("Salvo em"));
     assert_eq!(find("Saved"), Some("Salvos"));
+}
+
+/// The plural texts of every `tn(n, "one", "other")` call: the "other" literals.
+fn plural_texts() -> Vec<String> {
+    let mut out = Vec::new();
+    for (_, code) in every_source() {
+        let b: Vec<char> = code.chars().collect();
+        for open in (0..b.len()).filter(|&i| b[i] == '(') {
+            let mut s = open;
+            while s > 0 && (b[s - 1].is_alphanumeric() || b[s - 1] == '_') {
+                s -= 1;
+            }
+            let method = s > 0 && b[s - 1] == '.';
+            if method || b[s..open].iter().collect::<String>() != "tn" {
+                continue;
+            }
+            if let [_, other] = direct_literals(&b, open).as_slice() {
+                out.push(unescape(other));
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// A language with a few form (Polish, Ukrainian, Russian) has the entry `"few|<plural text>"` for every count the
+/// app words with `tn`, so no count falls back to the many form by mistake. The others have
+/// none (`language_files_are_well_formed`).
+#[test]
+fn plural_forms_are_complete() {
+    let texts = plural_texts();
+    assert!(
+        texts.len() > 30,
+        "the scan found only {} counts",
+        texts.len()
+    );
+    for lang in Language::TRANSLATED {
+        if !lang.plural().has_few() {
+            continue;
+        }
+        let have: std::collections::HashSet<String> =
+            translated(*lang).into_iter().map(|(k, _)| k).collect();
+        let missing: Vec<&String> = texts
+            .iter()
+            .filter(|t| !have.contains(&format!("few|{t}")))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "{}: no few form (add \"few|<text>\") for {missing:?}",
+            lang.tag().unwrap_or_default()
+        );
+        // And nothing for a text no count uses.
+        let known: std::collections::HashSet<&String> = texts.iter().collect();
+        for key in &have {
+            if let Some(text) = key.strip_prefix("few|") {
+                assert!(
+                    known.contains(&text.to_string()),
+                    "{}: {key:?} is not the plural text of any count",
+                    lang.tag().unwrap_or_default()
+                );
+            }
+        }
+    }
 }
 
 /// Keys with dots, quotes, symbols and placeholders resolve through `t()` and `tc()`: the
@@ -756,7 +827,9 @@ fn template_text(from: Language) -> String {
          # the English text in double quotes is the key, never change it; then the translation, also\n\
          # in double quotes. Keep every {} where it belongs in the sentence: the app fills it in. A\n\
          # key written \"context|text\" is the same English word shown in two places that need\n\
-         # different words (\"item|Pinned\" is the badge on one item, \"Pinned\" the filter).\n",
+         # different words (\"item|Pinned\" is the badge on one item, \"Pinned\" the filter). A key\n\
+         # written \"few|{} files\" is the form of a count for 2 to 4 in a language that has a third\n\
+         # plural (Polish, Ukrainian, Russian); other languages leave those out (GLOSSARY.md, \"Plural forms\").\n",
     );
     // Skip the file's own header: everything up to the first blank line.
     let text = file_text(from);
@@ -786,9 +859,14 @@ fn template_text(from: Language) -> String {
 /// template lists them for a new translation to start from.
 #[test]
 fn template_lists_every_text_once() {
+    // The plural forms ("few|...") belong to some languages only: `plural_forms_are_complete`.
     let langs: Vec<_> = Language::TRANSLATED
         .iter()
-        .map(|l| (l.tag().unwrap_or_default(), translated(*l)))
+        .map(|l| {
+            let mut entries = translated(*l);
+            entries.retain(|(k, _)| !k.starts_with("few|"));
+            (l.tag().unwrap_or_default(), entries)
+        })
         .collect();
     let keys = |t: &[(String, String)]| -> std::collections::BTreeSet<String> {
         t.iter().map(|(k, _)| k.clone()).collect()

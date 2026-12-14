@@ -201,7 +201,10 @@ fn clear_history_keys_are_not_taken_for_delete() {
 fn description_opens_after_resting_and_restarts_on_a_new_item() {
     let mut pp = Popup {
         tab: PopupTab::Snippets,
+        shelf: crate::symbols::Shelf::Recent,
+        grid_cols: symbols::DEFAULT_COLUMNS,
         search: String::new(),
+        chips: Vec::new(),
         sel: 0,
         focus_seen: false,
         focus_search: false,
@@ -840,6 +843,8 @@ mod in_app {
         frame(&ctx, &mut app, 1.2, vec![press(Key::Tab, Modifiers::NONE)]);
         assert_eq!(app.popup.open.as_ref().unwrap().tab, PopupTab::Snippets);
         frame(&ctx, &mut app, 1.3, vec![press(Key::Tab, Modifiers::NONE)]);
+        assert_eq!(app.popup.open.as_ref().unwrap().tab, PopupTab::Symbols);
+        frame(&ctx, &mut app, 1.35, vec![press(Key::Tab, Modifiers::NONE)]);
         assert_eq!(app.popup.open.as_ref().unwrap().tab, PopupTab::History);
 
         let (at, id) = first_text(&app);
@@ -1009,8 +1014,10 @@ mod in_app {
             search_hint(PopupTab::Snippets, app.popup_folder_name().as_deref()),
             crate::i18n::tf("Search {}", &[&folder.1])
         );
-        // Tab goes to History and back to that folder.
+        // Tab goes on to Symbols and History, and round to that folder again.
         frame(&ctx, &mut app, 1.2, vec![press(Key::Tab, Modifiers::NONE)]);
+        assert_eq!(app.popup.open.as_ref().unwrap().tab, PopupTab::Symbols);
+        frame(&ctx, &mut app, 1.25, vec![press(Key::Tab, Modifiers::NONE)]);
         assert_eq!(app.popup.open.as_ref().unwrap().tab, PopupTab::History);
         frame(&ctx, &mut app, 1.3, vec![press(Key::Tab, Modifiers::NONE)]);
         assert_eq!(app.popup_entries().len(), folder.2, "back on the folder");
@@ -1279,6 +1286,9 @@ mod in_app {
         inner: egui::Vec2,
         decorated: bool,
         min: egui::Vec2,
+        visible: bool,
+        /// What was `Visible(true)` sent after: the size and the frame the window had then.
+        shown_as: Option<(egui::Vec2, bool)>,
     }
 
     impl FakeWindow {
@@ -1314,9 +1324,19 @@ mod in_app {
             for cmd in cmds {
                 match cmd {
                     ViewportCommand::Decorations(on) => self.decorated = on,
-                    ViewportCommand::MinInnerSize(m) => self.min = m,
+                    // A larger minimum grows the window at once, as on macOS.
+                    ViewportCommand::MinInnerSize(m) => {
+                        self.min = m;
+                        self.inner = self.inner.max(m);
+                    }
                     ViewportCommand::InnerSize(s) => self.inner = s.max(self.min),
                     ViewportCommand::OuterPosition(p) => self.pos = p,
+                    ViewportCommand::Visible(v) => {
+                        self.visible = v;
+                        if v {
+                            self.shown_as = Some((self.inner, self.decorated));
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -1335,6 +1355,8 @@ mod in_app {
             inner: start.1,
             decorated: true,
             min: FULL_MIN,
+            visible: true,
+            shown_as: None,
         };
         for cycle in 0..5 {
             win.run(&ctx, |c| app.open_popup(c, PopupTab::History));
@@ -1349,6 +1371,97 @@ mod in_app {
                 "cycle {cycle}: the window came back changed"
             );
         }
+    }
+
+    /// #348: dismissing the pop-up out of sight does not resize the hidden window; the full
+    /// layout is sent by the next show, ahead of `Visible(true)`, and it is not the pop-up's size
+    /// that the window remembers.
+    #[test]
+    fn hidden_popup_keeps_its_size_and_the_next_show_restores_the_full_layout() {
+        let ctx = crate::theme::tests::a11y_check::context();
+        let mut app = app(&ctx, Tab::History);
+        let start = (pos2(200.0, 150.0), vec2(1100.0, 680.0));
+        let mut win = FakeWindow {
+            pos: start.0,
+            inner: start.1,
+            decorated: true,
+            min: FULL_MIN,
+            visible: true,
+            shown_as: None,
+        };
+        win.run(&ctx, |c| app.open_popup(c, PopupTab::History));
+        let popup = win.inner;
+        assert_ne!(popup, start.1);
+        // Hide: the size stays, a restore is waiting, the pop-up is closed.
+        win.run(&ctx, |c| app.leave_popup(c, true));
+        win.visible = false;
+        assert!(app.popup.open.is_none());
+        assert!(full_layout_pending(&ctx));
+        assert_eq!(win.inner, popup, "a hidden window is not resized");
+        assert!(!win.decorated);
+        // The frames while it is hidden do not send the full window's minimum either: it would
+        // grow the hidden window (720 to 760 points on macOS).
+        win.run(&ctx, |c| app.window.send_min_size(c, 1.0));
+        assert_eq!(win.inner, popup, "no minimum grows the hidden window");
+        // Show: the layout is back before the window is visible.
+        win.run(&ctx, platform::show);
+        assert!(!full_layout_pending(&ctx));
+        assert_eq!(win.shown_as, Some((start.1, true)), "restored before shown");
+        assert_eq!((win.pos, win.inner), start);
+    }
+
+    /// #348: opening the pop-up again from the hidden state keeps the full window's geometry
+    /// (the hidden window reports the pop-up's size), and the next full window gets it.
+    #[test]
+    fn popup_again_after_a_hidden_dismiss_does_not_save_the_popup_size() {
+        let ctx = crate::theme::tests::a11y_check::context();
+        let mut app = app(&ctx, Tab::History);
+        let start = (pos2(200.0, 150.0), vec2(1100.0, 680.0));
+        let mut win = FakeWindow {
+            pos: start.0,
+            inner: start.1,
+            decorated: true,
+            min: FULL_MIN,
+            visible: true,
+            shown_as: None,
+        };
+        win.run(&ctx, |c| app.open_popup(c, PopupTab::History));
+        win.run(&ctx, |c| app.leave_popup(c, true));
+        win.run(&ctx, |c| app.open_popup(c, PopupTab::Snippets));
+        assert!(!full_layout_pending(&ctx), "the new pop-up took it over");
+        let saved = app.popup.saved_geom.map(|r| r.size());
+        assert_eq!(
+            saved,
+            Some(start.1),
+            "the pop-up size was not kept as the window's"
+        );
+        // Closing it in view, and showing the full window, gives the full size at once.
+        win.run(&ctx, |c| app.restore_full_layout(c));
+        assert_eq!((win.pos, win.inner), start);
+        assert!(win.decorated);
+    }
+
+    /// #348: the full window is shown after a hidden pop-up (tray, hotkey in window mode): the
+    /// layout is there when it appears, and a plain hide of the full window leaves nothing waiting.
+    #[test]
+    fn full_window_after_a_hidden_popup_appears_at_full_size() {
+        let ctx = crate::theme::tests::a11y_check::context();
+        let mut app = app(&ctx, Tab::History);
+        let start = (pos2(200.0, 150.0), vec2(1100.0, 680.0));
+        let mut win = FakeWindow {
+            pos: start.0,
+            inner: start.1,
+            decorated: true,
+            min: FULL_MIN,
+            visible: true,
+            shown_as: None,
+        };
+        win.run(&ctx, |c| app.leave_popup(c, true));
+        assert!(!full_layout_pending(&ctx), "no pop-up, nothing to keep");
+        win.run(&ctx, |c| app.open_popup(c, PopupTab::History));
+        win.run(&ctx, |c| app.leave_popup(c, true));
+        win.run(&ctx, |c| app.show_full(c));
+        assert_eq!(win.shown_as, Some((start.1, true)));
     }
 }
 
