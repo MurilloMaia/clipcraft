@@ -414,7 +414,7 @@ pub fn paint_tile(p: &egui::Painter, rect: Rect, tile: &Tile) {
         Tile::Icon(icon, kind) => widgets::kind_tile(p, rect, *icon, *kind),
         Tile::Picture(tex) => {
             // The middle square of the picture, so it fills the tile without stretching.
-            let sz = tex.size_vec2();
+            let sz = tex.resolution_vec2();
             let side = sz.x.min(sz.y).max(1.0);
             let uv = Rect::from_center_size(
                 pos2(0.5, 0.5),
@@ -1110,7 +1110,7 @@ impl ShelfApp {
             ClipData::Image { .. } => {
                 if let Some(tex) = &texture {
                     content_box(ui, |ui| {
-                        let sz = tex.size_vec2();
+                        let sz = tex.resolution_vec2();
                         let s = (ui.available_width() / sz.x).min(max_h / sz.y).min(1.0);
                         ui.vertical_centered(|ui| ui.image((tex.id(), sz * s)));
                     });

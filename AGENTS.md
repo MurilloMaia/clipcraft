@@ -1,6 +1,6 @@
 # Working on ClipCraft: rules for contributors and coding agents
 
-ClipCraft is a private, keyboard-first clipboard manager for macOS, Windows and Linux: Rust 2024 on eframe/egui 0.37, SQLite for the history, the system keychain for secrets. Repository: `MurilloMaia/clipcraft` (public); default branch `main`. The crate, binary and ids are lowercase (`clipcraft`, `CLIPCRAFT_*`). `CLAUDE.md` points here. People can read this file as the short version of [CONTRIBUTING.md](CONTRIBUTING.md).
+ClipCraft is a private, keyboard-first clipboard manager for macOS, Windows and Linux: Rust 2024 on eframe/egui 0.38, SQLite for the history, the system keychain for secrets. Repository: `MurilloMaia/clipcraft` (public); default branch `main`. The crate, binary and ids are lowercase (`clipcraft`, `CLIPCRAFT_*`). `CLAUDE.md` points here. People can read this file as the short version of [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## How to work
 

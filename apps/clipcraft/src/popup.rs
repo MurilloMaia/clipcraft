@@ -541,7 +541,7 @@ fn highlighted(
 /// in two.
 fn quiet_tail(job: &mut egui::text::LayoutJob, from: usize, color: Color32, base: Color32) {
     let old = std::mem::take(job);
-    job.wrap = old.wrap.clone();
+    job.wrap = old.wrap;
     job.halign = old.halign;
     job.justify = old.justify;
     for s in &old.sections {
@@ -2165,7 +2165,12 @@ impl ShelfApp {
         let mut tile_rect = widgets::row_tile_rect(rect);
         match &tile {
             TileFill::Picture(tex) if thumb => {
-                tile_rect = thumbnail_rect(tile_rect, rect, tex.size_vec2(), st.popup_image_height);
+                tile_rect = thumbnail_rect(
+                    tile_rect,
+                    rect,
+                    tex.resolution_vec2(),
+                    st.popup_image_height,
+                );
                 let r = CornerRadius::same(th::control_radius());
                 p.add(
                     egui::epaint::RectShape::filled(tile_rect, r, Color32::WHITE)
@@ -2426,7 +2431,7 @@ impl ShelfApp {
         let max_h = (ui.available_height() - 24.0).max(96.0);
         crate::detail::content_box(ui, |ui| match &texture {
             Some(tex) => {
-                let sz = tex.size_vec2();
+                let sz = tex.resolution_vec2();
                 let s = (ui.available_width() / sz.x).min(max_h / sz.y).min(1.0);
                 ui.vertical_centered(|ui| ui.image((tex.id(), sz * s)));
             }
