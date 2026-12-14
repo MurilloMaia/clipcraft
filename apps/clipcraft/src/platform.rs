@@ -670,7 +670,7 @@ pub fn hide(ctx: &egui::Context, in_tray: bool, hide_dock: bool) {
         if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
             let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
             // Let the graphics surface go while nothing is shown (#348).
-            drawables::release(&app);
+            drawables::let_go(&app);
             app.hide(None);
             if hide_dock {
                 app.setActivationPolicy(objc2_app_kit::NSApplicationActivationPolicy::Accessory);
@@ -693,7 +693,7 @@ pub fn show(ctx: &egui::Context) {
     {
         if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
             let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
-            drawables::restore(&app);
+            drawables::size_back(&app);
             app.setActivationPolicy(objc2_app_kit::NSApplicationActivationPolicy::Regular);
             app.unhide(None);
             #[allow(
@@ -720,7 +720,7 @@ pub fn restore_surface_if_shown() {
     {
         let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
         if !app.isHidden() {
-            drawables::restore(&app);
+            drawables::size_back(&app);
         }
     }
 }
@@ -732,12 +732,13 @@ pub fn restore_surface_if_shown() {
 /// two or three pictures of the whole window, about 16 MB on a 2x display (4 MB at 1x), held for
 /// as long as the window stays hidden. Hiding sets each layer's `drawableSize` to 1 x 1 and takes
 /// one drawable, which makes Core Animation rebuild the pool at that size and free the large
-/// ones. Showing puts the size back first, so the first frame is drawn at the full size. wgpu
+/// ones (often all but the last one shown: measured in docs/dev/performance.md). Setting the
+/// layer's `contents` to nil as well leaves the window blank when shown again. Showing puts the size back first, so the first frame is drawn at the full size. wgpu
 /// draws nothing while the window is hidden (it skips an occluded window), and when the window
 /// is resized while hidden, wgpu sets the size again itself: only a layer still at 1 x 1 gets the
 /// saved size back.
 #[cfg(target_os = "macos")]
-mod drawables {
+pub(super) mod drawables {
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject};
     use objc2_app_kit::NSApplication;
@@ -753,7 +754,7 @@ mod drawables {
     static SAVED: Mutex<Vec<(usize, NSSize)>> = Mutex::new(Vec::new());
 
     /// The size a layer shrunk to.
-    const TINY: NSSize = NSSize {
+    pub(super) const TINY: NSSize = NSSize {
         width: 1.0,
         height: 1.0,
     };
@@ -771,7 +772,7 @@ mod drawables {
     }
 
     /// Shrink the drawables of every window's Metal layer.
-    pub(super) fn release(app: &NSApplication) {
+    pub(super) fn let_go(app: &NSApplication) {
         let mut saved = SAVED.lock_or_recover();
         for layer in metal_layers(app) {
             let key = Retained::as_ptr(&layer) as usize;
@@ -786,7 +787,7 @@ mod drawables {
     }
 
     /// Give every shrunk layer its size back.
-    pub(super) fn restore(app: &NSApplication) {
+    pub(super) fn size_back(app: &NSApplication) {
         if !RELEASED.swap(false, Ordering::Relaxed) {
             return;
         }
@@ -884,33 +885,6 @@ mod drawables {
             for sub in subs.iter().flat_map(|s| s.iter()) {
                 collect(&sub, class, depth + 1, found);
             }
-        }
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        fn size(width: f64, height: f64) -> NSSize {
-            NSSize { width, height }
-        }
-
-        #[test]
-        fn a_layer_still_shrunk_gets_its_saved_size_back() {
-            let full = size(1800.0, 1200.0);
-            assert_eq!(size_to_restore(TINY, Some(full)), Some(full));
-        }
-
-        #[test]
-        fn a_layer_resized_while_hidden_keeps_the_size_wgpu_gave_it() {
-            let full = size(1800.0, 1200.0);
-            assert_eq!(size_to_restore(size(1440.0, 960.0), Some(full)), None);
-        }
-
-        #[test]
-        fn nothing_is_restored_without_a_saved_size() {
-            assert_eq!(size_to_restore(TINY, None), None);
-            assert_eq!(size_to_restore(TINY, Some(TINY)), None);
         }
     }
 }

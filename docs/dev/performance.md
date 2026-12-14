@@ -666,6 +666,65 @@ nothing more was run. The other combinations of (c) (a click right after the dis
 repeated) would tell whether the one sighting is rare or timing-bound. Also not done: hiding on one display and
 showing on the other; the hotkey path (only the control channel and `open -a` were used).
 
+### The drawables let go while hidden, built and measured (#348)
+
+Measured on 2026-12-14 with the screen unlocked. **Result: the drawable route (2b) is built
+(`platform::drawables`). Hidden for 60 s, the window's `IOSurface` fell from a mean of 8.6 MB to 3.5 MB (median 4.3
+to 2.2) and the footprint from a mean of 44.5 MB to 39.8 MB (median 41.4 to 38.4), 13 runs each. Opening is not slower,
+and no wrong or blank frame was seen. The release is not complete in every run: often the last picture shown stays,
+and once (pop-up at 2x) nothing was let go.**
+
+**What it does.** Before `NSApplication::hide`, each window's `CAMetalLayer` gets `drawableSize` 1 x 1 and one
+`nextDrawable` is taken and dropped, which makes Core Animation rebuild its pool at that size. The size it had is
+saved. Before the window is shown again it is put back, so the first frame is drawn at full size. When the system shows
+the window by itself (a click on the Dock icon), a check at the top of `logic` does the same before the frame is drawn.
+A layer that wgpu has already given another size (a resize while hidden) keeps that size. While hidden, wgpu draws
+nothing: it skips acquiring a drawable for an occluded window.
+
+**Method.** Two release builds in ad-hoc signed `.app` bundles: *base* is `main` (`25c9e94`) and *branch* is this
+change, with the same throwaway patch on both (not committed). The patch adds a mark at each show request with the
+time to the first `ui` pass, an auto-hide 3 s after that pass through the real paths (`dismiss_popup` for the pop-up,
+`hide_window` otherwise), an optional resize to 700 x 500 five seconds after the hide, and log lines for the sizes
+saved and restored. Each run:
+
+- an empty `CLIPCRAFT_DATA_DIR`, with the clipboard watcher paused at once (`clipcraft-cli pause`);
+- `timeout 150 <app> --hidden`;
+- the pointer put on the built-in display (2x) or the external one (1x), then `clipcraft-cli show`;
+- `footprint -j` 1.5 s after the show, then 2 s and 60 s after the hide;
+- a second show, on the same display or the other one, through `show` or a Dock click (`open -a`);
+- a capture of the app's own window (`screencapture -l`) right after the second show and 1.3 s later;
+- the process killed by its PID and the folder deleted.
+
+Pop-up and window mode, the two display orders, two rounds, then the resize and the Dock click, and a third round with
+the capture taken at once: 13 runs per build.
+
+**`IOSurface` 60 s after the hide, in MB:**
+
+| Case | base | branch |
+| --- | --- | --- |
+| Pop-up, first shown at 2x | 10.7, 16.0, 21.4 | 0.0, 0.0, 10.7 |
+| Pop-up, first shown at 1x | 4.0, 2.7 | 0.0, 2.7 |
+| Window at 1x (show, resize, Dock) | 4.3, 4.3, 4.3, 4.3, 2.2, 4.3 | 2.2, 2.2, 4.3, 4.3, 2.2, 6.5, 2.2 |
+| Window at 2x (show, Dock) | 16.8, 16.8 | 8.4 |
+
+Where the window opened, and so the scale, is where it was last; the counts differ because one Dock run opened on
+the other display.
+
+What is left in the branch is most often one picture of the window: 2.2 MB at 900 x 600 and 8.4 MB at 1800 x 1200.
+One variant also set the layer's `contents` to nil after the shrink. That left the window **blank** when it was
+shown again, even 1.3 s later, and did not free that picture. It was dropped.
+
+**Opening and what is shown.**
+- From the show request to the first `ui` pass of the second show, median of 10: 31.7 ms in the branch and 33.9 ms in
+  base. The spread is the same, 16 to 56 ms.
+- The captures right after the second show are the full layout at the right size and scale in every branch run: on
+  the other display, after a resize while hidden (700 x 532 shown, and wgpu's 700 x 500 kept over the saved
+  900 x 600), and after a Dock click (the restore ran with no show request).
+- Not seen: a frame shorter than a capture (about 100 ms).
+
+**Not done:** Windows and Linux, which are not changed; the hotkey path, which takes the same `platform::show`; a
+run longer than a minute hidden.
+
 ## Already tried, without a gain
 
 | Change | Result |

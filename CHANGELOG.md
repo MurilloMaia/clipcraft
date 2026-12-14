@@ -32,6 +32,7 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ### Changed
 - **Building from source now needs Rust 1.100 or later.** Installers are not affected.
+- **macOS: less memory while ClipCraft is hidden (#348).** The pictures the window is drawn into are let go when it hides and made again when it shows, with no slower opening. On a Retina screen that is up to 16 MB less while hidden; the mean over the runs measured is about 5 MB less.
 
 ## [0.21.0] - 2026-12-14
 
