@@ -2596,3 +2596,6 @@
 "years": "років"
 "Insert a placeholder": "Вставити заповнювач"
 "Try it: click Insert, then Date.": "Спробуй: клацни Вставка, потім Дата."
+"Screenshot files": "Файли знімків екрана"
+"Add screenshots saved as files": "Додавати знімки екрана, збережені як файли"
+"Off by default. When on, ClipCraft looks only at the folder where your system saves screenshots, and adds each new screenshot taken from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above. macOS may ask whether ClipCraft can open that folder.": "Типово вимкнено. Коли ввімкнено, ClipCraft дивиться лише в теку, куди система зберігає знімки екрана, і додає як зображення кожен новий знімок, зроблений відтоді, як скопійований. Старіші файли ніколи не читаються, нічого іншого в теці не переглядається, і нічого нікуди не надсилається. Потрібен пункт «Зображення і знімки екрана» вище. macOS може запитати, чи може ClipCraft відкривати цю теку."

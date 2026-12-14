@@ -2591,3 +2591,6 @@
 "years": "lata"
 "Insert a placeholder": "Wstaw symbol zastępczy"
 "Try it: click Insert, then Date.": "Wypróbuj: kliknij Wstaw, potem Data."
+"Screenshot files": "Pliki zrzutów ekranu"
+"Add screenshots saved as files": "Dodawaj zrzuty ekranu zapisane jako pliki"
+"Off by default. When on, ClipCraft looks only at the folder where your system saves screenshots, and adds each new screenshot taken from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above. macOS may ask whether ClipCraft can open that folder.": "Domyślnie wyłączone. Gdy włączone, ClipCraft zagląda tylko do folderu, w którym system zapisuje zrzuty ekranu, i dodaje jako obraz każdy nowy zrzut zrobiony od tej chwili, jak skopiowany. Starsze pliki nigdy nie są czytane, nic więcej w folderze nie jest sprawdzane i nic nie jest nigdzie wysyłane. Wymaga opcji „Obrazy i zrzuty ekranu” powyżej. macOS może zapytać, czy ClipCraft może otworzyć ten folder."

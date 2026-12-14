@@ -2531,3 +2531,6 @@
 "years": ""
 "Insert a placeholder": ""
 "Try it: click Insert, then Date.": ""
+"Screenshot files": ""
+"Add screenshots saved as files": ""
+"Off by default. When on, ClipCraft looks only at the folder where your system saves screenshots, and adds each new screenshot taken from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above. macOS may ask whether ClipCraft can open that folder.": ""

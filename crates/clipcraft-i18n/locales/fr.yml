@@ -2532,3 +2532,6 @@
 "years": "années"
 "Insert a placeholder": "Insérer un champ"
 "Try it: click Insert, then Date.": "Essayez : cliquez sur Insérer, puis sur Date."
+"Screenshot files": "Fichiers de captures d’écran"
+"Add screenshots saved as files": "Ajouter les captures enregistrées en fichiers"
+"Off by default. When on, ClipCraft looks only at the folder where your system saves screenshots, and adds each new screenshot taken from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above. macOS may ask whether ClipCraft can open that folder.": "Désactivé par défaut. Une fois activé, ClipCraft regarde uniquement le dossier où votre système enregistre les captures d’écran et ajoute comme image chaque nouvelle capture faite à partir de ce moment, comme une copie. Les fichiers plus anciens ne sont jamais lus, rien d’autre dans le dossier n’est consulté et rien n’est envoyé ailleurs. Nécessite « Images et captures d’écran » ci-dessus. macOS peut demander si ClipCraft peut ouvrir ce dossier."

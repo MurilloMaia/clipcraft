@@ -218,6 +218,7 @@ subfolders hold only tests. `color`, `link`, `selection` and `transform` are not
 | `tray.rs` | Menu-bar / system-tray icon and its menu. |
 | `feedback.rs` | A quiet sign that a copy was seen (#232): the tray icon changes for a moment, and a sound on request. |
 | `linux_clip.rs` | Linux: the data types on the clipboard, for password managers' marks. |
+| `screen_capture.rs` | Screenshots saved as files (#427, macOS, off by default): where the system saves them, which names count, the `Tracker` that looks at that one folder every two seconds for files newer than the switch, and the import through `monitor::note_image_copy`. |
 | `monitor.rs` | The clipboard watcher thread, and pressing the system paste shortcut after the window steps aside. |
 | `update.rs` | The "is there a newer ClipCraft?" check: the request, the schedule and the state About shows. What reads the answer (`decide`, `is_newer`, the link checks) is in `clipcraft-update`, re-exported here. |
 | `update_install.rs` | "Download and install" (#75): picks the installer from the release's assets (one table, `RULES` in `clipcraft-update`), checks `SHA256SUMS.txt` (its signature and its entries are read in `clipcraft-update`) and the installer against it, downloads it with progress and Cancel (HTTPS to GitHub's hosts only), and gets it ready for "Restart to update". Everything that touches the system (mounting the .dmg, staging the new copy, the swap helper, the Windows installer) is behind the `Installer` trait, so the tests use a fake one and a local fake server. See docs/user/updates.md. |

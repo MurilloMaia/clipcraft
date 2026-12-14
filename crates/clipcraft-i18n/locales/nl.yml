@@ -2533,3 +2533,6 @@
 "years": "jaren"
 "Insert a placeholder": "Een plaatshouder invoegen"
 "Try it: click Insert, then Date.": "Probeer het: klik op Invoegen en dan op Datum."
+"Screenshot files": "Schermafbeeldingsbestanden"
+"Add screenshots saved as files": "Als bestand opgeslagen schermafbeeldingen toevoegen"
+"Off by default. When on, ClipCraft looks only at the folder where your system saves screenshots, and adds each new screenshot taken from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above. macOS may ask whether ClipCraft can open that folder.": "Standaard uit. Als dit aan staat, kijkt ClipCraft alleen in de map waarin je systeem schermafbeeldingen bewaart en voegt elke nieuwe schermafbeelding vanaf dat moment toe als afbeelding, zoals een gekopieerde. Oudere bestanden worden nooit gelezen, niets anders in de map wordt bekeken en er wordt niets verstuurd. Vereist ‘Afbeeldingen en schermafbeeldingen’ hierboven. macOS kan vragen of ClipCraft die map mag openen."

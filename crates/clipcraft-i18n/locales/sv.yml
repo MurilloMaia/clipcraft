@@ -2534,3 +2534,6 @@
 "years": "år"
 "Insert a placeholder": "Infoga en platshållare"
 "Try it: click Insert, then Date.": "Prova: klicka på Infoga, sedan Datum."
+"Screenshot files": "Skärmdumpsfiler"
+"Add screenshots saved as files": "Lägg till skärmdumpar som sparats som filer"
+"Off by default. When on, ClipCraft looks only at the folder where your system saves screenshots, and adds each new screenshot taken from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above. macOS may ask whether ClipCraft can open that folder.": "Av som standard. När det är på tittar ClipCraft bara i mappen där systemet sparar skärmdumpar och lägger till varje ny skärmdump som tas från och med då som en bild, som en kopierad. Äldre filer läses aldrig, inget annat i mappen tittas på och inget skickas någonstans. Kräver ”Bilder och skärmdumpar” ovan. macOS kan fråga om ClipCraft får öppna mappen."

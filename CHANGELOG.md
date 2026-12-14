@@ -31,6 +31,12 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 ## [Unreleased]
 
 ### Added
+- **Screenshots saved as files can go into the history (#427).** On macOS, Settings → Content
+  types → "Add screenshots saved as files" (off by default) adds each new screenshot from your
+  system's screenshot folder as a picture, with its text and search like any copied picture.
+  Only that folder is looked at, only while this is on, only files made after you turn it on,
+  Pause and Exclusions apply, and a screenshot that was also copied is one item. Nothing is
+  sent anywhere; Windows and Linux do not have it yet.
 - **The app in Ukrainian and Russian, and Cyrillic and Greek letters in the interface font
   (#265).** Pick Українська or Русский in Settings → Appearance → Language, or let "Match
   system" follow your computer. The bundled Inter subset now has Cyrillic and Greek (about

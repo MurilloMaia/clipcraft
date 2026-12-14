@@ -2535,3 +2535,6 @@
 "years": "yıl"
 "Insert a placeholder": "Yer tutucu ekle"
 "Try it: click Insert, then Date.": "Dene: Ekle'ye, sonra Tarih'e tıkla."
+"Screenshot files": "Ekran görüntüsü dosyaları"
+"Add screenshots saved as files": "Dosya olarak kaydedilen ekran görüntülerini ekle"
+"Off by default. When on, ClipCraft looks only at the folder where your system saves screenshots, and adds each new screenshot taken from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above. macOS may ask whether ClipCraft can open that folder.": "Varsayılan olarak kapalı. Açıkken ClipCraft yalnızca sisteminin ekran görüntülerini kaydettiği klasöre bakar ve o andan sonra alınan her yeni ekran görüntüsünü, kopyalanmış gibi bir görsel olarak ekler. Daha eski dosyalar asla okunmaz, klasördeki başka hiçbir şeye bakılmaz ve hiçbir yere bir şey gönderilmez. Yukarıdaki “Görseller ve ekran görüntüleri” seçeneği gerekir. macOS, ClipCraft’ın bu klasörü açıp açamayacağını sorabilir."
