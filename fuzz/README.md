@@ -30,6 +30,7 @@ Next to a crate:
 | `import_snippets` | `crates/clipcraft-import/fuzz` | a snippets file someone imports: ClipCraft's export or backup, Clipy's XML (the reading) |
 | `import_sources`  | `crates/clipcraft-import/fuzz` | a backup, or a file from Clipy (XML), Maccy (database), text, CSV or JSON (the reading) |
 | `chord`           | `crates/clipcraft-keymap/fuzz` | any text, read as a shortcut (`Ctrl+Alt+K`, `CmdOrCtrl+Shift+Space`) on each system, written back in the stored and the shown form |
+| `filter`          | `crates/clipcraft-search/fuzz` | any text, read as the search box (`app:Safari`, `today`, `7d`, `since:2026-12-01`), in English and with translated words: the filters print and read back as themselves, a second commit finds nothing, and every moment works out without a panic |
 | `release_json`    | `crates/clipcraft-update/fuzz` | GitHub's `releases/latest` answer, the asset choice and the link checks |
 | `sha256sums`      | `crates/clipcraft-update/fuzz` | a release's `SHA256SUMS.txt` |
 | `minisig`         | `crates/clipcraft-update/fuzz` | a release's `SHA256SUMS.txt.minisig`, checked against the built-in keys |
