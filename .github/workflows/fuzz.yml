@@ -93,6 +93,7 @@ jobs:
         { target: transfer_sources, dir: fuzz }
         { target: smart, dir: crates/clipcraft-text/fuzz }
         { target: rules, dir: crates/clipcraft-text/fuzz }
+        { target: transform, dir: crates/clipcraft-text/fuzz }
         { target: decode, dir: crates/clipcraft-bridge/fuzz }
         { target: tool_args, dir: apps/clipcraft-cli/fuzz }
         { target: chord, dir: crates/clipcraft-keymap/fuzz }
