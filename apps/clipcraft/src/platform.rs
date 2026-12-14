@@ -700,6 +700,8 @@ pub fn show(ctx: &egui::Context) {
             app.activateIgnoringOtherApps(true);
         }
     }
+    // A pop-up hidden at its own size gets the full window's size back before it appears (#348).
+    crate::popup::apply_pending_full_layout(ctx);
     ctx.send_viewport_cmd(ViewportCommand::Visible(true));
     ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
     ctx.send_viewport_cmd(ViewportCommand::Focus);

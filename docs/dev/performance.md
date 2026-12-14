@@ -549,6 +549,25 @@ restore the full layout on the next show instead of on hide (it avoids the surfa
 and costs no `unsafe`); (2) 2b only after (1), and only if the saving is still worth an `unsafe` block. No
 app code changed for this note.
 
+### The pop-up hides without resizing (0.21.0, #348)
+
+The first item of the recommendation above is built: `dismiss_popup` no longer sends the full
+layout (`InnerSize`, `OuterPosition`, frame, minimum) while it hides the window. When the window goes
+out of sight (macOS always, since `platform::hide` is the app hide there; Windows and Linux with a
+tray icon) the layout is kept in the egui context (`popup::keep_full_layout_for_show`) and
+`platform::show` sends it ahead of `Visible(true)`, so the window is full size before it appears. Where
+the window is only minimized (no tray on Windows or Linux) or a screenshot run, the old order stays:
+the window can be seen. Opening the pop-up again takes the kept layout over and does not read the
+pop-up's size as the full window's. If the app comes back without `platform::show` (a click on the Dock
+icon), `apply_stale_full_layout` sends it once the window is focused. The size is never written to
+`settings.json` (the window's geometry is only kept in memory).
+
+**Measurement: not done.** The Mac was locked (`CGSSessionScreenIsLocked` true) when the work ended, so
+no window reached the screen and no `IOSurface` was allocated; a run would have measured nothing. The
+expected result, from the table above, is a hidden pop-up that stays near 1.3 to 2.7 MB of `IOSurface`
+instead of growing to 18.2 MB on a 2x display. To be measured with the screen unlocked, pop-up mode,
+before and after, with the scripts of the 0.21.0 section.
+
 ## Already tried, without a gain
 
 | Change | Result |

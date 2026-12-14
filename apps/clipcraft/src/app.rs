@@ -2056,6 +2056,7 @@ impl eframe::App for ShelfApp {
             crate::startup::mark("Dock icon handed back to the bundle");
         }
         self.evict_media_while_hidden(ctx, frame);
+        self.apply_stale_full_layout(ctx);
         self.handle_global_hotkeys(ctx);
         // A pick that goes into a field of our own window, once the window is back (#382).
         self.own_paste_step(ctx);
