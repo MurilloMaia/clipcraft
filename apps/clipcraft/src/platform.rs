@@ -669,6 +669,8 @@ pub fn hide(ctx: &egui::Context, in_tray: bool, hide_dock: bool) {
         let _ = in_tray;
         if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
             let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+            // Let the graphics surface go while nothing is shown (#348).
+            drawables::release(&app);
             app.hide(None);
             if hide_dock {
                 app.setActivationPolicy(objc2_app_kit::NSApplicationActivationPolicy::Accessory);
@@ -691,6 +693,7 @@ pub fn show(ctx: &egui::Context) {
     {
         if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
             let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+            drawables::restore(&app);
             app.setActivationPolicy(objc2_app_kit::NSApplicationActivationPolicy::Regular);
             app.unhide(None);
             #[allow(
@@ -705,6 +708,211 @@ pub fn show(ctx: &egui::Context) {
     ctx.send_viewport_cmd(ViewportCommand::Visible(true));
     ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
     ctx.send_viewport_cmd(ViewportCommand::Focus);
+}
+
+/// Each frame, before anything is drawn: when the system brought the window back by itself (a
+/// click on the Dock icon, the app switcher) after [`hide`] let its graphics surface go, give the
+/// surface its size back (#348). Cheap when nothing was let go. Not macOS: does nothing.
+pub fn restore_surface_if_shown() {
+    #[cfg(target_os = "macos")]
+    if drawables::released()
+        && let Some(mtm) = objc2_foundation::MainThreadMarker::new()
+    {
+        let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+        if !app.isHidden() {
+            drawables::restore(&app);
+        }
+    }
+}
+
+/// macOS: the drawables of the window's `CAMetalLayer` are let go while ClipCraft is hidden
+/// (#348).
+///
+/// eframe keeps the wgpu surface of a hidden window, and with it the layer's pool of drawables:
+/// two or three pictures of the whole window, about 16 MB on a 2x display (4 MB at 1x), held for
+/// as long as the window stays hidden. Hiding sets each layer's `drawableSize` to 1 x 1 and takes
+/// one drawable, which makes Core Animation rebuild the pool at that size and free the large
+/// ones. Showing puts the size back first, so the first frame is drawn at the full size. wgpu
+/// draws nothing while the window is hidden (it skips an occluded window), and when the window
+/// is resized while hidden, wgpu sets the size again itself: only a layer still at 1 x 1 gets the
+/// saved size back.
+#[cfg(target_os = "macos")]
+mod drawables {
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_app_kit::NSApplication;
+    use objc2_foundation::NSSize;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use crate::sync::LockExt;
+
+    /// Set while some layer was shrunk and not yet given its size back.
+    static RELEASED: AtomicBool = AtomicBool::new(false);
+    /// Each shrunk layer (by address) and the size it had.
+    static SAVED: Mutex<Vec<(usize, NSSize)>> = Mutex::new(Vec::new());
+
+    /// The size a layer shrunk to.
+    const TINY: NSSize = NSSize {
+        width: 1.0,
+        height: 1.0,
+    };
+
+    pub(super) fn released() -> bool {
+        RELEASED.load(Ordering::Relaxed)
+    }
+
+    /// The size to put back on a layer that is now `current`: the saved one, unless the layer
+    /// was given another size since it was shrunk (wgpu after a resize) or never shrunk.
+    pub(super) fn size_to_restore(current: NSSize, saved: Option<NSSize>) -> Option<NSSize> {
+        let saved = saved?;
+        let still_tiny = current.width <= TINY.width && current.height <= TINY.height;
+        (still_tiny && saved.width > TINY.width && saved.height > TINY.height).then_some(saved)
+    }
+
+    /// Shrink the drawables of every window's Metal layer.
+    pub(super) fn release(app: &NSApplication) {
+        let mut saved = SAVED.lock_or_recover();
+        for layer in metal_layers(app) {
+            let key = Retained::as_ptr(&layer) as usize;
+            let size = drawable_size(&layer);
+            if size.width > TINY.width && size.height > TINY.height {
+                saved.retain(|(k, _)| *k != key);
+                saved.push((key, size));
+            }
+            shrink(&layer);
+            RELEASED.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Give every shrunk layer its size back.
+    pub(super) fn restore(app: &NSApplication) {
+        if !RELEASED.swap(false, Ordering::Relaxed) {
+            return;
+        }
+        let mut saved = SAVED.lock_or_recover();
+        for layer in metal_layers(app) {
+            let key = Retained::as_ptr(&layer) as usize;
+            let before = saved.iter().find(|(k, _)| *k == key).map(|(_, s)| *s);
+            if let Some(size) = size_to_restore(drawable_size(&layer), before) {
+                set_drawable_size(&layer, size);
+            }
+        }
+        saved.clear();
+    }
+
+    #[allow(unsafe_code, reason = "CAMetalLayer drawableSize (QuartzCore, FFI)")]
+    fn drawable_size(layer: &AnyObject) -> NSSize {
+        // SAFETY: `layer` is a CAMetalLayer (checked with isKindOfClass by `metal_layers`), whose
+        // `drawableSize` returns a CGSize by value; called on the main thread.
+        unsafe { objc2::msg_send![layer, drawableSize] }
+    }
+
+    #[allow(unsafe_code, reason = "CAMetalLayer setDrawableSize (QuartzCore, FFI)")]
+    fn set_drawable_size(layer: &AnyObject, size: NSSize) {
+        // SAFETY: `layer` is a CAMetalLayer; `setDrawableSize:` takes a CGSize by value and keeps
+        // no pointer of ours; called on the main thread.
+        unsafe { objc2::msg_send![layer, setDrawableSize: size] }
+    }
+
+    #[allow(
+        unsafe_code,
+        reason = "CAMetalLayer setDrawableSize and nextDrawable (QuartzCore, FFI)"
+    )]
+    fn shrink(layer: &AnyObject) {
+        set_drawable_size(layer, TINY);
+        // SAFETY: `layer` is a CAMetalLayer; `nextDrawable` returns an autoreleased drawable or
+        // nil, which `Retained` takes and drops at once without presenting it. Taking one makes
+        // the layer drop its pool of full-size drawables.
+        let next: Option<Retained<AnyObject>> = unsafe { objc2::msg_send![layer, nextDrawable] };
+        drop(next);
+    }
+
+    /// The Metal layers in the windows' views: the `CAMetalLayer` wgpu draws into is the content
+    /// view's layer or one of its sublayers.
+    #[allow(
+        unsafe_code,
+        reason = "NSWindow contentView and CALayer sublayers (AppKit, FFI)"
+    )]
+    fn metal_layers(app: &NSApplication) -> Vec<Retained<AnyObject>> {
+        let Some(class) = AnyClass::get(c"CAMetalLayer") else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        for window in app.windows() {
+            // SAFETY: plain getters on an NSWindow and its NSView, on the main thread (the
+            // caller holds an `NSApplication`, which only the main thread gets); both may be nil.
+            let layer: Option<Retained<AnyObject>> = unsafe {
+                let view: Option<Retained<AnyObject>> = objc2::msg_send![&*window, contentView];
+                match view {
+                    Some(view) => objc2::msg_send![&*view, layer],
+                    None => None,
+                }
+            };
+            if let Some(layer) = layer {
+                collect(&layer, class, 0, &mut found);
+            }
+        }
+        found
+    }
+
+    #[allow(
+        unsafe_code,
+        reason = "CALayer isKindOfClass and sublayers (QuartzCore, FFI)"
+    )]
+    fn collect(
+        layer: &AnyObject,
+        class: &AnyClass,
+        depth: u8,
+        found: &mut Vec<Retained<AnyObject>>,
+    ) {
+        // SAFETY: `isKindOfClass:` and `sublayers` are plain getters on a CALayer, called on the
+        // main thread; `sublayers` may be nil and holds CALayers.
+        unsafe {
+            let is: bool = objc2::msg_send![layer, isKindOfClass: class];
+            if is {
+                if let Some(me) = Retained::retain(std::ptr::from_ref(layer).cast_mut()) {
+                    found.push(me);
+                }
+                return;
+            }
+            if depth >= 4 {
+                return;
+            }
+            let subs: Option<Retained<objc2_foundation::NSArray<AnyObject>>> =
+                objc2::msg_send![layer, sublayers];
+            for sub in subs.iter().flat_map(|s| s.iter()) {
+                collect(&sub, class, depth + 1, found);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn size(width: f64, height: f64) -> NSSize {
+            NSSize { width, height }
+        }
+
+        #[test]
+        fn a_layer_still_shrunk_gets_its_saved_size_back() {
+            let full = size(1800.0, 1200.0);
+            assert_eq!(size_to_restore(TINY, Some(full)), Some(full));
+        }
+
+        #[test]
+        fn a_layer_resized_while_hidden_keeps_the_size_wgpu_gave_it() {
+            let full = size(1800.0, 1200.0);
+            assert_eq!(size_to_restore(size(1440.0, 960.0), Some(full)), None);
+        }
+
+        #[test]
+        fn nothing_is_restored_without_a_saved_size() {
+            assert_eq!(size_to_restore(TINY, None), None);
+            assert_eq!(size_to_restore(TINY, Some(TINY)), None);
+        }
+    }
 }
 
 /// macOS: is `exe` the program of an `.app` bundle, that is `Foo.app/Contents/MacOS/foo`? A pure

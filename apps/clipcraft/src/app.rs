@@ -2055,6 +2055,8 @@ impl eframe::App for ShelfApp {
         if self.screenshot.is_none() && platform::hand_dock_icon_to_bundle() {
             crate::startup::mark("Dock icon handed back to the bundle");
         }
+        // Before this frame is drawn: the system may have shown the window by itself (#348).
+        platform::restore_surface_if_shown();
         self.evict_media_while_hidden(ctx, frame);
         self.apply_stale_full_layout(ctx);
         self.handle_global_hotkeys(ctx);
