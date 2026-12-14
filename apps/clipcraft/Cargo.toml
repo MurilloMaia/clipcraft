@@ -86,7 +86,7 @@ windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_Security_
 core-graphics = { version = "0.25", features = ["elcapitan"] }
 core-foundation = "0.10"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSURL"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSURL", "NSUserDefaults"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication", "NSPasteboard", "NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext", "objc2-core-graphics", "NSEvent", "NSScreen", "NSAccessibility", "NSWindow", "block2"] }
 block2 = "0.6"
 # The system notification of a copy that became temporary (#364): UNUserNotificationCenter

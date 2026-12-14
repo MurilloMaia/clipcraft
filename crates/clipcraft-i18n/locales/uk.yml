@@ -2616,3 +2616,6 @@
 "That text is not valid Base64, so nothing was pasted.": "Цей текст не є чинним Base64, тому нічого не вставлено."
 "That text has a % that is not followed by two hexadecimal digits, so nothing was pasted.": "У цьому тексті є %, після якого немає двох шістнадцяткових цифр, тому нічого не вставлено."
 "The decoded bytes are not text, so nothing was pasted.": "Декодовані байти не є текстом, тому нічого не вставлено."
+"Screenshot files": "Файли знімків екрана"
+"Add screenshots saved as files": "Додавати знімки екрана, збережені як файли"
+"Off by default. When on, ClipCraft looks only at the folder where your system saves screenshots, and adds each new screenshot taken from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above. macOS may ask whether ClipCraft can open that folder.": "Типово вимкнено. Коли ввімкнено, ClipCraft дивиться лише в теку, куди система зберігає знімки екрана, і додає як зображення кожен новий знімок, зроблений відтоді, як скопійований. Старіші файли ніколи не читаються, нічого іншого в теці не переглядається, і нічого нікуди не надсилається. Потрібен пункт «Зображення і знімки екрана» вище. macOS може запитати, чи може ClipCraft відкривати цю теку."

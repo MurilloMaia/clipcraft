@@ -85,6 +85,7 @@ mod queue;
 mod reorder;
 mod rules;
 mod save;
+mod screen_capture;
 mod screenshot;
 mod secrets;
 mod secrets_ui;

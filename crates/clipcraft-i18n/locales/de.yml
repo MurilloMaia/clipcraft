@@ -2552,3 +2552,6 @@
 "That text is not valid Base64, so nothing was pasted.": "Dieser Text ist kein gültiges Base64, daher wurde nichts eingefügt."
 "That text has a % that is not followed by two hexadecimal digits, so nothing was pasted.": "Dieser Text enthält ein %, auf das keine zwei Hexadezimalziffern folgen, daher wurde nichts eingefügt."
 "The decoded bytes are not text, so nothing was pasted.": "Die dekodierten Bytes sind kein Text, daher wurde nichts eingefügt."
+"Screenshot files": "Screenshot-Dateien"
+"Add screenshots saved as files": "Als Datei gespeicherte Screenshots hinzufügen"
+"Off by default. When on, ClipCraft looks only at the folder where your system saves screenshots, and adds each new screenshot taken from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above. macOS may ask whether ClipCraft can open that folder.": "Standardmäßig aus. Wenn aktiv, schaut ClipCraft nur in den Ordner, in dem dein System Screenshots speichert, und fügt jeden ab dann neu aufgenommenen Screenshot als Bild hinzu, wie ein kopiertes. Ältere Dateien werden nie gelesen, nichts sonst im Ordner wird angesehen, und nichts wird irgendwohin gesendet. Benötigt „Bilder und Screenshots“ oben. macOS fragt eventuell, ob ClipCraft diesen Ordner öffnen darf."

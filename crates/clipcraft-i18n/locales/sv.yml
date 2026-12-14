@@ -2554,3 +2554,6 @@
 "That text is not valid Base64, so nothing was pasted.": "Texten är inte giltig Base64, så inget klistrades in."
 "That text has a % that is not followed by two hexadecimal digits, so nothing was pasted.": "Texten har ett % som inte följs av två hexadecimala siffror, så inget klistrades in."
 "The decoded bytes are not text, so nothing was pasted.": "De avkodade byten är inte text, så inget klistrades in."
+"Screenshot files": "Skärmdumpsfiler"
+"Add screenshots saved as files": "Lägg till skärmdumpar som sparats som filer"
+"Off by default. When on, ClipCraft looks only at the folder where your system saves screenshots, and adds each new screenshot taken from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above. macOS may ask whether ClipCraft can open that folder.": "Av som standard. När det är på tittar ClipCraft bara i mappen där systemet sparar skärmdumpar och lägger till varje ny skärmdump som tas från och med då som en bild, som en kopierad. Äldre filer läses aldrig, inget annat i mappen tittas på och inget skickas någonstans. Kräver ”Bilder och skärmdumpar” ovan. macOS kan fråga om ClipCraft får öppna mappen."
