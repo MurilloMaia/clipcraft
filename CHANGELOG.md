@@ -70,6 +70,12 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
   whether you type İ, I, i or ı. The three were written with Maccy's clipboard words as a guide
   and have not been read by a native speaker yet; reviews are welcome.
 
+### Changed
+- **Less memory while the pop-up is hidden (#348).** Dismissing the pop-up no longer resizes the
+  hidden window back to the full size, which made its drawing surface grow again (18 MB instead
+  of 3 MB on a Retina display). The full window's size and place come back on the next show,
+  before it appears.
+
 ### Fixed
 - **Spanish and Portuguese: the reset help names the word to type.** It said "RESET" while the
   dialog asks for RESTABLECER and RESTAURAR.

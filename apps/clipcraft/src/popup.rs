@@ -550,6 +550,65 @@ fn full_geom(v: &egui::ViewportInfo) -> Option<egui::Rect> {
     ))
 }
 
+/// The full window's frame, size and place, kept while the window is hidden at the pop-up's
+/// size (#348): `platform::show` sends it before the window appears.
+#[derive(Clone, Copy, Default)]
+struct PendingFullLayout {
+    rect: Option<egui::Rect>,
+    since: f64,
+}
+
+fn pending_full_layout_id() -> egui::Id {
+    egui::Id::unique("clipcraft-pending-full-layout")
+}
+
+fn keep_full_layout_for_show(ctx: &egui::Context, rect: egui::Rect) {
+    let since = ctx.input(|i| i.time);
+    ctx.data_mut(|d| {
+        d.insert_temp(
+            pending_full_layout_id(),
+            PendingFullLayout {
+                rect: Some(rect),
+                since,
+            },
+        )
+    });
+}
+
+fn take_pending_full_layout(ctx: &egui::Context) -> Option<egui::Rect> {
+    let id = pending_full_layout_id();
+    ctx.data_mut(|d| d.remove_temp::<PendingFullLayout>(id))
+        .and_then(|p| p.rect)
+}
+
+fn pending_full_layout_since(ctx: &egui::Context) -> Option<f64> {
+    ctx.data(|d| d.get_temp::<PendingFullLayout>(pending_full_layout_id()))
+        .map(|p| p.since)
+}
+
+/// Is the full layout waiting for the next show?
+#[cfg(test)]
+pub(crate) fn full_layout_pending(ctx: &egui::Context) -> bool {
+    pending_full_layout_since(ctx).is_some()
+}
+
+/// Send the full layout that was kept while the window was hidden, if there is one. Called by
+/// `platform::show` ahead of the command that shows the window.
+pub(crate) fn apply_pending_full_layout(ctx: &egui::Context) {
+    if let Some(rect) = take_pending_full_layout(ctx) {
+        send_full_layout(ctx, rect);
+    }
+}
+
+/// Frame back, minimum, size and place of the full window.
+fn send_full_layout(ctx: &egui::Context, rect: egui::Rect) {
+    ctx.send_viewport_cmd(ViewportCommand::WindowLevel(egui::WindowLevel::Normal));
+    ctx.send_viewport_cmd(ViewportCommand::Decorations(true));
+    ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(FULL_MIN));
+    ctx.send_viewport_cmd(ViewportCommand::InnerSize(rect.size().max(FULL_MIN)));
+    ctx.send_viewport_cmd(ViewportCommand::OuterPosition(rect.min));
+}
+
 /// The row after stepping `delta` from `sel` among `n`, wrapping round at the ends (#231).
 pub(crate) fn wrap_step(sel: usize, n: usize, delta: i32) -> usize {
     if n == 0 {
@@ -652,11 +711,16 @@ impl ShelfApp {
 
     /// Turn the window into the quick pop-up, placed as chosen in Settings.
     pub(crate) fn open_popup(&mut self, ctx: &egui::Context, tab: PopupTab) {
+        // The window was hidden still at the pop-up's size (#348): what it reports is not the
+        // full window, so the geometry kept from before stands.
+        let kept = take_pending_full_layout(ctx).is_some();
         if self.popup.open.is_none() {
             // Remember where the full window was, to put it back later.
-            self.popup.saved_geom = ctx
-                .input(|i| full_geom(i.viewport()))
-                .or(self.popup.saved_geom);
+            if !kept {
+                self.popup.saved_geom = ctx
+                    .input(|i| full_geom(i.viewport()))
+                    .or(self.popup.saved_geom);
+            }
             // And the text field the person was in, if ClipCraft's own window is in front.
             self.remember_own_field(ctx);
         }
@@ -848,6 +912,13 @@ impl ShelfApp {
 
     /// Put the full window's frame, size and place back (the pop-up is gone).
     pub(crate) fn restore_full_layout(&mut self, ctx: &egui::Context) {
+        self.leave_popup(ctx, false);
+    }
+
+    /// [`ShelfApp::restore_full_layout`]. `hidden`: the window is going out of sight, so its
+    /// frame, size and place are kept for the next show instead of being resized now: a hidden
+    /// window that grows back also grows its drawable surface back (#348).
+    fn leave_popup(&mut self, ctx: &egui::Context, hidden: bool) {
         let Some(closed) = self.popup.open.take() else {
             return;
         };
@@ -867,17 +938,17 @@ impl ShelfApp {
             s.settings.popup_last_pos = Some((x, r.min.y));
             s.dirty = true;
         }
-        ctx.send_viewport_cmd(ViewportCommand::WindowLevel(egui::WindowLevel::Normal));
-        ctx.send_viewport_cmd(ViewportCommand::Decorations(true));
-        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(FULL_MIN));
         // The window's own minimum (it grows with the interface size) is sent again next frame.
         self.window.min_size_sent = None;
         let rect = self.popup.saved_geom.unwrap_or(egui::Rect::from_min_size(
             pos2(120.0, 120.0),
             vec2(900.0, 600.0),
         ));
-        ctx.send_viewport_cmd(ViewportCommand::InnerSize(rect.size().max(FULL_MIN)));
-        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(rect.min));
+        if hidden {
+            keep_full_layout_for_show(ctx, rect);
+        } else {
+            send_full_layout(ctx, rect);
+        }
         // The field the pop-up came from gets the focus back, and the pick's text (#382).
         self.hand_back_to_field(ctx);
     }
@@ -887,7 +958,23 @@ impl ShelfApp {
         // It went away because the person went elsewhere: nothing goes into a field now.
         self.forget_own_field();
         self.hide_window(ctx);
-        self.restore_full_layout(ctx);
+        // Out of sight (the tray, or macOS's app hide): the window keeps the pop-up's size and
+        // the full layout comes back on the next show, before it appears (#348). A window that
+        // is only minimized, or a screenshot run, can still be seen, so it is resized now.
+        let out_of_sight =
+            self.screenshot.is_none() && (cfg!(target_os = "macos") || self.window.tray.is_some());
+        self.leave_popup(ctx, out_of_sight);
+    }
+
+    /// The window is in front again without `platform::show` (the Dock icon was clicked): put
+    /// the full layout back at once if one is waiting.
+    pub(crate) fn apply_stale_full_layout(&mut self, ctx: &egui::Context) {
+        let Some(at) = pending_full_layout_since(ctx) else {
+            return;
+        };
+        if ctx.input(|i| i.viewport().focused) == Some(true) && ctx.input(|i| i.time) - at > 0.3 {
+            apply_pending_full_layout(ctx);
+        }
     }
 
     /// Open the full ClipCraft window (leaving pop-up mode if needed).
