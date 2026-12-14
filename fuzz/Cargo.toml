@@ -61,6 +61,7 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 # Local dates (#83): the system time zone, read through the OS on macOS and Windows.
 jiff = "1.0.3"
 keyring = "4.2"
+miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
 plist = "1.10.3"
 regex = "1.13.1"
 rfd = "0.18.0"
