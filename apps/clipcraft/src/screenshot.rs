@@ -1148,6 +1148,35 @@ impl ShelfApp {
                         );
                     }
                 }
+                // "Search and replace…" of "Paste as" for the selected item (#425): the form as it
+                // opens (`replace-form`), with a pair typed (`:filled`), with a regular
+                // expression and a group (`:regex`), and with a pattern that is not valid
+                // (`:error`). The pair is made up for the picture and never saved.
+                Some(d) if d.starts_with("replace-form") => {
+                    self.tab = Tab::History;
+                    let spec = match d.strip_prefix("replace-form:") {
+                        Some("filled") => clipcraft_text::transform::Replace {
+                            find: "Thursday".into(),
+                            with: "Friday".into(),
+                            regex: false,
+                        },
+                        Some("regex") => clipcraft_text::transform::Replace {
+                            find: r"(\w+day) (\w+)".into(),
+                            with: "$2 on $1".into(),
+                            regex: true,
+                        },
+                        Some("error") => clipcraft_text::transform::Replace {
+                            find: "(".into(),
+                            with: String::new(),
+                            regex: true,
+                        },
+                        _ => clipcraft_text::transform::Replace::default(),
+                    };
+                    self.store.lock_or_recover().settings.last_replace = Some(spec);
+                    if let Some(id) = self.history.selected {
+                        self.open_replace_form(crate::transform_ui::Target::Clips(vec![id]));
+                    }
+                }
                 // With CLIPCRAFT_HISTORY=unreadable|newer, which offers it.
                 Some("set-aside") => self.ask_set_history_aside(),
                 Some("reset-everything") => {

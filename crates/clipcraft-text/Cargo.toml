@@ -18,3 +18,10 @@ jiff = "1.0.3"
 regex = "1.13.1"
 serde.workspace = true
 serde_json.workspace = true
+# "Paste as" converters (#426): Base64 and SHA-256, the same crates the app already builds.
+base64.workspace = true
+sha2 = { version = "0.11.1", default-features = false }
+# Character counts (#426): a character is what a person sees as one, not a code point.
+unicode-segmentation = "1.13.3"
+# Typed errors for a transform that cannot be done (#128, #281).
+thiserror.workspace = true

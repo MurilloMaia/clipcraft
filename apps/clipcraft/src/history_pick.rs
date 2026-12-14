@@ -332,10 +332,11 @@ impl ShelfApp {
         }
         let mut text = plan.joined(sep);
         if let Some(t) = transform {
-            text = t.apply(&text);
-            let mut s = self.store.lock_or_recover();
-            s.settings.last_transform = Some(t);
-            s.touch();
+            // A decode that fails, or a pattern that is not valid: nothing is pasted.
+            let Some(changed) = self.transformed(ctx, t, &text) else {
+                return;
+            };
+            text = changed;
         }
         {
             // Before the clipboard is written: using an item remembers it as the last one seen.

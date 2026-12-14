@@ -905,10 +905,14 @@ dependencies = [
 name = "clipcraft-text"
 version = "0.20.0"
 dependencies = [
+ "base64",
  "jiff",
  "regex",
  "serde",
  "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "unicode-segmentation",
 ]
 
 [[package]]

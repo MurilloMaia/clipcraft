@@ -123,5 +123,64 @@ pub fn rules(data: &[u8]) {
     }
 }
 
+/// Run on the seed corpus `fuzz/corpus/transform/` by the unit tests; it is not a fuzz target of
+/// its own yet (that is a line in the fuzz workflow). Any bytes, read as a text to convert and, split at the first NUL, a pair for "Search and
+/// replace" (#425, #426): every transform runs on the text and none panics. Encoding then decoding
+/// gives the text back, a decode that works gives text that encodes to what it was read from
+/// (up to the padding and white space Base64 forgives), a hash is 64 hexadecimal digits, and a
+/// pair that is refused is refused for any text.
+pub fn transform(data: &[u8]) {
+    use crate::transform::{Replace, Transform, TransformError};
+    let all = String::from_utf8_lossy(data);
+    let (text, pair) = all.split_once('\0').unwrap_or((&all, ""));
+    let (find, with) = pair.split_once('\0').unwrap_or((pair, ""));
+    let none = Replace::default();
+    for t in Transform::ALL {
+        let _ = t.try_apply(text, &none);
+    }
+    let ok = |t: Transform, s: &str| t.try_apply(s, &none).expect("this transform cannot fail");
+    assert_eq!(ok(Transform::Sha256, text).len(), 64);
+    for (enc, dec) in [
+        (Transform::Base64Encode, Transform::Base64Decode),
+        (Transform::UrlEncode, Transform::UrlDecode),
+    ] {
+        let once = ok(enc, text);
+        assert_eq!(ok(dec, &once), text, "{enc:?}");
+    }
+    // Anything may be offered to a decoder: it answers with text or says why not.
+    for dec in [Transform::Base64Decode, Transform::UrlDecode] {
+        match dec.try_apply(text, &none) {
+            Ok(out) => {
+                let back = if dec == Transform::Base64Decode {
+                    Transform::Base64Encode
+                } else {
+                    Transform::UrlEncode
+                };
+                assert_eq!(
+                    ok(dec, &ok(back, &out)),
+                    out,
+                    "a decoded text encodes and decodes again"
+                );
+            }
+            Err(e) => assert!(!matches!(e, TransformError::InvalidPattern { .. })),
+        }
+    }
+    for regex in [false, true] {
+        let pair = Replace {
+            find: find.to_string(),
+            with: with.to_string(),
+            regex,
+        };
+        let first = pair.apply(text);
+        if find.is_empty() {
+            assert_eq!(first.as_deref(), Ok(text));
+        }
+        if first.is_err() {
+            // A pattern that does not build is refused for every text, even an empty one.
+            assert!(pair.apply("").is_err());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

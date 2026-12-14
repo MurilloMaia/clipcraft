@@ -188,6 +188,10 @@ pub struct Settings {
     /// The "Paste as" transform used last (#224); it is offered first. Added after 0.9: older
     /// settings files get none.
     pub last_transform: Option<clipcraft_text::transform::Transform>,
+    /// The pair "Search and replace…" of "Paste as" was used with last (#425), offered again in
+    /// its form. Added after 0.20: older settings files get none. The words stay on this
+    /// computer, in this file, like the rest of the settings.
+    pub last_replace: Option<clipcraft_text::transform::Replace>,
     /// History shows the pinned items as one line, "Pinned (7) ▸", that opens them, instead of
     /// listing them at the top (#228). Added after 0.9: older settings files get false.
     pub collapse_pins: bool,
@@ -525,6 +529,7 @@ impl Default for Settings {
             snippet_cursor: true,
             snippet_selection_copy: false,
             last_transform: None,
+            last_replace: None,
             show_marks: false,
             backup_folder: String::new(),
             last_backup: 0,

@@ -33,4 +33,10 @@ fn translates_and_falls_back() {
         crate::views::text_size("196 x", false),
         "5 characters · 2 words"
     );
+    // A character is what a person sees as one (#426): a skin-tone emoji and an é written with a
+    // combining accent count once.
+    assert_eq!(
+        crate::views::text_size("👍🏽 e\u{301}\nx", true),
+        "5 characters · 3 words · 2 lines"
+    );
 }

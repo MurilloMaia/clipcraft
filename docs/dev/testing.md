@@ -123,6 +123,12 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
   line.
 - `CLIPCRAFT_OPEN_DIALOG=edit-text` opens "Edit text" for the selected item (use
   `CLIPCRAFT_SELECT=text`).
+- `CLIPCRAFT_OPEN_DIALOG=paste-as` opens the "Paste as" chooser (⇧⌘A) for the selected item, and
+  `CLIPCRAFT_OPEN_DIALOG=replace-form` the form of "Search and replace…" (#425), empty;
+  `replace-form:filled` (a word and its replacement), `replace-form:regex` (a pattern with
+  groups) and `replace-form:error` (a pattern that is not valid) show it with a made-up pair. Use
+  `CLIPCRAFT_SELECT=text`. The same list is in the More actions menu: `CLIPCRAFT_START_TAB=snippets
+  CLIPCRAFT_OPEN_POPOVER=snippet-more:paste-as`.
 - `CLIPCRAFT_DRAG=2,4` opens Snippets with the 2nd row held in a drag, the drop line before the
   4th row (leave the second number out for the end of the list): the lifted row and the line.
 - `CLIPCRAFT_NESTED=1` adds folders in folders (a folded one too) and snippets in no folder to the

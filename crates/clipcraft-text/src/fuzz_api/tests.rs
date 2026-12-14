@@ -4,6 +4,7 @@ fn the_fuzz_corpus_still_passes() {
     for (name, run) in [
         ("smart", super::smart as fn(&[u8])),
         ("rules", super::rules as fn(&[u8])),
+        ("transform", super::transform as fn(&[u8])),
     ] {
         let dir =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("fuzz/corpus/{name}"));

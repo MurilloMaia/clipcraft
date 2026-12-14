@@ -31,6 +31,18 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 ## [Unreleased]
 
 ### Added
+- **Paste as ▸ Search and replace… (#425).** Find a word or a pattern and paste the text with
+  something else in its place, without editing the item. The small form has Find, Replace with,
+  a "Regular expression" switch (`$1` is the first group, `\n` a line break in the replacement)
+  and a preview of the first lines of the result; Enter pastes, Esc cancels, and the last pair
+  comes back next time. A pattern that is not valid is said in the form and pastes nothing. It
+  works for several items joined, too (key R in the ⇧⌘A list).
+- **Paste as ▸ Convert: Base64, URL and SHA-256 (#426).** Base64 encode and decode (B and D),
+  URL encode and decode (W and X) and the SHA-256 of a text as hexadecimal (H), all computed on
+  this computer. A decode that is not valid Base64 or `%` escapes, or that does not give text,
+  says so and pastes nothing. The list now has the headings Change and Convert; the older
+  letters did not move. The item's Details count characters as a person sees them (an emoji or
+  an accented letter is one) and always show the lines.
 - **The app in Ukrainian and Russian, and Cyrillic and Greek letters in the interface font
   (#265).** Pick Українська or Русский in Settings → Appearance → Language, or let "Match
   system" follow your computer. The bundled Inter subset now has Cyrillic and Greek (about
