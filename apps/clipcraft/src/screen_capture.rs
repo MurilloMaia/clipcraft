@@ -32,7 +32,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
+// Unix only: the tests use Unix paths and file times, and screenshot files are watched only on
+// macOS (#427); Windows CI read them differently.
 #[cfg(test)]
+#[cfg(unix)]
 mod tests;
 
 /// Whether this system's screenshot folder is watched at all. Only macOS for now: on the others

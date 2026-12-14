@@ -878,6 +878,7 @@ name = "clipcraft-search"
 version = "0.20.0"
 dependencies = [
  "clipcraft-model",
+ "jiff",
  "regex",
 ]
 
