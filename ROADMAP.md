@@ -1,18 +1,39 @@
 # ClipCraft roadmap
 
-**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.21.0 (2026-12-14). **Last updated:** 2026-12-14.
+**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.21.0 (2026-12-14). **Last updated:** 2026-12-14 (0.22.0 plan).
 
 The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the [project board](https://github.com/users/MurilloMaia/projects/3), where each item has a Priority (P0 to P3, or Maintenance). This file is the readable summary of it. What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). The design and usability review that started the work is [docs/archive/ux-review-2026-11.md](docs/archive/ux-review-2026-11.md); the "Slate" interface is in [docs/wireframes/](docs/wireframes/README.md) and [docs/specs/slate.md](docs/specs/slate.md).
 
 ## How work is ordered
 
-1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0 and P1 items on the board are done; the last P2 item, #348, shipped its Dock-icon part in 0.19.0 and a pop-up hide that no longer resizes the hidden window in 0.21.0; the drawable route proved a no-go in pop-up mode, and what stays open is the hidden surface on a 2x display (not lower than before in the 0.21.0 measurement) and a possible pop-up-sized frame on a Dock click ([docs/dev/performance.md](docs/dev/performance.md)).
+1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0 and P1 items on the board are done; the last P2 item, #348, shipped its Dock-icon part in 0.19.0 and a pop-up hide that no longer resizes the hidden window in 0.21.0. With that resize gone, the drawable route (let the window's drawables go while hidden) holds in pop-up mode too and is in review in #444: hidden for 60 s, the surface falls from a mean of 8.6 MB to 3.5 MB. What stays open is the hotkey and tray paths, measured on screen, and a possible pop-up-sized frame on a Dock click ([docs/dev/performance.md](docs/dev/performance.md)).
 2. **P3 is the backlog:** features and reach that nobody is blocked on. They come from the Maccy and Clipy comparison of 2026-12-02 and from translation requests. Within P3, the issue's effort label (S, M, L) and the "Done when" in its body decide the order.
 3. **Maintenance** is upkeep of the project itself (CI and tooling).
 4. **Privacy bounds every feature.** Nothing is added that sends clipboard contents anywhere, reads history from a script without an explicit decision, or weakens how secrets and sensitive text are handled ([docs/user/privacy.md](docs/user/privacy.md)). The decision about AI tools was taken on 2026-12-07 ([docs/dev/mcp.md](docs/dev/mcp.md)): off by default, a grant for each tool and each thing it may do, and secrets never.
 5. **Needs a decision** means an owner call is open before work starts (labelled `needs-decision`).
 
 ## Open work
+
+### Next version: 0.22.0
+
+Milestone [0.22.0](https://github.com/MurilloMaia/clipcraft/milestone/22). It closes the last P2 item, brings the held-back dependencies up to date, and starts Japanese and Chinese. The order matters: egui 0.38 changes the font code, so the system-font fallback for CJK is written on the new version.
+
+| Order | Item | Why now | Effort |
+|---|---|---|---|
+| 1 | [#348](https://github.com/MurilloMaia/clipcraft/issues/348): merge #444, then measure the hotkey and tray paths on screen | The last P2 item; the code and the measurement are in review | S |
+| 2 | egui and eframe 0.38 (Renovate's `egui-family`, waiting for approval in [#78](https://github.com/MurilloMaia/clipcraft/issues/78)) | Held back since 0.37; a measurement prototype built with eight files and about 70 lines changed | M |
+| 3 | The other majors waiting for approval: rusqlite 0.44, tray-icon 0.28, global-hotkey 0.11, windows 0.101, zbus 6, resvg 0.51; minisign 0.11 in a PR of its own, because it checks the updates' signatures | Each release that passes makes the jump larger | M |
+| 4 | [#266](https://github.com/MurilloMaia/clipcraft/issues/266): CJK through the system's fonts (Hiragino and PingFang, Yu Gothic and Microsoft YaHei, Noto CJK), then Japanese and Simplified Chinese | The largest reach left: both are in Maccy and Clipy, and the installer does not grow | L |
+| 5 | [#446](https://github.com/MurilloMaia/clipcraft/issues/446): the last welcome page's buttons break into two rows in six languages | A small layout fault seen in the 0.21.0 languages | S |
+
+**Waiting for the owner, in parallel:**
+- [#303](https://github.com/MurilloMaia/clipcraft/issues/303) Homebrew, which needs the `homebrew-tap` repository and a token scoped to it. It helps the launch plan most.
+- A decision on [#429](https://github.com/MurilloMaia/clipcraft/issues/429) (text expansion), the most requested of the items that need a decision.
+
+**Not in 0.22.0:**
+- [#304](https://github.com/MurilloMaia/clipcraft/issues/304) winget and [#305](https://github.com/MurilloMaia/clipcraft/issues/305) AUR, after Homebrew;
+- [#267](https://github.com/MurilloMaia/clipcraft/issues/267) right-to-left, after CJK, which does the font work first;
+- [#445](https://github.com/MurilloMaia/clipcraft/issues/445) What's new inside the app, which needs a decision on the language of the notes first.
 
 ### P3: backlog
 
@@ -26,6 +47,7 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 | [#303](https://github.com/MurilloMaia/clipcraft/issues/303), [#304](https://github.com/MurilloMaia/clipcraft/issues/304) | Homebrew tap and winget, updated by the release workflow (the owner creates the tap, the fork and their tokens) | S + S |
 | [#305](https://github.com/MurilloMaia/clipcraft/issues/305) | Linux packages: AUR (`clipcraft-bin`), and evaluate Flathub | M |
 | [#266](https://github.com/MurilloMaia/clipcraft/issues/266) | Japanese and Chinese (CJK): system font fallback, then the languages | L |
+| [#445](https://github.com/MurilloMaia/clipcraft/issues/445) | What's new: the version timeline and the changelog in Settings → About, read offline (needs a decision: the language of the notes) | M |
 | [#267](https://github.com/MurilloMaia/clipcraft/issues/267) | Right-to-left languages (Arabic, Hebrew, Persian): research and prototype (needs a decision) | L |
 
 ### Maintenance and tech debt
