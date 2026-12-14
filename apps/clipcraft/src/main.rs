@@ -102,6 +102,7 @@ mod splash;
 mod startup;
 mod storage;
 mod store;
+mod symbols;
 mod sync;
 #[cfg(test)]
 mod synthetic;

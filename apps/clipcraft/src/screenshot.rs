@@ -891,11 +891,12 @@ impl ShelfApp {
             self.keymap_hook(mode.trim());
         }
         if crate::hooks::is_set("CLIPCRAFT_OPEN_POPUP") {
-            // CLIPCRAFT_OPEN_POPUP=snippets opens it on the Snippets tab.
-            let tab = if crate::hooks::var("CLIPCRAFT_OPEN_POPUP").as_deref() == Some("snippets") {
-                crate::popup::PopupTab::Snippets
-            } else {
-                crate::popup::PopupTab::History
+            // CLIPCRAFT_OPEN_POPUP=snippets opens it on the Snippets tab, =symbols on the
+            // Symbols tab (#428).
+            let tab = match crate::hooks::var("CLIPCRAFT_OPEN_POPUP").as_deref() {
+                Some("snippets") => crate::popup::PopupTab::Snippets,
+                Some("symbols") => crate::popup::PopupTab::Symbols,
+                _ => crate::popup::PopupTab::History,
             };
             self.open_popup(ctx, tab);
         }

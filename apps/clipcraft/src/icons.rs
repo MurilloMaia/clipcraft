@@ -32,6 +32,8 @@ icon_set! {
     Wifi, Wrench, Indent, Dot, Square, App,
     // The neutral glyphs of the AI apps gallery (#370): a terminal, a code editor, a chat.
     Terminal, Editor, Chat,
+    // The pop-up's Symbols tab (#428): a smiling face.
+    Smile,
 }
 
 impl Icon {
@@ -104,6 +106,7 @@ impl Icon {
             Icon::Terminal => ">_",
             Icon::Editor => "▤",
             Icon::Chat => "◧",
+            Icon::Smile => "☺",
         }
     }
 }
@@ -510,6 +513,12 @@ pub fn paint(p: &egui::Painter, icon: Icon, rect: Rect, color: Color32) {
             line(&[(7.8, 6.0), (12.0, 6.0)]);
             line(&[(7.8, 8.2), (10.5, 8.2)]);
             line(&[(7.8, 10.4), (11.5, 10.4)]);
+        }
+        Icon::Smile => {
+            circle(8.0, 8.0, 6.0);
+            dot(5.8, 6.6, 0.9);
+            dot(10.2, 6.6, 0.9);
+            arc(8.0, 7.4, 3.6, 30.0, 150.0);
         }
         Icon::Chat => {
             rrect(2.0, 2.5, 14.0, 11.0, 2.5);

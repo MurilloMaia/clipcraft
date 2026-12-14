@@ -31,6 +31,7 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 ## [Unreleased]
 
 ### Added
+- **A Symbols tab in the pop-up (#428).** Next to History and Snippets: 1,377 emoji and 441 symbols (arrows, math, currency, ™ ©, keyboard keys, Greek letters and more) to search by name in your language and in English (CLDR names, 12 languages), browse by group and paste into the app in front, the recently used first (the last 24 are kept in `settings.json`). It works from the keyboard alone: arrows move over the grid, ⏎ pastes, ⌘⏎ copies only, ⌘[ ⌘] change group, Tab goes round the three tabs (so does `h` / `l` with Vim keys), and the cursor has the focus ring. The emoji are drawn in one colour, the same on every system, because egui cannot draw colour emoji (the app that gets the paste draws them in colour); flags, skin tones and other emoji made of several characters are not offered yet. Adds 2.3 MB to the app (27.1 to 29.4 MB on macOS) ([docs/dev/symbols.md](docs/dev/symbols.md)).
 - **Paste as ▸ Search and replace… (#425).** Find a word or a pattern and paste the text with
   something else in its place, without editing the item. The small form has Find, Replace with,
   a "Regular expression" switch (`$1` is the first group, `\n` a line break in the replacement)

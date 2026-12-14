@@ -192,6 +192,11 @@ pub struct Settings {
     /// The "Paste as" transform used last (#224); it is offered first. Added after 0.9: older
     /// settings files get none.
     pub last_transform: Option<clipcraft_text::transform::Transform>,
+    /// The emoji and symbols picked last on the pop-up's Symbols tab (#428), most recent first,
+    /// each as the text that is pasted; at most 24. Only the picked characters, never what was
+    /// searched. Added in 0.21: older settings files get none, and an older ClipCraft ignores
+    /// the field.
+    pub recent_symbols: Vec<String>,
     /// History shows the pinned items as one line, "Pinned (7) ▸", that opens them, instead of
     /// listing them at the top (#228). Added after 0.9: older settings files get false.
     pub collapse_pins: bool,
@@ -530,6 +535,7 @@ impl Default for Settings {
             snippet_cursor: true,
             snippet_selection_copy: false,
             last_transform: None,
+            recent_symbols: Vec::new(),
             show_marks: false,
             backup_folder: String::new(),
             last_backup: 0,

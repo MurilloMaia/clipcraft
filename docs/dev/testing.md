@@ -247,7 +247,11 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
   question.
 - `CLIPCRAFT_OPEN_PICKER=1` opens "Choose apps to exclude".
 - `CLIPCRAFT_OPEN_TRAY_ICON_STYLE=1` opens the menu-bar icon style drop-down in Settings → Menu bar.
-- `CLIPCRAFT_OPEN_POPUP=1` opens the quick pop-up; `CLIPCRAFT_POPUP_DESC=1` starts it on a
+- `CLIPCRAFT_OPEN_POPUP=1` opens the quick pop-up (`=snippets` on its Snippets tab, `=symbols` on
+  the Symbols tab, #428; there `CLIPCRAFT_SYMBOLS=<group>` picks the group: `smileys`, `animals`,
+  `food`, `travel`, `activities`, `objects`, `signs`, `arrows`, `math`, `currency`, `marks`,
+  `shapes`, `keys`, `greek`, or `recent`, which also seeds a few recent characters, and
+  `CLIPCRAFT_SEARCH=<text>` types a search); `CLIPCRAFT_POPUP_DESC=1` starts it on a
   snippet with its description; `CLIPCRAFT_POPUP_PICTURES=small|medium|large|<points>` sets
   its picture size. `CLIPCRAFT_POPUP_PREVIEW=off` opens it without the preview panel
   (380 × 480).

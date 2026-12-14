@@ -201,6 +201,8 @@ fn clear_history_keys_are_not_taken_for_delete() {
 fn description_opens_after_resting_and_restarts_on_a_new_item() {
     let mut pp = Popup {
         tab: PopupTab::Snippets,
+        shelf: crate::symbols::Shelf::Recent,
+        grid_cols: symbols::DEFAULT_COLUMNS,
         search: String::new(),
         chips: Vec::new(),
         sel: 0,
@@ -841,6 +843,8 @@ mod in_app {
         frame(&ctx, &mut app, 1.2, vec![press(Key::Tab, Modifiers::NONE)]);
         assert_eq!(app.popup.open.as_ref().unwrap().tab, PopupTab::Snippets);
         frame(&ctx, &mut app, 1.3, vec![press(Key::Tab, Modifiers::NONE)]);
+        assert_eq!(app.popup.open.as_ref().unwrap().tab, PopupTab::Symbols);
+        frame(&ctx, &mut app, 1.35, vec![press(Key::Tab, Modifiers::NONE)]);
         assert_eq!(app.popup.open.as_ref().unwrap().tab, PopupTab::History);
 
         let (at, id) = first_text(&app);
@@ -1010,8 +1014,10 @@ mod in_app {
             search_hint(PopupTab::Snippets, app.popup_folder_name().as_deref()),
             crate::i18n::tf("Search {}", &[&folder.1])
         );
-        // Tab goes to History and back to that folder.
+        // Tab goes on to Symbols and History, and round to that folder again.
         frame(&ctx, &mut app, 1.2, vec![press(Key::Tab, Modifiers::NONE)]);
+        assert_eq!(app.popup.open.as_ref().unwrap().tab, PopupTab::Symbols);
+        frame(&ctx, &mut app, 1.25, vec![press(Key::Tab, Modifiers::NONE)]);
         assert_eq!(app.popup.open.as_ref().unwrap().tab, PopupTab::History);
         frame(&ctx, &mut app, 1.3, vec![press(Key::Tab, Modifiers::NONE)]);
         assert_eq!(app.popup_entries().len(), folder.2, "back on the folder");

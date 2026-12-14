@@ -213,6 +213,11 @@ fn every_glyph_the_app_draws_is_covered() {
     let mut checked = 0;
     for path in source_files() {
         let name = path.file_name().unwrap().to_string_lossy().to_string();
+        // The Symbols tab's own characters are drawn by its own families, which the test
+        // `every_glyph_the_symbols_tab_can_show_is_covered` checks (#428).
+        if name == "symbols.rs" {
+            continue;
+        }
         for c in literal_chars(&std::fs::read_to_string(&path).unwrap()) {
             checked += 1;
             for font in [
@@ -399,4 +404,86 @@ fn egui_fonts_alone_lack_the_arrows() {
     let mut fonts = Fonts::new(TextOptions::default(), FontDefinitions::default());
     assert!(!fonts.has_glyph(&FontId::proportional(13.0), '↑'));
     assert!(!fonts.has_glyph(&FontId::proportional(13.0), '⌘'));
+}
+
+/// #428: every character of the Symbols tab has a glyph in the font its grid draws it with, with
+/// or without the symbol subsets in the interface fonts (macOS leaves them out there), and the
+/// emoji are drawn by the bundled emoji font itself, not by a fallback that happens to have
+/// them.
+#[test]
+fn every_glyph_the_symbols_tab_can_show_is_covered() {
+    let mut missing = Vec::new();
+    for symbols in [false, true] {
+        let mut fonts = Fonts::new(TextOptions::default(), definitions(symbols));
+        for e in crate::symbols::entries() {
+            let font = grid_font(20.0, e.category.is_emoji());
+            for c in e.shown().chars() {
+                if !fonts.has_glyph(&font, c) {
+                    missing.push(format!("U+{:04X} {c} ({symbols})", c as u32));
+                }
+            }
+        }
+        // The buttons of the groups, too.
+        for c in crate::symbols::Category::ALL {
+            for ch in c.glyph().chars() {
+                if !fonts.has_glyph(&grid_font(14.0, c.is_emoji()), ch) {
+                    missing.push(format!("group glyph U+{:04X} {ch} ({symbols})", ch as u32));
+                }
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "add these to scripts/make-symbol-fonts.sh: {missing:?}"
+    );
+    // The emoji font alone draws every emoji.
+    let mut only = FontDefinitions::empty();
+    let (name, bytes) = EMOJI_FONT;
+    only.font_data
+        .insert(name.to_owned(), Arc::new(FontData::from_static(bytes)));
+    only.families
+        .insert(FontFamily::Proportional, vec![name.to_owned()]);
+    let mut fonts = Fonts::new(TextOptions::default(), only);
+    let mut lacking = Vec::new();
+    let mut emoji = 0;
+    for e in crate::symbols::entries()
+        .iter()
+        .filter(|e| e.category.is_emoji())
+    {
+        emoji += 1;
+        for c in e.shown().chars() {
+            if !fonts.has_glyph(&FontId::proportional(20.0), c) {
+                lacking.push(format!("U+{:04X}", c as u32));
+            }
+        }
+    }
+    assert!(emoji > 1000, "{emoji} emoji");
+    assert!(lacking.is_empty(), "the emoji font lacks {lacking:?}");
+}
+
+/// The Symbols tab's families exist and put the emoji font first; the interface families do not
+/// have it (it would change how any text is drawn).
+#[test]
+fn the_symbols_families_are_separate_from_the_interface_fonts() {
+    for symbols in [false, true] {
+        let defs = definitions(symbols);
+        let emoji = &defs.families[&FontFamily::Name(EMOJI.into())];
+        assert_eq!(emoji[0], EMOJI_FONT.0);
+        let plain = &defs.families[&FontFamily::Name(SYMBOLS.into())];
+        assert!(
+            plain.iter().any(|n| n.starts_with("clipcraft-symbols")),
+            "{plain:?}"
+        );
+        for family in [
+            FontFamily::Proportional,
+            FontFamily::Monospace,
+            FontFamily::Name(MEDIUM.into()),
+            FontFamily::Name(SEMIBOLD.into()),
+        ] {
+            assert!(
+                !defs.families[&family].iter().any(|n| n == EMOJI_FONT.0),
+                "{family:?}"
+            );
+        }
+    }
 }

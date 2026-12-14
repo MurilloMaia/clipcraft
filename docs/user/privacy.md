@@ -125,6 +125,11 @@ A snippet with `{selection}` is filled with the text selected in the app that wa
 - **Nothing leaves this computer.** The file goes from the folder to the history, in memory, and nowhere else. Tools connected to ClipCraft (section 6) are never given a picture.
 - **Windows and Linux.** Nothing is watched there, the setting is not shown, and a `settings.json` that has it on does nothing.
 
+## 5b. The Symbols tab of the pop-up (#428)
+
+- **What is kept.** The last 24 emoji and symbols you picked there, most recent first, are in `settings.json` (`recent_symbols`), so the tab can show them first. Only the characters: never what you searched for. They are not in `history.db`, and a pick is put on the clipboard marked as seen, so ClipCraft's history never saves it as a copy and no AI tool (section 6) can read it from there.
+- **Nothing is looked up online.** The names and search words are inside the app (CLDR, Unicode License v3; [dev/symbols.md](../dev/symbols.md)). The emoji are drawn in one colour by a font inside the app; the program you paste into draws them in colour.
+
 ## 6. AI tools (MCP)
 
 AI tools are programs such as an assistant in a chat app or a code editor. ClipCraft lets them use it through MCP (the Model Context Protocol), by way of `clipcraft-cli mcp`, which talks to the running ClipCraft over the same channel only your account can open that scripts use. **What a tool can do today**: read and fill in your snippets, see ClipCraft's status (counts, never text) and pause or resume saving; with "Save snippets", save new snippets and change them (below); and, only if you give it "Read history", search and read the text of your clipboard history (see below). With "Put text on the clipboard" it can load your clipboard or the paste queue and ask you to open a Secret (below); it never pastes or types for you. With "Use files in its folders" it can export and import snippets in its two folders, and with "Pin and delete history items" it can pin history items and delete the ones you allow one by one (below). ClipCraft, not the tool, decides each request.

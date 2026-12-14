@@ -789,6 +789,8 @@ fn every_screen_lists_the_keys_of_its_registry_actions() {
         "list.step_down",
         "list.reorder_down",
         "list.next_folder",
+        "symbols.right",
+        "symbols.group_next",
         "list.quick_2",
         "list.quick_3",
         "list.quick_4",

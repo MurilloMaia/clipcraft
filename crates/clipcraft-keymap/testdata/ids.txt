@@ -79,6 +79,10 @@ secrets.show
 secrets.pin
 popup.switch
 popup.preview
+symbols.left
+symbols.right
+symbols.group_prev
+symbols.group_next
 dialog.cancel
 dialog.press
 sheet.save

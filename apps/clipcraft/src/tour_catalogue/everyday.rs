@@ -110,16 +110,16 @@ static POPUP_STEPS: [Step; 4] = [
             match crate::keymap::shown("popup.switch") {
                 Some(keys) => StepCopy::new(
                     t("Snippets are one key away"),
-                    &tf("Press {} to switch between History and Snippets.", &[&keys]),
+                    &tf("Press {} to switch between History, Snippets and Symbols.", &[&keys]),
                 )
                 .try_it(t("Try it: press"), &caps_for("popup.switch"))
                 .success(&tf(
-                    "These are your Snippets. Press {} to go back.",
+                    "These are your Snippets. Press {} to go on to Symbols, and once more to come back to History.",
                     &[&keys],
                 )),
                 None => StepCopy::new(
                     t("Snippets are one key away"),
-                    t("Click the tabs to switch between History and Snippets."),
+                    t("Click the tabs to switch between History, Snippets and Symbols."),
                 )
                 .try_it(t("Try it: click Snippets."), &[])
                 .success(t("These are your Snippets.")),

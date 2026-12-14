@@ -3,9 +3,10 @@
 //! a preview panel with details, search modes with highlighted matches, app icons, color
 //! swatches, picture thumbnails, keys to pin / delete / preview, and a footer.
 //!
-//! Slate (spec §6.7, `05-01` … `05-07`): one header row (search, History / Snippets as icon
-//! segments, Preview, Window), the window's list rows, the window's detail panel on the right
-//! (`detail.rs`), one 32-point footer, and the shortcut strip over the bottom while ⌘ is held.
+//! Slate (spec §6.7, `05-01` … `05-07`): one header row (search, History / Snippets / Symbols as
+//! icon segments, Preview, Window), the window's list rows, the window's detail panel on the
+//! right (`detail.rs`), one 32-point footer, and the shortcut strip over the bottom while ⌘ is
+//! held. The Symbols tab (#428) has a grid of its own instead of rows: `popup/symbols.rs`.
 
 use crate::app::{How, Pick, ShelfApp};
 use crate::detail::{GAP, PAD, Tile};
@@ -98,8 +99,8 @@ pub(crate) struct PopupKeys {
     pub toggle: bool,
     /// The open shortcut with ⇧ (or ⌥) added: one item back, wrapping at the top (#231).
     pub step_back: bool,
-    /// h / l with "Vim keys in lists": History / Snippets (#231).
-    pub go_tab: Option<PopupTab>,
+    /// h / l with "Vim keys in lists": the tab before (-1) or after (1) this one (#231).
+    pub go_tab: Option<i8>,
     pub quick: Option<usize>,
 }
 
@@ -253,9 +254,9 @@ pub(crate) fn take_popup_keys_with(
             step_back,
             plain_enter,
             go_tab: if moved.left {
-                Some(PopupTab::History)
+                Some(-1)
             } else if moved.right {
-                Some(PopupTab::Snippets)
+                Some(1)
             } else {
                 None
             },
@@ -346,7 +347,9 @@ pub fn strip_lines(auto_paste: bool) -> Vec<(String, &'static str)> {
     );
     out.extend(crate::keymap::shown("list.copy_only").map(|k| (k, t("Copy only"))));
     out.extend(crate::keymap::run_label(&crate::keys::QUICK).map(|k| (k, quick)));
-    out.extend(crate::keymap::shown("popup.switch").map(|k| (k, t("History / Snippets"))));
+    out.extend(
+        crate::keymap::shown("popup.switch").map(|k| (k, t("History / Snippets / Symbols"))),
+    );
     out.extend(crate::keymap::shown("popup.preview").map(|k| (k, t("Preview panel"))));
     out.extend(crate::keymap::shown("list.escape").map(|k| (k, t("Close"))));
     out
@@ -356,10 +359,34 @@ pub fn strip_lines(auto_paste: bool) -> Vec<(String, &'static str)> {
 pub enum PopupTab {
     History,
     Snippets,
+    /// Emoji and symbols to search and paste (#428), drawn by `symbols`.
+    Symbols,
+}
+
+impl PopupTab {
+    /// The tabs in the order of their buttons.
+    const ALL: [PopupTab; 3] = [PopupTab::History, PopupTab::Snippets, PopupTab::Symbols];
+
+    /// The tab `delta` places on (the Tab key goes round: `wrap`), or this one at the ends.
+    pub(crate) fn step(self, delta: i8, wrap: bool) -> PopupTab {
+        let at = Self::ALL.iter().position(|t| *t == self).unwrap_or(0) as i32;
+        let n = Self::ALL.len() as i32;
+        let to = at + i32::from(delta);
+        let to = if wrap {
+            to.rem_euclid(n)
+        } else {
+            to.clamp(0, n - 1)
+        };
+        Self::ALL[to as usize]
+    }
 }
 
 pub struct Popup {
     pub tab: PopupTab,
+    /// The group the Symbols tab shows while nothing is searched (#428).
+    pub shelf: crate::symbols::Shelf,
+    /// How many cells a row of the Symbols grid held when it was last drawn, for ← → ↑ ↓.
+    pub grid_cols: usize,
     pub search: String,
     /// The filters that left the search text as chips (#424), on the History tab.
     pub chips: Vec<clipcraft_search::filter::Filter>,
@@ -428,6 +455,7 @@ pub fn search_hint(tab: PopupTab, folder: Option<&str>) -> String {
         (PopupTab::Snippets, Some(name)) => crate::i18n::tf("Search {}", &[&name]),
         (PopupTab::Snippets, None) => crate::i18n::t("Search snippets").to_string(),
         (PopupTab::History, _) => crate::i18n::t("Search history").to_string(),
+        (PopupTab::Symbols, _) => crate::i18n::t("Search symbols").to_string(),
     }
 }
 
@@ -604,6 +632,8 @@ impl ShelfApp {
             match tab {
                 PopupTab::History => s.settings.hotkey_history.clone(),
                 PopupTab::Snippets => s.settings.hotkey_snippets.clone(),
+                // No shortcut opens the Symbols tab: Tab goes to it.
+                PopupTab::Symbols => return,
             }
         };
         let Some(pp) = self.popup.open.as_mut() else {
@@ -660,18 +690,21 @@ impl ShelfApp {
             // And the text field the person was in, if ClipCraft's own window is in front.
             self.remember_own_field(ctx);
         }
-        let (preview, position, last) = {
+        let (preview, position, last, shelf) = {
             let s = self.store.lock_or_recover();
             (
                 s.settings.popup_preview,
                 s.settings.popup_position,
                 s.settings.popup_last_pos,
+                crate::symbols::Shelf::first(&s.settings.recent_symbols),
             )
         };
         let size = popup_size(preview && !crate::hooks::is_set("CLIPCRAFT_POPUP_DESC"));
         let folder = self.popup.folder.take();
         self.popup.open = Some(Popup {
             tab,
+            shelf,
+            grid_cols: symbols::DEFAULT_COLUMNS,
             search: String::new(),
             chips: Vec::new(),
             sel: 0,
@@ -767,6 +800,24 @@ impl ShelfApp {
             self.popup.open.as_mut(),
         ) {
             p.search = q;
+        }
+        // CLIPCRAFT_SYMBOLS=<group>|recent: the Symbols tab's group (`smileys`, `animals`, …,
+        // `greek`, as in assets/symbols/symbols.tsv); `recent` also seeds a few recent characters
+        // (#428).
+        if let Some(v) = crate::hooks::var("CLIPCRAFT_SYMBOLS") {
+            let v = v.trim().to_string();
+            if v == "recent" {
+                self.store.lock_or_recover().settings.recent_symbols =
+                    crate::symbols::sample_recent();
+            }
+            if let Some(p) = self.popup.open.as_mut() {
+                p.shelf = if v == "recent" {
+                    crate::symbols::Shelf::Recent
+                } else {
+                    crate::symbols::Category::of_tag(&v)
+                        .map_or(p.shelf, crate::symbols::Shelf::Group)
+                };
+            }
         }
         // CLIPCRAFT_POPUP_PICTURES=small|medium|large|<points>: Settings → Pop-up → Pictures in
         // the list.
@@ -904,6 +955,107 @@ impl ShelfApp {
             .observe(crate::tours::TourEvent::WindowShown(from));
     }
 
+    /// With the search field switched off, typing still filters the list: the typed text shows as
+    /// a chip (`field_on` false), and Backspace takes the last filter chip or letter away.
+    pub(super) fn popup_hidden_search(&mut self, ctx: &egui::Context, field_on: bool) {
+        if field_on {
+            return;
+        }
+        let typed: String = ctx.input(|i| {
+            i.events
+                .iter()
+                .filter_map(|e| {
+                    if let egui::Event::Text(t) = e {
+                        Some(t.clone())
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        });
+        // ast-grep-ignore: no-raw-key (Backspace edits the filter chip while the field is hidden: typing, not a shortcut)
+        let back = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Backspace));
+        if let Some(pp) = &mut self.popup.open {
+            if !typed.is_empty() {
+                pp.search.push_str(&typed);
+                pp.sel = 0;
+            }
+            if back && pp.search.is_empty() && !pp.chips.is_empty() {
+                // Nothing typed: the last filter chip goes.
+                pp.chips.pop();
+                pp.sel = 0;
+            } else if back {
+                pp.search.pop();
+                pp.sel = 0;
+            }
+        }
+    }
+
+    /// The shortcut strip over the bottom while ⌘ is held (`lines`: its keys, in two columns), and
+    /// the room the list keeps for it.
+    fn popup_strip(
+        &mut self,
+        ctx: &egui::Context,
+        whole: Rect,
+        lines: Vec<(String, &'static str)>,
+        auto_paste: bool,
+        footer: Option<Rect>,
+        ask: &mut Option<Ask>,
+    ) {
+        if self.popup_strip_wanted(ctx) {
+            let note = crate::shell::strip_note(auto_paste);
+            let extras = crate::shell::StripExtras {
+                note: Some(&note),
+                link: Some("All shortcuts…"),
+                columns: Some(2),
+            };
+            let out = crate::shell::strip_overlay_with(ctx, whole, &lines, &extras);
+            th::set_hint_block(ctx, Some(out.rect));
+            // The list ends with room for the strip, and the selection moves above it.
+            let covered = (out.rect.height() - footer.map_or(0.0, |f| f.height())).max(0.0);
+            if crate::shell::set_strip_reserve(ctx, covered)
+                && let Some(pp) = &mut self.popup.open
+            {
+                pp.reveal_sel = true;
+            }
+            if out.link {
+                *ask = Some(Ask::AllShortcuts);
+            }
+        } else {
+            th::set_hint_block(ctx, None);
+            let _ = crate::shell::set_strip_reserve(ctx, 0.0);
+        }
+    }
+
+    /// What the header or footer asked for. True when it left the pop-up (the full window is
+    /// showing, or the clear question is), so the caller stops drawing.
+    fn popup_answer(&mut self, ctx: &egui::Context, ask: Option<Ask>, preview_on: bool) -> bool {
+        match ask {
+            Some(Ask::Preview) => self.set_popup_preview(ctx, !preview_on),
+            Some(Ask::Window) => {
+                self.show_full(ctx);
+                return true;
+            }
+            Some(Ask::Settings) => {
+                self.tab = crate::app::Tab::Settings;
+                self.show_full(ctx);
+                return true;
+            }
+            Some(Ask::AllShortcuts) => {
+                self.tab = crate::app::Tab::Settings;
+                self.settings.section = crate::settings_ui::Section::Shortcuts;
+                self.show_full(ctx);
+                return true;
+            }
+            Some(Ask::Clear) => {
+                self.request_clear(ctx);
+                return true;
+            }
+            None => {}
+        }
+        false
+    }
+
     fn popup_entries(&self) -> Vec<Entry> {
         let Some(pp) = &self.popup.open else {
             return Vec::new();
@@ -917,6 +1069,8 @@ impl ShelfApp {
                 (split.text, active)
             }
             PopupTab::Snippets => (pp.search.trim().to_string(), Default::default()),
+            // The Symbols tab has its own grid (`symbols`), not rows.
+            PopupTab::Symbols => return Vec::new(),
         };
         let query = self.queries.get(&q);
         let s = self.store.lock_or_recover();
@@ -980,6 +1134,7 @@ impl ShelfApp {
                     Entry::Clip(_) => true,
                 })
                 .collect(),
+            PopupTab::Symbols => Vec::new(),
         }
     }
 
@@ -1092,6 +1247,16 @@ impl ShelfApp {
                 .refresh_names(std::sync::Arc::as_ptr(&self.store) as usize, &s);
             s.settings.clone()
         };
+        // The Symbols tab is a grid with its own keys and layout (#428).
+        if self
+            .popup
+            .open
+            .as_ref()
+            .is_some_and(|p| p.tab == PopupTab::Symbols)
+        {
+            self.popup_symbols_ui(ui, ctx, &st);
+            return;
+        }
         // Filters in the box (#424): Backspace in the empty box takes the last chip away, and a
         // finished filter becomes a chip. Only on the History tab.
         if let Some(pp) = self
@@ -1176,37 +1341,7 @@ impl ShelfApp {
         }
         let field_on =
             st.popup_show_search || self.popup.open.as_ref().is_some_and(|p| p.find_shown);
-        // Search field hidden: still let typing filter the list (the typed text shows as a chip).
-        if !field_on {
-            let typed: String = ctx.input(|i| {
-                i.events
-                    .iter()
-                    .filter_map(|e| {
-                        if let egui::Event::Text(t) = e {
-                            Some(t.clone())
-                        } else {
-                            None
-                        }
-                    })
-                    .collect()
-            });
-            // ast-grep-ignore: no-raw-key (Backspace edits the filter chip while the field is hidden: typing, not a shortcut)
-            let back = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Backspace));
-            if let Some(pp) = &mut self.popup.open {
-                if !typed.is_empty() {
-                    pp.search.push_str(&typed);
-                    pp.sel = 0;
-                }
-                if back && pp.search.is_empty() && !pp.chips.is_empty() {
-                    // Nothing typed: the last filter chip goes.
-                    pp.chips.pop();
-                    pp.sel = 0;
-                } else if back {
-                    pp.search.pop();
-                    pp.sel = 0;
-                }
-            }
-        }
+        self.popup_hidden_search(ctx, field_on);
         let mut scroll_sel = false;
         // The rows that can be picked: the ids of this tab's rows, in list order (#248 snippets,
         // #223 History items; a tab shows one kind).
@@ -1219,6 +1354,7 @@ impl ShelfApp {
             .unwrap_or_default();
         let mut esc = esc;
         let mut switched = false;
+        let mut to_symbols = false;
         if let Some(pp) = &mut self.popup.open {
             scroll_sel = std::mem::take(&mut pp.reveal_sel);
             pp.picks.prune(&snippet_ids);
@@ -1274,16 +1410,18 @@ impl ShelfApp {
                 esc = false;
             }
             let want_tab = if tab_key {
-                Some(if pp.tab == PopupTab::History {
-                    PopupTab::Snippets
-                } else {
-                    PopupTab::History
-                })
+                Some(pp.tab.step(1, true))
             } else {
-                keys.go_tab.filter(|t| *t != pp.tab)
+                keys.go_tab
+                    .map(|d| pp.tab.step(d, false))
+                    .filter(|t| *t != pp.tab)
             };
             if let Some(t) = want_tab {
                 switched = true;
+                to_symbols = t == PopupTab::Symbols;
+                if to_symbols {
+                    pp.shelf = crate::symbols::Shelf::first(&st.recent_symbols);
+                }
                 pp.tab = t;
                 pp.sel = 0;
                 // egui would also move the focus on Tab: typing goes on in the search field.
@@ -1319,6 +1457,11 @@ impl ShelfApp {
                 self.dismiss_popup(ctx);
                 return;
             }
+        }
+        if to_symbols {
+            // The Symbols tab draws this frame itself, as it will the next ones (#428).
+            self.popup_symbols_ui(ui, ctx, &st);
+            return;
         }
         // Tab switched the list: read it again.
         let entries = if switched {
@@ -1522,8 +1665,14 @@ impl ShelfApp {
                 ui.spacing_mut().item_spacing.y = GAP;
                 widgets::live_region(ui);
                 if field_on {
-                    self.popup
-                        .header(ui, tab, folder_name.as_deref(), preview_on, &mut ask);
+                    self.popup.header(
+                        ui,
+                        tab,
+                        folder_name.as_deref(),
+                        preview_on,
+                        &st.recent_symbols,
+                        &mut ask,
+                    );
                 } else if !query.is_empty() {
                     self.popup.filter_chip(ui, &query);
                 }
@@ -1643,65 +1792,17 @@ impl ShelfApp {
         }
 
         // The shortcut strip over the bottom while ⌘ is held: six keys in two columns.
-        if self.popup_strip_wanted(ctx) {
-            let lines = strip_lines(st.auto_paste);
-            let note = crate::shell::strip_note(st.auto_paste);
-            let extras = crate::shell::StripExtras {
-                note: Some(&note),
-                link: Some("All shortcuts…"),
-                columns: Some(2),
-            };
-            let out = crate::shell::strip_overlay_with(ctx, whole, &lines, &extras);
-            th::set_hint_block(ctx, Some(out.rect));
-            // The list ends with room for the strip, and the selection moves above it.
-            let covered = (out.rect.height() - footer.map_or(0.0, |f| f.height())).max(0.0);
-            if crate::shell::set_strip_reserve(ctx, covered)
-                && let Some(pp) = &mut self.popup.open
-            {
-                pp.reveal_sel = true;
-            }
-            if out.link {
-                ask = Some(Ask::AllShortcuts);
-            }
-        } else {
-            th::set_hint_block(ctx, None);
-            let _ = crate::shell::set_strip_reserve(ctx, 0.0);
-        }
-        // The borderless window's edge.
-        let edge = if pal.theme == th::ColorTheme::HighContrast {
-            pal.border_control
-        } else {
-            pal.border_subtle
-        };
-        ui.painter().rect_stroke(
+        self.popup_strip(
+            ctx,
             whole,
-            CornerRadius::ZERO,
-            Stroke::new(1.0, edge),
-            StrokeKind::Inside,
+            strip_lines(st.auto_paste),
+            st.auto_paste,
+            footer,
+            &mut ask,
         );
-
-        match ask {
-            Some(Ask::Preview) => self.set_popup_preview(ctx, !preview_on),
-            Some(Ask::Window) => {
-                self.show_full(ctx);
-                return;
-            }
-            Some(Ask::Settings) => {
-                self.tab = crate::app::Tab::Settings;
-                self.show_full(ctx);
-                return;
-            }
-            Some(Ask::AllShortcuts) => {
-                self.tab = crate::app::Tab::Settings;
-                self.settings.section = crate::settings_ui::Section::Shortcuts;
-                self.show_full(ctx);
-                return;
-            }
-            Some(Ask::Clear) => {
-                self.request_clear(ctx);
-                return;
-            }
-            None => {}
+        popup_edge(ui, whole);
+        if self.popup_answer(ctx, ask, preview_on) {
+            return;
         }
         // What the picks look like to a screen reader: "3 selected" when they change.
         if let Some(pp) = &self.popup.open {
@@ -2344,6 +2445,8 @@ impl PopupState {
                 t("Nothing copied yet"),
                 t("Copy anything in any app and it shows up here."),
             ),
+            // The Symbols tab never has an empty list: its grid has a message of its own.
+            (true, PopupTab::Symbols) => (Icon::Smile, t("No matches"), ""),
             (true, PopupTab::Snippets) => {
                 let title = if one_folder {
                     t("No snippets in this folder")
@@ -2443,11 +2546,16 @@ impl PopupState {
         tab: PopupTab,
         folder: Option<&str>,
         preview_on: bool,
+        recent_symbols: &[String],
         ask: &mut Option<Ask>,
     ) {
         let w = ui.available_width();
-        // Two 32-point segments in their track, two icon buttons, 8 apart.
-        let tools = (2.0 + 32.0 + 2.0 + 32.0 + 2.0) + GAP + tok::CONTROL_H + GAP + tok::CONTROL_H;
+        // Three 32-point segments in their track, two icon buttons, 8 apart.
+        let tools = (2.0 + 32.0 + 2.0 + 32.0 + 2.0 + 32.0 + 2.0)
+            + GAP
+            + tok::CONTROL_H
+            + GAP
+            + tok::CONTROL_H;
         ui.allocate_ui_with_layout(
             vec2(w, tok::CONTROL_H),
             Layout::left_to_right(Align::Center),
@@ -2487,6 +2595,7 @@ impl PopupState {
                         &[
                             (PopupTab::History, Icon::History, "History"),
                             (PopupTab::Snippets, Icon::Snippet, "Snippets"),
+                            (PopupTab::Symbols, Icon::Smile, "Symbols"),
                         ],
                     )
                 });
@@ -2498,6 +2607,9 @@ impl PopupState {
                 if segments.inner
                     && let Some(pp) = &mut self.open
                 {
+                    if chosen == PopupTab::Symbols && pp.tab != chosen {
+                        pp.shelf = crate::symbols::Shelf::first(recent_symbols);
+                    }
                     pp.tab = chosen;
                     pp.folder = None;
                     pp.sel = 0;
@@ -2546,12 +2658,30 @@ impl PopupState {
     }
 }
 
+/// The borderless window's edge.
+fn popup_edge(ui: &egui::Ui, whole: Rect) {
+    let pal = th::pal(ui.ctx());
+    let edge = if pal.theme == th::ColorTheme::HighContrast {
+        pal.border_control
+    } else {
+        pal.border_subtle
+    };
+    ui.painter().rect_stroke(
+        whole,
+        CornerRadius::ZERO,
+        Stroke::new(1.0, edge),
+        StrokeKind::Inside,
+    );
+}
+
 /// What a row's tile shows.
 enum TileFill {
     Icon(Icon, TileKind),
     Picture(egui::TextureHandle),
     Swatch(clipcraft_color::Rgba),
 }
+
+mod symbols;
 
 #[cfg(test)]
 mod tests;
