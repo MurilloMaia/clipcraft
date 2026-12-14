@@ -57,6 +57,8 @@ fn look(store: &Mutex<Store>, tracker: &mut Tracker, folder: &Path) -> bool {
     poll_store(store, tracker, true, || folder.to_path_buf(), later)
 }
 
+// Unix only: the paths are macOS ones ("/Volumes/..." is not absolute on Windows). Screenshot files are watched only on macOS (#427).
+#[cfg(unix)]
 #[test]
 fn the_location_is_the_preference_or_the_desktop() {
     let home = Path::new("/Users/me");
@@ -317,6 +319,8 @@ fn a_screenshot_that_was_also_copied_is_one_item() {
     let _ = std::fs::remove_dir_all(&dir2);
 }
 
+// Unix only: it relies on Unix file times; the feature only runs on macOS. Screenshot files are watched only on macOS (#427).
+#[cfg(unix)]
 #[test]
 fn pause_and_exclusions_apply_and_ignore_next_is_not_used_up() {
     let dir = temp_folder("shots-rules");
