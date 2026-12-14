@@ -568,6 +568,104 @@ expected result, from the table above, is a hidden pop-up that stays near 1.3 to
 instead of growing to 18.2 MB on a 2x display. To be measured with the screen unlocked, pop-up mode,
 before and after, with the scripts of the 0.21.0 section.
 
+### Pop-up hide without resize, measured (0.21.0)
+
+Measured on 2026-12-14 with the screen unlocked, for [#348](https://github.com/MurilloMaia/clipcraft/issues/348),
+the measurement the section above left open. **Result: the hide no longer resizes the window back, and on the
+1x display that removes the growth; on the 2x display it does not lower the hidden surface (16.6 MB in two of
+three runs, against a constant 12.8 MB before). The pop-up shows and restores correctly in the three paths
+checked; one frame at the pop-up's size was seen once on a Dock-click return. The 40-point resize found here is fixed in the same release (below).**
+
+**Method.** Two release builds, each packed in an ad-hoc signed `.app`: *before* is `74509f7^1` (`75934db`),
+*after* is `origin/release/0.21.0` (`83e8eeb`). The release build has no timing marks, so a throwaway patch
+(not committed, applied to both trees alike) adds: a mark at each show request and at the first `ui` pass and
+the next `logic` pass after it; an auto-hide 3 s after the first drawn frame that calls `dismiss_popup` (the real
+dismiss path, not `hide_window`); a trace of each `ui` pass with the viewport's inner size and `pixels_per_point`
+(the scale comes from that, not from where the pointer was); a `proto-hide` file in the data folder that
+dismisses on demand, and a `proto-full` file that makes `clipcraft-cli show` open the full window although the
+mode is pop-up (the control channel has no other way to the full window in pop-up mode). Per run: empty
+`CLIPCRAFT_DATA_DIR`, `timeout 120 <app> --hidden`, the pointer put on the external or the built-in display,
+`clipcraft-cli show` at 7 s, `footprint -p <pid> -j` 1.5 s after the show and 2 s and 60 s after the dismiss (the
+auto-hide's own mark), the process killed by its own PID, the folder deleted. Pop-up mode (default settings), 3
+rounds per display, before and after interleaved (the order swapped each round): 12 runs. Each run began with the
+lock check (`CGSSessionScreenIsLocked` absent). The built-in display is 2x (`ppp` 2, pop-up drawable
+1440 x 960), the external one 1x (720 x 480); in these 12 runs the pop-up followed the pointer every time, so
+the labels below are the logged scale.
+
+**Footprint and `IOSurface` in MB** (one value per run, in round order; `IOSurface` is dirty plus swapped):
+
+| Scale | Build | Shown: `IOSurface` | Shown: footprint | 60 s after dismiss: `IOSurface` | 60 s after dismiss: footprint |
+| --- | --- | --- | --- | --- | --- |
+| 1x | before | 4.4, 4.8, 4.0 | 51.0, 45.6, 46.7 | 4.4, 5.7, **11.1** | 46.3, 40.4, 47.3 |
+| 1x | after | 2.7, 4.0, 2.7 | 44.8, 46.3, 43.7 | 4.2, 4.1, 4.1 | 38.8, 40.4, 38.4 |
+| 2x | before | 16.0, 16.0, 16.0 | 57.4, 57.2, 58.0 | 12.8, 12.8, 12.8 | 48.8, 48.5, 48.6 |
+| 2x | after | 10.7, 10.7, 10.7 | 54.5, 53.8, 53.3 | **16.6**, 11.3, **16.6** | 52.0, 47.0, 52.2 |
+
+The values at 2 s after the dismiss equal the 60 s ones to 0.1 MB in every run, so nothing is let go in the
+minute (the 30 s eviction of the pictures, `EVICT_AFTER_HIDDEN_SECS`, does not touch the surface). Means at 60 s:
+1x footprint 44.7 (before) against 39.2 (after), 2x footprint 48.6 against 50.4.
+
+- **1x: the change works.** `before` grew in one run to 11.1 MB after the dismiss (shown at 4.0); `after` stayed at
+  4.1 to 4.2 in three of three, and its footprint is 5.5 MB lower on average (three runs each, a loaded Mac: the
+  spread inside a build, 6 to 7 MB, is as large as that, so read it as "not worse" rather than as a saving).
+- **2x: it does not help the hidden window.** The growth the 0.21.0 re-measurement saw (2.7 MB shown, 18.2 MB
+  hidden) was not reproduced in `before` here (16.0 shown, 12.8 hidden), so there is no growth to remove at 2x in
+  these runs, and `after` ends at 16.6, 11.3 and 16.6 MB, more than `before`. Arithmetic on the sizes fits three
+  drawables of 1440 x 960 (3 x 5.5 = 16.6 MB) in the two 16.6 runs and two of 1520 x 960 in the 11.3 run; it
+  was not checked beyond that. The shown value is lower in `after` (10.7 against 16.0), because `before` still holds
+  the surface of the full-size window when the pop-up appears.
+- **The hidden window is still resized once, by 40 points.** In every dismiss whose frames were traced (`after`: 4 of the
+  6 matrix runs logged any frame after the dismiss, and all 6 pop-up dismissals of the two visual runs), the first `ui` passes after the dismiss are at `720 x 480` and the next,
+  within 5 ms, at `760 x 480` with the pop-up closed, in a window that is hidden. The likely cause is
+  `leave_popup`'s `min_size_sent = None`: the window's own minimum is sent again on the next frame and it is wider
+  than the pop-up (not checked in the code beyond that). So the surface is still reallocated at the dismiss
+  (1440 to 1520 wide at 2x), which fits the 2x numbers above. **Fixed in 0.21.0**: while the full layout waits
+  for the next show, `WindowState::send_min_size` sends nothing, and the minimum goes out after the show (a unit
+  test grows a fake window by its minimum, as macOS does, and checks the hidden pop-up keeps its size). Not
+  measured again on screen.
+
+**Time from show to first paint.** The request to the first `ui` pass is 0.1 ms in all runs, because that pass is
+the old hidden window's, before the pop-up has moved to its display. Request to the following `logic` pass after
+the pop-up is at its size (ms, 3 runs each): 1x before 40.2, 2.6, 4.0; 1x after 36.5, 4.2, 5.5; 2x before 4.9, 6.1,
+4.6; 2x after 4.4, 41.6, 34.7. The slow values are one per series at 1x and two at 2x, in the same range
+(35 to 42 ms) in both builds, and the others are 3 to 6 ms: no change in opening time is shown, either way.
+
+**On screen** (captures of the app's own window only, `screencapture -l <id>`; a sampler read the window list every
+5 ms (2 ms in the reopen runs) and noted each change of size, level and visibility). The captures stay out of the repository.
+
+- **(a) Full window after a dismissed pop-up: correct.** After a pop-up shown and dismissed, `clipcraft-cli show` (with
+  the `proto-full` switch) gave the full window at once: the first `ui` pass was `900 x 600` at `ppp` 1 in `after`
+  on both displays and in `before`; the first sighting of the window was outer `900 x 632`, level 0, with the title
+  bar, and every capture is `900 x 632` with the full layout (on both displays, both builds). It opened on the external display
+  where it had last been, not where the pointer was, in both builds. The scale changes from 2x (hidden pop-up) to 1x
+  here, and the layout was right at that first frame.
+- **(b) Pop-up again after a dismiss: correct.** After a hidden full window and after a hidden pop-up, `show` gave a
+  `720 x 480` pop-up on the pointer's display with the right scale (`ppp` 2 or 1) at its first `ui` pass, floating
+  (level 3), the sampler's first sighting already `720 x 480`; the captures are `1440 x 960` pixels on the 2x
+  display (they look right: search field, tabs, list, detail pane, footer). One thing seen only on the first show
+  after the start, in both builds: one `900 x 600` `ppp` 1 pass at the start of the pop-up (the window as it was
+  started), and in `after` on the 1x display a full-size window sighted for
+  29 ms before the pop-up size. Not compared with `before` at 1x.
+- **(c) Dock click: works, with one possible fault.** `open -a <the .app>` on the running app (the system answered
+  that it was already running and delivered a reopen; no second instance) brought the window back and
+  `apply_stale_full_layout` restored the full size. In five of the six `after` runs (the sampler at 2 ms) the first time the window was on screen it was already
+  `900 x 632` at level 0, and the captures made just before it appeared (`cap-01`, `cap-02`: `1520 x 960` pixels on 2x and
+  `760 x 480` on 1x, of the pop-up-sized layout) are of the window while it was still hidden. In the sixth, the run with the
+  5 ms sampler, the sampler saw the window on screen as **`760 x 480`
+  at level 3 (the pop-up's floating level) at 119 ms, and as `900 x 632` at level 0 at 172 ms**, about 50 ms of a
+  pop-up-sized frame, and the `ui` log agrees: a first pass at `760 x 480` `ppp` 2, then `900 x 600` `ppp` 1 12 ms
+  later. In the matching 1x run the log has a `760 x 480` pass 334 ms before the full one, but the sampler never saw
+  the window on screen at that size, so that one is probably a pass of the hidden window (a hidden window ran a pass about 1 s
+  after every hide; not identified, the trace's own repaint request may cause it). `before` showed `900 x 632` from the first sighting in 2 of 2 runs. So the first frame can be at the
+  pop-up's size for a few tens of ms on a Dock click; it was not reproduced in the other five, and no capture
+  holds it (a capture takes 100 ms or more). Not fixed; it may be the same resize as above.
+
+**Not done.** The screen locked again (`CGSSessionScreenLockedTime` 11:29:56) during a variant of (c)
+with the Dock click 0.6 s after the dismiss (to land near the hidden window's wake-up); that run was thrown away and
+nothing more was run. The other combinations of (c) (a click right after the dismiss, on the external display,
+repeated) would tell whether the one sighting is rare or timing-bound. Also not done: hiding on one display and
+showing on the other; the hotkey path (only the control channel and `open -a` were used).
+
 ## Already tried, without a gain
 
 | Change | Result |

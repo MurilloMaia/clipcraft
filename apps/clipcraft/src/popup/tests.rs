@@ -1324,7 +1324,11 @@ mod in_app {
             for cmd in cmds {
                 match cmd {
                     ViewportCommand::Decorations(on) => self.decorated = on,
-                    ViewportCommand::MinInnerSize(m) => self.min = m,
+                    // A larger minimum grows the window at once, as on macOS.
+                    ViewportCommand::MinInnerSize(m) => {
+                        self.min = m;
+                        self.inner = self.inner.max(m);
+                    }
                     ViewportCommand::InnerSize(s) => self.inner = s.max(self.min),
                     ViewportCommand::OuterPosition(p) => self.pos = p,
                     ViewportCommand::Visible(v) => {
@@ -1395,6 +1399,10 @@ mod in_app {
         assert!(full_layout_pending(&ctx));
         assert_eq!(win.inner, popup, "a hidden window is not resized");
         assert!(!win.decorated);
+        // The frames while it is hidden do not send the full window's minimum either: it would
+        // grow the hidden window (720 to 760 points on macOS).
+        win.run(&ctx, |c| app.window.send_min_size(c, 1.0));
+        assert_eq!(win.inner, popup, "no minimum grows the hidden window");
         // Show: the layout is back before the window is visible.
         win.run(&ctx, platform::show);
         assert!(!full_layout_pending(&ctx));

@@ -341,6 +341,11 @@ impl WindowState {
         // same room for the layout instead of squeezing it (sent once the zoom applies),
         // as far as the screen allows (#64). Sent again when the window changes monitor,
         // and when the pop-up (whose own minimum is smaller) hands the window back.
+        // A pop-up dismissed out of sight keeps its size until the next show sends the full
+        // layout (#348); the full window's minimum would grow the hidden window now.
+        if crate::popup::full_layout_pending(ctx) {
+            return;
+        }
         let monitor = ctx.input(|i| i.viewport().monitor_size);
         let min = min_inner_size(scale, monitor);
         if self.min_size_sent != Some(min) {

@@ -615,7 +615,6 @@ fn pending_full_layout_since(ctx: &egui::Context) -> Option<f64> {
 }
 
 /// Is the full layout waiting for the next show?
-#[cfg(test)]
 pub(crate) fn full_layout_pending(ctx: &egui::Context) -> bool {
     pending_full_layout_since(ctx).is_some()
 }
