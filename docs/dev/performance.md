@@ -454,7 +454,7 @@ first show the recreate prototype is no lighter than the baseline.
 the only option worth building**: it recovers about 2 to 4 MB (5 to 10 % of the baseline), costs no
 opening time and shows no change on screen; **2a would save more (4.0 MB) but its collapse is
 visible and it slows the hotkey**, and **recreating the window and updating eframe alone are not
-worth it for #348**. Before building 2b, find out why one run kept 16.8 MB, measure the pop-up
+worth it for #348**. Before building 2b (answered in the next section, 0.21.0: it was the screen scale, and 2b did not hold), find out why one run kept 16.8 MB, measure the pop-up
 mode and an external screen of another scale, and decide with the owner whether 2 to 4 MB, of a
 baseline of about 39 MB in the bundle, is worth an `unsafe` block that depends on how wgpu uses
 `CAMetalLayer`.
@@ -477,6 +477,77 @@ MB, why is unknown); the history with many pictures; the Accessory activation po
 | `wip/348b-drawable` | d8dfa56 | variant 2b; `CLIPCRAFT_PROTO_DRAWABLE=size` or `=alloc` turns it on |
 
 The 0.18.0 branches `wip/348-*` are unchanged.
+
+### The drawable route (2b) re-measured on two screen scales (0.21.0)
+
+Measured on 2026-12-14 for [#348](https://github.com/MurilloMaia/clipcraft/issues/348), to answer the
+three questions the 0.20.0 section left open before building 2b. Screen unlocked
+(`CGSSessionScreenIsLocked` absent), the Mac loaded by another build in parallel. **Result: no go.
+2b is not built; #348 stays open in the backlog.**
+
+**Method.** The `wip/348b-drawable` prototype (d8dfa56), one release build packed in an ad-hoc signed
+`.app`; the baseline is the same binary without `CLIPCRAFT_PROTO_DRAWABLE`, `alloc` is the variant
+of 0.20.0 (shrink the layer's `drawableSize`, take one drawable). Empty `CLIPCRAFT_DATA_DIR` per run, the
+window shown through `clipcraft-cli show`, hidden again 3 s later by the prototype's auto-hide, `footprint`
+1.5 s after the show and 2 and 60 s after the hide. Window mode and pop-up mode (the default), the pointer
+placed on the external display or on the built-in one before the show, 3 rounds, baseline and `alloc`
+interleaved: 24 runs. The Mac has two displays: the built-in Liquid Retina (3024 x 1964, **2x**) and an
+external one (3440 x 1440, **1x**) above it.
+
+**1. Why one run kept 16.8 MB: the screen scale, not noise.** The log of each run says the size
+the layer had. A window at `900 x 600` points on the 1x display has a `900 x 600` drawable and
+4.3 MB of `IOSurface` (two drawables); on the 2x display it has `1800 x 1200` and 16.8 MB (two
+drawables of 8.2 MB, a third in some runs: 25.2 MB). In 0.20.0 the 16.8 MB run was the one whose window
+opened on the built-in display (window at `y = 113`, against `y = -1215` on the external one in the
+4.3 MB runs). So the "mean" of three runs mixed two scales, and **on a Retina window the surface is
+four times as large**. In the 24 runs the window did not always open where the pointer was in window mode
+(it opened on the built-in display in 10 of 12 window-mode runs whatever the pointer), so the "ext" and
+"int" labels of the raw runs mean little; only the logged size does.
+
+**2. Pop-up mode: 2b does not hold.** In pop-up mode `dismiss_popup` hides the window and then
+restores the full layout (`restore_full_layout`: `InnerSize` and `OuterPosition`) in the same frame, so
+the window is resized after the drawable was shrunk. That resize makes the layer take its size back and the
+pool is allocated again at the full size. The surface after 60 s hidden, `alloc` against the baseline
+(MB, three runs each, in the order of the rounds):
+
+| Mode / scale | Baseline `IOSurface` at 60 s | `alloc` `IOSurface` at 60 s |
+| --- | --- | --- |
+| Pop-up, window at 720 x 480 pt | 18.2, 18.2, 5.8 (ext); 22.2, 8.4, 4.3 (int) | 1.3, 25.2, 0.0 (ext); 8.4, 16.8, 16.8 (int) |
+| Window mode | 16.8, 16.8, 8.6 (ext); 16.8, 16.8, 4.3 (int) | 8.4, 8.4, 8.4 (ext); 16.8, 8.4, 16.8 (int) |
+
+Two things follow. First, the baseline itself **grows when the pop-up hides** (2.7 MB shown, 18.2 MB
+hidden in two runs): the return to the full size reallocates the pool at the larger size, so a pop-up
+that has been used holds more surface than one that was never shown. Second, `alloc` freed the surface
+(1.3 MB or less) in only 2 of 12 runs; in 10 of 12 a full-size drawable (8.4 or 16.8 MB, once 25.2 MB, more
+than the baseline's 18.2 MB of the same round) stayed. In window mode the prototype's log shows the
+layer back at `1800 x 1200` at the second hide call of the same run, so something sets the size again
+between the calls, and when it does the saving is half or nothing.
+
+**3. Another screen scale.** Measured (the two displays above), with the result under 1: the saving
+is largest where the surface is largest (16.8 MB to 8.4 MB, 8.4 MB saved, in window mode on the Retina display; a clean 0.0 to 1.3 MB in two pop-up runs), and the restore on show put back `1800 x 1200` and `900 x 600` correctly in
+every run, with no visible fault in the screenshots of the window's own region. **Not measured**: hiding on
+one display and showing on the other (the window did not follow the pointer in window mode, so
+it could not be forced); a window dragged to a screen of another scale while hidden.
+
+**Opening time.** Time from the show request to the first `ui` pass, in ms, per run (a loaded Mac): baseline
+window mode 3.3, 54.4, 27.5, 38.2, 63.5, 40.4; `alloc` 3.3, 64.8, 10.0, 30.4, 5.8, 4.6. The spread inside
+one variant (3 to 65 ms) is larger than any difference between the two, so no cost of 2b is shown, and no
+gain either.
+
+**Why it is a no-go.** The saving is real when it works (up to the whole 16.8 MB of a Retina window) but it
+does not hold: in 10 of 12 `alloc` runs a full-size drawable stayed, in pop-up mode the resize that follows
+the hide undoes it by design, and the footprint of the baseline itself varied from 38 to 56 MB between
+identical runs, more than the gain. Making it reliable would mean shrinking after the last resize of the
+hide, from a frame that a hidden window does not run, on a property wgpu also sets when it configures the
+surface. That is an undocumented race behind wgpu's back for a saving that depends on the screen and the
+mode. The simple fix that would help the pop-up on its own is not this: avoid the resize back to the full
+size while the window is hidden (restore it on show), which is a change of the pop-up's layout code, not
+of the surface, and would need its own measurement.
+
+**Recommendation.** Keep #348 open in the backlog, with the following ordered by value: (1) in pop-up mode
+restore the full layout on the next show instead of on hide (it avoids the surface that grows from 2.7 to 18.2 MB
+and costs no `unsafe`); (2) 2b only after (1), and only if the saving is still worth an `unsafe` block. No
+app code changed for this note.
 
 ## Already tried, without a gain
 
