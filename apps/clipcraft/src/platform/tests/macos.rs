@@ -51,3 +51,31 @@ fn only_the_program_of_an_app_bundle_hands_the_dock_icon_back() {
 fn outside_a_bundle_the_dock_icon_is_left_alone() {
     assert!(!super::super::hand_dock_icon_to_bundle());
 }
+
+/// #348: the drawables let go while hidden get back only a size wgpu has not replaced.
+mod drawables {
+    use crate::platform::drawables::{TINY, size_to_restore};
+    use objc2_foundation::NSSize;
+
+    fn size(width: f64, height: f64) -> NSSize {
+        NSSize { width, height }
+    }
+
+    #[test]
+    fn a_layer_still_shrunk_gets_its_saved_size_back() {
+        let full = size(1800.0, 1200.0);
+        assert_eq!(size_to_restore(TINY, Some(full)), Some(full));
+    }
+
+    #[test]
+    fn a_layer_resized_while_hidden_keeps_the_size_wgpu_gave_it() {
+        let full = size(1800.0, 1200.0);
+        assert_eq!(size_to_restore(size(1440.0, 960.0), Some(full)), None);
+    }
+
+    #[test]
+    fn nothing_is_restored_without_a_saved_size() {
+        assert_eq!(size_to_restore(TINY, None), None);
+        assert_eq!(size_to_restore(TINY, Some(TINY)), None);
+    }
+}
