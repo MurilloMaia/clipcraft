@@ -590,13 +590,14 @@ fn fonts_key() -> Id {
 }
 
 /// Install the app's fonts (Inter on every system, the symbol subsets on Linux and Windows) once
-/// per context. `apply_style` calls it, so every styled context, the tests' included, draws with
+/// per context, and the system's fonts for the other scripts, for the language in force. `apply_style` calls it, so every styled context, the tests' included, draws with
 /// the real fonts.
 pub fn install_fonts(ctx: &egui::Context) {
     if !fonts_installed(ctx) {
         ctx.set_fonts(crate::fonts::for_this_system());
         ctx.data_mut(|d| d.insert_temp(fonts_key(), true));
     }
+    crate::fonts::follow_language(ctx);
 }
 
 pub fn fonts_installed(ctx: &egui::Context) -> bool {

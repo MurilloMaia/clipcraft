@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Regenerate assets/symbols/: the emoji and symbols of the pop-up's Symbols tab (#428), with
-their names and search words in the app's twelve languages.
+their names and search words in the app's fourteen languages.
 
     python3 scripts/make-symbols-data.py [--cache DIR]
 
@@ -41,8 +41,9 @@ OUT = ROOT / "assets" / "symbols"
 CLDR = "https://raw.githubusercontent.com/unicode-org/cldr-json/49.0.0/cldr-json/cldr-annotations-full/annotations/{}/annotations.json"
 EMOJI_TEST = "https://unicode.org/Public/emoji/15.1/emoji-test.txt"
 LICENSE = "https://www.unicode.org/license.txt"
-# The app's languages, as CLDR names them (pt is Brazilian Portuguese, the app's pt-BR).
-LANGS = ["en", "pt", "es", "de", "fr", "it", "nl", "pl", "tr", "sv", "uk", "ru"]
+# The app's languages, as CLDR names them (pt is Brazilian Portuguese, the app's pt-BR; zh is
+# Simplified Chinese, the app's zh-Hans).
+LANGS = ["en", "pt", "es", "de", "fr", "it", "nl", "pl", "tr", "sv", "uk", "ru", "ja", "zh"]
 
 # SHA-256 of each downloaded file.
 PINS = {
@@ -60,6 +61,8 @@ PINS = {
     "ann-sv.json": "15bda553e4817f499574668557393c0c5eca4b64aebef546d0a4f3a5ef0498e0",
     "ann-uk.json": "33a612c15a1a715511817c56d6c1319ebffd60e62d25d4a158eacfb769bbdff6",
     "ann-ru.json": "21120cb44093843460276e571d1671a322f2bd2399cceaab4531d362ad75f62a",
+    "ann-ja.json": "e42dacabf2eee0aab36c168c995efeaf8add896f8940c5ee86a809d85c2816e7",
+    "ann-zh.json": "7d49968f977021fefe6ceea2613e0313de5ea416d8f3c0a8fe3032c9b7f2ebfb",
 }
 
 # The emoji-test groups, as the picker's categories.

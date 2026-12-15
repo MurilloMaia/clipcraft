@@ -192,6 +192,20 @@ fn dates_in_portuguese() {
     assert_eq!(short, "6 de dez. de 2026");
 }
 
+/// Japanese and Chinese write a date year first, with the month as a number (#266).
+#[test]
+fn dates_in_japanese_and_chinese_put_the_year_first() {
+    use clipcraft_i18n::{Language, set_language};
+    for lang in [Language::Japanese, Language::ChineseSimplified] {
+        set_language(lang);
+        let long = run("{date:long}");
+        let short = run("{date:short}");
+        set_language(Language::English);
+        assert_eq!(long, "2026年12月6日", "{lang:?}");
+        assert_eq!(short, "2026年12月6日", "{lang:?}");
+    }
+}
+
 #[test]
 fn every_month_has_a_portuguese_long_name() {
     use clipcraft_i18n::{Language, set_language};

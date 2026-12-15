@@ -256,8 +256,11 @@ Five steps. Only one place in the Rust code lists languages.
    script work with the bundled font (a subset of Inter that keeps those three scripts; a test in
    `apps/clipcraft/src/fonts/tests.rs` checks every character of every language file); a language
    with a character the font lacks needs the ranges of `scripts/make-inter-fonts.sh` extended
-   first, with the size cost in the pull request. Right-to-left and CJK languages need font or
-   layout work first and are not accepted yet.
+   first, with the size cost in the pull request. Japanese, Chinese and Korean are drawn with the
+   system's own fonts instead (#266): `drawn_by_the_system` in `apps/clipcraft/src/fonts/tests.rs` lists their characters, a
+   test checks that the system's fonts draw them (on Linux, install `fonts-noto-cjk`), and
+   `fonts::han_locale` names the language whose Han forms they take. Right-to-left languages
+   need layout work first and are not accepted yet.
 2. **Translate every line.** Fill each `""` with the translation, in plain, short words. Read
    [GLOSSARY.md](crates/clipcraft-i18n/i18n/GLOSSARY.md) and `crates/clipcraft-i18n/locales/pt-BR.yml` for the vocabulary, and write a
    few comment lines at the top of your file about the choices you made. Do not change a key.

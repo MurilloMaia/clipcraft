@@ -53,7 +53,14 @@ pub const LONG_MONTHS: [&str; 12] = [
 fn day_month_year_with(t: jiff::civil::Date, month: &str) -> String {
     let mut out = String::new();
     let mut rest = clipcraft_i18n::tc("date", "{} {} {}");
-    for part in [t.day().to_string(), month.to_string(), t.year().to_string()] {
+    let (day, year) = (t.day().to_string(), t.year().to_string());
+    // The slots are filled in order: year, month, day in Japanese and Chinese (#266).
+    let parts = if clipcraft_i18n::current_language().year_first() {
+        [year, month.to_string(), day]
+    } else {
+        [day, month.to_string(), year]
+    };
+    for part in parts {
         let Some(i) = rest.find("{}") else { break };
         out.push_str(&rest[..i]);
         out.push_str(&part);
