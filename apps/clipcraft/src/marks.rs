@@ -125,7 +125,7 @@ pub fn wrap_job(
     color: Color32,
 ) -> LayoutJob {
     let mut out = LayoutJob {
-        wrap: body.wrap.clone(),
+        wrap: body.wrap,
         halign: body.halign,
         justify: body.justify,
         ..LayoutJob::default()

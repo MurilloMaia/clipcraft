@@ -1418,9 +1418,9 @@ pub(crate) fn tour_step_index(tour: &crate::tours::Tour, step: &str) -> Option<u
 
 /// Write the picture and exit: 0 once it is saved, 1 if it couldn't be.
 fn save_picture(path: &std::path::Path, img: &egui::ColorImage) -> ! {
-    let [w, h] = img.size;
+    let [w, h] = img.resolution();
     let mut bytes = Vec::with_capacity(w * h * 4);
-    for p in &img.pixels {
+    for p in img.pixels() {
         bytes.extend_from_slice(&p.to_srgba_unmultiplied());
     }
     if let Some(parent) = path.parent() {
