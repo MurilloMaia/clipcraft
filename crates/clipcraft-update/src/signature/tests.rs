@@ -4,10 +4,14 @@ use std::sync::LazyLock;
 const SUM_A: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
 
 /// Test keys, made for this test run (never the real ones, which are not in the repo).
-static TEST_KEY: LazyLock<minisign::KeyPair> =
-    LazyLock::new(|| minisign::KeyPair::generate_unencrypted_keypair().unwrap());
-static OTHER_KEY: LazyLock<minisign::KeyPair> =
-    LazyLock::new(|| minisign::KeyPair::generate_unencrypted_keypair().unwrap());
+/// Ed25519, like the built-in release keys: minisign 0.11 makes post-quantum SLH-DSA keys by
+/// default.
+static TEST_KEY: LazyLock<minisign::KeyPair> = LazyLock::new(|| {
+    minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap()
+});
+static OTHER_KEY: LazyLock<minisign::KeyPair> = LazyLock::new(|| {
+    minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap()
+});
 
 fn public_key(key: &minisign::KeyPair) -> String {
     key.pk.to_base64()

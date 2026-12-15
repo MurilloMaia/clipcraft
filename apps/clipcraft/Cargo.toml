@@ -105,7 +105,7 @@ objc2-vision = { version = "0.3.2", default-features = false, features = ["std",
 clipcraft-i18n = { workspace = true, features = ["per-thread-language"] }
 resvg = { version = "0.51.0", default-features = false }
 # The update tests sign their own checksum files with a key made in the test (never a real one).
-minisign = { version = "0.10.0", default-features = false }
+minisign = { version = "0.11.0", default-features = false }
 # The test that runs the real text recogniser draws its picture with the app's own font (already
 # in the tree through egui).
 ab_glyph = "0.2.32"
