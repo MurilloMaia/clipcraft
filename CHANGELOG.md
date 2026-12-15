@@ -32,6 +32,7 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ### Added
 - **ClipCraft in Japanese and Simplified Chinese (#266).** Both are drawn with your system's own fonts, so the download does not grow, and the Han characters take the forms of the language you pick: Japanese forms in Japanese, Chinese forms in Chinese. Dates read year first ("2026年12月15日"). A Traditional Chinese system (Taiwan, Hong Kong, Macau) stays in English until there is a Traditional translation. On Linux, the Japanese and Chinese letters need a CJK font such as `fonts-noto-cjk`. Neither translation has been reviewed by a native speaker yet.
+- **What's new, in Settings → About (#445).** Every released version, newest first, with its date and what it added, changed and fixed; the installed one is marked and open. It is read from the changelog built into the app, so it works offline and sends nothing. The notes are in English, as they are written; the page around them is translated. The first time ClipCraft opens after an update, it says once that it was updated and where to read what changed.
 
 ### Changed
 - **Building from source now needs Rust 1.100 or later.** Installers are not affected.

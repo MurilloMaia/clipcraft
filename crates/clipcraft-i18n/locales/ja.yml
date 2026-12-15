@@ -2600,3 +2600,9 @@
 "These are your Snippets. Press {} to go on to Symbols, and once more to come back to History.": "ここにSnippetsがあります。{}を押すと記号に進み、もう一度押すと履歴に戻ります。"
 "Click the tabs to switch between History, Snippets and Symbols.": "タブをクリックして、履歴、Snippets、記号を切り替えます。"
 "Symbols could not be loaded": "記号を読み込めませんでした"
+# What's new in About (#445)
+"What's new": "新機能"
+"The release notes are in English, as they are written.": "リリースノートは、書かれたとおり英語のままです。"
+"No release notes in this build.": "このビルドにはリリースノートがありません。"
+"{} · {} · installed": "{} · {} · インストール済み"
+"Updated to {}. What's new is in Settings → About.": "{}にアップデートしました。新機能は「設定 → ClipCraftについて」にあります。"

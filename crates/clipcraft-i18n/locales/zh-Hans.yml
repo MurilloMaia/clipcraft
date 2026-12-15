@@ -2599,3 +2599,9 @@
 "These are your Snippets. Press {} to go on to Symbols, and once more to come back to History.": "这些是你的 Snippets。按 {} 前往“符号”，再按一次返回“历史记录”。"
 "Click the tabs to switch between History, Snippets and Symbols.": "点按标签页，在历史记录、Snippets 和符号之间切换。"
 "Symbols could not be loaded": "无法载入符号"
+# What's new in About (#445)
+"What's new": "新功能"
+"The release notes are in English, as they are written.": "发布说明为英文原文。"
+"No release notes in this build.": "此版本没有发布说明。"
+"{} · {} · installed": "{} · {} · 已安装"
+"Updated to {}. What's new is in Settings → About.": "已更新到 {}。新功能见“设置 → 关于”。"

@@ -2666,3 +2666,9 @@
 "These are your Snippets. Press {} to go on to Symbols, and once more to come back to History.": "Это твои Snippets. Нажми {}, чтобы перейти к символам, и ещё раз, чтобы вернуться к истории."
 "Click the tabs to switch between History, Snippets and Symbols.": "Нажимай на вкладки, чтобы переключаться между историей, Snippets и символами."
 "Symbols could not be loaded": "Не удалось загрузить символы"
+# What's new in About (#445)
+"What's new": "Что нового"
+"The release notes are in English, as they are written.": "Примечания к выпуску на английском, как они написаны."
+"No release notes in this build.": "В этой версии нет примечаний к выпуску."
+"{} · {} · installed": "{} · {} · установлена"
+"Updated to {}. What's new is in Settings → About.": "Обновлено до {}. Что нового — в Настройки → О программе."

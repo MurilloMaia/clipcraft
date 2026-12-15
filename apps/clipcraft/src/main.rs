@@ -126,6 +126,7 @@ mod undo;
 mod update;
 mod update_install;
 mod views;
+mod whats_new;
 mod widgets;
 mod window;
 #[cfg(target_os = "linux")]

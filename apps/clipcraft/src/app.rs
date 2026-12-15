@@ -2146,6 +2146,37 @@ impl eframe::App for ShelfApp {
             if let Some((msg, detail)) = snippet_files_note(&aside) {
                 self.toasts.error(&ctx, msg, Some(detail));
             }
+            // Once after an update (#445): where to read what changed. Not over an error, which
+            // matters more: then it waits for the next start. A --screenshot run draws sample
+            // data, never the person's, and shows it only when asked (`CLIPCRAFT_UPDATED=1`).
+            let pictured = self.screenshot.is_some();
+            if self.toasts.current.is_none()
+                && (!pictured || crate::hooks::is_set("CLIPCRAFT_UPDATED"))
+            {
+                let current = env!("CARGO_PKG_VERSION");
+                let due = {
+                    let mut s = self.real_store().lock_or_recover();
+                    let due = crate::whats_new::notice_due(
+                        s.settings.whats_new_seen.as_deref(),
+                        current,
+                        s.first_run && !pictured,
+                    );
+                    if s.settings.whats_new_seen.as_deref() != Some(current) {
+                        s.settings.whats_new_seen = Some(current.to_string());
+                        s.touch();
+                    }
+                    due
+                };
+                if due {
+                    self.toasts.info(
+                        &ctx,
+                        crate::i18n::tf(
+                            "Updated to {}. What's new is in Settings → About.",
+                            &[&current],
+                        ),
+                    );
+                }
+            }
         }
         self.tab_hook(&ctx);
         let (reduce, mode, prefs, emoji, scale) = {
