@@ -1,4 +1,4 @@
-# Translation glossary (Spanish, German, French, Italian, Dutch, Polish, Turkish, Swedish, Ukrainian, Russian)
+# Translation glossary (Spanish, German, French, Italian, Dutch, Polish, Turkish, Swedish, Ukrainian, Russian, Japanese, Simplified Chinese)
 
 Clipboard-manager words are not invented here. People who use Maccy or Clipy already know
 them, so ClipCraft uses the same ones where the meaning matches. Sources, both MIT licensed:
@@ -7,9 +7,10 @@ them, so ClipCraft uses the same ones where the meaning matches. Sources, both M
   `Maccy/Settings/<lang>.lproj/*.strings` for `es`, `de`, `fr` (read 2026-12-06), for `it`
   and `nl` (read 2026-12-13), for `pl`, `tr` and `sv` (read 2026-12-13; the Swedish files
   are mostly empty, so most Swedish words are ClipCraft's own), and for `uk` and `ru` (read
-  2026-12-13; some Maccy lines are mistranslated, noted in the table).
+  2026-12-13; some Maccy lines are mistranslated, noted in the table), and for `ja` and
+  `zh-Hans` (read 2026-12-15).
 * Clipy, <https://github.com/Clipy/Clipy>: `Clipy/Resources/Localizable.xcstrings` and
-  `Settings.xcstrings` (it has `de`, `it` and `uk`, not `es`, `fr`, `nl` or `ru`).
+  `Settings.xcstrings` (it has `de`, `it`, `uk`, `ja` and `zh-Hans`, not `es`, `fr`, `nl` or `ru`).
 
 Only single words and short stock phrases ("Clear history", "Paste automatically") were taken
 over; where ClipCraft's own sentence is longer, it is ClipCraft's own. See "Credits" in
@@ -166,3 +167,76 @@ Ukrainian and Russian have the same three forms with other boundaries (`OneFewMa
 one form, the entry of the plural text the many form and the `few|` entry the few form, as in
 Polish; the tests list the counts for all three languages. A sentence whose verb must agree is
 written in three forms, or with a label before the number ("Видалено елементів: {}").
+
+## Japanese and Simplified Chinese
+
+Both are drawn with the system's own fonts: ClipCraft ships none for these scripts, and eframe
+finds a system font for any character the bundled fonts lack (#266). The fonts are picked for
+the language chosen in ClipCraft, so a Japanese window draws Han characters in their Japanese
+forms and a Chinese window in their Chinese forms.
+
+* Japanese (`ja`): sentences in the polite です/ます form; buttons, menu items, labels and
+  options are short nouns or verb stems ("削除", "ペースト", "ピン留め"), as macOS and Maccy write
+  them. Full-width punctuation: 、。「」（）：！？, no space before or after it; no space
+  between Japanese and Latin words or numbers ("Snippetを追加", "10件"), except after a key
+  symbol ("⌘ キー"). The ellipsis of a button that opens more is
+  "…" (U+2026), as in English.
+* Simplified Chinese (`zh-Hans`): plain, neutral sentences addressing the reader as 你 (never
+  您), as Maccy and Clipy do. Full-width punctuation: ，。：；！？（）“”, with a space between
+  Chinese and a Latin word or a number ("打开 App", "共 3 项"), as Apple's Chinese does. The
+  ellipsis is "…" (U+2026).
+* Neither language has plural forms: the singular and plural English texts of a count get the
+  same translation ("{} 件" / "{} 项"; Japanese writes no space: "{}件").
+* "Snippets" and "Secrets" stay in English, as everywhere; Japanese says "Snippet" / "Secret"
+  with no katakana and no plural ending ("Snippet を追加" is wrong: "Snippetを追加"), Chinese
+  "Snippet" / "Secret" with spaces around them ("新建 Snippet").
+* The word typed to confirm a reset stays `RESET`, in Latin letters (a test checks it).
+* Dates are written year first, with the month as a number ("2026年12月15日"):
+  `Language::year_first` orders the parts and `"date|{} {} {}"` is "{}年{}{}日" in both.
+* Searching: the history index works on any three characters in a row (trigram), so a
+  Japanese or Chinese word of three or more characters is found anywhere in a text; a shorter
+  search reads through the texts instead.
+
+| English | Japanese | Simplified Chinese | Source |
+|---|---|---|---|
+| clipboard | クリップボード | 剪贴板 | Maccy ja, zh-Hans |
+| history | 履歴 | 历史记录 | Maccy, Clipy |
+| copy | コピー | 复制 | macOS; Clipy zh-Hans |
+| paste | ペースト | 粘贴 | Maccy, Clipy |
+| paste as plain text (without formatting) | プレーンテキストとしてペースト | 粘贴为纯文本 | Clipy |
+| paste automatically | 自動でペースト | 自动粘贴 | Clipy |
+| pin / pinned | ピン留め / ピン留め済み | 固定 / 已固定 | Maccy |
+| unpin | ピン留めを外す | 取消固定 | Maccy |
+| delete (one item) | 削除 | 删除 | Maccy, Clipy |
+| remove (from a list) | 削除 | 移除 | Clipy |
+| clear (the history) | 履歴をクリア | 清除历史记录 | Maccy, Clipy |
+| clear all | すべてクリア (Maccy: 全てクリア; ClipCraft writes すべて everywhere) | 全部清除 | Maccy |
+| search | 検索 | 搜索 | Maccy |
+| preview | プレビュー | 预览 | Clipy |
+| settings | 設定 | 设置 | Clipy (Maccy zh-Hans: "偏好设置") |
+| general | 一般 | 通用 | Clipy |
+| appearance | 外観 | 外观 | macOS names |
+| advanced | 詳細 | 高级 | macOS names |
+| about | ClipCraftについて | 关于 ClipCraft | Maccy |
+| quit | 終了 | 退出 | Maccy, Clipy |
+| cancel | キャンセル | 取消 | Maccy, Clipy |
+| launch at login | ログイン時に起動 | 登录时启动 | Clipy |
+| ignore (apps, types) / Exclusions | 除外 / 除外 | 排除 / 排除 | Clipy |
+| menu bar / menu bar icon | メニューバー / メニューバーアイコン | 菜单栏 / 菜单栏图标 | Clipy |
+| pop-up | ポップアップ | 弹出窗口 | ClipCraft |
+| shortcut | ショートカット | 快捷键 | Clipy |
+| image(s) / text / files | 画像 / テキスト / ファイル | 图像 / 文本 / 文件 | Maccy, Clipy |
+| item (of the history) | 項目 | 项目 (after a number: 项) | Maccy, Clipy |
+| paused | 一時停止中 | 已暂停 | Maccy |
+| updates / check for updates | アップデート / アップデートを確認 | 更新 / 检查更新 | Clipy |
+| accessibility | アクセシビリティ | 辅助功能 | Clipy ja; macOS names |
+| privacy | プライバシー | 隐私 | macOS names |
+| reset | リセット | 重置 | macOS names |
+| restore (from a backup) | 復元 | 恢复 | macOS names |
+| temporary | 一時的 | 临时 | ClipCraft |
+| app / window / folder | アプリ / ウインドウ / フォルダ | App / 窗口 / 文件夹 | macOS names |
+| vault (the system's) / keychain | 保管庫 / キーチェーン | 保险库 / 钥匙串 | macOS names; ClipCraft |
+| import / export | 読み込む / 書き出す | 导入 / 导出 | macOS names |
+| click | クリック | 点按 | macOS names |
+| tour | ツアー | 导览 | ClipCraft |
+| AI tools | AIツール | AI 工具 | ClipCraft |

@@ -11,9 +11,19 @@
 //! system may have no font with them (a minimal Debian has none), so they drew as empty boxes
 //! (#25). Small subsets of free fonts with exactly those symbols ship in assets/fonts/
 //! (made by scripts/make-symbol-fonts.sh) and come last in every family, after egui's fonts.
+//!
+//! Japanese, Chinese, Korean and the other scripts the bundled fonts lack are drawn with the
+//! system's own fonts (#266), found on demand by `egui_system_font_provider`. ClipCraft installs
+//! that provider itself, rather than eframe's, so that the Han characters take the forms of the
+//! language chosen in ClipCraft: a Japanese window draws 直 the Japanese way even on a computer
+//! set to Chinese. [`follow_language`] keeps it on the language in force.
 
-use eframe::egui::{FontData, FontDefinitions, FontFamily, FontTweak};
-use std::sync::Arc;
+use crate::i18n::Language;
+use crate::sync::LockExt;
+use eframe::egui::{
+    self, FontData, FontDefinitions, FontFamily, FontTweak, epaint::text::FontProvider,
+};
+use std::sync::{Arc, Mutex};
 
 /// (name, file) of the symbol subsets, in the order they are tried.
 const SYMBOL_FONTS: &[(&str, &[u8])] = &[
@@ -140,6 +150,43 @@ pub fn grid_font(size: f32, emoji: bool) -> eframe::egui::FontId {
 /// The fonts as this system installs them.
 pub fn for_this_system() -> FontDefinitions {
     definitions(!cfg!(target_os = "macos"))
+}
+
+/// The language whose Han forms the system fonts are picked for: Japanese or Chinese when the
+/// app is in one of them, and the system's own locale (`None`) otherwise, so that a Japanese
+/// computer with ClipCraft in English still draws Japanese forms.
+pub fn han_locale(lang: Language) -> Option<&'static str> {
+    match lang {
+        Language::Japanese => Some("ja"),
+        Language::ChineseSimplified => Some("zh-Hans"),
+        _ => None,
+    }
+}
+
+/// The system font provider for `locale`, made once per locale and shared: making one lists
+/// every installed font, on a thread of its own.
+fn system_fonts(locale: Option<&'static str>) -> Arc<dyn FontProvider> {
+    type Made = Vec<(Option<&'static str>, Arc<dyn FontProvider>)>;
+    static MADE: Mutex<Made> = Mutex::new(Vec::new());
+    let mut made = MADE.lock_or_recover();
+    if let Some((_, p)) = made.iter().find(|(l, _)| *l == locale) {
+        return Arc::clone(p);
+    }
+    let p: Arc<dyn FontProvider> =
+        Arc::new(egui_system_font_provider::SystemFontProvider::new().with_locale(locale));
+    made.push((locale, Arc::clone(&p)));
+    p
+}
+
+/// Point the context's system font provider at the language in force, if it is not already.
+/// Cheap when nothing changed, so the window calls it every frame.
+pub fn follow_language(ctx: &egui::Context) {
+    let want = han_locale(crate::i18n::current_language());
+    let id = egui::Id::unique("clipcraft-system-fonts-locale");
+    if ctx.data(|d| d.get_temp::<Option<&'static str>>(id)) != Some(want) {
+        ctx.set_font_providers(vec![system_fonts(want)]);
+        ctx.data_mut(|d| d.insert_temp(id, want));
+    }
 }
 
 #[cfg(test)]

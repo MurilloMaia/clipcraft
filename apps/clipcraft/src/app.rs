@@ -2171,6 +2171,7 @@ impl eframe::App for ShelfApp {
         if !crate::hooks::is_set("CLIPCRAFT_LANG") {
             crate::i18n::set_language(self.store.lock_or_recover().settings.language);
         }
+        crate::fonts::follow_language(&ctx);
         // Appearance: hand the choices to the drawing code; restyle egui when the colour theme or
         // the accent changes.
         crate::theme::set_prefs(&ctx, prefs);

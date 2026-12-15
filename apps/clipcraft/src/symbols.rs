@@ -214,8 +214,8 @@ struct Row {
 }
 
 /// The codes of the languages that have names: the file's name, `Language::code`.
-const LANGUAGES: [&str; 12] = [
-    "en", "pt", "es", "de", "fr", "it", "nl", "pl", "tr", "sv", "uk", "ru",
+const LANGUAGES: [&str; 14] = [
+    "en", "pt", "es", "de", "fr", "it", "nl", "pl", "tr", "sv", "uk", "ru", "ja", "zh",
 ];
 
 /// The names of a language as compiled in: raw deflate (made by scripts/make-symbols-data.py),
@@ -234,6 +234,8 @@ fn source(code: &str) -> &'static [u8] {
         "sv" => include_bytes!("../../../assets/symbols/names-sv.tsv.z"),
         "uk" => include_bytes!("../../../assets/symbols/names-uk.tsv.z"),
         "ru" => include_bytes!("../../../assets/symbols/names-ru.tsv.z"),
+        "ja" => include_bytes!("../../../assets/symbols/names-ja.tsv.z"),
+        "zh" => include_bytes!("../../../assets/symbols/names-zh.tsv.z"),
         _ => include_bytes!("../../../assets/symbols/names-en.tsv.z"),
     }
 }
@@ -273,7 +275,8 @@ fn decode(bytes: &[u8], count: usize) -> Option<Names> {
 /// The names of language `code`, inflated on first use and kept. None when they cannot be
 /// read: the tab then says so (`available`).
 fn names(code: &str) -> Option<&'static Names> {
-    static TABLES: [OnceLock<Option<Names>>; 12] = [const { OnceLock::new() }; 12];
+    static TABLES: [OnceLock<Option<Names>>; LANGUAGES.len()] =
+        [const { OnceLock::new() }; LANGUAGES.len()];
     let at = LANGUAGES.iter().position(|c| *c == code).unwrap_or(0);
     TABLES[at]
         .get_or_init(|| decode(source(LANGUAGES[at]), entries().len()))

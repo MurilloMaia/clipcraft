@@ -31,6 +31,10 @@ auto-launch = "0.6.0"
 base64 = "0.23.1"
 dirs = "7.0.0"
 eframe = "0.38.0"
+# The system's fonts for what the bundled ones lack (CJK and other scripts), with the Han forms
+# of the language chosen in ClipCraft (#266); eframe's own copy follows the system's locale.
+# Already in the tree through eframe (MIT OR Apache-2.0).
+egui_system_font_provider = "0.38.0"
 # The fingerprint key (#127): the system's random source, meant for keys (already in the tree).
 getrandom = "0.4.3"
 global-hotkey = "0.11.0"
@@ -156,6 +160,8 @@ depends = [
     "libgl1",
     "libegl1",
     "libwayland-client0",
+    # The system font lookup for Japanese, Chinese and other scripts opens it at run time (#266).
+    "libfontconfig1",
 ]
 
 # winit opens these with dlopen, so linuxdeploy can't find them on its own. GL/EGL stay out:
