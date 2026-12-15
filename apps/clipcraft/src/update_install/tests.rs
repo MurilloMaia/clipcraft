@@ -581,10 +581,14 @@ fn the_download_folder_is_private_and_new() {
 // ---------------------------------------------------------------- signatures
 
 /// Test keys, made for this test run (never the real ones, which are not in the repo).
-static TEST_KEY: LazyLock<minisign::KeyPair> =
-    LazyLock::new(|| minisign::KeyPair::generate_unencrypted_keypair().unwrap());
-static OTHER_KEY: LazyLock<minisign::KeyPair> =
-    LazyLock::new(|| minisign::KeyPair::generate_unencrypted_keypair().unwrap());
+/// Ed25519, like the built-in release keys: minisign 0.11 makes post-quantum SLH-DSA keys by
+/// default.
+static TEST_KEY: LazyLock<minisign::KeyPair> = LazyLock::new(|| {
+    minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap()
+});
+static OTHER_KEY: LazyLock<minisign::KeyPair> = LazyLock::new(|| {
+    minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap()
+});
 
 const SIG_PATH: &str = "/dl/SHA256SUMS.txt.minisig";
 
