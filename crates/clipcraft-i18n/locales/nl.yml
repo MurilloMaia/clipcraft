@@ -2601,3 +2601,9 @@
 "These are your Snippets. Press {} to go on to Symbols, and once more to come back to History.": "Dit zijn je Snippets. Druk op {} om naar Symbolen te gaan en nog een keer om terug te gaan naar Geschiedenis."
 "Click the tabs to switch between History, Snippets and Symbols.": "Klik op de tabs om te wisselen tussen Geschiedenis, Snippets en Symbolen."
 "Symbols could not be loaded": "Symbolen konden niet worden geladen"
+# What's new in About (#445)
+"What's new": "Wat is er nieuw"
+"The release notes are in English, as they are written.": "De release notes zijn in het Engels, zoals ze geschreven zijn."
+"No release notes in this build.": "Deze versie bevat geen release notes."
+"{} · {} · installed": "{} · {} · geïnstalleerd"
+"Updated to {}. What's new is in Settings → About.": "Bijgewerkt naar {}. Wat er nieuw is, staat in Instellingen → Over."

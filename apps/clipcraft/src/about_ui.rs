@@ -1,5 +1,5 @@
 //! Settings → About (spec §6.5): what the app is, the update check, what's in your library right
-//! now, whether everything is working, the privacy promise and what's new compared with a
+//! now, what's new in each version (#445), whether everything is working, the privacy promise and what's new compared with a
 //! classic clipboard manager (as disclosures), a few handy actions, and the credits.
 
 use crate::app::ShelfApp;
@@ -699,6 +699,10 @@ impl ShelfApp {
                 ),
             )
         });
+
+        // ---------------------------------------------------------------- what's new
+        heading(ui, "What's new");
+        crate::whats_new::section(ui);
 
         // ---------------------------------------------------------------- library
         heading(ui, "Your library right now");

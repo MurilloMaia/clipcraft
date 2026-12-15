@@ -2602,3 +2602,9 @@
 "These are your Snippets. Press {} to go on to Symbols, and once more to come back to History.": "Det här är dina Snippets. Tryck {} för att gå vidare till Symboler och en gång till för att komma tillbaka till Historik."
 "Click the tabs to switch between History, Snippets and Symbols.": "Klicka på flikarna för att växla mellan Historik, Snippets och Symboler."
 "Symbols could not be loaded": "Symbolerna kunde inte läsas in"
+# What's new in About (#445)
+"What's new": "Nyheter"
+"The release notes are in English, as they are written.": "Versionsinformationen är på engelska, så som den skrevs."
+"No release notes in this build.": "Den här versionen har ingen versionsinformation."
+"{} · {} · installed": "{} · {} · installerad"
+"Updated to {}. What's new is in Settings → About.": "Uppdaterad till {}. Nyheterna finns i Inställningar → Om."

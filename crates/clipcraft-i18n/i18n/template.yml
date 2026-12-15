@@ -2599,3 +2599,9 @@
 "These are your Snippets. Press {} to go on to Symbols, and once more to come back to History.": ""
 "Click the tabs to switch between History, Snippets and Symbols.": ""
 "Symbols could not be loaded": ""
+# What's new in About (#445)
+"What's new": ""
+"The release notes are in English, as they are written.": ""
+"No release notes in this build.": ""
+"{} · {} · installed": ""
+"Updated to {}. What's new is in Settings → About.": ""

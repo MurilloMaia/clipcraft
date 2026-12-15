@@ -30,6 +30,9 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+### Added
+- **What's new, in Settings → About (#445).** Every released version, newest first, with its date and what it added, changed and fixed; the installed one is marked and open. It is read from the changelog built into the app, so it works offline and sends nothing. The notes are in English, as they are written; the page around them is translated. The first time ClipCraft opens after an update, it says once that it was updated and where to read what changed.
+
 ### Changed
 - **Building from source now needs Rust 1.100 or later.** Installers are not affected.
 - **macOS: less memory while ClipCraft is hidden (#348).** The pictures the window is drawn into are let go when it hides and made again when it shows, with no slower opening. On a Retina screen that is up to 16 MB less while hidden; the mean over the runs measured is about 5 MB less.

@@ -2603,3 +2603,9 @@
 "These are your Snippets. Press {} to go on to Symbols, and once more to come back to History.": "Bunlar senin Snippets'in. Semboller'e geçmek için {} tuşuna bas, Geçmiş'e dönmek için bir kez daha bas."
 "Click the tabs to switch between History, Snippets and Symbols.": "Geçmiş, Snippets ve Semboller arasında geçmek için sekmelere tıkla."
 "Symbols could not be loaded": "Semboller yüklenemedi"
+# What's new in About (#445)
+"What's new": "Yenilikler"
+"The release notes are in English, as they are written.": "Sürüm notları, yazıldıkları gibi İngilizcedir."
+"No release notes in this build.": "Bu sürümde sürüm notu yok."
+"{} · {} · installed": "{} · {} · yüklü"
+"Updated to {}. What's new is in Settings → About.": "{} sürümüne güncellendi. Yenilikler Ayarlar → Hakkında bölümünde."
