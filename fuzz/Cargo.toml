@@ -74,7 +74,7 @@ siphasher = "1.0.4"
 # Typed errors for the store, vault, importer and formatter (#128); already in the tree
 # through several dependencies.
 thiserror = "2.0.21"
-tray-icon = { version = "0.27.0", default-features = false, features = ["ksni"] }
+tray-icon = { version = "0.28.0", default-features = false, features = ["ksni"] }
 winit = { version = "0.30.13", default-features = false }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
