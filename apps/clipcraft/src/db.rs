@@ -185,14 +185,17 @@ pub fn fold(text: &str) -> String {
 }
 
 /// The index's table. Contentless (it keeps trigrams, not text) with `contentless_delete`, so a
-/// row can be deleted by its id; `secure-delete` removes a deleted row's entries from the index's
-/// own pages (and, with `PRAGMA secure_delete`, zeroes them) instead of only marking them, so
-/// removed text doesn't stay readable there (see [`HistoryDb::scrub`]). The rowid is the item's
-/// id.
+/// row can be deleted by its id. The rowid is the item's id. A deleted row's entries are only
+/// marked until the segments are merged: the next scrub merges them (`optimize`), and
+/// `PRAGMA secure_delete` zeroes the pages that frees, so removed text doesn't stay readable
+/// there ([`HistoryDb::scrub`], `index_dirty`).
+///
+/// FTS5's own `secure-delete` option is not set: on a `contentless_delete` table it never had
+/// an effect, and SQLite 3.55 refuses it. Indexes that earlier versions made with it recorded
+/// keep working as they are (`an_index_made_with_secure_delete_keeps_working`).
 const CREATE_INDEX: &str = "CREATE VIRTUAL TABLE clips_fts USING fts5(
          folded, content = '', contentless_delete = 1,
-         tokenize = 'trigram case_sensitive 1', detail = column);
-     INSERT INTO clips_fts(clips_fts, rank) VALUES ('secure-delete', 1);";
+         tokenize = 'trigram case_sensitive 1', detail = column);";
 
 /// Remove what the earlier index (step 7) left: its triggers and table, and the column `text_lc`.
 /// Returns whether that column was there.

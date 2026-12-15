@@ -25,7 +25,7 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 # Clipy's preferences file.
 plist = "1.10.3"
 # Maccy's database, read from a copy of it.
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde_json.workspace = true
 thiserror.workspace = true
 

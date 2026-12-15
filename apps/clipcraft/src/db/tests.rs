@@ -1836,3 +1836,53 @@ fn the_merge_is_remembered_and_only_made_when_needed() {
         .unwrap();
     assert_eq!(kept, 0);
 }
+
+/// Up to 0.21.0 the index was made with FTS5's `secure-delete` recorded in `clips_fts_config`
+/// (it had no effect on a contentless-delete table, and SQLite 3.55 refuses to set it). An
+/// index made that way still follows every write, still finds, and is still scrubbed, without
+/// being made again.
+#[test]
+fn an_index_made_with_secure_delete_keeps_working() {
+    let path = fresh_db("index-secure-delete");
+    let mut db = HistoryDb::open(&path).unwrap();
+    let mut s = Store::empty(None);
+    s.settings.max_history = 1000;
+    for t in ["Meeting NOTES for Thursday", "shopping list"] {
+        s.add_text(t.into());
+    }
+    db.sync(&s.clips, s.next_id).unwrap();
+    drop(db);
+    // What an earlier version left in the table's configuration.
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO clips_fts_config (k, v) VALUES ('secure-delete', 1)",
+            [],
+        )
+        .unwrap();
+    }
+    let mut db = HistoryDb::open(&path).unwrap();
+    db.load().unwrap();
+    assert!(db.index_usable(), "the index is kept, not refused");
+    let list = id_of(&s, "shopping list");
+    s.add_text("notebook".into());
+    s.clips.retain(|c| c.id as i64 != list);
+    db.sync(&s.clips, s.next_id).unwrap();
+    assert!(db.scrub(Scrub::Checkpoint).unwrap(), "the merge runs");
+    assert_eq!(indexed_ids(&path, "shopping"), Vec::<i64>::new(), "deleted");
+    assert_eq!(indexed_ids(&path, "notebook"), vec![id_of(&s, "notebook")]);
+    assert_eq!(
+        indexed_ids(&path, "notes"),
+        vec![id_of(&s, "Meeting NOTES for Thursday")]
+    );
+    let made_again: String = Connection::open(&path)
+        .unwrap()
+        .query_row(
+            "SELECT v FROM clips_fts_config WHERE k = 'secure-delete'",
+            [],
+            |r| r.get(0),
+        )
+        .map(|v: i64| v.to_string())
+        .unwrap_or_default();
+    assert_eq!(made_again, "1", "the same table, not one made again");
+}
