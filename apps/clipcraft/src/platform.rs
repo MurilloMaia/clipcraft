@@ -1388,7 +1388,7 @@ mod win_selection {
                 {
                     return Ok(SelectionRead::Secure);
                 }
-                text.push_str(&range.GetText(MAX_CHARS)?.to_string());
+                text.push_str(&range.GetText(MAX_CHARS)?.display().to_string());
             }
             Ok(if text.is_empty() {
                 SelectionRead::Nothing
@@ -2974,7 +2974,7 @@ mod win_notice {
         let secs = unix.checked_add(FROM_1601)?.checked_add(left_secs.max(1))?;
         let ticks = i64::try_from(secs.checked_mul(10_000_000)?).ok()?;
         Some(windows::Foundation::DateTime {
-            UniversalTime: ticks,
+            universal_time: ticks,
         })
     }
 
@@ -3017,7 +3017,7 @@ mod win_notice {
                     .as_ref()
                     .and_then(|a| a.cast::<ToastActivatedEventArgs>().ok())
                     .and_then(|a| a.Arguments().ok())
-                    .map(|a| a.to_string())
+                    .map(|a| a.display().to_string())
                     .unwrap_or_default();
                 match arguments.as_str() {
                     "keep" => post(Action::Keep, item),
