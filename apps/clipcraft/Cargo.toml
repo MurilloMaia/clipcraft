@@ -33,7 +33,7 @@ dirs = "7.0.0"
 eframe = "0.38.0"
 # The fingerprint key (#127): the system's random source, meant for keys (already in the tree).
 getrandom = "0.4.3"
-global-hotkey = "0.10.0"
+global-hotkey = "0.11.0"
 # Secret fingerprints (#127): HMAC-SHA256, a fixed, standard keyed hash (RustCrypto, already in
 # the tree through keyring on Linux).
 hmac = "0.13.0"
