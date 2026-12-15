@@ -304,3 +304,62 @@ fn welcome_dots_never_touch_a_button() {
     }
     set_language(Language::English);
 }
+
+/// #446: the last page with the tour offered either keeps its four buttons on one row, or lays
+/// them out on purpose in two: the two main actions share the whole top row, and Skip and Back
+/// sit below it, at the left. Never a half-empty first row of Skip and Back with the main
+/// actions wrapped under it.
+#[test]
+fn the_last_welcome_page_is_one_row_or_a_planned_two() {
+    use crate::i18n::{Language, set_language};
+    let ctx = crate::theme::tests::a11y_check::context();
+    let width = tok::DIALOG_W_FORM - 40.0;
+    let mut two_rows_seen = false;
+    for lang in Language::CONCRETE.iter().copied() {
+        let mut footer = None;
+        for _ in 0..2 {
+            set_language(lang);
+            let mut out = ctx.run_ui(crate::theme::tests::a11y_check::input(vec![]), |ui| {
+                ui.set_width(width);
+                let f = welcome_footer(ui, 4, 3, WelcomeStep::Finish, true);
+                footer = Some((
+                    f.skip.rect,
+                    f.back.map(|b| b.rect),
+                    f.next.rect,
+                    f.tour.map(|b| b.rect),
+                ));
+            });
+            out.textures_delta.clear();
+        }
+        let (skip, back, next, tour) = footer.unwrap();
+        let (back, tour) = (back.unwrap(), tour.unwrap());
+        let tag = format!("{lang:?}");
+        let one_row = [back, next, tour]
+            .iter()
+            .all(|r| (r.center().y - skip.center().y).abs() < 1.0);
+        if one_row {
+            continue;
+        }
+        two_rows_seen = true;
+        // The main actions: one row, the top one, across the whole width.
+        assert!((next.center().y - tour.center().y).abs() < 1.0, "{tag}");
+        assert!(
+            next.left() <= skip.left() + 1.0,
+            "{tag}: starts at the left edge"
+        );
+        assert!(tour.right() >= width - 1.0, "{tag}: ends at the right edge");
+        assert!(
+            next.right() < tour.left(),
+            "{tag}: Start, then Show me around"
+        );
+        // Skip and Back: together, below them.
+        assert!((skip.center().y - back.center().y).abs() < 1.0, "{tag}");
+        assert!(
+            skip.top() > next.bottom(),
+            "{tag}: Skip and Back come below"
+        );
+        assert!(skip.right() < back.left(), "{tag}: Skip, then Back");
+    }
+    set_language(Language::English);
+    assert!(two_rows_seen, "a long language takes the two-row layout");
+}

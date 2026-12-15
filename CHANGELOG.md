@@ -33,6 +33,9 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 ### Changed
 - **Building from source now needs Rust 1.100 or later.** Installers are not affected.
 
+### Fixed
+- **Welcome: the last page's buttons no longer wrap into a half-empty row (#446).** In Portuguese, Spanish, French, Italian, German and Dutch, "Start using ClipCraft" and "Show me around" now share the top row, with Skip and Back below them.
+
 ## [0.21.0] - 2026-12-14
 
 ### Added
