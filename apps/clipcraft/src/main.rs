@@ -126,6 +126,7 @@ mod undo;
 mod update;
 mod update_install;
 mod views;
+mod whats_new;
 mod widgets;
 mod window;
 #[cfg(target_os = "linux")]
@@ -194,6 +195,9 @@ fn main() -> eframe::Result {
         }
     }
     options.viewport = viewport;
+    // The app installs the system font provider itself, for the Han forms of its own language
+    // (`fonts::follow_language`, #266); eframe's would follow the system's locale.
+    options.system_font_fallback = false;
 
     eframe::run_native(
         "ClipCraft",

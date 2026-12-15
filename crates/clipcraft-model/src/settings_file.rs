@@ -247,6 +247,11 @@ pub struct Settings {
     /// The newer release the last check found, kept so About and the quiet indicator still
     /// show it after a restart. Cleared when a check says the app is up to date.
     pub update_known: Option<crate::update::Release>,
+    /// The version whose "Updated to …" notice the window showed last (#445, added in 0.22.0).
+    /// None in a settings file from before it: that person updated from an older version, and
+    /// is told once. Left out of the file while None.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub whats_new_seen: Option<String>,
     /// In-app tours (added in 0.7, docs/specs/tours.md §8): progress, offers and the catalogue
     /// revisions. Read leniently, part by part: a part this build can't read keeps its default
     /// (or, for one tour's record, its raw value) and never fails the settings file.
@@ -553,6 +558,7 @@ impl Default for Settings {
             check_updates: true,
             update_last_check: 0,
             update_known: None,
+            whats_new_seen: None,
             tours: crate::tours::ToursState::default(),
             ai_tools: crate::ai_tools::AiTools::default(),
             auto_backup: crate::auto_backup::AutoBackup::default(),

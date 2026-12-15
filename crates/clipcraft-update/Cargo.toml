@@ -24,6 +24,6 @@ serde.workspace = true
 
 [dev-dependencies]
 # The tests sign their own checksum files with a key made in the test (never a real one).
-minisign = { version = "0.10.0", default-features = false }
+minisign = { version = "0.11.0", default-features = false }
 # The test that the built-in keys are the published ones reads their ids out of the base64.
 base64.workspace = true

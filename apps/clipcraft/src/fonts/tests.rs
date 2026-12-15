@@ -4,6 +4,20 @@ use eframe::egui::{
     epaint::text::{Fonts, TextOptions},
 };
 
+/// Characters of the scripts ClipCraft draws with the system's fonts (#266): CJK symbols and
+/// punctuation, kana, Han, Hangul and the full-width forms. The bundled fonts need not have them.
+fn drawn_by_the_system(c: char) -> bool {
+    matches!(
+        c,
+        '\u{3000}'..='\u{30FF}'
+            | '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{AC00}'..='\u{D7AF}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{FF00}'..='\u{FFEF}'
+    )
+}
+
 /// The characters outside ASCII in the string and char literals of a Rust file, written as
 /// themselves or as `\u{…}` escapes, leaving out comments and test-only items (`#[cfg(test)]`
 /// modules, functions and imports, wherever they are in the file: test data is never drawn).
@@ -218,7 +232,11 @@ fn every_glyph_the_app_draws_is_covered() {
         if name == "symbols.rs" {
             continue;
         }
-        for c in literal_chars(&std::fs::read_to_string(&path).unwrap()) {
+        // Japanese and Chinese sample texts come from the system's fonts (#266).
+        for c in literal_chars(&std::fs::read_to_string(&path).unwrap())
+            .into_iter()
+            .filter(|c| !drawn_by_the_system(*c))
+        {
             checked += 1;
             for font in [
                 FontId::proportional(13.0),
@@ -248,11 +266,13 @@ fn every_glyph_the_app_draws_is_covered() {
         }
         let name = path.file_name().unwrap().to_string_lossy().to_string();
         let text = std::fs::read_to_string(&path).unwrap();
+        // Japanese and Chinese letters come from the system's fonts (#266): the test after this
+        // one checks those.
         let used: std::collections::BTreeSet<char> = text
             .lines()
             .filter(|l| l.starts_with('"'))
             .flat_map(str::chars)
-            .filter(|c| !c.is_ascii())
+            .filter(|c| !c.is_ascii() && !drawn_by_the_system(*c))
             .collect();
         for c in used {
             checked += 1;
@@ -280,6 +300,57 @@ fn every_glyph_the_app_draws_is_covered() {
         missing.is_empty(),
         "no installed font has these (add them to SYMBOLS in scripts/make-symbol-fonts.sh): {missing:?}"
     );
+}
+
+/// #266: the Japanese and Chinese translations are drawn with the system's fonts, found by the
+/// provider the app installs, with the Han forms of each language. This needs such fonts on the
+/// computer: macOS and Windows have them, and the Linux CI installs fonts-noto-cjk.
+#[test]
+fn the_system_fonts_draw_every_japanese_and_chinese_letter() {
+    for (lang, file) in [
+        (Language::Japanese, "ja.yml"),
+        (Language::ChineseSimplified, "zh-Hans.yml"),
+    ] {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/clipcraft-i18n/locales/"
+        );
+        let text = std::fs::read_to_string(format!("{path}{file}")).unwrap();
+        let used: std::collections::BTreeSet<char> = text
+            .lines()
+            .filter(|l| l.starts_with('"'))
+            .flat_map(str::chars)
+            .filter(|c| drawn_by_the_system(*c))
+            .collect();
+        assert!(
+            used.len() > 500,
+            "{file}: only {} CJK characters",
+            used.len()
+        );
+        let mut fonts = Fonts::new(TextOptions::default(), definitions(true))
+            .with_font_providers(vec![system_fonts(han_locale(lang))]);
+        let missing: String = used
+            .iter()
+            .filter(|c| !fonts.has_glyph(&FontId::proportional(13.0), **c))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "{file}: no system font draws {missing:?} (on Linux: apt install fonts-noto-cjk)"
+        );
+    }
+}
+
+/// Only Japanese and Chinese pick the Han forms; every other language leaves them to the
+/// system's locale.
+#[test]
+fn han_forms_follow_only_japanese_and_chinese() {
+    assert_eq!(han_locale(Language::Japanese), Some("ja"));
+    assert_eq!(han_locale(Language::ChineseSimplified), Some("zh-Hans"));
+    for lang in [Language::English, Language::German, Language::Russian] {
+        assert_eq!(han_locale(lang), None, "{lang:?}");
+    }
+    assert!(drawn_by_the_system('日') && drawn_by_the_system('あ') && drawn_by_the_system('。'));
+    assert!(!drawn_by_the_system('é') && !drawn_by_the_system('…') && !drawn_by_the_system('⌘'));
 }
 
 /// The icon glyphs of "Icons: emoji" mode too, and the symbols other screens may want.

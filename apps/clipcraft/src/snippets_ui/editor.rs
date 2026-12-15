@@ -162,7 +162,7 @@ impl ShelfApp {
                     Some(_) => {
                         if let Some(tex) = self.media.texture(ctx, &self.store, sn.id) {
                             detail::content_box(ui, |ui| {
-                                let sz = tex.size_vec2();
+                                let sz = tex.resolution_vec2();
                                 let s = (ui.available_width() / sz.x).min((max_h - 24.0).max(48.0) / sz.y).min(1.0);
                                 ui.image((tex.id(), sz * s));
                             });

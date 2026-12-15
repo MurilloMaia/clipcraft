@@ -61,8 +61,12 @@ fn ico_images(ico: &[u8]) -> Vec<(u32, Vec<u8>)> {
 #[test]
 fn small_artwork_is_drawn_at_its_own_size() {
     for (n, svg) in SMALL {
-        let tree =
-            resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()).expect("parses");
+        let tree = resvg::usvg::Tree::from_str(
+            svg,
+            &resvg::usvg::Options::default(),
+            &resvg::usvg::Resolvers::default(),
+        )
+        .expect("parses");
         assert_eq!(tree.size().width(), n as f32, "clipcraft-{n}.svg");
         assert_eq!(tree.size().height(), n as f32, "clipcraft-{n}.svg");
     }

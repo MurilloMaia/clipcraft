@@ -2600,3 +2600,9 @@
 "These are your Snippets. Press {} to go on to Symbols, and once more to come back to History.": "Das sind deine Snippets. Drücke {}, um zu den Symbolen zu gehen, und noch einmal, um zum Verlauf zurückzukehren."
 "Click the tabs to switch between History, Snippets and Symbols.": "Klicke auf die Tabs, um zwischen Verlauf, Snippets und Symbolen zu wechseln."
 "Symbols could not be loaded": "Symbole konnten nicht geladen werden"
+# What's new in About (#445)
+"What's new": "Neuigkeiten"
+"The release notes are in English, as they are written.": "Die Versionshinweise sind auf Englisch, so wie sie geschrieben wurden."
+"No release notes in this build.": "Diese Version enthält keine Versionshinweise."
+"{} · {} · installed": "{} · {} · installiert"
+"Updated to {}. What's new is in Settings → About.": "Auf {} aktualisiert. Die Neuigkeiten findest du unter Einstellungen → Über."

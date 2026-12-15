@@ -12,24 +12,25 @@ How to add a language: [CONTRIBUTING.md](../../../CONTRIBUTING.md#add-a-language
 
 ## Reviews
 
-Spanish, German, French, Italian, Dutch, Polish, Turkish, Swedish, Ukrainian and Russian were written with the Maccy and Clipy
+Spanish, German, French, Italian, Dutch, Polish, Turkish, Swedish, Ukrainian, Russian, Japanese and Simplified Chinese were written with the Maccy and Clipy
 localizations as the reference for clipboard vocabulary. Spanish had a first review by a native
-speaker (#260); German, French, Italian, Dutch, Polish, Turkish, Swedish, Ukrainian and Russian have not been
-reviewed by one yet. Review is welcome
+speaker (#260); German, French, Italian, Dutch, Polish, Turkish, Swedish, Ukrainian, Russian, Japanese and Simplified
+Chinese have not been reviewed by one yet. Review is welcome
 (one issue per language, labelled `i18n` and `help wanted`): read the screens in
 `CLIPCRAFT_LANG=<code>` and send a pull request that changes the lines.
 
 ## Credits
 
 Terminology in `GLOSSARY.md`, and the choice of single words and short stock phrases in
-`../locales/es.yml`, `de.yml`, `fr.yml`, `it.yml`, `nl.yml`, `pl.yml`, `tr.yml`, `sv.yml`, `uk.yml` and `ru.yml` ("Clear history", "Paste automatically", "Launch at
+`../locales/es.yml`, `de.yml`, `fr.yml`, `it.yml`, `nl.yml`, `pl.yml`, `tr.yml`, `sv.yml`, `uk.yml`, `ru.yml`, `ja.yml` and `zh-Hans.yml` ("Clear history", "Paste automatically", "Launch at
 login" and similar), follow the localizations of two MIT-licensed clipboard managers. No
 sentence was copied; where a phrase is the same as theirs it is because it is the usual word.
 The Italian and Dutch vocabulary was read from the same files for `it` and `nl` on 2026-12-13
 (Maccy `it` and `nl`; Clipy `it`), and the Polish, Turkish and Swedish vocabulary from Maccy's
 `pl`, `tr` and `sv` files the same day (the Swedish files are mostly empty), and the Ukrainian and
 Russian vocabulary from Maccy's `uk` and `ru` files and Clipy's `uk` table, also the same day
-(Clipy has no Russian). Only the words
+(Clipy has no Russian). The Japanese and Simplified Chinese vocabulary was read from Maccy's
+`ja` and `zh-Hans` files and Clipy's `ja` and `zh-Hans` tables on 2026-12-15. Only the words
 listed in `GLOSSARY.md` were taken.
 
 * **Maccy**, <https://github.com/p0deje/Maccy>. Copyright (c) 2025 Alex Rodionov.

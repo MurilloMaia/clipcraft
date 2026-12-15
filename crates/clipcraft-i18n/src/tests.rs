@@ -299,7 +299,18 @@ fn system_locales_map_to_languages() {
         // Not a prefix match: Filipino is not Finnish, nor "est" Spanish.
         ("fil-PH", None),
         ("est", None),
-        ("ja-JP", None),
+        ("ja-JP", Some(Language::Japanese)),
+        ("ja_JP.UTF-8", Some(Language::Japanese)),
+        // Simplified Chinese, and not the Traditional script (#266).
+        ("zh-CN", Some(Language::ChineseSimplified)),
+        ("zh-Hans", Some(Language::ChineseSimplified)),
+        ("zh_SG.UTF-8", Some(Language::ChineseSimplified)),
+        ("zh-Hans-HK", Some(Language::ChineseSimplified)),
+        ("zh-TW", None),
+        ("zh_HK.UTF-8", None),
+        ("zh-Hant", None),
+        ("zh-Hant-MO", None),
+        ("ko-KR", None),
         ("", None),
     ] {
         assert_eq!(Language::of_locale(locale), want, "{locale}");
@@ -371,7 +382,9 @@ fn the_picker_lists_languages_alphabetically_after_match_system() {
             "Svenska",
             "Türkçe",
             "Русский",
-            "Українська"
+            "Українська",
+            "日本語",
+            "简体中文"
         ]
     );
     // Every language is there once, and the order does not depend on the interface language.
@@ -424,7 +437,12 @@ fn the_picker_search_finds_a_language_by_any_of_its_names_and_its_code() {
     assert_eq!(Language::picker_matches("nederlands"), [Language::Dutch]);
     assert_eq!(Language::picker_matches("nl"), [Language::Dutch]);
     assert_eq!(Language::picker_matches("polski"), [Language::Polish]);
-    assert_eq!(Language::picker_matches("pl"), [Language::Polish]);
+    // "pl" is also in "Chinese (Simplified)"; the code's own language comes first, so Enter
+    // picks it.
+    assert_eq!(
+        Language::picker_matches("pl"),
+        [Language::Polish, Language::ChineseSimplified]
+    );
     assert_eq!(Language::picker_matches("turkish"), [Language::Turkish]);
     // "Türkçe" is found by its plain spelling and by its code.
     assert_eq!(Language::picker_matches("turkce"), [Language::Turkish]);
@@ -432,6 +450,21 @@ fn the_picker_search_finds_a_language_by_any_of_its_names_and_its_code() {
     assert_eq!(Language::picker_matches("svenska"), [Language::Swedish]);
     assert_eq!(Language::picker_matches("swedish"), [Language::Swedish]);
     assert_eq!(Language::picker_matches("sv"), [Language::Swedish]);
+    assert_eq!(Language::picker_matches("japanese"), [Language::Japanese]);
+    assert_eq!(Language::picker_matches("ja"), [Language::Japanese]);
+    assert_eq!(Language::picker_matches("日本"), [Language::Japanese]);
+    assert_eq!(
+        Language::picker_matches("chinese"),
+        [Language::ChineseSimplified]
+    );
+    assert_eq!(
+        Language::picker_matches("zh-hans"),
+        [Language::ChineseSimplified]
+    );
+    assert_eq!(
+        Language::picker_matches("中文"),
+        [Language::ChineseSimplified]
+    );
     // Cyrillic names are found by what is typed in either case and by the English name and code.
     assert_eq!(Language::picker_matches("русский"), [Language::Russian]);
     assert_eq!(Language::picker_matches("РУССК"), [Language::Russian]);
@@ -460,7 +493,8 @@ fn the_picker_search_finds_a_language_by_any_of_its_names_and_its_code() {
             Language::Italian,
             Language::Dutch,
             Language::Russian,
-            Language::Ukrainian
+            Language::Ukrainian,
+            Language::Japanese
         ]
     );
     assert_eq!(Language::picker_matches(""), Language::picker_order());
