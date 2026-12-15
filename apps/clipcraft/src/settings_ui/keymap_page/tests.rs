@@ -508,16 +508,18 @@ fn find_by_keys_undo_and_the_fixed_list() {
     assert!(app.recorder.key.is_none(), "and it stops listening");
     let st = app.store.lock().unwrap().settings.clone();
     assert!(st.keymap.is_empty(), "nothing is saved");
-    let text = page_text(&ctx, &mut app, 3.5);
+    // Time only moves forward, between `next`'s frames: egui fades the scroll bar by the time
+    // between frames.
+    let text = page_text(&ctx, &mut app, 2.35);
     assert!(text.contains("is used by 2 actions"), "{text}");
     assert!(text.contains("never work at the same time"), "{text}");
     // A key nothing has is free.
     app.keys.editor.find = Some(chord("Ctrl+Alt+Shift+F11"));
-    let text = page_text(&ctx, &mut app, 3.6);
+    let text = page_text(&ctx, &mut app, 2.36);
     assert!(text.contains("It is free."), "{text}");
     app.keys.editor.find = None;
     // The fixed keys and why.
-    let text = page_text(&ctx, &mut app, 3.7);
+    let text = page_text(&ctx, &mut app, 2.37);
     assert!(text.contains("Fixed shortcuts"), "{text}");
     assert!(text.contains("Esc always gets you out"), "{text}");
     // A change, then ⌘Z takes it back.

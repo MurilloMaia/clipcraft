@@ -109,8 +109,12 @@ pub fn source(n: u32, platform: Platform) -> String {
 
 /// `svg` rendered at `n` × `n` px, as straight (not premultiplied) RGBA.
 pub fn render(svg: &str, n: u32) -> Vec<u8> {
-    let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default())
-        .expect("icon SVG parses");
+    let tree = resvg::usvg::Tree::from_str(
+        svg,
+        &resvg::usvg::Options::default(),
+        &resvg::usvg::Resolvers::default(),
+    )
+    .expect("icon SVG parses");
     let mut pixmap = resvg::tiny_skia::Pixmap::new(n, n).expect("icon size");
     let size = tree.size();
     let transform =
@@ -138,8 +142,12 @@ pub const TRAY_MAC_TILE: f32 = 36.0;
 /// Straight RGBA.
 pub fn tray_mac() -> Vec<u8> {
     let svg = small(48).expect("48 px artwork");
-    let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default())
-        .expect("icon SVG parses");
+    let tree = resvg::usvg::Tree::from_str(
+        svg,
+        &resvg::usvg::Options::default(),
+        &resvg::usvg::Resolvers::default(),
+    )
+    .expect("icon SVG parses");
     let n = TRAY_MAC;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(n, n).expect("icon size");
     let scale = TRAY_MAC_TILE / 46.0;
