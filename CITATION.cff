@@ -13,8 +13,8 @@ url: "https://github.com/MurilloMaia/clipcraft"
 license:
   - MIT
   - Apache-2.0
-version: 0.21.0
-date-released: 2026-12-14
+version: 0.22.0
+date-released: 2026-12-15
 keywords:
   - clipboard-manager
   - clipboard
