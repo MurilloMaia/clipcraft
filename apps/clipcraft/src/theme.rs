@@ -1096,7 +1096,7 @@ fn style_from(s: &mut egui::Style, p: &Pal) {
     v.faint_bg_color = p.surface;
     // Text edits.
     v.extreme_bg_color = p.surface;
-    v.code_bg_color = p.window;
+    v.code.bg_color = p.window;
     v.window_stroke = Stroke::new(1.0, p.border_subtle);
     v.hyperlink_color = p.accent_text;
     // Secondary text in the tertiary token, which reaches 4.5:1 (#41); egui's own is the normal

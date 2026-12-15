@@ -201,7 +201,7 @@ ClipCraft: a clipboard manager in Rust and egui, with unsafe confined to a few f
 ```
 I've been building a clipboard manager in Rust for macOS, Windows and Linux and I'd like to hear what you think of its structure. I'm the author. Free and open source, MIT or Apache-2.0.
 
-Stack: eframe/egui 0.37 (upstream, no fork), SQLite for the history, the system keychain for secrets, jiff for dates. Rust 2024, MSRV 1.100.
+Stack: eframe/egui 0.38 (upstream, no fork), SQLite for the history, the system keychain for secrets, jiff for dates. Rust 2024, MSRV 1.100.
 
 Some choices:
 - A Cargo workspace: the app (egui, platform calls, tray) and a small clipcraft-cli, plus crates with no egui and no system calls (text rules, search, snippets, keymap, import, i18n, the control protocol), so they can be tested and fuzzed alone. Each parser of outside input has a cargo-fuzz target.
@@ -216,7 +216,7 @@ Source: https://github.com/MurilloMaia/clipcraft
 Architecture: https://github.com/MurilloMaia/clipcraft/blob/main/ARCHITECTURE.md
 ```
 
-<!-- Sources: AGENTS.md "Layout", "Conventions" (unsafe files, unwrap denied, ast-grep rules); Cargo.toml (rust-version, edition 2024); README badge MSRV 1.100; egui 0.37 AGENTS.md; "tokio and rmcp stay out of the app" AGENTS.md; docs/dev/mcp.md decision 4; i18n tests AGENTS.md "Checks". Verify "four named files": AGENTS.md lists platform.rs, shortcuts.rs, snippets_ui.rs, ocr_native.rs (plus a CI-only helper). -->
+<!-- Sources: AGENTS.md "Layout", "Conventions" (unsafe files, unwrap denied, ast-grep rules); Cargo.toml (rust-version, edition 2024); README badge MSRV 1.100; egui 0.38 AGENTS.md; "tokio and rmcp stay out of the app" AGENTS.md; docs/dev/mcp.md decision 4; i18n tests AGENTS.md "Checks". Verify "four named files": AGENTS.md lists platform.rs, shortcuts.rs, snippets_ui.rs, ocr_native.rs (plus a CI-only helper). -->
 
 #### r/linux (or a Linux-focused subreddit)
 

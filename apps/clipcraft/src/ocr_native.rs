@@ -180,7 +180,7 @@ mod imp {
                 .map_err(fail)?
                 .join()
                 .map_err(fail)?;
-            Ok(result.Text().map_err(fail)?.to_string())
+            Ok(result.Text().map_err(fail)?.display().to_string())
         }
     }
 

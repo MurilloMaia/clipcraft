@@ -189,6 +189,8 @@ fn the_toggle_key_waits_while_the_search_has_text() {
     ctx.memory_mut(|m| m.request_focus(crate::history_ui::history_search_id()));
     frame_mods(&ctx, &mut app, 2.0, M::NONE, vec![]);
     app.history.selected = Some(ids[0]);
+    // Time only moves forward: egui fades the scroll bar by the time between frames.
+    t = 2.0;
     press(&ctx, &mut app, &mut t, key, mods);
     assert!(
         app.history.picks.ids().is_empty(),

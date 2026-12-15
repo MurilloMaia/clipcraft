@@ -206,7 +206,7 @@ impl ShelfApp {
         if sn.image.is_some()
             && let Some(tex) = self.media.texture(ctx, &self.store, sn.id)
         {
-            let sz = tex.size_vec2();
+            let sz = tex.resolution_vec2();
             let s = (tile.width() / sz.x).max(tile.height() / sz.y);
             let full = Rect::from_center_size(tile.center(), sz * s);
             ui.painter_at(tile).image(
