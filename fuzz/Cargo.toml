@@ -50,6 +50,7 @@ auto-launch = "0.6.0"
 base64 = "0.23.1"
 dirs = "7.0.0"
 eframe = "0.38.0"
+egui_system_font_provider = "0.38.0"
 # The fingerprint key (#127): the system's random source, meant for keys (already in the tree).
 getrandom = "0.4.3"
 global-hotkey = "0.11.0"

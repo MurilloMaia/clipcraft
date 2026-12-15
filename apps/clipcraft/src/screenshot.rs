@@ -699,6 +699,18 @@ pub(crate) fn check_store() -> Store {
             s.add_text(t.to_string());
         }
     }
+    // Japanese, Chinese and Korean text (#266), newest first, drawn with the system's own fonts:
+    // ClipCraft ships none for these scripts.
+    if crate::hooks::is_set("CLIPCRAFT_CJK") {
+        for t in [
+            "회의는 내일 오전 10시에 시작합니다.",
+            "會議明天上午十點開始，請準時出席。",
+            "会议明天上午十点开始，请准时参加。",
+            "会議は明日の午前10時に始まります。資料を確認してください。",
+        ] {
+            s.add_text(t.to_string());
+        }
+    }
     // Colours (#219): one of each spelling, with and without opacity, newest first, and the two
     // spellings that are off by default switched on. `CLIPCRAFT_SELECT=color` selects the first.
     if crate::hooks::is_set("CLIPCRAFT_COLORS") {

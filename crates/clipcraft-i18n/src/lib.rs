@@ -173,6 +173,11 @@ macro_rules! translated_languages {
                     .next()
                     .unwrap_or("")
                     .to_lowercase();
+                // Chinese in the Traditional script (zh-Hant, and zh-TW, zh-HK and zh-MO,
+                // which use it) is not the Simplified Chinese of the translation (#266).
+                if primary == "zh" && is_traditional_chinese(locale) {
+                    return None;
+                }
                 match primary.as_str() {
                     "en" => Some(Language::English),
                     $($locale => Some(Language::$variant),)*
@@ -191,6 +196,20 @@ macro_rules! translated_languages {
     };
 }
 
+/// Does a Chinese locale ("zh-Hant-TW", "zh_HK.UTF-8") stand for the Traditional script?
+fn is_traditional_chinese(locale: &str) -> bool {
+    let mut parts = locale
+        .split(['.', '@'])
+        .next()
+        .unwrap_or("")
+        .split(['-', '_'])
+        .skip(1);
+    parts.any(|p| {
+        let p = p.to_ascii_lowercase();
+        p == "hant" || p == "tw" || p == "hk" || p == "mo"
+    }) && !locale.to_ascii_lowercase().contains("hans")
+}
+
 translated_languages! {
     Portuguese, "pt", "pt-BR", "Português (Brasil)", "Portuguese (Brazil)", "pt", OneOther;
     Spanish, "es", "es", "Español", "Spanish", "es", OneOther;
@@ -203,9 +222,17 @@ translated_languages! {
     Russian, "ru", "ru", "Русский", "Russian", "ru", OneFewManyEast;
     Turkish, "tr", "tr", "Türkçe", "Turkish", "tr", OneOther;
     Swedish, "sv", "sv", "Svenska", "Swedish", "sv", OneOther;
+    Japanese, "ja", "ja", "日本語", "Japanese", "ja", OneOther;
+    ChineseSimplified, "zh", "zh-Hans", "简体中文", "Chinese (Simplified)", "zh", OneOther;
 }
 
 impl Language {
+    /// Does this language write a date year first ("2026年12月15日")? Japanese and Chinese do; the
+    /// others write the day first, and the `date|{} {} {}` text sets their order and words (#266).
+    pub fn year_first(self) -> bool {
+        matches!(self, Language::Japanese | Language::ChineseSimplified)
+    }
+
     /// The language with this code (`CLIPCRAFT_LANG=pt`).
     pub fn from_code(code: &str) -> Option<Language> {
         Self::CHOICES.iter().copied().find(|l| l.code() == code)
