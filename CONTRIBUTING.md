@@ -154,7 +154,7 @@ docker run --rm -v "$PWD":/src:ro -v clipcraft-linux-target:/target -e CARGO_TAR
     apt-get update -qq
     apt-get install -y -qq --no-install-recommends pkg-config libdbus-1-dev libxkbcommon-dev \
       libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libwayland-dev \
-      xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 libegl1 >/dev/null
+      xvfb xauth libgl1-mesa-dri libxkbcommon-x11-0 libegl1 fontconfig fonts-noto-cjk >/dev/null
     mkdir /work && cd /src && tar --exclude=./target --exclude=./.git -cf - . | tar -xf - -C /work
     cd /work
     cargo build --locked --all-targets
