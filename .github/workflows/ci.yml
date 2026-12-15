@@ -290,10 +290,12 @@ jobs:
         run: echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld" >> "$GITHUB_ENV"
       - name: Linux libraries
         if: needs.changes.outputs.code == 'true' && runner.os == 'Linux'
-        # With what the X server step at the end needs, so apt runs once.
+        # With what the X server step at the end needs, so apt runs once. fonts-noto-cjk: the
+        # Japanese and Chinese layout tests measure their text with the system's fonts, as the
+        # app draws it (#266); macOS and Windows have such fonts already.
         run: |
           # shellcheck disable=SC2086 # a list of package names, split on purpose
-          sudo apt-get update && sudo apt-get install -y $LINUX_BUILD_LIBS xvfb openbox xterm xdotool x11-utils
+          sudo apt-get update && sudo apt-get install -y $LINUX_BUILD_LIBS xvfb openbox xterm xdotool x11-utils fonts-noto-cjk
       # On main, a tree that passed in its pull request (`tested`, see the `changes` job) is
       # not linted or tested again. It is built only for the cache the pull requests read, and
       # so only when the cache has no entry for exactly these manifests (the action saves
