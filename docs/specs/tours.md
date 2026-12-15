@@ -1446,9 +1446,14 @@ The welcome sheet's last page with the new footer:
 └──────────────────────────────────────────────────┘
 ```
 
-When the three buttons don't fit on one row (Portuguese: "Começar a usar o ClipCraft" +
-"Mostre como funciona"), Back drops to the left beside Skip, the same rule
-`welcome_footer` uses today to keep the dots clear.
+When the four buttons don't fit on one row (Portuguese: "Começar a usar o ClipCraft" +
+"Mostre como funciona"), the footer takes two rows on purpose (#446): the two main actions
+share the whole top row, half the width each, and Skip and Back sit below them at the left.
+
+```
+│ [ Começar a usar o ClipCraft ] [ Mostre como funciona ] │
+│ [Pular] [Voltar]                                        │
+```
 
 The settings put-back card (§4.5) and the offer card (§3.6) are sketched in those sections.
 

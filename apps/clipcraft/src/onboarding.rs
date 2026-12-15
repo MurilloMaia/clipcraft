@@ -220,8 +220,8 @@ struct WelcomeFooter {
 /// The last page's buttons with the tour offered.
 const TOUR_FOOTER: [&str; 4] = ["Skip", "Back", "Start using ClipCraft", "Show me around"];
 
-/// Do the last page's four buttons (with the tour offered) not fit across `width`? Then Back
-/// moves to the left beside Skip, and the other two get a row of their own (tours spec §5.5).
+/// Do the last page's four buttons (with the tour offered) not fit across `width`? Then the two
+/// main actions share the top row across the whole width, and Skip and Back sit below (#446).
 fn footer_needs_two_rows(ui: &egui::Ui, width: f32) -> bool {
     let buttons: f32 = TOUR_FOOTER.iter().map(|b| w::button_width(ui, b)).sum();
     buttons + 8.0 * (TOUR_FOOTER.len() - 1) as f32 > width
@@ -271,34 +271,37 @@ fn welcome_footer(
 }
 
 /// The last page with the tour offered (§3.2, §5.5): `[Skip] … [Back] [Start using ClipCraft]
-/// [Show me around]` on one row when they fit; otherwise `[Skip] [Back]`, then the other two on
-/// a row of their own at the right.
+/// [Show me around]` on one row when they fit. Otherwise (#446: Portuguese, German and four
+/// more) a planned two-row layout, not a wrapped one: `[Start using ClipCraft] [Show me around]`
+/// sharing the whole width on top, then `[Skip] [Back]` below at the left.
 fn tour_footer(ui: &mut egui::Ui, dots: egui::Response, current: usize) -> WelcomeFooter {
-    let two_rows = footer_needs_two_rows(ui, ui.available_width());
+    const GAP: f32 = 8.0;
+    let width = ui.available_width();
     // Right to left: the primary at the right edge, then "Start using ClipCraft".
-    let pair = |ui: &mut egui::Ui| {
+    let pair = |ui: &mut egui::Ui, min_w: f32| {
         let tour = th::Hint::hint_action(
-            w::button(ui, Kind::Primary, "Show me around"),
+            w::button_wide(ui, Kind::Primary, "Show me around", min_w),
             "dialog.press",
         );
-        let next = w::button(ui, Kind::Secondary, "Start using ClipCraft");
+        let next = w::button_wide(ui, Kind::Secondary, "Start using ClipCraft", min_w);
         (next, tour)
     };
     let back_of = |ui: &mut egui::Ui| (current > 0).then(|| w::button(ui, Kind::Secondary, "Back"));
     let rtl = egui::Layout::right_to_left(egui::Align::Center);
-    if two_rows {
+    if footer_needs_two_rows(ui, width) {
+        let (next, tour) = ui
+            .horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP;
+                ui.with_layout(rtl, |ui| pair(ui, (width - GAP) / 2.0))
+                    .inner
+            })
+            .inner;
         let (skip, back) = ui
             .horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = GAP;
                 let skip =
                     th::Hint::hint_action(w::button(ui, Kind::Ghost, "Skip"), "dialog.cancel");
                 (skip, back_of(ui))
-            })
-            .inner;
-        let (next, tour) = ui
-            .horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                ui.with_layout(rtl, pair).inner
             })
             .inner;
         return WelcomeFooter {
@@ -313,7 +316,7 @@ fn tour_footer(ui: &mut egui::Ui, dots: egui::Response, current: usize) -> Welco
         ui.spacing_mut().item_spacing.x = 8.0;
         let skip = th::Hint::hint_action(w::button(ui, Kind::Ghost, "Skip"), "dialog.cancel");
         ui.with_layout(rtl, |ui| {
-            let (next, tour) = pair(ui);
+            let (next, tour) = pair(ui, 0.0);
             WelcomeFooter {
                 dots,
                 skip,

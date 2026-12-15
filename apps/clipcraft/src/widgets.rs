@@ -174,13 +174,19 @@ pub fn button(ui: &mut Ui, kind: Kind, text: &str) -> Response {
 
 /// A button with an optional 16-point line icon before the label (8 apart).
 pub fn button_icon(ui: &mut Ui, kind: Kind, icon: Option<Icon>, text: &str) -> Response {
-    button_with_chevron(ui, kind, icon, text, None)
+    button_with_chevron(ui, kind, icon, text, None, 0.0)
+}
+
+/// A button at least `min_w` wide, its label centred: for a row of buttons that share its width
+/// (the welcome's last page in a long language, #446).
+pub fn button_wide(ui: &mut Ui, kind: Kind, text: &str, min_w: f32) -> Response {
+    button_with_chevron(ui, kind, None, text, None, min_w)
 }
 
 /// A button that opens a menu or a pop-over: a button with a chevron after the label (down while
 /// the pop-over is closed, up while `open`), 8 points from the text.
 pub fn button_menu(ui: &mut Ui, kind: Kind, text: &str, open: bool) -> Response {
-    button_with_chevron(ui, kind, None, text, Some(open))
+    button_with_chevron(ui, kind, None, text, Some(open), 0.0)
 }
 
 fn button_with_chevron(
@@ -189,6 +195,7 @@ fn button_with_chevron(
     icon: Option<Icon>,
     text: &str,
     chevron: Option<bool>,
+    min_w: f32,
 ) -> Response {
     let text = crate::i18n::t(text);
     let pal = th::pal(ui.ctx());
@@ -199,7 +206,9 @@ fn button_with_chevron(
         (true, false) => 24.0,
     };
     let chevron_w = if chevron.is_some() { 24.0 } else { 0.0 };
-    let w = (12.0 + icon_w + g.size().x + chevron_w + 12.0).max(tok::CONTROL_H);
+    let w = (12.0 + icon_w + g.size().x + chevron_w + 12.0)
+        .max(tok::CONTROL_H)
+        .max(min_w);
     let (rect, resp) = ui.allocate_exact_size(vec2(w, tok::CONTROL_H), Sense::click());
     let t = touch(ui, &resp);
     let p = painter(ui, t);
