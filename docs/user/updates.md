@@ -142,7 +142,9 @@ built from source (Linux, neither AppImage nor `.deb`) gets no button, only the 
      running copy is signed with the project's release certificate (its designated
      requirement is `RELEASE_REQUIREMENT` in `apps/clipcraft/src/update_install.rs`, see
      [macos-signing.md](../release/macos-signing.md#the-projects-release-identity)), the staged app must
-     satisfy that same requirement too (`codesign --verify --strict -R =<requirement>`), or
+     satisfy that same requirement or the Developer ID one of ClipCraft's publisher
+     (`DEVELOPER_ID_REQUIREMENT`, from 0.23.0; a Developer ID copy accepts only Developer ID)
+     (`codesign --verify --strict -R =<requirement>`), or
      the update stops with "Couldn't get the update ready": an update can't swap a
      release-signed ClipCraft for an ad-hoc or differently signed one. A copy that isn't
      release-signed (ad-hoc releases up to 0.8, CI and local builds) keeps the plain check, so
