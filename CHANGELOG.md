@@ -30,6 +30,9 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+### Changed
+- **macOS: updates can now come signed with Apple's Developer ID (#55).** A later version will be signed and notarized by Apple, so macOS stops warning that ClipCraft "cannot be checked for malicious software". This version teaches the in-app update to accept that signature from ClipCraft's publisher, and still refuses any other.
+
 ## [0.22.0] - 2026-12-15
 
 ### Added

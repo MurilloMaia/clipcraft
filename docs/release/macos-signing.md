@@ -81,10 +81,15 @@ How releases use it:
   `.dmg` come first. A copy that isn't (an ad-hoc release up to 0.8, a CI or
   local build) keeps the old check, `codesign --verify --strict`, which is how it moves on to
   a release-signed version. See [updates.md](../user/updates.md).
-- **Moving to a Developer ID later (#55)** changes the designated requirement, which the
-  updater of release-signed copies refuses. Before the first Developer ID release, ship a
-  release, still signed with this identity, whose updater also accepts the Developer ID
-  requirement (and plan for macOS asking for the permissions once more at that switch).
+- **Moving to a Developer ID (#55)** changes the designated requirement. From 0.23.0 on, the
+  updater of a copy signed with this identity also accepts an app signed with a Developer ID
+  Application certificate of the publisher's team, `7G847XD5U2`
+  (`update_install::DEVELOPER_ID_REQUIREMENT`: `anchor apple generic`, the Developer ID
+  markers and `certificate leaf[subject.OU] = "7G847XD5U2"`), and a Developer ID copy accepts
+  only Developer ID, never this identity again. So the first Developer ID release must come
+  after 0.23.0, and copies older than 0.23.0 refuse it in the app: they update by hand from the
+  website. At that switch macOS asks for the Accessibility permission and the keychain access
+  once more; say so in that release's notes.
 
 **The certificate is not trusted on users' Macs**, and that is fine for signing: `codesign`
 and the update check only compare the certificate's hash. Whether macOS's privacy system keeps
