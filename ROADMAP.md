@@ -1,6 +1,6 @@
 # ClipCraft roadmap
 
-**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.22.0 (2026-12-15). **Last updated:** 2026-12-15 (0.22.0 released).
+**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.22.0 (2026-12-15). **Last updated:** 2026-12-22 (0.23.0 plan).
 
 The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the [project board](https://github.com/users/MurilloMaia/projects/3), where each item has a Priority (P0 to P3, or Maintenance). This file is the readable summary of it. What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). The design and usability review that started the work is [docs/archive/ux-review-2026-11.md](docs/archive/ux-review-2026-11.md); the "Slate" interface is in [docs/wireframes/](docs/wireframes/README.md) and [docs/specs/slate.md](docs/specs/slate.md).
 
@@ -14,12 +14,21 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 ## Open work
 
-### Next version
+### Next version: 0.23.0
 
-Not planned yet; the next items come from the backlog below, in its order.
+Milestone [0.23.0](https://github.com/MurilloMaia/clipcraft/milestone/23), planned on 2026-12-22 and not started. It first checks the one possible bug, then adds small history improvements that use what the app already detects, and makes ClipCraft installable from Homebrew and winget. Items 2 to 4 came from a review of the history's kinds (2026-12-15) and each starts with a short go/no-go: the questions to answer are in the issue.
 
-**Waiting for the owner:**
-- [#303](https://github.com/MurilloMaia/clipcraft/issues/303) Homebrew, which needs the `homebrew-tap` repository and a token scoped to it. It helps the launch plan most.
+| Order | Item | Why now | Effort |
+|---|---|---|---|
+| 1 | [#464](https://github.com/MurilloMaia/clipcraft/issues/464): macOS may miss pictures copied as PNG only | The only possible bug; it could be losing copies today. Reproduce first, close it if no common app does this | S |
+| 2 | [#461](https://github.com/MurilloMaia/clipcraft/issues/461): copied files by type (PDF, picture, folder, document, app) | The cheap answer to "PDF": an icon, a title and "Open", worked out from the path with nothing new stored | S |
+| 3 | [#462](https://github.com/MurilloMaia/clipcraft/issues/462): filter the history by link, colour and code | The app already recognises them; no schema change | S |
+| 4 | [#468](https://github.com/MurilloMaia/clipcraft/issues/468): a "Formatted" mark and Paste as plain text (RTF on Windows and Linux can wait) | The formatting is already stored (#220) but invisible | S |
+| 5 | [#303](https://github.com/MurilloMaia/clipcraft/issues/303) Homebrew, then [#304](https://github.com/MurilloMaia/clipcraft/issues/304) winget | Reach for the launch plan. Homebrew waits for the owner: the `homebrew-tap` repository and a token scoped to it | S + S |
+
+**Before the items, the open pull requests:** [#471](https://github.com/MurilloMaia/clipcraft/pull/471) (a contributor's review of the Polish translation, #434), [#470](https://github.com/MurilloMaia/clipcraft/pull/470) (Renovate's non-breaking updates; Build and test on Windows fails) and [#372](https://github.com/MurilloMaia/clipcraft/pull/372) (the 0.14 film for the website; conflicts with `main` since 2026-12-09, to update or close).
+
+**Not in 0.23.0:** [#463](https://github.com/MurilloMaia/clipcraft/issues/463) tables, [#465](https://github.com/MurilloMaia/clipcraft/issues/465) e-mail, phone and date marks, [#466](https://github.com/MurilloMaia/clipcraft/issues/466) JSON on copy and [#305](https://github.com/MurilloMaia/clipcraft/issues/305) AUR come next; [#432](https://github.com/MurilloMaia/clipcraft/issues/432) shared snippets and then [#430](https://github.com/MurilloMaia/clipcraft/issues/430) sync after them; [#467](https://github.com/MurilloMaia/clipcraft/issues/467) PDF data only if #461 is not enough.
 
 ### P3: backlog
 
@@ -30,8 +39,11 @@ Not planned yet; the next items come from the backlog below, in its order.
 | [#431](https://github.com/MurilloMaia/clipcraft/issues/431) | AI suggestions that run on the computer (needs a decision) | L |
 | [#432](https://github.com/MurilloMaia/clipcraft/issues/432) | Shared snippet folders for teams (needs a decision) | L |
 | [#433](https://github.com/MurilloMaia/clipcraft/issues/433) | Recorded macros (needs a decision) | L |
-| [#303](https://github.com/MurilloMaia/clipcraft/issues/303), [#304](https://github.com/MurilloMaia/clipcraft/issues/304) | Homebrew tap and winget, updated by the release workflow (the owner creates the tap, the fork and their tokens) | S + S |
 | [#305](https://github.com/MurilloMaia/clipcraft/issues/305) | Linux packages: AUR (`clipcraft-bin`), and evaluate Flathub | M |
+| [#463](https://github.com/MurilloMaia/clipcraft/issues/463) | Tables copied from spreadsheets: recognise, preview, paste as Markdown (investigate) | M |
+| [#465](https://github.com/MurilloMaia/clipcraft/issues/465) | E-mail, phone and date marks in the history list (investigate) | S |
+| [#466](https://github.com/MurilloMaia/clipcraft/issues/466) | Recognise JSON when copied, opt-in (investigate) | S |
+| [#467](https://github.com/MurilloMaia/clipcraft/issues/467) | Keep PDF data copied from apps, not only its picture (investigate; only if #461 is not enough) | L |
 | [#267](https://github.com/MurilloMaia/clipcraft/issues/267) | Right-to-left languages (Arabic, Hebrew, Persian): research and prototype (needs a decision) | L |
 
 ### Maintenance and tech debt
