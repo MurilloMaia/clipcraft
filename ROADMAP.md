@@ -1,6 +1,6 @@
 # ClipCraft roadmap
 
-**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.22.0 (2026-12-15). **Last updated:** 2026-12-22 (0.23.0 plan).
+**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.23.0 (2026-12-22). **Last updated:** 2026-12-22 (0.23.0 released, 0.24.0 plan).
 
 The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the [project board](https://github.com/users/MurilloMaia/projects/3), where each item has a Priority (P0 to P3, or Maintenance). This file is the readable summary of it. What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). The design and usability review that started the work is [docs/archive/ux-review-2026-11.md](docs/archive/ux-review-2026-11.md); the "Slate" interface is in [docs/wireframes/](docs/wireframes/README.md) and [docs/specs/slate.md](docs/specs/slate.md).
 
@@ -14,9 +14,9 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 ## Open work
 
-### Next version: 0.23.0
+### Next version: 0.24.0
 
-Milestone [0.23.0](https://github.com/MurilloMaia/clipcraft/milestone/23), planned on 2026-12-22 and not started. It first checks the one possible bug, then adds small history improvements that use what the app already detects, and makes ClipCraft installable from Homebrew and winget. Items 2 to 4 came from a review of the history's kinds (2026-12-15) and each starts with a short go/no-go: the questions to answer are in the issue.
+Milestone [0.24.0](https://github.com/MurilloMaia/clipcraft/milestone/24): the plan made for 0.23.0 on 2026-12-22, moved here when 0.23.0 shipped early with only the updater change for Developer ID. First comes the switch itself: [#55](https://github.com/MurilloMaia/clipcraft/issues/55), macOS releases signed with the publisher's Developer ID (team `7G847XD5U2`) and notarized, so macOS no longer warns on first open. It needs `APPLE_SIGNING_IDENTITY` in the `release` environment (the other Apple secrets are there), Apple's notary service working, and release notes saying macOS asks for the paste permission and keychain access once more; copies older than 0.23.0 update from the website. Then it checks the one possible bug, then adds small history improvements that use what the app already detects, and makes ClipCraft installable from Homebrew and winget. Items 2 to 4 came from a review of the history's kinds (2026-12-15) and each starts with a short go/no-go: the questions to answer are in the issue.
 
 | Order | Item | Why now | Effort |
 |---|---|---|---|
@@ -28,7 +28,7 @@ Milestone [0.23.0](https://github.com/MurilloMaia/clipcraft/milestone/23), plann
 
 **Before the items, the open pull requests:** [#471](https://github.com/MurilloMaia/clipcraft/pull/471) (a contributor's review of the Polish translation, #434), [#470](https://github.com/MurilloMaia/clipcraft/pull/470) (Renovate's non-breaking updates; Build and test on Windows fails) and [#372](https://github.com/MurilloMaia/clipcraft/pull/372) (the 0.14 film for the website; conflicts with `main` since 2026-12-09, to update or close).
 
-**Not in 0.23.0:** [#463](https://github.com/MurilloMaia/clipcraft/issues/463) tables, [#465](https://github.com/MurilloMaia/clipcraft/issues/465) e-mail, phone and date marks, [#466](https://github.com/MurilloMaia/clipcraft/issues/466) JSON on copy and [#305](https://github.com/MurilloMaia/clipcraft/issues/305) AUR come next; [#432](https://github.com/MurilloMaia/clipcraft/issues/432) shared snippets and then [#430](https://github.com/MurilloMaia/clipcraft/issues/430) sync after them; [#467](https://github.com/MurilloMaia/clipcraft/issues/467) PDF data only if #461 is not enough.
+**Not in 0.24.0:** [#463](https://github.com/MurilloMaia/clipcraft/issues/463) tables, [#465](https://github.com/MurilloMaia/clipcraft/issues/465) e-mail, phone and date marks, [#466](https://github.com/MurilloMaia/clipcraft/issues/466) JSON on copy and [#305](https://github.com/MurilloMaia/clipcraft/issues/305) AUR come next; [#432](https://github.com/MurilloMaia/clipcraft/issues/432) shared snippets and then [#430](https://github.com/MurilloMaia/clipcraft/issues/430) sync after them; [#467](https://github.com/MurilloMaia/clipcraft/issues/467) PDF data only if #461 is not enough.
 
 ### P3: backlog
 
@@ -70,6 +70,7 @@ Releases ([CHANGELOG.md](CHANGELOG.md) has the full notes):
 
 | Version | Date | What |
 |---|---|---|
+| 0.23.0 | 2026-12-22 | macOS: the in-app update accepts a version signed with the publisher's Developer ID (#55), the step before notarized releases |
 | 0.22.0 | 2026-12-15 | ClipCraft in Japanese and Simplified Chinese (fourteen languages), drawn with the system's fonts; What's new in Settings → About, read from the changelog built in; less memory while hidden on macOS (#348); egui and eframe 0.38 and the other held-back dependencies; the welcome page's last buttons in two planned rows |
 | 0.21.0 | 2026-12-14 | ClipCraft in Polish, Turkish, Swedish, Ukrainian and Russian (twelve languages), with Cyrillic and Greek in the interface font; a Symbols tab in the pop-up (emoji and symbols by name); Paste as ▸ Search and replace and converters (Base64, URL, SHA-256); History search by app and by date; screenshots saved as files into the history (macOS, off by default); the hidden pop-up no longer resized (#348) |
 | 0.20.0 | 2026-12-13 | ClipCraft in Italian and Dutch (seven languages); German says *du* everywhere, with a test; a launch plan with ready-to-post texts (docs/release/launch-plan.md); the GPU surface options measured with the screen unlocked (#348: the drawable route is the candidate) |
