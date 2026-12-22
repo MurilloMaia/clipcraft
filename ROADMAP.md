@@ -28,7 +28,7 @@ Milestone [0.24.0](https://github.com/MurilloMaia/clipcraft/milestone/24): the p
 
 **Before the items, the open pull requests:** [#471](https://github.com/MurilloMaia/clipcraft/pull/471) (a contributor's review of the Polish translation, #434), [#470](https://github.com/MurilloMaia/clipcraft/pull/470) (Renovate's non-breaking updates; Build and test on Windows fails) and [#372](https://github.com/MurilloMaia/clipcraft/pull/372) (the 0.14 film for the website; conflicts with `main` since 2026-12-09, to update or close).
 
-**Not in 0.24.0:** [#463](https://github.com/MurilloMaia/clipcraft/issues/463) tables, [#465](https://github.com/MurilloMaia/clipcraft/issues/465) e-mail, phone and date marks, [#466](https://github.com/MurilloMaia/clipcraft/issues/466) JSON on copy and [#305](https://github.com/MurilloMaia/clipcraft/issues/305) AUR come next; [#432](https://github.com/MurilloMaia/clipcraft/issues/432) shared snippets and then [#430](https://github.com/MurilloMaia/clipcraft/issues/430) sync after them; [#467](https://github.com/MurilloMaia/clipcraft/issues/467) PDF data only if #461 is not enough.
+**Not in 0.24.0:** [#463](https://github.com/MurilloMaia/clipcraft/issues/463) tables, [#465](https://github.com/MurilloMaia/clipcraft/issues/465) e-mail, phone and date marks, [#466](https://github.com/MurilloMaia/clipcraft/issues/466) JSON on copy and [#305](https://github.com/MurilloMaia/clipcraft/issues/305) Linux packages come next; [#432](https://github.com/MurilloMaia/clipcraft/issues/432) shared snippets and then [#430](https://github.com/MurilloMaia/clipcraft/issues/430) sync after them; [#467](https://github.com/MurilloMaia/clipcraft/issues/467) PDF data only if #461 is not enough.
 
 ### P3: backlog
 
@@ -39,7 +39,7 @@ Milestone [0.24.0](https://github.com/MurilloMaia/clipcraft/milestone/24): the p
 | [#431](https://github.com/MurilloMaia/clipcraft/issues/431) | AI suggestions that run on the computer (needs a decision) | L |
 | [#432](https://github.com/MurilloMaia/clipcraft/issues/432) | Shared snippet folders for teams (needs a decision) | L |
 | [#433](https://github.com/MurilloMaia/clipcraft/issues/433) | Recorded macros (needs a decision) | L |
-| [#305](https://github.com/MurilloMaia/clipcraft/issues/305) | Linux packages: AUR (`clipcraft-bin`), and evaluate Flathub | M |
+| [#305](https://github.com/MurilloMaia/clipcraft/issues/305) | Linux packages: AUR (`clipcraft-bin`) and `.rpm`, and evaluate Flathub and Snap | M |
 | [#463](https://github.com/MurilloMaia/clipcraft/issues/463) | Tables copied from spreadsheets: recognise, preview, paste as Markdown (investigate) | M |
 | [#465](https://github.com/MurilloMaia/clipcraft/issues/465) | E-mail, phone and date marks in the history list (investigate) | S |
 | [#466](https://github.com/MurilloMaia/clipcraft/issues/466) | Recognise JSON when copied, opt-in (investigate) | S |
