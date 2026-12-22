@@ -48,18 +48,67 @@ fn the_release_requirement_is_matched_exactly() {
     assert!(RELEASE_REQUIREMENT.contains(r#"H"41301fbbab6d139c1cedf91ce7f0417ae85ece30""#));
 }
 
+/// `codesign -d -r-` of a Developer ID copy: how codesign prints [`DEVELOPER_ID_REQUIREMENT`].
+const DEVELOPER_ID_DR: &str = r#"identifier "io.github.murillomaia.clipcraft" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = "7G847XD5U2""#;
+
+#[test]
+fn the_developer_id_requirement_is_matched_however_codesign_spells_it() {
+    assert!(is_developer_id_requirement(DEVELOPER_ID_REQUIREMENT));
+    assert!(is_developer_id_requirement(DEVELOPER_ID_DR));
+    // An unquoted team id, as codesign prints one that starts with a letter.
+    assert!(is_developer_id_requirement(
+        &DEVELOPER_ID_DR.replace(r#""7G847XD5U2""#, "7G847XD5U2")
+    ));
+    assert!(DEVELOPER_ID_REQUIREMENT.ends_with(r#"certificate leaf[subject.OU] = "7G847XD5U2""#));
+    // Another team, another app, or no Apple anchor is not ClipCraft's Developer ID.
+    for other in [
+        DEVELOPER_ID_DR.replace("7G847XD5U2", "EQHXZ8M8AV"),
+        DEVELOPER_ID_DR.replace("io.github.murillomaia.clipcraft", "com.example.other"),
+        DEVELOPER_ID_DR.replace("anchor apple generic and ", ""),
+        format!("{DEVELOPER_ID_DR} or {ADHOC_DR}"),
+    ] {
+        assert!(!is_developer_id_requirement(&other), "{other}");
+        assert_eq!(Signer::of(&other), None, "{other}");
+    }
+    assert!(!is_developer_id_requirement(RELEASE_REQUIREMENT));
+    assert!(!is_release_requirement(DEVELOPER_ID_DR));
+}
+
 #[test]
 fn a_release_signed_copy_only_takes_a_release_signed_update() {
     let own = Some(RELEASE_REQUIREMENT);
-    assert_eq!(required_signer(own), Some(RELEASE_REQUIREMENT));
+    assert_eq!(required_signer(own), Some(Signer::Project));
     assert_eq!(check_signer(own, Some(RELEASE_REQUIREMENT)), Ok(()));
     for staged in [Some(ADHOC_DR), Some(LOCAL_DR), Some(""), None] {
         let err = check_signer(own, staged).unwrap_err();
-        assert!(
-            err.to_string().contains("release certificate"),
-            "{staged:?}: {err}"
-        );
+        assert!(err.to_string().contains("publisher"), "{staged:?}: {err}");
     }
+}
+
+/// The move to Developer ID (#55): a project-signed copy takes a Developer ID update, and a
+/// Developer ID copy takes only Developer ID, never the project certificate again.
+#[test]
+fn releases_can_move_to_developer_id_but_not_back() {
+    let project = Some(RELEASE_REQUIREMENT);
+    assert_eq!(check_signer(project, Some(DEVELOPER_ID_DR)), Ok(()));
+    for own in [Some(DEVELOPER_ID_DR), Some(DEVELOPER_ID_REQUIREMENT)] {
+        assert_eq!(required_signer(own), Some(Signer::DeveloperId));
+        assert_eq!(check_signer(own, Some(DEVELOPER_ID_DR)), Ok(()));
+        for staged in [
+            Some(RELEASE_REQUIREMENT),
+            Some(ADHOC_DR),
+            Some(LOCAL_DR),
+            None,
+        ] {
+            assert!(check_signer(own, staged).is_err(), "{own:?} -> {staged:?}");
+        }
+    }
+    // What codesign checks the staged copy against says the same.
+    assert_eq!(
+        Signer::Project.requirement(),
+        format!("({RELEASE_REQUIREMENT}) or ({DEVELOPER_ID_REQUIREMENT})")
+    );
+    assert_eq!(Signer::DeveloperId.requirement(), DEVELOPER_ID_REQUIREMENT);
 }
 
 /// The texts of the macOS preparation errors are the strings they replaced (#281): they end
@@ -92,7 +141,7 @@ fn prepare_errors_read_as_the_strings_they_replaced() {
     );
     assert_eq!(
         PrepareError::WrongSigner("no signature".into()).to_string(),
-        "it isn't signed with ClipCraft's release certificate, like this copy is (no signature)"
+        "it isn't signed by ClipCraft's publisher, like this copy is (no signature)"
     );
     assert_eq!(
         PrepareError::Tool {
@@ -157,6 +206,7 @@ fn other_copies_keep_todays_check() {
         assert_eq!(required_signer(own), None, "{own:?}");
         for staged in [
             Some(RELEASE_REQUIREMENT),
+            Some(DEVELOPER_ID_DR),
             Some(ADHOC_DR),
             Some(LOCAL_DR),
             None,

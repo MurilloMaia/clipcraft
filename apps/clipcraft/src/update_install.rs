@@ -795,7 +795,7 @@ enum PrepareError {
     NoExecutable,
     /// The staged app isn't signed the way this copy is (`check_signer`); holds its
     /// designated requirement, or "no signature".
-    #[error("it isn't signed with ClipCraft's release certificate, like this copy is ({0})")]
+    #[error("it isn't signed by ClipCraft's publisher, like this copy is ({0})")]
     WrongSigner(String),
     /// A system tool couldn't be started or said no (`run_quiet`): its path, and what it said.
     #[error("{program}: {detail}")]
@@ -848,27 +848,102 @@ fn designated_requirement(codesign_output: &str) -> Option<&str> {
     })
 }
 
-/// Is `dr` the release requirement? Runs of white space don't count, anything else does.
+/// macOS: the designated requirement codesign derives for ClipCraft signed with a Developer ID
+/// Application certificate of the publisher's team, `7G847XD5U2` (#55; a team id appears in
+/// every signature it makes, it is not a secret): issued by Apple for Developer ID, to that
+/// team. `codesign -d -r-` prints it with `/* exists */` comments and may leave the team id
+/// unquoted; [`requirement_words`] ignores both.
 #[cfg(any(target_os = "macos", test))]
-fn is_release_requirement(dr: &str) -> bool {
-    dr.split_whitespace()
-        .eq(RELEASE_REQUIREMENT.split_whitespace())
+pub const DEVELOPER_ID_REQUIREMENT: &str = r#"identifier "io.github.murillomaia.clipcraft" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "7G847XD5U2""#;
+
+/// The words of a requirement, without `/* … */` comments and quotes, so two spellings of the
+/// same requirement compare equal: runs of white space, comments and quoting don't count,
+/// anything else does.
+#[cfg(any(target_os = "macos", test))]
+fn requirement_words(dr: &str) -> Vec<String> {
+    let mut text = String::with_capacity(dr.len());
+    let mut rest = dr;
+    while let Some(start) = rest.find("/*") {
+        text.push_str(&rest[..start]);
+        text.push(' ');
+        rest = rest[start..]
+            .find("*/")
+            .map_or("", |end| &rest[start + end + 2..]);
+    }
+    text.push_str(rest);
+    text.replace('"', "")
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
 }
 
-/// What a staged update's signature must satisfy, given this copy's own designated requirement
-/// (`None`: unsigned, or it couldn't be read).
+/// Is `dr` the release requirement?
+#[cfg(any(target_os = "macos", test))]
+fn is_release_requirement(dr: &str) -> bool {
+    requirement_words(dr) == requirement_words(RELEASE_REQUIREMENT)
+}
+
+/// Is `dr` the Developer ID requirement of ClipCraft's team?
+#[cfg(any(target_os = "macos", test))]
+fn is_developer_id_requirement(dr: &str) -> bool {
+    requirement_words(dr) == requirement_words(DEVELOPER_ID_REQUIREMENT)
+}
+
+/// Who signed a published copy of ClipCraft, read from its designated requirement.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Signer {
+    /// The project's self-signed release certificate (releases from 0.8.2 on).
+    Project,
+    /// A Developer ID Application certificate of the publisher's team (#55).
+    DeveloperId,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl Signer {
+    fn of(dr: &str) -> Option<Self> {
+        if is_release_requirement(dr) {
+            Some(Self::Project)
+        } else if is_developer_id_requirement(dr) {
+            Some(Self::DeveloperId)
+        } else {
+            None
+        }
+    }
+
+    /// Does a copy signed this way take an update whose designated requirement is `staged`?
+    /// A project-signed copy also takes Developer ID, so releases can move to Developer ID;
+    /// a Developer ID copy never goes back.
+    fn accepts(self, staged: &str) -> bool {
+        match (self, Self::of(staged)) {
+            (Self::Project, Some(_)) | (Self::DeveloperId, Some(Self::DeveloperId)) => true,
+            (_, _) => false,
+        }
+    }
+
+    /// The requirement `codesign --verify -R` checks the staged copy against: what
+    /// [`Self::accepts`] allows.
+    fn requirement(self) -> String {
+        match self {
+            Self::Project => format!("({RELEASE_REQUIREMENT}) or ({DEVELOPER_ID_REQUIREMENT})"),
+            Self::DeveloperId => DEVELOPER_ID_REQUIREMENT.to_owned(),
+        }
+    }
+}
+
+/// How a staged update must be signed, given this copy's own designated requirement (`None`:
+/// unsigned, or it couldn't be read).
 ///
-/// - This copy carries the release requirement: the update must carry it too, so an update can
-///   never replace a release-signed ClipCraft with an ad-hoc or differently signed one (which
-///   would also lose the permissions).
+/// - This copy is a release, signed with the project certificate or with Developer ID: the
+///   update must be a release too ([`Signer::accepts`]), so an update can never replace it with
+///   an ad-hoc or otherwise signed one.
 /// - Anything else (ad-hoc releases up to 0.8, ad-hoc CI builds from main, a copy built with the
 ///   local identity, an unsigned one): only `codesign --verify --strict`, as before. Such a copy
 ///   can't keep its permissions across an update anyway, and this is how it moves on to a
-///   release-signed version.
+///   release.
 #[cfg(any(target_os = "macos", test))]
-fn required_signer(own: Option<&str>) -> Option<&'static str> {
-    own.filter(|dr| is_release_requirement(dr))
-        .map(|_| RELEASE_REQUIREMENT)
+fn required_signer(own: Option<&str>) -> Option<Signer> {
+    own.and_then(Signer::of)
 }
 
 /// The decision of [`required_signer`] applied to the staged app's designated requirement.
@@ -878,7 +953,7 @@ fn required_signer(own: Option<&str>) -> Option<&'static str> {
 fn check_signer(own: Option<&str>, staged: Option<&str>) -> Result<(), PrepareError> {
     match required_signer(own) {
         None => Ok(()),
-        Some(_) if staged.is_some_and(is_release_requirement) => Ok(()),
+        Some(signer) if staged.is_some_and(|dr| signer.accepts(dr)) => Ok(()),
         Some(_) => Err(PrepareError::WrongSigner(
             staged.unwrap_or("no signature").to_string(),
         )),
@@ -915,14 +990,15 @@ fn own_requirement() -> Option<&'static str> {
     .as_deref()
 }
 
-/// Is this copy signed with the project's release certificate? Then macOS should keep its
+/// Is this copy a release, signed with the project's certificate or with Developer ID? Then
+/// an update must be a release too, and macOS should keep its
 /// paste permission and keychain access across an update (About says so). Always false off
 /// macOS. The first call on macOS runs `codesign` once; [`Installer::prepare`] makes it on the
 /// background thread, before About asks.
 pub fn release_signed() -> bool {
     #[cfg(target_os = "macos")]
     {
-        own_requirement().is_some_and(is_release_requirement)
+        required_signer(own_requirement()).is_some()
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -1033,9 +1109,9 @@ fn stage_app(dmg: &Path, current: &Path, version: &str) -> Result<PathBuf, Error
         // A release-signed copy only takes an update signed the same way (`required_signer`).
         let own = own_requirement();
         check_signer(own, designated_of(&staged).as_deref())?;
-        if let Some(requirement) = required_signer(own) {
+        if let Some(signer) = required_signer(own) {
             // `-R =<text>`: the requirement as text, checked by codesign against the signature.
-            let requirement = format!("={requirement}");
+            let requirement = format!("={}", signer.requirement());
             run_quiet(
                 "/usr/bin/codesign",
                 &[
