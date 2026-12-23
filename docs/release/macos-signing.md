@@ -90,6 +90,16 @@ How releases use it:
   after 0.23.0, and copies older than 0.23.0 refuse it in the app: they update by hand from the
   website. At that switch macOS asks for the Accessibility permission and the keychain access
   once more; say so in that release's notes.
+- **The publisher's bundle identifier (#475).** macOS releases are to move from
+  `io.github.murillomaia.clipcraft` to `br.com.zairon.clipcraft` (the App Store plan,
+  [#475](https://github.com/MurilloMaia/clipcraft/issues/475)). From 0.24.0 on, the updater takes an app with
+  the new identifier, but only signed with the team's Developer ID
+  (`update_install::DEVELOPER_ID_REQUIREMENT_NEW`, the same requirement with the new
+  identifier): never self-signed, ad-hoc, or another team's, and this holds for every copy,
+  a local or CI build too (`check_identity`, and `codesign -R` against that requirement
+  alone). An Info.plist with one identifier and a signature for the other is refused. So the
+  release that changes the identifier must come after 0.24.0; copies older than 0.24.0 refuse
+  it and update by hand.
 
 **The certificate is not trusted on users' Macs**, and that is fine for signing: `codesign`
 and the update check only compare the certificate's hash. Whether macOS's privacy system keeps
