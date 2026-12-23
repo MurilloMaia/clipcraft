@@ -69,10 +69,7 @@ env:
 jobs:
   macos:
     name: macOS (.dmg)
-    # Intel: the arm64 pool (macos-26) left release jobs unassigned for hours ("not acquired by
-    # Runner", 0.23.0). The release is a universal binary built for both targets explicitly
-    # (UNIVERSAL=1), so the machine's own architecture does not matter.
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 60
     if: ${{ format('{0}', inputs.macos) != 'false' }}
     # Release builds only: the environment that holds MACOS_SIGNING_P12_*. Its deployment
