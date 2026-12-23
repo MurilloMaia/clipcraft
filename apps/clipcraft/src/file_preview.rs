@@ -173,10 +173,11 @@ fn load_picture(path: &str) -> Result<egui::ColorImage, Problem> {
 
 /// The first page of a PDF, drawn by the system at most [`MAX_SIDE`] across.
 fn load_pdf(path: &str) -> Result<egui::ColorImage, Problem> {
+    // A file that is gone says so first, on every system.
+    let size = std::fs::metadata(path).map_err(|_| Problem::Gone)?.len();
     if !PDF_PREVIEWS {
         return Err(Problem::Unsupported);
     }
-    let size = std::fs::metadata(path).map_err(|_| Problem::Gone)?.len();
     if size > MAX_BYTES {
         return Err(Problem::TooBig);
     }
