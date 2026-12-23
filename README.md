@@ -210,13 +210,15 @@ the first time you open it. Or by hand:
 2. Open it. macOS says it "cannot be checked for malicious software". Click **Done**, then go
    to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to
    ClipCraft. (On macOS 14 and earlier you can also Control-click the app and choose **Open**.)
-3. To let ClipCraft paste for you, allow it under **System Settings → Privacy & Security →
-   Accessibility** when it asks. Without this, choosing an item copies it and you paste it
-   yourself with <kbd>⌘</kbd><kbd>V</kbd>.
+3. To let ClipCraft paste for you, allow it under **System Settings → Privacy & Security** when
+   it asks. The list is called **System & App Protection Override** on macOS 27.3 and later,
+   **Device Control and Data Access** on macOS 27.0 to 27.2, and **Accessibility** before that.
+   Without this, choosing an item copies it and you paste it yourself with
+   <kbd>⌘</kbd><kbd>V</kbd>.
 
 Since 0.8.2, releases are signed with the same project certificate
 ([how to check it](docs/release/macos-signing.md#the-projects-release-identity)), so macOS should keep
-the Accessibility and keychain permissions across updates. The update from a version before
+the paste and keychain permissions across updates. The update from a version before
 that asks for them once more.
 
 ### Windows
@@ -501,7 +503,7 @@ by default; it is registered only while a queue runs, so the keys stay free the 
 
 - With "Paste automatically" on, that key pastes the current item into the app in front, then
   puts the next one on the clipboard. Use it instead of <kbd>⌘</kbd><kbd>V</kbd>. Pasting needs
-  the same permission as "Paste automatically" (Accessibility on macOS).
+  the same permission as "Paste automatically" (on macOS, the one in the install steps above).
 - With it off, press <kbd>⌘</kbd><kbd>V</kbd> yourself, then the key (or **Next** in the
   indicator) to load the next item.
 
@@ -513,7 +515,7 @@ can't be queued yet. Where the system limits it:
 
 | System | Limit |
 | --- | --- |
-| macOS | Pasting for you needs the Accessibility permission. The indicator is a small always-on-top window and doesn't take the keyboard focus. |
+| macOS | Pasting for you needs the permission to control other apps (see the install steps above). The indicator is a small always-on-top window and doesn't take the keyboard focus. |
 | Windows | The indicator is always on top. Pasting uses Ctrl+V, so it doesn't reach windows of apps running as administrator. |
 | Linux (X11) | As on Windows. |
 | Linux (Wayland) | Global shortcuts, always-on-top windows and key presses into other apps are limited by the compositor: if the shortcut doesn't fire, use **Next** in the indicator and paste with <kbd>Ctrl</kbd><kbd>V</kbd> yourself. |

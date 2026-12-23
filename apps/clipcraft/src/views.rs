@@ -602,7 +602,7 @@ pub fn centered_row(ui: &mut egui::Ui, id: egui::Id, add: impl FnOnce(&mut egui:
 
 /// Shows whether macOS lets us paste for the person, with the steps and the buttons to fix it
 /// (#92, #94): what to switch on, to quit and reopen after, what to do when the switch already
-/// shows on, then "Ask for permission" and "Open Accessibility settings" (System Settings opened
+/// shows on, then "Ask for permission" and "Open permission settings" (System Settings opened
 /// on that page through NSWorkspace). The paste-blocked banner shows this when "Fix…" opens it;
 /// Settings → General, About and the welcome call it as it is.
 pub fn paste_permission_row(ui: &mut egui::Ui) {
@@ -616,12 +616,16 @@ pub fn paste_permission_row(ui: &mut egui::Ui) {
         return;
     }
     let who = platform::permission_app_name();
+    let pane = platform::permission_pane_name();
     let msg = if who == "ClipCraft" {
-        crate::i18n::t("Not allowed to paste yet: switch on “ClipCraft” under Privacy & Security → Accessibility.").to_string()
+        crate::i18n::tf(
+            "Not allowed to paste yet: switch on “{}” under Privacy & Security → {}.",
+            &[&who, &pane],
+        )
     } else {
         crate::i18n::tf(
-            "Not allowed to paste yet: ClipCraft was started by “{}”, so macOS wants “{}” switched on under Privacy & Security → Accessibility.",
-            &[&who, &who],
+            "Not allowed to paste yet: ClipCraft was started by “{}”, so macOS wants “{}” switched on under Privacy & Security → {}.",
+            &[&who, &who, &pane],
         )
     };
     let pal = crate::theme::pal(ui.ctx());
@@ -649,7 +653,7 @@ pub fn paste_permission_row(ui: &mut egui::Ui) {
                 ui,
                 Kind::Secondary,
                 Some(crate::icons::Icon::External),
-                "Open Accessibility settings",
+                "Open permission settings",
             )
             .clicked()
                 && !platform::open_paste_permission_settings()

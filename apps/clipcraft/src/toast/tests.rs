@@ -57,7 +57,7 @@ fn longer_text_stays_longer() {
     let short = hold_secs(ToastKind::Success, "Copied");
     let long = hold_secs(
         ToastKind::Success,
-        "Copied. To paste for you, allow “ClipCraft” under Accessibility",
+        "Copied. To paste for you, allow “ClipCraft” under System & App Protection Override",
     );
     assert_eq!(short, MIN_SECS);
     assert!(long > short + 2.0, "{long}");

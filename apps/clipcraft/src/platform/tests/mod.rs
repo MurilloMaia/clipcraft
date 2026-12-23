@@ -6,4 +6,5 @@ mod linux_front;
 mod macos;
 mod motion;
 mod open;
+mod permission;
 mod place;

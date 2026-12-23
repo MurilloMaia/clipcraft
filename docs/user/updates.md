@@ -191,7 +191,7 @@ runs.
 
 ### macOS: paste permission and keychain access after an update
 
-macOS ties the Accessibility (paste) permission and the keychain "Always Allow" choice to the
+macOS ties the paste permission and the keychain "Always Allow" choice to the
 app's signature (its designated requirement, see [macos-signing.md](../release/macos-signing.md)).
 
 - **Release-signed copy to a release-signed update:** releases are signed with the project's
@@ -199,8 +199,8 @@ app's signature (its designated requirement, see [macos-signing.md](../release/m
   both permissions. About says so next to "Restart to update".
 - **Any other copy** (an ad-hoc release up to 0.8, a CI build, a copy built with the local
   identity): the new version is signed differently from the copy it replaces, so **after the
-  update macOS will probably ask once more** to switch on ClipCraft under Privacy & Security →
-  Accessibility (the switch may still show on, for the old copy) and to let ClipCraft use its
+  update macOS will probably ask once more** to switch on ClipCraft under Privacy & Security (the
+  [install steps](../../README.md#macos) name the list for each macOS version; the switch may still show on, for the old copy) and to let ClipCraft use its
   keychain items. Later updates between release-signed versions should keep them. About says
   this next to "Restart to update" and "Open the disk image".
 
@@ -215,7 +215,7 @@ notarized (#55).
 - macOS: Gatekeeper on the swapped app. ClipCraft's own download carries no quarantine flag,
   but a release that isn't signed with a Developer ID and notarized (#55) may still be
   refused, and `codesign --verify` must pass on the published app.
-- macOS: that the Accessibility permission and keychain access really carry over from one
+- macOS: that the paste permission and keychain access really carry over from one
   release-signed version to the next (the certificate is self-signed and not trusted on
   users' Macs; see [macos-signing.md](../release/macos-signing.md#the-projects-release-identity)), and
   that the release-signed check accepts the next real release.

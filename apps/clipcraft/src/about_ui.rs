@@ -196,20 +196,21 @@ fn install_error_text(e: &crate::update_install::Error) -> String {
 /// docs/release/macos-signing.md), but this copy isn't (an ad-hoc release up to 0.8, a CI build, or a
 /// copy built with the local identity), so the new version is signed differently and macOS
 /// asks again, once.
-const MAC_RESIGN_NOTE: &str = "Afterwards macOS will probably ask you once more to allow pasting (Privacy & Security → Accessibility) and to let ClipCraft use its keychain items, because this copy is signed differently from the new version. Later updates should keep these permissions.";
+const MAC_RESIGN_NOTE: &str = "Afterwards macOS will probably ask you once more to allow pasting (Privacy & Security → {}) and to let ClipCraft use its keychain items, because this copy is signed differently from the new version. Later updates should keep these permissions.";
 
 /// macOS, the same moment when this copy is signed with the release certificate
 /// (`update_install::release_signed`): the update must be signed the same way
 /// (`update_install` refuses it otherwise), so macOS should keep both permissions.
-const MAC_KEEP_NOTE: &str = "macOS should keep ClipCraft's permission to paste and its keychain access: the new version is signed with the same ClipCraft certificate as this one. If it asks again, allow it once more under Privacy & Security → Accessibility.";
+const MAC_KEEP_NOTE: &str = "macOS should keep ClipCraft's permission to paste and its keychain access: the new version is signed with the same ClipCraft certificate as this one. If it asks again, allow it once more under Privacy & Security → {}.";
 
-/// Which of the two notes above fits this copy.
-fn mac_update_note() -> &'static str {
-    if crate::update_install::release_signed() {
+/// Which of the two notes above fits this copy, translated and with the pane's name filled in.
+fn mac_update_note() -> String {
+    let note = if crate::update_install::release_signed() {
         MAC_KEEP_NOTE
     } else {
         MAC_RESIGN_NOTE
-    }
+    };
+    tf(note, &[&crate::platform::permission_pane_name()])
 }
 
 /// The line About shows for "Download and install" (#75): where it stands, or None before it
@@ -434,7 +435,7 @@ impl ShelfApp {
                     t("Your history, snippets, secrets and settings stay as they are."),
                 );
                 if matches!(prepared, Prepared::SwapApp { .. }) {
-                    small(ui, t(mac_update_note()));
+                    small(ui, &mac_update_note());
                 }
             }
             Phase::Ready {
@@ -455,7 +456,7 @@ impl ShelfApp {
                         &tf("Or in a terminal: sudo apt install {}", &[&file.display()]),
                     );
                 } else {
-                    small(ui, t(mac_update_note()));
+                    small(ui, &mac_update_note());
                 }
             }
             Phase::Verifying { .. } | Phase::Preparing { .. } | Phase::Restarting { .. } => {}
@@ -784,8 +785,8 @@ impl ShelfApp {
             } else {
                 // The Ask-for-permission row: the warning, both buttons, and the small print.
                 let text = tf(
-                    "Not allowed to paste yet: switch on “{}” under Privacy & Security → Accessibility.",
-                    &[&who],
+                    "Not allowed to paste yet: switch on “{}” under Privacy & Security → {}.",
+                    &[&who, &crate::platform::permission_pane_name()],
                 );
                 w::status(ui, StatusKind::Warning, &text);
                 indented(ui, |ui| {
@@ -798,7 +799,7 @@ impl ShelfApp {
                             ui,
                             Kind::Secondary,
                             Some(Icon::External),
-                            "Open Accessibility settings",
+                            "Open permission settings",
                         )
                         .clicked()
                             && !crate::platform::open_paste_permission_settings()
