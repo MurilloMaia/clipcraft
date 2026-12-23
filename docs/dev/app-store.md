@@ -80,10 +80,11 @@ goes into the four locale files.
 
 ## App Store Connect (the owner does these)
 
-1. Choose the bundle id. `io.github.murillomaia.clipcraft`, the same as the website copy,
-   treats both as one app; a different one lets them be installed side by side. It cannot be
-   changed after the first upload.
-2. Register the App ID under team `7G847XD5U2`.
+1. Bundle id (decided 2026-12-23): `io.github.murillomaia.clipcraft`, the same as the
+   website copy, so the two are one app and cannot be installed side by side. Before
+   submitting, check on one Mac that running one copy after the other leaves the website
+   copy's data and settings as they were.
+2. Register that App ID under team `7G847XD5U2`.
 3. Create an **Apple Distribution** and a **Mac Installer Distribution** certificate, and a
    **Mac App Store** provisioning profile for the App ID. Keys stay on the owner's Mac.
 4. Create the app record. The name "ClipCraft" is confirmed free only when it is accepted
