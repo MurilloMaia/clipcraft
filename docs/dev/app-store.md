@@ -78,12 +78,27 @@ goes into the four locale files.
 8. **CI**, once a submission has been accepted: a build and clippy run with the features, in a
    workflow pull request of its own.
 
+## The website copy's bundle id
+
+The owner chose to move the website copy from `io.github.murillomaia.clipcraft` to
+`br.com.zairon.clipcraft` too. Windows and Linux keep their identifiers. Releases up to
+0.23.0 update themselves only to an app with the old id (`BUNDLE_ID`, `RELEASE_REQUIREMENT`
+and `DEVELOPER_ID_REQUIREMENT` in `update_install.rs`), so the move takes two releases:
+
+1. A release that keeps the old id and whose updater also accepts the new one.
+2. A later release with the new id: the macOS packaging, `scripts/package-macos.sh`, the
+   `package.yml` workflow (a pull request of its own) and the docs.
+
+Before the second one, check on a Mac that secrets saved under the old id still load, and
+what macOS asks. The release notes say that the paste permission has to be granted again. A
+copy that skips the first release cannot update itself to the second and is downloaded once
+by hand. History and settings stay: the data folder is not named after the bundle id.
+
 ## App Store Connect (the owner does these)
 
-1. Bundle id (decided 2026-12-23): `io.github.murillomaia.clipcraft`, the same as the
-   website copy, so the two are one app and cannot be installed side by side. Before
-   submitting, check on one Mac that running one copy after the other leaves the website
-   copy's data and settings as they were.
+1. Bundle id (decided 2026-12-23): `br.com.zairon.clipcraft`, for both macOS copies (see
+   "The website copy's bundle id" below). Before submitting, check on one Mac that running
+   one copy after the other leaves the website copy's data and settings as they were.
 2. Register that App ID under team `7G847XD5U2`.
 3. Create an **Apple Distribution** and a **Mac Installer Distribution** certificate, and a
    **Mac App Store** provisioning profile for the App ID. Keys stay on the owner's Mac.
