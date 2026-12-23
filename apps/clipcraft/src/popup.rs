@@ -1163,8 +1163,9 @@ impl ShelfApp {
         match pp.tab {
             PopupTab::History => {
                 let ordered: Vec<&Clip> = s.ordered();
+                let colors = s.settings.color_options();
                 let shown = |c: &&&Clip| {
-                    crate::search_filters::passes(&active, c) && self.query_match(c, &q)
+                    crate::search_filters::passes(&active, c, colors) && self.query_match(c, &q)
                 };
                 let mut out: Vec<Entry> = ordered
                     .iter()

@@ -411,10 +411,16 @@ fn row_icon_button(
 }
 
 impl ShelfApp {
-    fn matching(&self, c: &Clip, query: &str, active: &clipcraft_search::filter::Active) -> bool {
+    fn matching(
+        &self,
+        c: &Clip,
+        query: &str,
+        active: &clipcraft_search::filter::Active,
+        colors: clipcraft_color::Options,
+    ) -> bool {
         // The cheap tests first: the kind, the date and the app, then the text.
         self.history.filter.matches(c)
-            && crate::search_filters::passes(active, c)
+            && crate::search_filters::passes(active, c, colors)
             && self.query_match_in(c, query, true)
     }
 
@@ -914,6 +920,7 @@ impl ShelfApp {
         let split = crate::search_filters::split(&self.history.search, &self.history.chips);
         let query = split.text.clone();
         let active = split.active();
+        let colors = settings.color_options();
         self.history.hits.borrow_mut().refresh(
             index.as_deref(),
             &clips,
@@ -923,7 +930,7 @@ impl ShelfApp {
         );
         let shown: Vec<&Clip> = clips
             .iter()
-            .filter(|c| self.matching(c, &query, &active))
+            .filter(|c| self.matching(c, &query, &active, colors))
             .collect();
         // A filter takes items out of the list: the detail panel must not go on showing one of
         // them (#424).
