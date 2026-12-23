@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Privacy Policy · ClipCraft for Mac (Mac App Store)</title>
+  <meta name="description" content="Privacy policy of the Mac App Store edition of ClipCraft: no account, no analytics, no network connection. What you copy stays on your Mac.">
+  <link rel="canonical" href="{{@url}}mac-app-store-privacy.html">
+  <meta property="og:url" content="{{@url}}mac-app-store-privacy.html">
+  <meta name="color-scheme" content="dark light">
+  <link rel="icon" href="icons/clipcraft-32.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/32.png" type="image/png" sizes="32x32">
+  <link rel="stylesheet" href="styles.css">
+  <!-- Applies a light or dark choice saved on the home page, before the first paint. -->
+  <script src="theme.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to the content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="./" aria-label="ClipCraft home">
+        <img src="icons/clipcraft-32.svg" width="32" height="32" alt="">
+        <span>ClipCraft</span>
+      </a>
+    </div>
+  </header>
+
+  <main id="main" class="wrap narrow doc">
+    <h1>Privacy Policy</h1>
+    <p class="doc-meta">ClipCraft for Mac, Mac App Store edition. Last updated: 23 December 2026.</p>
+
+    <p><strong>ClipCraft does not collect any data.</strong> It has no account, no analytics, no advertising and no tracking, and it makes no network connection. It never sends its developer what you copy, or anything else.</p>
+
+    <h2>What ClipCraft keeps on your Mac</h2>
+    <p>ClipCraft is a clipboard manager, so while it runs it reads the clipboard and saves what you copy: text, formatting, pictures and the paths of copied files, with the time and, when known, the app it came from. It also saves your snippets and settings. All of this stays in ClipCraft’s private container on your Mac. ClipCraft does not encrypt these files itself. FileVault, if you turn it on, encrypts your Mac’s disk.</p>
+    <p>If you turn on reading text from pictures, or choose “Copy text” on a picture, the text is recognised on your Mac by Apple’s Vision framework.</p>
+
+    <h2>Secrets</h2>
+    <p>The value of an item you save to Secrets is stored in the macOS Keychain. ClipCraft’s own files keep its name, its dates, how often you used it and a keyed fingerprint, used to hide the value if you copy it again.</p>
+
+    <h2>Sensitive and temporary items</h2>
+    <ul>
+      <li>ClipCraft tries to spot card numbers, private keys, access tokens and text that looks like a password. By default such an item is hidden, never written to disk, and removed after 60 seconds, from the clipboard too if it is still there. You can change the time and what happens in Settings.</li>
+      <li>Items a password manager marks as confidential are treated as temporary by default. Items marked as short-lived are never saved.</li>
+      <li>Spotting is a best effort and can miss things, and what it misses is saved like any other copy. If you choose to keep a flagged item, it becomes an ordinary item and is saved.</li>
+    </ul>
+    <p>You can also pause saving, ignore the next copy, and exclude apps so that what you copy from them is not saved.</p>
+
+    <h2>What leaves ClipCraft, and only when you ask</h2>
+    <ul>
+      <li>Pasting puts the item on the macOS clipboard, which other apps on your Mac can read. If you allow ClipCraft to paste for you, it sends the keystrokes to the app you are working in.</li>
+      <li>Opening a link from your history hands it to your web browser.</li>
+      <li>Backups and exports are files saved on your Mac, in ClipCraft’s container or in a folder you choose. A backup of your history contains its text, and it is not encrypted. If another service syncs that folder, the files go there too.</li>
+    </ul>
+
+    <h2>Deleting your data</h2>
+    <ul>
+      <li>Delete single items, snippets or secrets in ClipCraft, or use <strong>Clear history</strong>.</li>
+      <li>To remove the history, pictures, snippets and every secret ClipCraft put in the Keychain, use <strong>Settings → Backup &amp; data → Restore factory settings… → Everything</strong>.</li>
+      <li>That does not delete backups or exports. Delete those files yourself; <strong>Show folder</strong>, in the same part of Settings, opens the backup folder.</li>
+      <li>Do this before removing the app, because removing an app does not remove its Keychain items. Then move ClipCraft to the Trash, and delete its folder in <code>~/Library/Containers</code> if macOS kept it.</li>
+      <li>ClipCraft cannot erase copies that Time Machine or another backup of your Mac made earlier.</li>
+    </ul>
+
+    <h2>Contact</h2>
+    <p>Questions about this policy or about ClipCraft: <a href="https://github.com/MurilloMaia/clipcraft/discussions/categories/q-a">ask on GitHub</a>. That page is public, so do not post anything private there. To report a security problem privately, use a <a href="https://github.com/MurilloMaia/clipcraft/security/advisories/new">security advisory</a>. Both need a GitHub account, and GitHub’s own privacy terms apply.</p>
+
+    <h2>Changes</h2>
+    <p>If ClipCraft changes how it handles data, this page will change with it, with a new date above.</p>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap narrow footer-inner">
+      <p>{{en:footer.privacy}}</p>
+    </div>
+  </footer>
+</body>
+</html>
