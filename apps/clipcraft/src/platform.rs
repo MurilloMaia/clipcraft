@@ -2311,10 +2311,21 @@ pub fn app_icon_rgba(path: &str) -> Option<(usize, usize, Vec<u8>)> {
     None
 }
 
+/// Why the system drew no PDF page (#461).
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum PdfError {
+    /// No PDF renderer on this system (Linux).
+    #[error("no PDF renderer on this system")]
+    Unavailable,
+    /// The system couldn't open or draw it (damaged, password-protected): what it said.
+    #[error("{0}")]
+    System(String),
+}
+
 /// The first page of the PDF at `path`, drawn at most `max_side` pixels across, as PNG bytes
 /// (#461). The system's own renderer: AppKit on macOS (an `NSImage` opens a PDF's first page),
-/// `Windows.Data.Pdf` on Windows. None where there is none (Linux), and for a PDF the system
-/// can't open (a damaged or password-protected one). Called on the preview's own thread.
+/// `Windows.Data.Pdf` on Windows; [`PdfError::Unavailable`] where there is none (Linux).
+/// Called on the preview's own thread.
 #[cfg_attr(
     target_os = "macos",
     allow(unsafe_code, reason = "AppKit calls that objc2 marks unsafe")
@@ -2323,13 +2334,13 @@ pub fn app_icon_rgba(path: &str) -> Option<(usize, usize, Vec<u8>)> {
     target_os = "windows",
     allow(unsafe_code, reason = "RoInitialize has no safe wrapper")
 )]
-pub fn pdf_first_page_png(path: &str, max_side: u32) -> Option<Vec<u8>> {
+pub fn pdf_first_page_png(path: &str, max_side: u32) -> Result<Vec<u8>, PdfError> {
     #[cfg(target_os = "macos")]
     {
         use objc2::AnyThread;
         use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
         use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
-        return objc2::rc::autoreleasepool(|_| {
+        let png = objc2::rc::autoreleasepool(|_| {
             let img = NSImage::initWithContentsOfFile(NSImage::alloc(), &NSString::from_str(path))?;
             let size = img.size();
             let usable = |v: f64| v.is_finite() && v > 0.0;
@@ -2355,6 +2366,7 @@ pub fn pdf_first_page_png(path: &str, max_side: u32) -> Option<Vec<u8>> {
             }?;
             Some(data.to_vec())
         });
+        return png.ok_or_else(|| PdfError::System("AppKit couldn't draw the page".into()));
     }
     #[cfg(target_os = "windows")]
     {
@@ -2367,9 +2379,11 @@ pub fn pdf_first_page_png(path: &str, max_side: u32) -> Option<Vec<u8>> {
         // nothing is passed by pointer. A second call on the same thread is answered with an
         // error code that is fine to ignore.
         let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+        // `StorageFile` takes only a full path in Windows' own form, with backslashes.
+        let path = path.replace('/', "\\");
         let render = || -> windows::core::Result<Vec<u8>> {
             let file =
-                StorageFile::GetFileFromPathAsync(&windows::core::HSTRING::from(path))?.join()?;
+                StorageFile::GetFileFromPathAsync(&windows::core::HSTRING::from(&path))?.join()?;
             let doc = PdfDocument::LoadFromFileAsync(&file)?.join()?;
             if doc.PageCount()? == 0 {
                 return Err(windows::core::Error::empty());
@@ -2395,7 +2409,7 @@ pub fn pdf_first_page_png(path: &str, max_side: u32) -> Option<Vec<u8>> {
             reader.ReadBytes(&mut png)?;
             Ok(png)
         };
-        return render().ok();
+        return render().map_err(|e| PdfError::System(format!("{:?}: {}", e.code(), e.message())));
     }
     #[allow(
         unreachable_code,
@@ -2403,7 +2417,7 @@ pub fn pdf_first_page_png(path: &str, max_side: u32) -> Option<Vec<u8>> {
     )]
     {
         let _ = (path, max_side);
-        None
+        Err(PdfError::Unavailable)
     }
 }
 

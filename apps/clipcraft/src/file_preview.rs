@@ -181,7 +181,8 @@ fn load_pdf(path: &str) -> Result<egui::ColorImage, Problem> {
     if size > MAX_BYTES {
         return Err(Problem::TooBig);
     }
-    let png = crate::platform::pdf_first_page_png(path, MAX_SIDE).ok_or(Problem::PdfUnreadable)?;
+    let png =
+        crate::platform::pdf_first_page_png(path, MAX_SIDE).map_err(|_| Problem::PdfUnreadable)?;
     let mut page = decode_rgba(&png).map_err(|_| Problem::PdfUnreadable)?;
     on_white(&mut page);
     Ok(color_image(&page))

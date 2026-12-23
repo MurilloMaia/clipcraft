@@ -152,6 +152,17 @@ fn a_pdf_shows_its_first_page_where_the_system_can_draw_it() {
     std::fs::write(&pdf, sample_pdf(400, 600)).unwrap();
     let broken = dir.join("broken.pdf");
     std::fs::write(&broken, b"%PDF-1.4 not really").unwrap();
+    if PDF_PREVIEWS {
+        // The system's own answer first, so a failure says what the renderer said.
+        if let Err(e) = crate::platform::pdf_first_page_png(pdf.to_str().unwrap(), MAX_SIDE) {
+            panic!("the system didn't draw the page: {e}");
+        }
+    } else {
+        assert_eq!(
+            crate::platform::pdf_first_page_png(pdf.to_str().unwrap(), MAX_SIDE),
+            Err(crate::platform::PdfError::Unavailable)
+        );
+    }
     let got = load(pdf.to_str().unwrap());
     if PDF_PREVIEWS {
         let img = got.unwrap();
