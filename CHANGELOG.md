@@ -30,6 +30,10 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+### Added
+
+- macOS: install with Homebrew, `brew install --cask murillomaia/tap/clipcraft`, from the project's own tap, which follows each release once its signed checksums check out (#303).
+
 ## [0.23.0] - 2026-12-22
 
 ### Changed
