@@ -99,11 +99,12 @@ by hand. History and settings stay: the data folder is not named after the bundl
 1. Bundle id (decided 2026-12-23): `br.com.zairon.clipcraft`, for both macOS copies (see
    "The website copy's bundle id" below). Before submitting, check on one Mac that running
    one copy after the other leaves the website copy's data and settings as they were.
-2. Register that App ID under team `7G847XD5U2`.
+2. Register that App ID under team `7G847XD5U2`. Done.
 3. Create an **Apple Distribution** and a **Mac Installer Distribution** certificate, and a
    **Mac App Store** provisioning profile for the App ID. Keys stay on the owner's Mac.
-4. Create the app record. The name "ClipCraft" is confirmed free only when it is accepted
-   there. Category Productivity, price free.
+4. Create the app record. Done on 2026-12-23: the store name is **ClipCraft: Clipboard
+   Manager** ("ClipCraft" alone was taken), SKU `clipcraft-mac`. The installed app is still
+   called ClipCraft. Category Productivity, price free.
 5. Privacy: "Data not collected", with a public privacy policy address for
    [docs/user/privacy.md](../user/privacy.md) (its GitHub page, or a page added to the website).
 6. Screenshots, description, and the export compliance question about encryption.
