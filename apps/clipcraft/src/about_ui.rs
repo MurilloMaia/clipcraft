@@ -6,9 +6,13 @@ use crate::app::ShelfApp;
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::sync::LockExt;
-use crate::theme::{self as th, Step, Weight, tok};
+#[cfg(not(feature = "app-store"))]
+use crate::theme::tok;
+use crate::theme::{self as th, Step, Weight};
 use crate::widgets::{self as w, Kind, StatusKind};
-use eframe::egui::{self, CornerRadius, Margin, RichText, Sense, pos2, vec2};
+use eframe::egui::{self, RichText, Sense, pos2, vec2};
+#[cfg(not(feature = "app-store"))]
+use eframe::egui::{CornerRadius, Margin};
 
 /// Numbers shown on the About page, gathered in one go.
 struct Stats {
@@ -129,6 +133,7 @@ fn small(ui: &mut egui::Ui, text: &str) {
 /// The line About shows for the update check (#74), when no newer version is known: what the
 /// last check found, or how checks happen. A failed automatic check says nothing; a failed check
 /// that was asked for says so plainly. Returns (text, ok).
+#[cfg(not(feature = "app-store"))]
 fn update_line(state: &crate::update::State, auto: bool) -> (String, Option<bool>) {
     use crate::update::Outcome;
     if state.checking {
@@ -160,6 +165,7 @@ fn update_line(state: &crate::update::State, auto: bool) -> (String, Option<bool
 
 /// The status line's look for `update_line`'s answer: a check when up to date, a warning when
 /// a check that was asked for failed, information otherwise (nothing published, checks off).
+#[cfg(not(feature = "app-store"))]
 fn update_kind(ok: Option<bool>) -> StatusKind {
     match ok {
         Some(true) => StatusKind::Success,
@@ -170,6 +176,7 @@ fn update_kind(ok: Option<bool>) -> StatusKind {
 
 /// Why "Download and install" stopped (#75), in plain words. Every one says what happened to
 /// the download and that the running version is untouched.
+#[cfg(not(feature = "app-store"))]
 fn install_error_text(e: &crate::update_install::Error) -> String {
     use crate::update_install::Error;
     match e {
@@ -196,14 +203,17 @@ fn install_error_text(e: &crate::update_install::Error) -> String {
 /// docs/release/macos-signing.md), but this copy isn't (an ad-hoc release up to 0.8, a CI build, or a
 /// copy built with the local identity), so the new version is signed differently and macOS
 /// asks again, once.
+#[cfg(not(feature = "app-store"))]
 const MAC_RESIGN_NOTE: &str = "Afterwards macOS will probably ask you once more to allow pasting (Privacy & Security → Accessibility) and to let ClipCraft use its keychain items, because this copy is signed differently from the new version. Later updates should keep these permissions.";
 
 /// macOS, the same moment when this copy is signed with the release certificate
 /// (`update_install::release_signed`): the update must be signed the same way
 /// (`update_install` refuses it otherwise), so macOS should keep both permissions.
+#[cfg(not(feature = "app-store"))]
 const MAC_KEEP_NOTE: &str = "macOS should keep ClipCraft's permission to paste and its keychain access: the new version is signed with the same ClipCraft certificate as this one. If it asks again, allow it once more under Privacy & Security → Accessibility.";
 
 /// Which of the two notes above fits this copy.
+#[cfg(not(feature = "app-store"))]
 fn mac_update_note() -> &'static str {
     if crate::update_install::release_signed() {
         MAC_KEEP_NOTE
@@ -214,6 +224,7 @@ fn mac_update_note() -> &'static str {
 
 /// The line About shows for "Download and install" (#75): where it stands, or None before it
 /// started.
+#[cfg(not(feature = "app-store"))]
 fn install_line(phase: &crate::update_install::Phase) -> Option<(String, StatusKind)> {
     use crate::update_install::{Manual, Phase, Prepared};
     Some(match phase {
@@ -288,6 +299,7 @@ fn install_line(phase: &crate::update_install::Phase) -> Option<(String, StatusK
 }
 
 /// A thin progress bar, `fraction` (0–1) filled with the accent.
+#[cfg(not(feature = "app-store"))]
 fn progress_bar(ui: &mut egui::Ui, fraction: f32) {
     let pal = th::pal(ui.ctx());
     let w = ui.available_width().min(360.0);
@@ -304,6 +316,7 @@ fn progress_bar(ui: &mut egui::Ui, fraction: f32) {
 
 /// Release notes are Markdown (from CHANGELOG.md): show them as plain text, without the
 /// heading marks, with bullets for list items and the link syntax reduced to its words.
+#[cfg(not(feature = "app-store"))]
 fn notes_as_text(md: &str) -> String {
     let link = markdown_link();
     md.lines()
@@ -334,14 +347,17 @@ fn notes_as_text(md: &str) -> String {
 
 /// `[words](link)` → the words. `None` if the fixed pattern did not compile (it does): then
 /// links stay as written instead of the app stopping (#280).
+#[cfg(not(feature = "app-store"))]
 fn markdown_link() -> Option<&'static regex::Regex> {
     static RX: std::sync::LazyLock<Option<regex::Regex>> =
         std::sync::LazyLock::new(|| compile_link_pattern(MARKDOWN_LINK));
     RX.as_ref()
 }
 
+#[cfg(not(feature = "app-store"))]
 const MARKDOWN_LINK: &str = r"\[([^\]]*)\]\([^)]*\)";
 
+#[cfg(not(feature = "app-store"))]
 fn compile_link_pattern(pattern: &str) -> Option<regex::Regex> {
     match regex::Regex::new(pattern) {
         Ok(rx) => Some(rx),
@@ -399,6 +415,7 @@ fn library_list(ui: &mut egui::Ui, items: &[(&str, usize)]) {
 impl ShelfApp {
     /// About → Updates, under the release notes (#75): "Download and install", its progress
     /// and Cancel, "Restart to update" (or "Open the package"), or why it stopped.
+    #[cfg(not(feature = "app-store"))]
     fn about_install(
         &mut self,
         ui: &mut egui::Ui,
@@ -484,6 +501,7 @@ impl ShelfApp {
 
     /// About → Updates: the newer version with its notes and release page, or where the check
     /// stands, and "Check for updates".
+    #[cfg(not(feature = "app-store"))]
     fn about_updates(
         &mut self,
         ui: &mut egui::Ui,
@@ -685,20 +703,26 @@ impl ShelfApp {
         });
 
         // ---------------------------------------------------------------- updates
-        heading(ui, "Updates");
-        self.about_updates(ui, ctx, &st);
-        // The daily check's switch, beside the button that checks now (it was under Privacy &
-        // secrets → Network).
-        crate::settings_ui::anchored(ui, crate::tours::SettingKey::CheckUpdates, |ui| {
-            w::checkbox(
-                ui,
-                check_updates,
-                "Check for updates automatically",
-                Some(
-                    "Once a day ClipCraft asks GitHub whether a newer version is out. It sends only its version and the name of your system, never what you copy. “Check for updates” here and in the menu still works when this is off.",
-                ),
-            )
-        });
+        #[cfg(not(feature = "app-store"))]
+        {
+            heading(ui, "Updates");
+            self.about_updates(ui, ctx, &st);
+            // The daily check's switch, beside the button that checks now (it was under Privacy &
+            // secrets → Network).
+            crate::settings_ui::anchored(ui, crate::tours::SettingKey::CheckUpdates, |ui| {
+                w::checkbox(
+                    ui,
+                    check_updates,
+                    "Check for updates automatically",
+                    Some(
+                        "Once a day ClipCraft asks GitHub whether a newer version is out. It sends only its version and the name of your system, never what you copy. “Check for updates” here and in the menu still works when this is off.",
+                    ),
+                )
+            });
+        }
+        // The store edition has no update check to switch.
+        #[cfg(feature = "app-store")]
+        let _ = check_updates;
 
         // ---------------------------------------------------------------- what's new
         heading(ui, "What's new");
@@ -985,11 +1009,14 @@ impl ShelfApp {
         // ---------------------------------------------------------------- more
         heading(ui, "More");
         // True to the settings: the update check is the one request ClipCraft makes (#74).
+        #[cfg(not(feature = "app-store"))]
         let online = if st.check_updates {
             "Everything stays on this computer: no account and no sync. ClipCraft goes online only to check for updates once a day, sending just its version and your system's name."
         } else {
             "Everything stays on this computer: no account, no sync, and ClipCraft connects to the internet only when you press “Check for updates”."
         };
+        #[cfg(feature = "app-store")]
+        let online = "Everything stays on this computer: no account and no sync. ClipCraft never connects to the internet.";
         crate::views::fold_section(ui, "about-privacy", "Your privacy", None, false, |ui| {
             for line in [
                 online,

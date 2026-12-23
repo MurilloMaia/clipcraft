@@ -59,11 +59,13 @@ fn unix_secs() -> u64 {
 
 /// Write the marker: ClipCraft is about to quit to be started again by its update. Best effort,
 /// since a splash is the worst that can come of a failure.
+#[cfg(any(not(feature = "app-store"), test))]
 pub fn note_update_relaunch(dir: &Path, now_secs: u64) -> std::io::Result<()> {
     std::fs::write(dir.join(UPDATE_MARKER), now_secs.to_string())
 }
 
 /// [`note_update_relaunch`] in the data folder and at the current time.
+#[cfg(not(feature = "app-store"))]
 pub fn note_update_relaunch_now() {
     if let Some(dir) = crate::store::Store::default_dir()
         && let Err(e) = note_update_relaunch(&dir, unix_secs())

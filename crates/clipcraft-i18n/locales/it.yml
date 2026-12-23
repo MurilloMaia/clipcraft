@@ -487,6 +487,8 @@
 "ClipCraft doesn't start by itself when you log in.": "ClipCraft non si avvia da solo al login."
 "Everything stays on this computer: no account and no sync. ClipCraft goes online only to check for updates once a day, sending just its version and your system's name.": "Tutto resta su questo computer: nessun account e nessuna sincronizzazione. ClipCraft si collega a internet solo per cercare aggiornamenti una volta al giorno, inviando solo la sua versione e il nome del tuo sistema."
 "Everything stays on this computer: no account, no sync, and ClipCraft connects to the internet only when you press “Check for updates”.": "Tutto resta su questo computer: nessun account, nessuna sincronizzazione, e ClipCraft si collega a internet solo quando premi “Verifica aggiornamenti”."
+"Everything stays on this computer: no account and no sync. ClipCraft never connects to the internet.": "Tutto resta su questo computer: nessun account e nessuna sincronizzazione. ClipCraft non si collega mai a internet."
+"ClipCraft never connects to the internet.": "ClipCraft non si collega mai a internet."
 "Passwords, card numbers and keys it spots are hidden and delete themselves; they are never written to disk.": "Le password, i numeri di carta e le chiavi che riconosce sono nascosti e si eliminano da soli; non vengono mai scritti su disco."
 "Secret values live only in your system's vault. ClipCraft's files hold just their names.": "I valori dei secret vivono solo nel deposito del sistema. I file di ClipCraft contengono solo i nomi."
 "What you copy in the apps on your Exclude list is never saved.": "Ciò che copi nelle app dell’elenco Da ignorare non viene mai salvato."

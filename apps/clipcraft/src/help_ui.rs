@@ -270,6 +270,7 @@ fn reset_ask_id() -> egui::Id {
 
 /// The Release notes link: this repository's Releases page, the only kind of page ClipCraft
 /// opens (`update::is_release_page`).
+#[cfg(not(feature = "app-store"))]
 pub const RELEASE_NOTES_URL: &str = "https://github.com/MurilloMaia/clipcraft/releases/latest";
 
 impl ShelfApp {
@@ -415,6 +416,9 @@ impl ShelfApp {
     /// Other help: Keyboard shortcuts, Show the welcome again (not while practising: the sheet
     /// records shortcuts and can bring Clipy's settings over, §4.3) and Release notes.
     fn other_help(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        // Only the release notes button reports an error.
+        #[cfg(feature = "app-store")]
+        let _ = ctx;
         let practising = self.practising();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
@@ -434,6 +438,7 @@ impl ShelfApp {
             if welcome.clicked() && !practising {
                 self.dialogs.open_welcome();
             }
+            #[cfg(not(feature = "app-store"))]
             if w::button_icon(ui, Kind::Secondary, Some(Icon::External), "Release notes")
                 .on_hover_text(RELEASE_NOTES_URL)
                 .clicked()

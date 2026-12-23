@@ -240,8 +240,10 @@ pub struct ShelfApp {
     /// When the last save was asked for (egui seconds).
     pub(crate) last_save: f64,
     /// Where the update check stands (#74), shared with its background thread.
+    #[cfg(not(feature = "app-store"))]
     pub(crate) updates: crate::update::Shared,
     /// Where "Download and install" stands (#75), shared with its background thread.
+    #[cfg(not(feature = "app-store"))]
     pub(crate) install: crate::update_install::Shared,
 
     // One state per screen.
@@ -382,7 +384,9 @@ impl ShelfApp {
             tab: Tab::History,
             screenshot: screenshot.clone(),
             last_save: 0.0,
+            #[cfg(not(feature = "app-store"))]
             updates: Default::default(),
+            #[cfg(not(feature = "app-store"))]
             install: Default::default(),
             history: Default::default(),
             snippets: Default::default(),
@@ -444,6 +448,7 @@ impl ShelfApp {
         }
 
         if screenshot.is_none() {
+            #[cfg(not(feature = "app-store"))]
             crate::update::spawn_scheduler(app.updates.clone(), store.clone(), ctx.clone());
             app.clipboard.system = arboard::Clipboard::new().ok();
             // Saves are written on their own thread, with the store unlocked (#126).
@@ -552,6 +557,7 @@ impl ShelfApp {
             return;
         }
         // A staged update nobody restarted into goes (a restart's helper still needs its own).
+        #[cfg(not(feature = "app-store"))]
         crate::update_install::forget_unused(&self.install, &crate::update_install::System);
         // The channel's file goes with the app (a crash leaves it; the next start finds out).
         crate::control::cleanup();
@@ -1943,7 +1949,8 @@ impl ShelfApp {
     }
 
     /// The newer version to point at (this session's check, or the one remembered in settings).
-    pub(crate) fn update_available(&self) -> Option<crate::update::Release> {
+    #[cfg(not(feature = "app-store"))]
+    pub(crate) fn update_available(&self) -> Option<clipcraft_model::update::Release> {
         let known = self
             .real_store()
             .lock_or_recover()
@@ -1956,7 +1963,15 @@ impl ShelfApp {
             .cloned()
     }
 
+    /// The store updates the store edition: there is never a newer version to point at.
+    #[cfg(feature = "app-store")]
+    #[allow(clippy::unused_self, reason = "the signature of the other edition")]
+    pub(crate) fn update_available(&self) -> Option<clipcraft_model::update::Release> {
+        None
+    }
+
     /// "Check for updates" (About, tray menu): in the background; About shows the answer.
+    #[cfg(not(feature = "app-store"))]
     pub(crate) fn check_for_updates(&mut self, ctx: &egui::Context) {
         // Never asked by a tour itself (the `updates` tour only points at the check).
         if self.tours.acting {
@@ -1972,6 +1987,7 @@ impl ShelfApp {
 
     /// "Download and install" (About): download, verify and prepare the newer version in the
     /// background (#75). Never from practice mode or a tour's own code.
+    #[cfg(not(feature = "app-store"))]
     pub(crate) fn download_update(&mut self, ctx: &egui::Context) {
         if self.practising() || self.tours.acting {
             return;
@@ -1991,6 +2007,7 @@ impl ShelfApp {
 
     /// "Restart to update": hand over to the helper or the installer, then quit. When that
     /// can't start, About says why and ClipCraft keeps running as it is.
+    #[cfg(not(feature = "app-store"))]
     pub(crate) fn restart_to_update(&mut self) {
         if self.practising() || self.tours.acting {
             return;
@@ -2007,6 +2024,7 @@ impl ShelfApp {
     }
 
     /// "Open the package" / "Open the disk image": the verified file, for the person to install.
+    #[cfg(not(feature = "app-store"))]
     pub(crate) fn open_update_file(&mut self, ctx: &egui::Context, file: &std::path::Path) {
         use crate::update_install::Installer;
         if self.practising() || self.tours.acting {

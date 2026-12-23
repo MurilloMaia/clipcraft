@@ -485,6 +485,8 @@
 "ClipCraft doesn't start by itself when you log in.": "ClipCraft 不会在你登录时自动启动。"
 "Everything stays on this computer: no account and no sync. ClipCraft goes online only to check for updates once a day, sending just its version and your system's name.": "所有内容都保留在这台电脑上：无需账户，也不同步。ClipCraft 每天只联网一次检查更新，仅发送其版本号和你的系统名称。"
 "Everything stays on this computer: no account, no sync, and ClipCraft connects to the internet only when you press “Check for updates”.": "所有内容都保留在这台电脑上：无需账户，也不同步，ClipCraft 只在你点按“检查更新”时才会连接互联网。"
+"Everything stays on this computer: no account and no sync. ClipCraft never connects to the internet.": "所有内容都保留在这台电脑上：无需账户，也不同步。ClipCraft 从不连接互联网。"
+"ClipCraft never connects to the internet.": "ClipCraft 从不连接互联网。"
 "Passwords, card numbers and keys it spots are hidden and delete themselves; they are never written to disk.": "它识别出的密码、卡号和密钥会被隐藏并自动删除；它们永远不会写入磁盘。"
 "Secret values live only in your system's vault. ClipCraft's files hold just their names.": "Secret 的值只存放在系统保险库中。ClipCraft 的文件只保存它们的名称。"
 "What you copy in the apps on your Exclude list is never saved.": "在排除列表中的 App 里复制的内容永远不会被保存。"

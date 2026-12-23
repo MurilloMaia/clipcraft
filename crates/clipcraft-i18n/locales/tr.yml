@@ -487,6 +487,8 @@
 "ClipCraft doesn't start by itself when you log in.": "ClipCraft girişte kendiliğinden başlamaz."
 "Everything stays on this computer: no account and no sync. ClipCraft goes online only to check for updates once a day, sending just its version and your system's name.": "Her şey bu bilgisayarda kalır: hesap yok, eşitleme yok. ClipCraft yalnızca günde bir kez güncellemeleri denetlemek için çevrimiçi olur ve sadece sürümünü ve sisteminin adını gönderir."
 "Everything stays on this computer: no account, no sync, and ClipCraft connects to the internet only when you press “Check for updates”.": "Her şey bu bilgisayarda kalır: hesap yok, eşitleme yok; ClipCraft internete yalnızca “Güncellemeleri denetle” düğmesine bastığında bağlanır."
+"Everything stays on this computer: no account and no sync. ClipCraft never connects to the internet.": "Her şey bu bilgisayarda kalır: hesap yok, eşitleme yok. ClipCraft internete hiç bağlanmaz."
+"ClipCraft never connects to the internet.": "ClipCraft internete hiç bağlanmaz."
 "Passwords, card numbers and keys it spots are hidden and delete themselves; they are never written to disk.": "Fark ettiği parolalar, kart numaraları ve anahtarlar gizlenir ve kendini siler; asla diske yazılmazlar."
 "Secret values live only in your system's vault. ClipCraft's files hold just their names.": "Secret değerleri yalnızca sistemin kasasında durur. ClipCraft'ın dosyaları yalnızca adlarını tutar."
 "What you copy in the apps on your Exclude list is never saved.": "Hariç tutma listendeki uygulamalarda kopyaladığın şeyler asla kaydedilmez."

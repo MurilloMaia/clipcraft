@@ -123,8 +123,15 @@ mod tray;
 mod tray_clock;
 mod turn;
 mod undo;
+#[cfg(not(feature = "app-store"))]
 mod update;
+#[cfg(not(feature = "app-store"))]
 mod update_install;
+// Only the updater uses these two; the store edition is built without it.
+#[cfg(feature = "app-store")]
+use clipcraft_update as _;
+#[cfg(feature = "app-store")]
+use ureq as _;
 mod views;
 mod whats_new;
 mod widgets;

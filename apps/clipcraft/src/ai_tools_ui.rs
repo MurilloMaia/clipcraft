@@ -192,6 +192,7 @@ pub(crate) fn cli_path_for(exe: Option<&std::path::Path>, windows: bool) -> Stri
 /// the program beside the running one is no path to keep in a tool's settings. The program is
 /// taken out of the AppImage first, next to it (`squashfs-root`, as the README says): its path
 /// there, and the line that takes it out.
+#[cfg(any(not(feature = "app-store"), test))]
 pub(crate) fn appimage_cli(appimage: &std::path::Path) -> (String, String) {
     let dir = appimage
         .parent()
@@ -211,6 +212,7 @@ pub(crate) fn appimage_cli(appimage: &std::path::Path) -> (String, String) {
 /// This computer's path to `clipcraft-cli`, and, for an AppImage, the line that takes it out of
 /// the AppImage first.
 pub(crate) fn cli_path() -> (String, Option<String>) {
+    #[cfg(not(feature = "app-store"))]
     if let Some(appimage) = crate::update_install::own_appimage() {
         let (path, extract) = appimage_cli(&appimage);
         return (path, Some(extract));
