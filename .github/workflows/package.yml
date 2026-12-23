@@ -84,6 +84,8 @@ jobs:
       # packaging/macos/clipcraft-release-signing.crt). Pinned in scripts/package-macos.sh and
       # apps/clipcraft/src/update_install.rs too: change all three together.
       RELEASE_REQUIREMENT: identifier "io.github.murillomaia.clipcraft" and certificate root = H"41301fbbab6d139c1cedf91ce7f0417ae85ece30"
+      # The publisher's Developer ID team (#55; it is in every signature it makes, not a secret).
+      APPLE_TEAM: 7G847XD5U2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -152,7 +154,21 @@ jobs:
           app=dist/ClipCraft.app
           dr=$(codesign -d -r- "$app" 2>/dev/null)
           echo "$dr"
-          if ! codesign -dv "$app" 2>&1 | grep -q '^Authority=Developer ID Application:'; then
+          # The `Authority=` lines are printed by `-dvv` only (not `-dv`), and are read into a
+          # variable first: `codesign … | grep -q` under pipefail fails when grep stops reading
+          # early (codesign gets SIGPIPE). Both sent Developer ID builds down the self-signed
+          # check (0.24.0's first Release run).
+          info=$(codesign -dvv "$app" 2>&1)
+          if grep -q "^Authority=Developer ID Application: .*($APPLE_TEAM)\$" <<<"$info"; then
+            # Developer ID (#55): the app and the command line inside it carry the publisher's
+            # team, each under its own identifier.
+            devid="anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = \"$APPLE_TEAM\""
+            codesign --verify --strict --verbose=2 -R "=identifier \"io.github.murillomaia.clipcraft\" and $devid" "$app"
+            codesign --verify --strict --verbose=2 -R "=identifier \"io.github.murillomaia.clipcraft.cli\" and $devid" "$app/Contents/MacOS/clipcraft-cli"
+          elif grep -q '^Authority=Developer ID Application:' <<<"$info"; then
+            echo "::error::signed with a Developer ID that isn't the publisher's team ($APPLE_TEAM)"
+            exit 1
+          else
             [[ "$dr" == "designated => $RELEASE_REQUIREMENT" ]] || { echo "::error::unexpected designated requirement"; exit 1; }
             codesign --verify --strict --verbose=2 -R "=$RELEASE_REQUIREMENT" "$app"
             # The command line inside the app: same certificate, its own identifier.
