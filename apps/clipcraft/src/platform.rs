@@ -2318,6 +2318,10 @@ pub enum PdfError {
     #[error("no PDF renderer on this system")]
     Unavailable,
     /// The system couldn't open or draw it (damaged, password-protected): what it said.
+    #[cfg_attr(
+        not(any(target_os = "macos", target_os = "windows")),
+        allow(dead_code, reason = "Linux has no renderer, so nothing it can say")
+    )]
     #[error("{0}")]
     System(String),
 }
