@@ -763,8 +763,8 @@ impl ShelfApp {
             }
             Some(Shown::Ready(tex)) => {
                 let tex = tex.clone();
-                // The picture takes up to two thirds of the room; the paths keep the rest.
-                let room = (max_h * 2.0 / 3.0).max(96.0);
+                // The picture takes the room but the few lines the paths need below it.
+                let room = (max_h - 96.0).max(96.0);
                 let used = content_box(ui, |ui| {
                     let sz = tex.resolution_vec2();
                     let s = (ui.available_width() / sz.x).min(room / sz.y).min(1.0);

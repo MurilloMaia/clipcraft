@@ -1485,6 +1485,12 @@ const GUARDED: &[(&str, &str, usize)] = &[
 /// why.
 const ALLOWED: &[(&str, &str, usize, &str)] = &[
     (
+        "screenshot.rs",
+        "check_store",
+        1,
+        "the `CLIPCRAFT_FILE_PREVIEW` hook writes a sample PDF into the run's own data folder (#461); hooks are read only in `--screenshot` runs, never while practising",
+    ),
+    (
         "ai_bridge/window.rs",
         "save",
         1,

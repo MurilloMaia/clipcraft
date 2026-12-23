@@ -687,7 +687,7 @@ pub static ACTIONS: &[Action] = &[
     ),
     a(
         "files.preview",
-        "Show a preview of a copied picture file",
+        "Show a preview of a copied picture or PDF",
         &[History],
         // ⌘Y is Quick Look in the Finder; Ctrl+Y is redo in text fields on Windows and Linux.
         &[on(OsSet::Mac, "Mod+Y"), on(OsSet::NotMac, "Ctrl+Shift+P")],

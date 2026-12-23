@@ -142,3 +142,37 @@ fn a_preview_read_on_its_thread_arrives() {
     assert!(ready, "the thread delivers the preview");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The first page of a PDF is drawn by the system where there is one, keeping the page's shape;
+/// a damaged one says so; Linux says it has no PDF preview.
+#[test]
+fn a_pdf_shows_its_first_page_where_the_system_can_draw_it() {
+    let dir = temp_dir("pdf");
+    let pdf = dir.join("Report.pdf");
+    std::fs::write(&pdf, sample_pdf(400, 600)).unwrap();
+    let broken = dir.join("broken.pdf");
+    std::fs::write(&broken, b"%PDF-1.4 not really").unwrap();
+    let got = load(pdf.to_str().unwrap());
+    if PDF_PREVIEWS {
+        let img = got.unwrap();
+        let [w, h] = img.resolution();
+        assert_eq!(h, MAX_SIDE as usize, "the longer side is drawn at the most");
+        assert!(
+            w * 3 < h * 2 + 3 && w * 3 + 3 > h * 2,
+            "a 2:3 page stays 2:3: {w}×{h}"
+        );
+        // On white paper: a corner the drawing leaves empty is white, not transparent.
+        assert_eq!(img.pixels()[0], egui::Color32::WHITE);
+        assert_eq!(
+            load(broken.to_str().unwrap()).unwrap_err(),
+            Problem::PdfUnreadable
+        );
+    } else {
+        assert_eq!(got.unwrap_err(), Problem::Unsupported);
+    }
+    assert_eq!(
+        load(dir.join("gone.pdf").to_str().unwrap()).unwrap_err(),
+        Problem::Gone
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
