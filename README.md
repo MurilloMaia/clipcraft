@@ -196,6 +196,16 @@ How detection, temporary items and secrets work, step by step:
 
 Requires macOS 11 Big Sur or later, on Apple Silicon or Intel.
 
+With [Homebrew](https://brew.sh), from the project's own tap:
+
+```sh
+brew install --cask murillomaia/tap/clipcraft
+```
+
+This installs the same `.dmg` as below and puts `clipcraft-cli` on your `PATH`. ClipCraft
+updates itself, so `brew upgrade` skips it unless you add `--greedy`. Step 2 below still applies
+the first time you open it. Or by hand:
+
 1. Download `ClipCraft_<version>_universal.dmg` (Apple Silicon and Intel) and drag **ClipCraft** to **Applications**.
 2. Open it. macOS says it "cannot be checked for malicious software". Click **Done**, then go
    to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to

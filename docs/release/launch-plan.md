@@ -31,7 +31,7 @@ State on 2026-12-13, checked against the repository and the public GitHub page. 
 | [x] | Translations | Done | App: English, Portuguese (Brazil), Spanish, German, French, Italian, Dutch (`crates/clipcraft-i18n/locales/`; Italian and Dutch are on `release/0.20.0`, unreleased). Site: five languages. Spanish, German, French, Italian and Dutch have not been read by a native speaker yet (#260, #261, #262 and the review issues of #264): say so if asked |
 | [x] | Honest limits written down | Done | README "Install" (warnings), "Project status", ROADMAP "Decisions already taken" |
 | [ ] | **Release 0.20.0 published** | Open | The posts should point to a build that has Italian and Dutch if they mention seven languages; otherwise say "five languages in the latest release" (see 2.0) |
-| [ ] | **Homebrew tap (#303)** | Not done | Open issue. Until it ships the install line is "download from Releases" |
+| [x] | **Homebrew tap (#303)** | Done 2026-12-23 | `brew install --cask murillomaia/tap/clipcraft` ([MurilloMaia/homebrew-tap](https://github.com/MurilloMaia/homebrew-tap)) |
 | [ ] | **winget (#304)** | Not done | Open issue |
 | [ ] | **Linux packages: AUR, Flathub evaluation (#305)** | Not done | Open issue; `.deb` and AppImage only |
 | [ ] | Decide whether to wait for #303 and #304 | Owner | The issue asks to launch after Homebrew and winget, so installing is one command. The texts below work without them; each has an optional install line to add when they exist |
@@ -448,7 +448,7 @@ It is before 1.0, so things may change, but existing data files keep loading (a 
 ### 3.15 Can I get it with brew or winget?
 
 ```
-Not yet: they are planned (issues #303 and #304 on GitHub). For now, download from the Releases page or build from source.
+On macOS, yes: brew install --cask murillomaia/tap/clipcraft. winget is planned (issue #304 on GitHub); on Windows, download from the Releases page for now.
 ```
 
 ## Where each claim comes from
@@ -471,7 +471,7 @@ Not yet: they are planned (issues #303 and #304 on GitHub). For now, download fr
 | Import from Clipy and Maccy | README "Backup, restore and import"; `ATTRIBUTION.md` |
 | Film: 35 s, 1080p, no sound | `site/video/README.md` |
 | Built with coding agents | `AGENTS.md`; commit trailers (`git log --grep "Co-Authored-By: Claude"`) |
-| Homebrew, winget, AUR not done | `ROADMAP.md` P3 (#303, #304, #305), open on GitHub |
+| Homebrew tap; winget and AUR not done | [MurilloMaia/homebrew-tap](https://github.com/MurilloMaia/homebrew-tap); `ROADMAP.md` (#304, #305), open on GitHub |
 
 ### Left out because it could not be checked
 
