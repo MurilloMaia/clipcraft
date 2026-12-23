@@ -773,6 +773,30 @@ pub(crate) fn check_store() -> Store {
             "/Users/ana/Pictures/Trip/notes.txt".to_string(),
         ]);
     }
+    // A copied picture file and a PDF (#461), newest first: the picture is drawn into the run's
+    // data folder (a fresh temporary one), so Show preview has a real file to read.
+    // `CLIPCRAFT_SELECT=files` selects it, and `CLIPCRAFT_FILE_PREVIEW=1` shows its preview.
+    if crate::hooks::is_set("CLIPCRAFT_FILE_PREVIEW") {
+        let dir = crate::hooks::var("CLIPCRAFT_DATA_DIR")
+            .map_or_else(std::env::temp_dir, std::path::PathBuf::from);
+        let pic = dir.join("Harbour at dusk.png");
+        let img = image::RgbaImage::from_fn(960, 600, |x, y| {
+            let sky = y < 380;
+            let t = |a: u32, b: u32| u8::try_from(a * (600 - y) / 600 + b * y / 600).unwrap_or(255);
+            if sky {
+                image::Rgba([t(255, 70), t(140, 60), t(90, 120), 255])
+            } else {
+                let wave = u8::try_from((x / 12 + y / 6) % 2 * 18).unwrap_or(0);
+                image::Rgba([30 + wave, 60 + wave, 110 + wave, 255])
+            }
+        });
+        if img.save(&pic).is_ok() {
+            s.add_files(vec![
+                "/Users/ana/Documents/Reports/Q3 summary.pdf".to_string(),
+            ]);
+            s.add_files(vec![pic.to_string_lossy().into_owned()]);
+        }
+    }
     // Kept formatting (#220): a text copied with HTML and RTF and one with HTML only, newest
     // first. `CLIPCRAFT_SELECT=rich` selects the first.
     if crate::hooks::is_set("CLIPCRAFT_RICH") {
@@ -1033,6 +1057,11 @@ impl ShelfApp {
         });
         if let Some(c) = found {
             self.history.selected = Some(c.id);
+            if crate::hooks::is_set("CLIPCRAFT_FILE_PREVIEW")
+                && let Some(p) = c.files().and_then(|p| crate::file_preview::previewable(p))
+            {
+                self.history.file_previews.request_now(c.id, p);
+            }
         }
         // CLIPCRAFT_DRAG_PIN=3,1: the 3rd pinned row is held in a drag, with the drop line before
         // the 1st (the second number is optional: the end of the pins) (#228).

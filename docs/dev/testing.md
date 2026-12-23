@@ -106,6 +106,7 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
 - `CLIPCRAFT_COLORS=1` adds colours in each spelling, with and without opacity, newest first, and turns on the hex-without-`#` and colour-name spellings; `CLIPCRAFT_SELECT=color` selects the first.
 - `CLIPCRAFT_SMART=1` adds a Unix time, an ISO date with an offset, a number, an email address with a name, a file path and a JSON text, newest first (#226); `CLIPCRAFT_SELECT=time|number|email|path|json` selects the first of that kind.
 - `CLIPCRAFT_FILES=1` adds a copied file and a copy of three files (#221), newest first; `CLIPCRAFT_SELECT=files` selects the first.
+- `CLIPCRAFT_FILE_PREVIEW=1` draws a picture into the run's data folder and adds it as a copied file, after a copied PDF (#461). With `CLIPCRAFT_SELECT=files` it is selected and its preview is shown, as after Show preview.
 - `CLIPCRAFT_SHIFT_DELETES=1` turns on Settings → Shortcuts "Hold ⇧ Shift to paste it and then delete it" (#326), so the key lists and Settings → Shortcuts say "Paste and delete" for ⇧⏎.
 - `CLIPCRAFT_XML=1` adds a prompt written in custom XML tags, shown as XML code (#381); `CLIPCRAFT_SELECT=xml` selects it.
 - `CLIPCRAFT_RICH=1` adds a text that kept HTML and RTF and one that kept HTML only (#220), newest first; `CLIPCRAFT_SELECT=rich` selects the first.

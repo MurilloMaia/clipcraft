@@ -154,6 +154,10 @@ pub fn lines(
                 k("files.copy_path"),
                 t("Copy the path of copied files, or the text in a picture"),
             ),
+            (
+                k("files.preview"),
+                t("Show a preview of a copied picture file"),
+            ),
             (k("paste.as"), t("Paste as…")),
             (k("queue.start"), t("Paste the picked items one by one")),
             (k("list.delete"), t("Delete")),
