@@ -1,5 +1,5 @@
-//! Filters in the search box (#424): `app:Safari`, `today`, `yesterday`, `7d`, `since:2026-12-01`
-//! and `until:2026-12-31`, as chips under the box.
+//! Filters in the search box (#424): `app:Safari`, `today`, `yesterday`, `7d`, `since:2026-12-01`,
+//! `until:2026-12-31` and `is:link`, `is:color`, `is:code` (#462), as chips under the box.
 //!
 //! `clipcraft-search` reads them (`filter.rs`) and tests an item against them; this module is
 //! what the screens need around that: the words in the person's language, the chip row, the
@@ -17,12 +17,18 @@
 //!
 //! **Hidden items and saved secrets** are never let through by an `app:` filter, so a filter
 //! cannot be used to ask where one of them came from (the date does not say it, so a date
-//! filter treats them like any item, as the list always has).
+//! filter treats them like any item, as the list always has). No `is:` filter lets them through
+//! either, so a filter cannot be used to ask what one holds.
+//!
+//! **What an item is** for `is:` is what its row's tile shows (`detail::text_tile`), worked out by
+//! [`kind_of`]: code when it has a language, a colour when Settings → Content types reads it as
+//! one, a link when it is one web address and nothing else. It reads the text, so it runs only
+//! while an `is:` filter is in force, and after the date and app tests have let the item through.
 
 use crate::i18n::{t, tf, tn};
 use crate::store::Clip;
 use crate::theme::{self as th, Step, Weight, tok};
-use clipcraft_search::filter::{Active, Filter, Keywords, commit, iso, parse};
+use clipcraft_search::filter::{Active, Filter, Keywords, Kind, commit, iso, parse};
 use eframe::egui::{self, Align, Align2, CornerRadius, Key, Layout, Sense, pos2, vec2};
 
 /// What the box holds when read for filters: the text to search for and every filter in force.
@@ -50,13 +56,34 @@ pub(crate) fn active(filters: &[Filter]) -> Active {
     Active::new(filters, &crate::store::local_zone(), now)
 }
 
-/// Does `c` pass the filters? Hidden items and saved secrets never pass an `app:` filter.
-pub(crate) fn passes(active: &Active, c: &Clip) -> bool {
+/// Does `c` pass the filters? Hidden items and saved secrets never pass an `app:` or `is:`
+/// filter. `colors`: what Settings → Content types counts as a colour code.
+pub(crate) fn passes(active: &Active, c: &Clip, colors: clipcraft_color::Options) -> bool {
     active.matches(
         c.source.as_ref().map(|a| a.name.as_str()),
         c.created,
         c.sensitive.is_some() || c.secret_id().is_some(),
+        || kind_of(c, colors),
     )
+}
+
+/// What a text item is for `is:` (#462): the same as its row's tile (`detail::text_tile`). Hidden
+/// items and secrets are none, and so is a picture or a list of files.
+pub(crate) fn kind_of(c: &Clip, colors: clipcraft_color::Options) -> Option<Kind> {
+    if c.sensitive.is_some() || c.secret_id().is_some() {
+        return None;
+    }
+    if c.lang.is_some() {
+        return Some(Kind::Code);
+    }
+    let text = c.text()?;
+    if clipcraft_color::parse(text, colors).is_some() {
+        Some(Kind::Color)
+    } else if crate::detail::is_link(text) {
+        Some(Kind::Link)
+    } else {
+        None
+    }
 }
 
 /// The words for the filters in the current language, beside the English ones.
@@ -74,13 +101,20 @@ pub(crate) fn keywords() -> Keywords {
         match kept.as_ref() {
             Some((have, words)) if *have == tag => words.clone(),
             _ => {
-                let words = Keywords::english().with(
-                    t("search word: today"),
-                    t("search word: yesterday"),
-                    t("search word: since"),
-                    t("search word: until"),
-                    t("search word: d, the letter after the days in 7d"),
-                );
+                let words = Keywords::english()
+                    .with(
+                        t("search word: today"),
+                        t("search word: yesterday"),
+                        t("search word: since"),
+                        t("search word: until"),
+                        t("search word: d, the letter after the days in 7d"),
+                    )
+                    .with_kinds(
+                        t("search word: is, before the kind in is:link"),
+                        t("search word: link"),
+                        t("search word: color"),
+                        t("search word: code"),
+                    );
                 *kept = Some((tag, words.clone()));
                 words
             }
@@ -166,6 +200,9 @@ pub(crate) fn label(f: &Filter) -> String {
         Filter::LastDays(n) => tn(*n as usize, "Last {} day", "Last {} days"),
         Filter::Since(d) => tf("Since {}", &[&iso(*d)]),
         Filter::Until(d) => tf("Until {}", &[&iso(*d)]),
+        Filter::Is(Kind::Link) => t("Link").to_string(),
+        Filter::Is(Kind::Color) => t("Color").to_string(),
+        Filter::Is(Kind::Code) => t("Code").to_string(),
     }
 }
 
@@ -244,7 +281,7 @@ fn chip(ui: &mut egui::Ui, text: &str) -> egui::Response {
 /// What the search box's tooltip says about filters.
 pub(crate) fn tooltip() -> &'static str {
     t(
-        "Filter by app or date: app:Safari, today, yesterday, 7d, since:2026-12-01. Backspace in the empty box removes the last filter.",
+        "Filter by app, date or kind: app:Safari, today, yesterday, 7d, since:2026-12-01, is:link, is:color, is:code. Backspace in the empty box removes the last filter.",
     )
 }
 

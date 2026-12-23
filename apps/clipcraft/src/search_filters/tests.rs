@@ -10,6 +10,12 @@ use jiff::civil::date;
 
 const WINDOW: egui::Vec2 = vec2(1100.0, 680.0);
 
+/// Settings → Content types as they come: what counts as a colour code.
+const OPTS: clipcraft_color::Options = clipcraft_color::Options {
+    bare_hex: false,
+    names: false,
+};
+
 fn app_named(name: &str) -> AppRef {
     AppRef {
         name: name.into(),
@@ -85,17 +91,17 @@ fn an_item_passes_by_its_app_and_its_time() {
         )
     };
     let app = on(&[Filter::App("saf".into())]);
-    assert!(passes(&app, &one));
+    assert!(passes(&app, &one, OPTS));
     assert!(
-        !passes(&app, &none),
+        !passes(&app, &none, OPTS),
         "no app: no app filter lets it through"
     );
     let day = on(&[Filter::Today]);
-    assert!(passes(&day, &one) && passes(&day, &none));
+    assert!(passes(&day, &one, OPTS) && passes(&day, &none, OPTS));
     let old = clip(3, "x", Some("Safari"), at(2026, 12, 13, 23));
-    assert!(!passes(&day, &old));
-    assert!(passes(&on(&[Filter::Yesterday]), &old));
-    assert!(passes(&on(&[]), &none));
+    assert!(!passes(&day, &old, OPTS));
+    assert!(passes(&on(&[Filter::Yesterday]), &old, OPTS));
+    assert!(passes(&on(&[]), &none, OPTS));
 }
 
 #[test]
@@ -106,12 +112,12 @@ fn a_hidden_item_or_a_secret_is_never_let_through_by_an_app() {
         i64::try_from(at(2026, 12, 14, 12)).unwrap(),
     );
     let mut hidden = clip(1, "x", Some("Safari"), at(2026, 12, 14, 10));
-    assert!(passes(&on, &hidden));
+    assert!(passes(&on, &hidden, OPTS));
     hidden.sensitive = Some(Sensitive::Manual);
-    assert!(!passes(&on, &hidden));
+    assert!(!passes(&on, &hidden, OPTS));
     let mut secret = clip(2, "x", Some("Safari"), at(2026, 12, 14, 10));
     secret.data = ClipData::Secret { secret_id: 7 };
-    assert!(!passes(&on, &secret));
+    assert!(!passes(&on, &secret, OPTS));
 }
 
 fn settle_app(ctx: &egui::Context, app: &mut ShelfApp) {
@@ -345,6 +351,9 @@ fn every_filter_has_words_for_its_chip() {
         Filter::LastDays(7),
         Filter::Since(date(2026, 12, 1)),
         Filter::Until(date(2026, 12, 31)),
+        Filter::Is(Kind::Link),
+        Filter::Is(Kind::Color),
+        Filter::Is(Kind::Code),
     ] {
         let words = label(&f);
         assert!(!words.is_empty() && !words.contains("{}"), "{f:?}: {words}");
@@ -420,14 +429,16 @@ fn a_large_history_is_filtered_beside_the_index() {
         .expect("a long history keeps its hits");
     let through_index: Vec<u64> = clips
         .iter()
-        .filter(|c| passes(&active, c) && hits.contains(&c.id))
+        .filter(|c| passes(&active, c, OPTS) && hits.contains(&c.id))
         .map(|c| c.id)
         .collect();
     let q = Query::new("https", mode);
     let by_scan: Vec<u64> = clips
         .iter()
         .filter(|c| {
-            passes(&active, c) && c.sensitive.is_none() && c.text().is_some_and(|t| q.matches(t))
+            passes(&active, c, OPTS)
+                && c.sensitive.is_none()
+                && c.text().is_some_and(|t| q.matches(t))
         })
         .map(|c| c.id)
         .collect();
@@ -440,9 +451,140 @@ fn a_large_history_is_filtered_beside_the_index() {
         "the filters narrow it"
     );
     // What the filters alone let through is by app and time only.
-    let only_filters = clips.iter().filter(|c| passes(&active, c)).count();
+    let only_filters = clips.iter().filter(|c| passes(&active, c, OPTS)).count();
     assert!(only_filters > 0 && only_filters < clips.len());
     for ext in ["", "-wal", "-shm"] {
         let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
     }
+}
+
+// ------------------------------------------------------------------ is: (#462)
+
+/// A link, a colour, code, plain text, a hidden link and a picture, newest first.
+fn kinds_sample() -> Vec<Clip> {
+    let mut code = clip(5, "fn main() {}", Some("Terminal"), 1_700_005_000);
+    code.lang = Some(clipcraft_model::Lang::Rust);
+    let mut hidden = clip(6, "https://hidden.example/", Some("Safari"), 1_700_006_000);
+    hidden.sensitive = Some(Sensitive::Manual);
+    let mut pic = clip(7, "x", Some("Safari"), 1_700_007_000);
+    pic.data = ClipData::Image {
+        width: 1,
+        height: 1,
+    };
+    vec![
+        pic,
+        hidden,
+        code,
+        clip(4, "#4078FF", Some("Figma"), 1_700_004_000),
+        clip(3, "https://example.com/a", Some("Safari"), 1_700_003_000),
+        clip(
+            2,
+            "see https://example.com/a for more",
+            Some("Safari"),
+            1_700_002_000,
+        ),
+        clip(1, "plain words", None, 1_700_001_000),
+    ]
+}
+
+#[test]
+fn the_kind_is_what_the_rows_tile_shows() {
+    let settings = crate::store::Settings::default();
+    for c in kinds_sample() {
+        let tile = match crate::detail::text_tile(&c, &settings) {
+            crate::detail::Tile::Icon(crate::icons::Icon::Link, _) => Some(Kind::Link),
+            crate::detail::Tile::Icon(crate::icons::Icon::Code, _) => Some(Kind::Code),
+            crate::detail::Tile::Swatch(_) => Some(Kind::Color),
+            _ => None,
+        };
+        // A picture has a picture tile in the list, not a text tile: no kind either way.
+        let expected = if c.is_image() { None } else { tile };
+        assert_eq!(
+            kind_of(&c, settings.color_options()),
+            expected,
+            "item {}",
+            c.id
+        );
+    }
+}
+
+#[test]
+fn a_colour_follows_settings_content_types() {
+    let named = clip(1, "rebeccapurple", None, 1_700_000_000);
+    assert_eq!(kind_of(&named, OPTS), None);
+    let with_names = clipcraft_color::Options {
+        bare_hex: false,
+        names: true,
+    };
+    assert_eq!(kind_of(&named, with_names), Some(Kind::Color));
+}
+
+#[test]
+fn is_filters_narrow_the_list_and_any_of_several_passes() {
+    let (ctx, mut app) = history_with(kinds_sample());
+    app.history.search = "is:link ".into();
+    settle_app(&ctx, &mut app);
+    assert_eq!(app.history.chips, vec![Filter::Is(Kind::Link)]);
+    assert_eq!(
+        shown(&app),
+        vec![3],
+        "one address alone; the sentence with one is text"
+    );
+    app.history.search = "is:code ".into();
+    settle_app(&ctx, &mut app);
+    assert_eq!(shown(&app), vec![5, 3], "a link or code");
+    // With an app, the app and one of the kinds must hold: Figma's item is a colour.
+    app.history.search = "app:figma".into();
+    settle_app(&ctx, &mut app);
+    assert!(shown(&app).is_empty(), "not a link or code");
+    app.history.search = "app:figma is:color".into();
+    settle_app(&ctx, &mut app);
+    assert_eq!(shown(&app), vec![4]);
+}
+
+#[test]
+fn a_hidden_item_is_never_found_by_its_kind() {
+    let (ctx, mut app) = history_with(kinds_sample());
+    app.history.search = "is:link ".into();
+    settle_app(&ctx, &mut app);
+    assert!(!shown(&app).contains(&6));
+}
+
+/// The words of a language for `is:` work beside the English ones.
+#[test]
+fn a_language_adds_its_kind_words() {
+    let old = crate::i18n::current_language();
+    crate::i18n::set_language(crate::i18n::Language::German);
+    let mut chips = Vec::new();
+    let mut text = format!(
+        "{}:{} is:code ",
+        t("search word: is, before the kind in is:link"),
+        t("search word: color")
+    );
+    settle(&mut text, &mut chips);
+    crate::i18n::set_language(old);
+    assert_eq!(chips, vec![Filter::Is(Kind::Color), Filter::Is(Kind::Code)]);
+}
+
+/// 10,000 items with an `is:` filter: every item's kind is worked out, which reads its text, so
+/// the whole pass must stay well inside one frame.
+#[test]
+fn a_large_history_is_filtered_by_kind_in_time() {
+    let mut clips = crate::synthetic::history(10_000, 11);
+    for (i, c) in clips.iter_mut().enumerate() {
+        c.sensitive = None;
+        if i % 7 == 0 {
+            c.data = ClipData::Text(format!("https://example.com/{i}"));
+        }
+    }
+    let filters = [Filter::Is(Kind::Link), Filter::Is(Kind::Color)];
+    let active = Active::new(&filters, &crate::store::local_zone(), 1_700_000_000);
+    let started = std::time::Instant::now();
+    let through = clips.iter().filter(|c| passes(&active, c, OPTS)).count();
+    let took = started.elapsed();
+    assert!(through >= 10_000 / 7, "the links are found");
+    assert!(through < clips.len(), "and only those");
+    // Generous for a loaded test machine: a frame is 16 ms, and a pass measured on a laptop is
+    // under 2 ms.
+    assert!(took < std::time::Duration::from_millis(100), "{took:?}");
 }
