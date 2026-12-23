@@ -2364,6 +2364,120 @@ pub fn app_icon_rgba(path: &str) -> Option<(usize, usize, Vec<u8>)> {
     None
 }
 
+/// Why the system drew no PDF page (#461).
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum PdfError {
+    /// No PDF renderer on this system (Linux).
+    #[error("no PDF renderer on this system")]
+    Unavailable,
+    /// The system couldn't open or draw it (damaged, password-protected): what it said.
+    #[cfg_attr(
+        not(any(target_os = "macos", target_os = "windows")),
+        allow(dead_code, reason = "Linux has no renderer, so nothing it can say")
+    )]
+    #[error("{0}")]
+    System(String),
+}
+
+/// The first page of the PDF at `path`, drawn at most `max_side` pixels across, as PNG bytes
+/// (#461). The system's own renderer: AppKit on macOS (an `NSImage` opens a PDF's first page),
+/// `Windows.Data.Pdf` on Windows; [`PdfError::Unavailable`] where there is none (Linux).
+/// Called on the preview's own thread.
+#[cfg_attr(
+    target_os = "macos",
+    allow(unsafe_code, reason = "AppKit calls that objc2 marks unsafe")
+)]
+#[cfg_attr(
+    target_os = "windows",
+    allow(unsafe_code, reason = "RoInitialize has no safe wrapper")
+)]
+pub fn pdf_first_page_png(path: &str, max_side: u32) -> Result<Vec<u8>, PdfError> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::AnyThread;
+        use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
+        use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
+        let png = objc2::rc::autoreleasepool(|_| {
+            let img = NSImage::initWithContentsOfFile(NSImage::alloc(), &NSString::from_str(path))?;
+            let size = img.size();
+            let usable = |v: f64| v.is_finite() && v > 0.0;
+            if !usable(size.width) || !usable(size.height) {
+                return None;
+            }
+            let scale = f64::from(max_side) / size.width.max(size.height);
+            let mut rect = NSRect::new(
+                NSPoint::new(0.0, 0.0),
+                NSSize::new(
+                    (size.width * scale).round().max(1.0),
+                    (size.height * scale).round().max(1.0),
+                ),
+            );
+            // SAFETY: `rect` is a live local; no context or hints are passed.
+            let cg =
+                unsafe { img.CGImageForProposedRect_context_hints(&raw mut rect, None, None) }?;
+            let rep = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &cg);
+            let props = NSDictionary::new();
+            // SAFETY: `rep` was just made from a valid CGImage, and `props` is an empty dictionary.
+            let data = unsafe {
+                rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &props)
+            }?;
+            Some(data.to_vec())
+        });
+        return png.ok_or_else(|| PdfError::System("AppKit couldn't draw the page".into()));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Data::Pdf::{PdfDocument, PdfPageRenderOptions};
+        use windows::Graphics::Imaging::BitmapEncoder;
+        use windows::Storage::StorageFile;
+        use windows::Storage::Streams::{DataReader, InMemoryRandomAccessStream};
+        use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
+        // SAFETY: a valid apartment type, from the thread that makes the WinRT calls below;
+        // nothing is passed by pointer. A second call on the same thread is answered with an
+        // error code that is fine to ignore.
+        let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+        // `StorageFile` takes only a full path in Windows' own form, with backslashes.
+        let path = path.replace('/', "\\");
+        let render = || -> windows::core::Result<Vec<u8>> {
+            let file =
+                StorageFile::GetFileFromPathAsync(&windows::core::HSTRING::from(&path))?.join()?;
+            let doc = PdfDocument::LoadFromFileAsync(&file)?.join()?;
+            if doc.PageCount()? == 0 {
+                return Err(windows::core::Error::empty());
+            }
+            let page = doc.GetPage(0)?;
+            let size = page.Size()?;
+            let longest = size.Width.max(size.Height);
+            if !longest.is_finite() || longest <= 0.0 {
+                return Err(windows::core::Error::empty());
+            }
+            let scale = max_side as f32 / longest;
+            let options = PdfPageRenderOptions::new()?;
+            options.SetDestinationWidth(((size.Width * scale).round() as u32).max(1))?;
+            options.SetDestinationHeight(((size.Height * scale).round() as u32).max(1))?;
+            options.SetBitmapEncoderId(BitmapEncoder::PngEncoderId()?)?;
+            let stream = InMemoryRandomAccessStream::new()?;
+            page.RenderWithOptionsToStreamAsync(&stream, &options)?
+                .join()?;
+            let len = u32::try_from(stream.Size()?).map_err(|_| windows::core::Error::empty())?;
+            let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0)?)?;
+            reader.LoadAsync(len)?.join()?;
+            let mut png = vec![0u8; len as usize];
+            reader.ReadBytes(&mut png)?;
+            Ok(png)
+        };
+        return render().map_err(|e| PdfError::System(format!("{:?}: {}", e.code(), e.message())));
+    }
+    #[allow(
+        unreachable_code,
+        reason = "the fallback for systems with no branch above; unreachable on the others"
+    )]
+    {
+        let _ = (path, max_side);
+        Err(PdfError::Unavailable)
+    }
+}
+
 /// The modifier keys held down right now (also while another app has the keyboard), for "paste
 /// when I let go of the shortcut keys" (#231). None where the system doesn't tell (Wayland):
 /// the setting then never pastes.

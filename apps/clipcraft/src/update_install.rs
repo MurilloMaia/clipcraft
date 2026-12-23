@@ -56,10 +56,15 @@ const MAX_SIG: u64 = 4 * 1024;
 /// Redirects followed per download (GitHub uses one: github.com → its asset host).
 const MAX_REDIRECTS: usize = 5;
 
-/// The macOS bundle identifier (`apps/clipcraft/Cargo.toml`, `[package.metadata.packager]`): a staged app
-/// with another one is refused.
+/// The macOS bundle identifier (`apps/clipcraft/Cargo.toml`, `[package.metadata.packager]`).
 #[cfg(any(target_os = "macos", test))]
 const BUNDLE_ID: &str = "io.github.murillomaia.clipcraft";
+
+/// The publisher's bundle identifier, which macOS releases move to after 0.24.0 (the App Store
+/// plan, #475). An update with it is taken only when it is signed with
+/// the team's Developer ID ([`DEVELOPER_ID_REQUIREMENT_NEW`]), never self-signed or ad-hoc.
+#[cfg(any(target_os = "macos", test))]
+const NEW_BUNDLE_ID: &str = "br.com.zairon.clipcraft";
 
 // ------------------------------------------------------------------ which file
 
@@ -802,20 +807,24 @@ enum PrepareError {
     Tool { program: String, detail: String },
 }
 
-/// macOS: is `app` a ClipCraft bundle of `version` (its Info.plist says so)?
+/// macOS: is `app` a ClipCraft bundle of `version` (its Info.plist says so)? Gives its bundle
+/// identifier, one of [`BUNDLE_ID`] and [`NEW_BUNDLE_ID`].
 #[cfg(any(target_os = "macos", test))]
-fn check_bundle(app: &Path, version: &str) -> Result<(), PrepareError> {
+fn check_bundle(app: &Path, version: &str) -> Result<&'static str, PrepareError> {
     let info = plist::Value::from_file(app.join("Contents/Info.plist"))
         .map_err(|e| PrepareError::InfoPlist(e.to_string()))?;
     let dict = info
         .as_dictionary()
         .ok_or(PrepareError::InfoPlistNotDictionary)?;
     let get = |k: &str| dict.get(k).and_then(plist::Value::as_string).unwrap_or("");
-    if get("CFBundleIdentifier") != BUNDLE_ID {
+    let Some(id) = [BUNDLE_ID, NEW_BUNDLE_ID]
+        .into_iter()
+        .find(|id| *id == get("CFBundleIdentifier"))
+    else {
         return Err(PrepareError::NotClipCraft(
             get("CFBundleIdentifier").to_string(),
         ));
-    }
+    };
     if get("CFBundleShortVersionString") != version {
         return Err(PrepareError::WrongVersion {
             found: get("CFBundleShortVersionString").to_string(),
@@ -825,7 +834,7 @@ fn check_bundle(app: &Path, version: &str) -> Result<(), PrepareError> {
     if !app.join("Contents/MacOS/clipcraft").is_file() {
         return Err(PrepareError::NoExecutable);
     }
-    Ok(())
+    Ok(id)
 }
 
 /// macOS: the designated requirement of every release signed with the project's self-signed
@@ -856,6 +865,12 @@ fn designated_requirement(codesign_output: &str) -> Option<&str> {
 #[cfg(any(target_os = "macos", test))]
 pub const DEVELOPER_ID_REQUIREMENT: &str = r#"identifier "io.github.murillomaia.clipcraft" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "7G847XD5U2""#;
 
+/// [`DEVELOPER_ID_REQUIREMENT`] for the publisher's bundle identifier, [`NEW_BUNDLE_ID`]: the
+/// same team, the same Apple-issued Developer ID certificate. There is no self-signed
+/// counterpart: a copy with the new identifier is a Developer ID copy or nothing.
+#[cfg(any(target_os = "macos", test))]
+pub const DEVELOPER_ID_REQUIREMENT_NEW: &str = r#"identifier "br.com.zairon.clipcraft" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "7G847XD5U2""#;
+
 /// The words of a requirement, without `/* … */` comments and quotes, so two spellings of the
 /// same requirement compare equal: runs of white space, comments and quoting don't count,
 /// anything else does.
@@ -883,10 +898,12 @@ fn is_release_requirement(dr: &str) -> bool {
     requirement_words(dr) == requirement_words(RELEASE_REQUIREMENT)
 }
 
-/// Is `dr` the Developer ID requirement of ClipCraft's team?
+/// Is `dr` the Developer ID requirement of ClipCraft's team, under either bundle identifier?
 #[cfg(any(target_os = "macos", test))]
 fn is_developer_id_requirement(dr: &str) -> bool {
-    requirement_words(dr) == requirement_words(DEVELOPER_ID_REQUIREMENT)
+    let words = requirement_words(dr);
+    words == requirement_words(DEVELOPER_ID_REQUIREMENT)
+        || words == requirement_words(DEVELOPER_ID_REQUIREMENT_NEW)
 }
 
 /// Who signed a published copy of ClipCraft, read from its designated requirement.
@@ -895,7 +912,8 @@ fn is_developer_id_requirement(dr: &str) -> bool {
 enum Signer {
     /// The project's self-signed release certificate (releases from 0.8.2 on).
     Project,
-    /// A Developer ID Application certificate of the publisher's team (#55).
+    /// A Developer ID Application certificate of the publisher's team (#55), under either
+    /// bundle identifier.
     DeveloperId,
 }
 
@@ -925,8 +943,12 @@ impl Signer {
     /// [`Self::accepts`] allows.
     fn requirement(self) -> String {
         match self {
-            Self::Project => format!("({RELEASE_REQUIREMENT}) or ({DEVELOPER_ID_REQUIREMENT})"),
-            Self::DeveloperId => DEVELOPER_ID_REQUIREMENT.to_owned(),
+            Self::Project => format!(
+                "({RELEASE_REQUIREMENT}) or ({DEVELOPER_ID_REQUIREMENT}) or ({DEVELOPER_ID_REQUIREMENT_NEW})"
+            ),
+            Self::DeveloperId => {
+                format!("({DEVELOPER_ID_REQUIREMENT}) or ({DEVELOPER_ID_REQUIREMENT_NEW})")
+            }
         }
     }
 }
@@ -957,6 +979,35 @@ fn check_signer(own: Option<&str>, staged: Option<&str>) -> Result<(), PrepareEr
         Some(_) => Err(PrepareError::WrongSigner(
             staged.unwrap_or("no signature").to_string(),
         )),
+    }
+}
+
+/// The publisher's bundle identifier goes with its Developer ID signature and nothing else, for
+/// every copy (a release, or a local or ad-hoc build alike): a staged app whose Info.plist says
+/// [`NEW_BUNDLE_ID`] must be signed with [`DEVELOPER_ID_REQUIREMENT_NEW`], and one that says
+/// [`BUNDLE_ID`] must not carry that signature. `id` is what [`check_bundle`] found.
+#[cfg(any(target_os = "macos", test))]
+fn check_identity(id: &str, staged: Option<&str>) -> Result<(), PrepareError> {
+    let new_signature = staged
+        .is_some_and(|dr| requirement_words(dr) == requirement_words(DEVELOPER_ID_REQUIREMENT_NEW));
+    if (id == NEW_BUNDLE_ID) == new_signature {
+        Ok(())
+    } else {
+        Err(PrepareError::WrongSigner(
+            staged.unwrap_or("no signature").to_string(),
+        ))
+    }
+}
+
+/// The requirement `codesign --verify -R` checks a staged app against, or None for only
+/// `--verify --strict`: a copy with the publisher's identifier must carry its Developer ID
+/// signature, whoever this copy is; otherwise what [`required_signer`] asks.
+#[cfg(any(target_os = "macos", test))]
+fn staged_requirement(id: &str, signer: Option<Signer>) -> Option<String> {
+    if id == NEW_BUNDLE_ID {
+        Some(DEVELOPER_ID_REQUIREMENT_NEW.to_owned())
+    } else {
+        signer.map(Signer::requirement)
     }
 }
 
@@ -1094,10 +1145,12 @@ fn stage_app(dmg: &Path, current: &Path, version: &str) -> Result<PathBuf, Error
     let staged = staged_path(current);
     let copied = (|| -> Result<(), PrepareError> {
         let src = mnt.join("ClipCraft.app");
-        check_bundle(&src, version)?;
+        let id = check_bundle(&src, version)?;
         let _ = std::fs::remove_dir_all(&staged);
         run_quiet("/usr/bin/ditto", &[src.as_os_str(), staged.as_os_str()])?;
-        check_bundle(&staged, version)?;
+        if check_bundle(&staged, version)? != id {
+            return Err(PrepareError::NotClipCraft(id.to_string()));
+        }
         run_quiet(
             "/usr/bin/codesign",
             &[
@@ -1108,10 +1161,12 @@ fn stage_app(dmg: &Path, current: &Path, version: &str) -> Result<PathBuf, Error
         )?;
         // A release-signed copy only takes an update signed the same way (`required_signer`).
         let own = own_requirement();
-        check_signer(own, designated_of(&staged).as_deref())?;
-        if let Some(signer) = required_signer(own) {
+        let staged_dr = designated_of(&staged);
+        check_signer(own, staged_dr.as_deref())?;
+        check_identity(id, staged_dr.as_deref())?;
+        if let Some(requirement) = staged_requirement(id, required_signer(own)) {
             // `-R =<text>`: the requirement as text, checked by codesign against the signature.
-            let requirement = format!("={}", signer.requirement());
+            let requirement = format!("={requirement}");
             run_quiet(
                 "/usr/bin/codesign",
                 &[

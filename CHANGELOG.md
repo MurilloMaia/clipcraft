@@ -30,13 +30,22 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
-### Added
-
-- macOS: install with Homebrew, `brew install --cask murillomaia/tap/clipcraft`, from the project's own tap, which follows each release once its signed checksums check out (#303).
-
 ### Fixed
 
 - macOS 27 and later: the messages about allowing ClipCraft to paste name the list System Settings really shows, "Device Control and Data Access" on 27.0 to 27.2 and "System & App Protection Override" on 27.3 and later, instead of "Accessibility".
+
+## [0.24.0] - 2026-12-23
+
+### Added
+
+- History: copied files show what they are from their name (PDF, picture, document, spreadsheet, archive, audio, video, app), and a copied picture or PDF can be previewed in the side panel (a PDF's first page on macOS and Windows) with Show preview (⌘Y; Ctrl+Shift+P on Windows and Linux) or Check files. The file is read only then, and the preview stays in memory (#461).
+- Search: `is:link`, `is:color` and `is:code` narrow History and the pop-up to links, colour codes or code, as chips like `app:` and the dates, with the words translated (#462).
+- macOS: install with Homebrew, `brew install --cask murillomaia/tap/clipcraft`, from the project's own tap, which follows each release once its signed checksums check out (#303).
+
+### Changed
+
+- **macOS: ClipCraft is now signed with Apple's Developer ID and notarized (#55).** macOS no longer warns that it "cannot be checked for malicious software" when you first open it. Because the signature changed, macOS asks once more for the paste permission (Accessibility, or Device Control and Data Access on newer systems) and for access to ClipCraft's keychain items after this update: allow both, and ClipCraft works as before. Copies older than 0.23.0 don't take this update in the app; download it from the website.
+- macOS: updates can now come under the publisher's bundle identifier, `br.com.zairon.clipcraft`, signed with its Developer ID only, the step before a later version moves to it (#475).
 
 ## [0.23.0] - 2026-12-22
 
