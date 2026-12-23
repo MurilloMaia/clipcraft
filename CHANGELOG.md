@@ -36,6 +36,10 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 - Search: `is:link`, `is:color` and `is:code` narrow History and the pop-up to links, colour codes or code, as chips like `app:` and the dates, with the words translated (#462).
 - macOS: install with Homebrew, `brew install --cask murillomaia/tap/clipcraft`, from the project's own tap, which follows each release once its signed checksums check out (#303).
 
+### Changed
+
+- macOS: updates can now come under the publisher's bundle identifier, `br.com.zairon.clipcraft`, signed with its Developer ID only, the step before a later version moves to it (#475).
+
 ## [0.23.0] - 2026-12-22
 
 ### Changed
