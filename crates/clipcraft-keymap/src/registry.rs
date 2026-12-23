@@ -686,6 +686,14 @@ pub static ACTIONS: &[Action] = &[
         Remap::Free,
     ),
     a(
+        "files.preview",
+        "Show a preview of a copied picture file",
+        &[History],
+        // ⌘Y is Quick Look in the Finder; Ctrl+Y is redo in text fields on Windows and Linux.
+        &[on(OsSet::Mac, "Mod+Y"), on(OsSet::NotMac, "Ctrl+Shift+P")],
+        Remap::Free,
+    ),
+    a(
         "files.copy_path",
         "Copy the path of copied files, or the text in a picture",
         &[History],

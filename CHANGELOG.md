@@ -32,6 +32,7 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ### Added
 
+- History: copied files show what they are from their name (PDF, picture, document, spreadsheet, archive, audio, video, app), and a copied picture file can be previewed in the side panel with Show preview (⌘Y; Ctrl+Shift+P on Windows and Linux) or Check files. The file is read only then, and the preview stays in memory (#461).
 - Search: `is:link`, `is:color` and `is:code` narrow History and the pop-up to links, colour codes or code, as chips like `app:` and the dates, with the words translated (#462).
 - macOS: install with Homebrew, `brew install --cask murillomaia/tap/clipcraft`, from the project's own tap, which follows each release once its signed checksums check out (#303).
 

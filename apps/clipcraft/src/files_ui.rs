@@ -14,6 +14,7 @@ use crate::store::ClipData;
 use crate::sync::LockExt;
 use crate::theme::{self as th, Hint, Step, Weight};
 use crate::widgets::{self, Kind};
+use clipcraft_model::files::FileKind;
 use eframe::egui::{self, RichText, Ui, vec2};
 
 /// What can be done with an item that is a list of copied files. None of them is the default
@@ -24,8 +25,11 @@ pub enum FileAction {
     CopyPath,
     /// Show it in the file manager: the first of the files that is still there.
     Reveal,
-    /// Ask the system whether each one is still there, with its size and date.
+    /// Ask the system whether each one is still there, with its size and date, and show the
+    /// preview of the first picture (#461).
     Check,
+    /// Read the first picture and show it (#461).
+    Preview,
 }
 
 /// What the system said of one path when the person asked.
@@ -57,6 +61,43 @@ pub fn look(path: &str) -> Found {
                 .map(|d| d.as_secs()),
         },
         Err(_) => Found::Gone,
+    }
+}
+
+/// The icon of a kind of file (#461), from the set the app already draws.
+pub fn kind_icon(kind: FileKind) -> Icon {
+    match kind {
+        FileKind::Picture => Icon::Image,
+        FileKind::App => Icon::App,
+        FileKind::Audio | FileKind::Video => Icon::Play,
+        FileKind::Archive => Icon::Stack,
+        FileKind::Pdf
+        | FileKind::Document
+        | FileKind::Spreadsheet
+        | FileKind::Presentation
+        | FileKind::Other => Icon::File,
+    }
+}
+
+/// The tile of a Files item's row (#461): the kind's icon when every file is the same kind, else
+/// the file icon. Nothing is asked of the system.
+pub fn paths_icon(paths: &[String]) -> Icon {
+    clipcraft_model::files::common_kind(paths).map_or(Icon::File, kind_icon)
+}
+
+/// The detail's title for a kind of file, translated.
+pub fn kind_title(kind: FileKind) -> &'static str {
+    match kind {
+        FileKind::Picture => crate::i18n::t("Picture"),
+        FileKind::Pdf => crate::i18n::t("PDF"),
+        FileKind::Document => crate::i18n::t("Document"),
+        FileKind::Spreadsheet => crate::i18n::t("Spreadsheet"),
+        FileKind::Presentation => crate::i18n::t("Presentation"),
+        FileKind::Archive => crate::i18n::t("Archive"),
+        FileKind::Audio => crate::i18n::t("Audio"),
+        FileKind::Video => crate::i18n::t("Video"),
+        FileKind::App => crate::i18n::t("App"),
+        FileKind::Other => crate::i18n::t("File"),
     }
 }
 
@@ -95,6 +136,8 @@ pub fn take_files_key(ctx: &egui::Context) -> Option<FileAction> {
             Some(FileAction::CopyPath)
         } else if crate::keymap::take_in(i, "files.reveal", false) {
             Some(FileAction::Reveal)
+        } else if crate::keymap::take_in(i, "files.preview", false) {
+            Some(FileAction::Preview)
         } else {
             None
         }
@@ -102,8 +145,9 @@ pub fn take_files_key(ctx: &egui::Context) -> Option<FileAction> {
 }
 
 /// The actions of a Files item, in one wrapping row under the action row: Reveal (⌘R), Copy path
-/// (⇧⌘C), Check files. Nothing is asked of the system to draw them.
-pub fn file_actions(ui: &mut Ui) -> Option<FileAction> {
+/// (⇧⌘C), Check files, and Show preview (⌘Y) when one of them is a picture. Nothing is asked of
+/// the system to draw them.
+pub fn file_actions(ui: &mut Ui, preview: bool) -> Option<FileAction> {
     let t = crate::i18n::t;
     let mut act = None;
     let row = ui.horizontal_wrapped(|ui| {
@@ -131,6 +175,16 @@ pub fn file_actions(ui: &mut Ui) -> Option<FileAction> {
             .clicked()
         {
             act = Some(FileAction::Check);
+        }
+        if preview
+            && widgets::button_icon(ui, Kind::Secondary, Some(Icon::Eye), "Show preview")
+                .hint_action("files.preview")
+                .on_hover_text(t(
+                    "Read the picture and show it here. It stays on this computer and is not saved.",
+                ))
+                .clicked()
+        {
+            act = Some(FileAction::Preview);
         }
     });
     crate::tour_ui::register_rect(ui, crate::tour_ui::Anchor::DetailFiles, row.response.rect);
@@ -219,7 +273,20 @@ impl ShelfApp {
             FileAction::Check => {
                 let found: Vec<Found> = paths.iter().map(|p| look(p)).collect();
                 self.history.files_checked.insert(id, found);
+                if let Some(p) = crate::file_preview::previewable(&paths) {
+                    let now = crate::hooks::active();
+                    self.history.file_previews.request(ctx, id, p, now);
+                }
             }
+            FileAction::Preview => match crate::file_preview::previewable(&paths) {
+                Some(p) => {
+                    let now = crate::hooks::active();
+                    self.history.file_previews.request(ctx, id, p, now);
+                }
+                None => self
+                    .toasts
+                    .info(ctx, t("None of these files can be previewed")),
+            },
             FileAction::Reveal => {
                 let mut shown = false;
                 let mut failed = false;
