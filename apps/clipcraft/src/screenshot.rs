@@ -773,9 +773,10 @@ pub(crate) fn check_store() -> Store {
             "/Users/ana/Pictures/Trip/notes.txt".to_string(),
         ]);
     }
-    // A copied picture file and a PDF (#461), newest first: the picture is drawn into the run's
-    // data folder (a fresh temporary one), so Show preview has a real file to read.
-    // `CLIPCRAFT_SELECT=files` selects it, and `CLIPCRAFT_FILE_PREVIEW=1` shows its preview.
+    // A copied picture file and a PDF (#461), newest first: both are written into the run's data
+    // folder (a fresh temporary one), so Show preview has real files to read.
+    // `CLIPCRAFT_SELECT=files` selects the picture (`CLIPCRAFT_SELECT=pdf` the PDF), and
+    // `CLIPCRAFT_FILE_PREVIEW=1` shows its preview.
     if crate::hooks::is_set("CLIPCRAFT_FILE_PREVIEW") {
         let dir = crate::hooks::var("CLIPCRAFT_DATA_DIR")
             .map_or_else(std::env::temp_dir, std::path::PathBuf::from);
@@ -790,10 +791,11 @@ pub(crate) fn check_store() -> Store {
                 image::Rgba([30 + wave, 60 + wave, 110 + wave, 255])
             }
         });
+        let pdf = dir.join("Q3 summary.pdf");
+        if std::fs::write(&pdf, crate::file_preview::sample_pdf(420, 595)).is_ok() {
+            s.add_files(vec![pdf.to_string_lossy().into_owned()]);
+        }
         if img.save(&pic).is_ok() {
-            s.add_files(vec![
-                "/Users/ana/Documents/Reports/Q3 summary.pdf".to_string(),
-            ]);
             s.add_files(vec![pic.to_string_lossy().into_owned()]);
         }
     }
@@ -1047,6 +1049,11 @@ impl ShelfApp {
             "snippet" => c.snippet.is_some_and(|r| s.snippet(r.id()).is_some()),
             "snippet-gone" => c.snippet.is_some_and(|r| s.snippet(r.id()).is_none()),
             "files" => c.files().is_some(),
+            "pdf" => c.files().is_some_and(|p| {
+                p.iter().any(|p| {
+                    clipcraft_model::files::kind(p) == clipcraft_model::files::FileKind::Pdf
+                })
+            }),
             "rich" => c.is_formatted(),
             "json" => c.sensitive.is_none() && c.lang == Some(crate::code::Lang::Json),
             "xml" => c.sensitive.is_none() && c.lang == Some(crate::code::Lang::Xml),

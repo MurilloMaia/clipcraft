@@ -1,4 +1,6 @@
-//! A preview of a copied file in the detail panel (#461): a picture, drawn like a copied image.
+//! A preview of a copied file in the detail panel (#461): a picture, drawn like a copied image,
+//! or the first page of a PDF, drawn by the system (macOS and Windows; Linux has no renderer this
+//! project may use, and says so).
 //!
 //! The file is read only when the person asks, with **Show preview** (⌘Y) or **Check files**,
 //! never while they move through the list (#221). It is read and decoded on a thread of its own,
@@ -29,10 +31,12 @@ pub enum Problem {
     Gone,
     /// Larger than [`MAX_BYTES`], or more than [`MAX_PIXELS`].
     TooBig,
-    /// A kind or a format this computer can't show (HEIC, SVG, a PDF for now).
+    /// A kind or a format this computer can't show (HEIC, SVG; a PDF on Linux).
     Unsupported,
     /// It says it is a picture but can't be read as one.
     Unreadable,
+    /// A PDF the system can't open (damaged, or locked with a password).
+    PdfUnreadable,
 }
 
 impl Problem {
@@ -44,6 +48,9 @@ impl Problem {
             Problem::TooBig => t("Too big to preview"),
             Problem::Unsupported => t("No preview for this kind of file on this computer"),
             Problem::Unreadable => t("Couldn't read this file as a picture"),
+            Problem::PdfUnreadable => {
+                t("Couldn't open this PDF. It may be damaged or locked with a password.")
+            }
         }
     }
 }
@@ -149,6 +156,7 @@ impl Previews {
 pub fn load(path: &str) -> Result<egui::ColorImage, Problem> {
     match files::kind(path) {
         FileKind::Picture => load_picture(path),
+        FileKind::Pdf => load_pdf(path),
         _ => Err(Problem::Unsupported),
     }
 }
@@ -163,8 +171,53 @@ fn load_picture(path: &str) -> Result<egui::ColorImage, Problem> {
     decode(&bytes)
 }
 
+/// The first page of a PDF, drawn by the system at most [`MAX_SIDE`] across.
+fn load_pdf(path: &str) -> Result<egui::ColorImage, Problem> {
+    // A file that is gone says so first, on every system.
+    let size = std::fs::metadata(path).map_err(|_| Problem::Gone)?.len();
+    if !PDF_PREVIEWS {
+        return Err(Problem::Unsupported);
+    }
+    if size > MAX_BYTES {
+        return Err(Problem::TooBig);
+    }
+    let png =
+        crate::platform::pdf_first_page_png(path, MAX_SIDE).map_err(|_| Problem::PdfUnreadable)?;
+    let mut page = decode_rgba(&png).map_err(|_| Problem::PdfUnreadable)?;
+    on_white(&mut page);
+    Ok(color_image(&page))
+}
+
+/// A PDF page has no background of its own: put it on white paper, as a PDF viewer does.
+fn on_white(img: &mut image::RgbaImage) {
+    for px in img.pixels_mut() {
+        let a = u16::from(px[3]);
+        for c in &mut px.0[..3] {
+            *c = u8::try_from((u16::from(*c) * a + 255 * (255 - a)) / 255).unwrap_or(255);
+        }
+        px[3] = 255;
+    }
+}
+
+/// Can this computer draw a PDF's first page? macOS and Windows have a renderer of their own;
+/// Linux has none this project may ship (poppler is GPL).
+pub const PDF_PREVIEWS: bool = cfg!(any(target_os = "macos", target_os = "windows"));
+
 /// Decode a picture from its bytes, at most [`MAX_SIDE`] across.
 pub fn decode(bytes: &[u8]) -> Result<egui::ColorImage, Problem> {
+    decode_rgba(bytes).map(|img| color_image(&img))
+}
+
+/// What egui draws from a decoded picture.
+fn color_image(img: &image::RgbaImage) -> egui::ColorImage {
+    egui::ColorImage::from_rgba_unmultiplied(
+        [img.width() as usize, img.height() as usize],
+        img.as_raw(),
+    )
+}
+
+/// [`decode`] up to the pixels.
+fn decode_rgba(bytes: &[u8]) -> Result<image::RgbaImage, Problem> {
     let format = image::guess_format(bytes).map_err(|_| Problem::Unsupported)?;
     if !matches!(
         format,
@@ -199,10 +252,43 @@ pub fn decode(bytes: &[u8]) -> Result<egui::ColorImage, Problem> {
     } else {
         img
     };
-    Ok(egui::ColorImage::from_rgba_unmultiplied(
-        [img.width() as usize, img.height() as usize],
-        img.as_raw(),
-    ))
+    Ok(img)
+}
+
+/// A one-page PDF, `w` × `h` points, with a filled square, written with a correct cross-reference
+/// table (no tool needed): for the tests and the `CLIPCRAFT_FILE_PREVIEW` screenshots.
+pub fn sample_pdf(w: u32, h: u32) -> Vec<u8> {
+    let content = format!("0 0 1 rg 10 10 {} {} re f", w / 2, h / 2);
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Contents 4 0 R >>"),
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ),
+    ];
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, o) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
+    for off in offsets {
+        out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
 }
 
 #[cfg(test)]

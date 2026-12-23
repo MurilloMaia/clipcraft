@@ -26,9 +26,9 @@ pub enum FileAction {
     /// Show it in the file manager: the first of the files that is still there.
     Reveal,
     /// Ask the system whether each one is still there, with its size and date, and show the
-    /// preview of the first picture (#461).
+    /// preview of the first picture or PDF (#461).
     Check,
-    /// Read the first picture and show it (#461).
+    /// Read the first picture or PDF and show it (#461).
     Preview,
 }
 
@@ -145,7 +145,7 @@ pub fn take_files_key(ctx: &egui::Context) -> Option<FileAction> {
 }
 
 /// The actions of a Files item, in one wrapping row under the action row: Reveal (⌘R), Copy path
-/// (⇧⌘C), Check files, and Show preview (⌘Y) when one of them is a picture. Nothing is asked of
+/// (⇧⌘C), Check files, and Show preview (⌘Y) when one of them is a picture or a PDF. Nothing is asked of
 /// the system to draw them.
 pub fn file_actions(ui: &mut Ui, preview: bool) -> Option<FileAction> {
     let t = crate::i18n::t;
@@ -180,7 +180,7 @@ pub fn file_actions(ui: &mut Ui, preview: bool) -> Option<FileAction> {
             && widgets::button_icon(ui, Kind::Secondary, Some(Icon::Eye), "Show preview")
                 .hint_action("files.preview")
                 .on_hover_text(t(
-                    "Read the picture and show it here. It stays on this computer and is not saved.",
+                    "Read the file and show it here. It stays on this computer and is not saved.",
                 ))
                 .clicked()
         {

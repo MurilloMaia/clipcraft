@@ -156,7 +156,7 @@ pub fn lines(
             ),
             (
                 k("files.preview"),
-                t("Show a preview of a copied picture file"),
+                t("Show a preview of a copied picture or PDF"),
             ),
             (k("paste.as"), t("Paste as…")),
             (k("queue.start"), t("Paste the picked items one by one")),
