@@ -151,3 +151,56 @@ fn any_text_splits_without_panicking() {
         let _ = (is_absolute(p), name(p), folder_line(&[p.to_string()]));
     }
 }
+
+// ------------------------------------------------------------------ kinds (#461)
+
+#[test]
+fn the_kind_comes_from_the_extension_in_any_case_on_any_system() {
+    for (path, k) in [
+        ("/Users/a/Report.PDF", FileKind::Pdf),
+        ("C:\\Users\\a\\photo.JPeG", FileKind::Picture),
+        ("/home/a/shot.png", FileKind::Picture),
+        ("/a/notes.docx", FileKind::Document),
+        ("/a/sheet.xlsx", FileKind::Spreadsheet),
+        ("/a/deck.key", FileKind::Presentation),
+        ("/a/backup.tar.gz", FileKind::Archive),
+        ("/a/song.flac", FileKind::Audio),
+        ("/a/clip.mov", FileKind::Video),
+        ("/Applications/Safari.app", FileKind::App),
+        ("/Applications/Safari.app/", FileKind::App),
+        ("\\\\server\\share\\setup.exe", FileKind::App),
+    ] {
+        assert_eq!(kind(path), k, "{path}");
+    }
+}
+
+#[test]
+fn a_name_without_an_extension_is_other() {
+    for path in [
+        "/a/README",
+        "/a/.bashrc",
+        "/a/trailing.",
+        "/a/folder/",
+        "/",
+        "C:\\",
+    ] {
+        assert_eq!(kind(path), FileKind::Other, "{path}");
+    }
+    assert_eq!(kind("/a/unknown.xyz"), FileKind::Other);
+}
+
+#[test]
+fn only_pictures_and_pdfs_can_be_previewed() {
+    assert!(FileKind::Picture.previewable() && FileKind::Pdf.previewable());
+    assert!(!FileKind::Document.previewable() && !FileKind::App.previewable());
+}
+
+#[test]
+fn a_common_kind_needs_every_path_to_agree() {
+    assert_eq!(
+        common_kind(&v(&["/a/x.pdf", "/b/y.PDF"])),
+        Some(FileKind::Pdf)
+    );
+    assert_eq!(common_kind(&v(&["/a/x.pdf", "/b/y.png"])), None);
+    assert_eq!(common_kind(&[]), None);
+}

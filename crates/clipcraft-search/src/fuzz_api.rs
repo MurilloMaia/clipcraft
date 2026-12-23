@@ -26,7 +26,9 @@ pub fn filter(data: &[u8]) {
     let text = String::from_utf8_lossy(rest);
     for keywords in [
         Keywords::english(),
-        Keywords::english().with("heute", "gestern", "seit", "bis", "t"),
+        Keywords::english()
+            .with("heute", "gestern", "seit", "bis", "t")
+            .with_kinds("art", "link", "farbe", "code"),
     ] {
         let live = parse(&text, &keywords);
         let done = commit(&text, &keywords);
@@ -48,16 +50,23 @@ pub fn filter(data: &[u8]) {
             );
         }
         // Matching any moment against any filters never panics, and an app filter never lets a
-        // hidden item through.
+        // hidden item through, nor does an `is:` filter.
         for zone in [TimeZone::UTC, jiff::tz::offset(-3).to_time_zone()] {
             let active = Active::new(&live.filters, &zone, moment);
-            let _ = active.matches(Some("App"), moment.unsigned_abs(), false);
+            let _ = active.matches(Some("App"), moment.unsigned_abs(), false, || None);
             let has_app = live
                 .filters
                 .iter()
                 .any(|f| matches!(f, crate::filter::Filter::App(_)));
-            if has_app {
-                assert!(!active.matches(Some("App"), moment.unsigned_abs(), true));
+            let has_kind = live
+                .filters
+                .iter()
+                .any(|f| matches!(f, crate::filter::Filter::Is(_)));
+            if has_app || has_kind {
+                // Hidden: not let through, whatever it would say it is.
+                for k in crate::filter::Kind::ALL {
+                    assert!(!active.matches(Some("App"), moment.unsigned_abs(), true, || Some(k)));
+                }
             }
         }
     }

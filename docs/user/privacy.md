@@ -125,6 +125,12 @@ A snippet with `{selection}` is filled with the text selected in the app that wa
 - **Nothing leaves this computer.** The file goes from the folder to the history, in memory, and nowhere else. Tools connected to ClipCraft (section 6) are never given a picture.
 - **Windows and Linux.** Nothing is watched there, the setting is not shown, and a `settings.json` that has it on does nothing.
 
+## 5c. Previews of copied files (#461)
+
+- **Only when you ask.** A copied file is a path in your history, nothing more. ClipCraft reads the file itself only when you choose **Show preview** (⌘Y on macOS, Ctrl+Shift+P elsewhere) or **Check files** on that item. Moving through the list, searching and the row's icon read nothing: the icon comes from the file's name.
+- **Only pictures and PDFs, and only so big.** The first picture (PNG, JPEG, GIF, WebP or BMP) or PDF of the copy is read, if it is under 64 MB (a picture also under 100 megapixels), on a thread of its own, and shown at most 1280 pixels across. A PDF's first page is drawn by the system: AppKit on macOS, Windows' own PDF reader on Windows. Linux has no PDF renderer ClipCraft may ship, so there the panel says a PDF can't be previewed.
+- **Kept in memory only.** The preview is never written to the history, a backup or an export, and is never given to an AI tool or a script. ClipCraft keeps the last 8 previews while it runs, and they are gone when it quits.
+
 ## 5b. The Symbols tab of the pop-up (#428)
 
 - **What is kept.** The last 24 emoji and symbols you picked there, most recent first, are in `settings.json` (`recent_symbols`), so the tab can show them first. Only the characters: never what you searched for. They are not in `history.db`, and a pick is put on the clipboard marked as seen, so ClipCraft's history never saves it as a copy and no AI tool (section 6) can read it from there.
@@ -166,6 +172,7 @@ AI tools are programs such as an assistant in a chat app or a code editor. ClipC
 | Detection | `apps/clipcraft/src/store/sensitive.rs` | `detect_sensitive`, `is_card_number`, `is_secret_key`, `is_password_like` |
 | Confidential marks | `apps/clipcraft/src/platform.rs`, `apps/clipcraft/src/linux_clip.rs` | `clipboard_marks`, `marks_from_types` (reading); `set_concealed_text` (ClipCraft's own copies) |
 | Text from pictures | `apps/clipcraft/src/ocr.rs`, `apps/clipcraft/src/ocr_native.rs` | `looks_secret`, `Store::ocr_record` (what may be kept), the system recognisers |
+| File previews | `apps/clipcraft/src/file_preview.rs`, `apps/clipcraft/src/platform.rs` | `Previews::request` (read only when asked), `load`, `decode` (the limits), `pdf_first_page_png` (the system's PDF renderer) |
 | Screenshot files | `apps/clipcraft/src/screen_capture.rs` | `Tracker::poll` (what is looked at, and nothing while off), `resolve_location`, `is_screenshot_name`, `poll_store` |
 | Temporary items | `apps/clipcraft/src/store/clips.rs`, `apps/clipcraft/src/store/history.rs` | `add_text_marked` sets the removal time; `expire` removes it |
 | Clipboard wiping | `apps/clipcraft/src/monitor.rs`, `apps/clipcraft/src/app.rs` | Clears the clipboard after an item expires; `wipe_clipboard_on_quit` |

@@ -740,6 +740,45 @@ pub fn text_tile(c: &Clip, st: &store::Settings) -> Tile<'static> {
 
 // ------------------------------------------------------------------ History's detail panel
 
+impl ShelfApp {
+    /// The preview of a copied file, when the person asked for one (#461): the picture fitted in
+    /// a box above the paths, or a line that says why there is none. Returns the height left for
+    /// the paths.
+    fn file_preview_box(&mut self, ui: &mut Ui, ctx: &egui::Context, id: u64, max_h: f32) -> f32 {
+        use crate::file_preview::Shown;
+        let pal = th::pal(ctx);
+        match self.history.file_previews.get(ctx, id) {
+            None => max_h,
+            Some(Shown::Loading) => {
+                note(ui, crate::i18n::t("Reading the preview…"));
+                (max_h - Step::Body.line_height() - GAP).max(96.0)
+            }
+            Some(Shown::Missing(problem)) => {
+                ui.label(
+                    egui::RichText::new(problem.text())
+                        .font(th::font_at(ctx, Step::Label, Weight::Regular))
+                        .color(pal.text_secondary),
+                );
+                (max_h - Step::Body.line_height() - GAP).max(96.0)
+            }
+            Some(Shown::Ready(tex)) => {
+                let tex = tex.clone();
+                // The picture takes the room but the few lines the paths need below it.
+                let room = (max_h - 96.0).max(96.0);
+                let used = content_box(ui, |ui| {
+                    let sz = tex.resolution_vec2();
+                    let s = (ui.available_width() / sz.x).min(room / sz.y).min(1.0);
+                    ui.vertical_centered(|ui| ui.image((tex.id(), sz * s)))
+                        .response
+                        .rect
+                        .height()
+                });
+                (max_h - used - GAP).max(96.0)
+            }
+        }
+    }
+}
+
 /// What a text item's content box shows (so the drawing helper takes one thing, not seven).
 struct TextShown<'a> {
     text: &'a str,
@@ -887,7 +926,19 @@ impl ShelfApp {
         let tile = match &texture {
             Some(tex) => Tile::Picture(tex),
             None if c.is_image() => Tile::Icon(Icon::Image, TileKind::Neutral),
-            None if c.files().is_some() => Tile::Icon(Icon::File, TileKind::Neutral),
+            None if c.files().is_some() => {
+                let checked = self.history.files_checked.get(&c.id);
+                let folder = checked.is_some_and(|f| {
+                    f.len() == 1
+                        && matches!(f[0], crate::files_ui::Found::There { folder: true, .. })
+                });
+                let icon = match c.files() {
+                    _ if folder => Icon::Folder,
+                    Some(paths) => crate::files_ui::paths_icon(paths),
+                    None => Icon::File,
+                };
+                Tile::Icon(icon, TileKind::Neutral)
+            }
             None => text_tile(c, st),
         };
         // A date, number, email address or file path (#226): its parts under the actions. The
@@ -896,7 +947,10 @@ impl ShelfApp {
             .filter(|_| !matches!(tile, Tile::Swatch(_) | Tile::Icon(Icon::Link, _)));
         let title = match (&c.data, c.sensitive, &tile) {
             (ClipData::Image { .. }, _, _) => t("Picture"),
-            (ClipData::Files { paths }, _, _) if paths.len() == 1 => t("File"),
+            (ClipData::Files { .. }, _, Tile::Icon(Icon::Folder, _)) => t("Folder"),
+            (ClipData::Files { paths }, _, _) if paths.len() == 1 => {
+                crate::files_ui::kind_title(clipcraft_model::files::kind(&paths[0]))
+            }
             (ClipData::Files { .. }, _, _) => t("Files"),
             (_, Some(k), _) => t(k.label()),
             _ if c.lang.is_some() => t("Code"),
@@ -997,8 +1051,9 @@ impl ShelfApp {
         }
 
         // Copied files: Reveal, Copy path and Check, none of them the default (#221).
-        if c.files().is_some()
-            && let Some(act) = crate::files_ui::file_actions(ui)
+        if let Some(paths) = c.files()
+            && let Some(act) =
+                crate::files_ui::file_actions(ui, crate::file_preview::previewable(paths).is_some())
         {
             self.use_files(ctx, c.id, act);
         }
@@ -1133,6 +1188,7 @@ impl ShelfApp {
                 }
             }
             ClipData::Files { paths } => {
+                let max_h = self.file_preview_box(ui, ctx, c.id, max_h);
                 let checked = self.history.files_checked.get(&c.id).map(Vec::as_slice);
                 crate::files_ui::files_list(ui, paths, checked, max_h);
             }
