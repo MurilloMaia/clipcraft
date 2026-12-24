@@ -93,7 +93,7 @@ Notes on the parts that are easy to get wrong:
   one waiting job per group: a second run for the same version replaces a waiting one.
 - **The tag is yours.** Nothing creates it for you: `git tag v<version> <release commit> && git push origin v<version>`.
   The tag job is not in the `release` environment and holds no secret; it needs only
-  `contents: write`.
+  `contents: write`. The winget job after it holds only `WINGET_TOKEN` (see below).
 - **Asset names, `SHA256SUMS.txt` and `SHA256SUMS.txt.minisig`** are the updater's contract
   (`apps/clipcraft/src/update.rs`, `update_install.rs`) and did not change; the comment at the
   top of `release.yml` is the reference. `ClipCraft_<version>_universal.dmg`,
@@ -123,6 +123,23 @@ Settings → Environments → `release` (only the repository owner can change it
 The secrets stay in the environment: `MACOS_SIGNING_P12_BASE64`, `MACOS_SIGNING_P12_PASSWORD`,
 `MINISIGN_SECRET_KEY` and `MINISIGN_PASSWORD`. Until the environment allows `main`, a release
 commit's run fails at the first job that enters it.
+
+### winget (#304)
+
+The Windows installer is in winget as `MurilloMaia.ClipCraft`
+([microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs)). After the **Publish
+release** job, `publish.yml`'s last job runs [komac](https://github.com/russellbanks/Komac)
+(pinned by version and checksum) to open the pull request that adds the new version, from the
+owner's fork `MurilloMaia/winget-pkgs`. Microsoft's pipeline installs it in a sandbox, and a
+moderator merges it, usually within a day or two; until then `winget install` gets the version
+before. A pre-release is not sent. If the job fails, the release is already public: re-run the
+job.
+
+One-time setup (owner): a classic token with only the `public_repo` scope (komac cannot open the
+pull request with a fine-grained one), saved as the secret `WINGET_TOKEN` of the environment
+`winget` (Settings → Environments; allow only tags `v*`). Without the secret the job only
+warns. The first time, Microsoft's CLA bot asks the owner, in the pull request, to agree to its
+Contributor License Agreement.
 
 ### When something goes wrong before the tag
 

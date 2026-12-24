@@ -134,3 +134,62 @@ jobs:
       - name: Already published
         if: steps.draft.outputs.draft != 'true'
         run: echo "Release $GITHUB_REF_NAME is published already (by hand?); the checks above passed and nothing was changed."
+
+  # winget (#304): once the release is public, komac opens the pull request that adds this
+  # version to microsoft/winget-pkgs (package MurilloMaia.ClipCraft), from the owner's fork
+  # MurilloMaia/winget-pkgs. komac reads the installer itself (type, scope, product code,
+  # SHA-256) and copies the rest from the previous version's manifest. The token is a classic
+  # token with only the `public_repo` scope, because komac cannot open the pull request with a
+  # fine-grained one; it is the secret WINGET_TOKEN of the `winget` environment, which nothing
+  # else uses. Without it this job only warns. A pre-release is not sent. Publishing never
+  # waits for this job: if it fails, the release is already out; re-run the job, or run komac
+  # by hand with the same arguments.
+  winget:
+    name: Send the new version to winget
+    needs: [check, publish]
+    if: ${{ !contains(needs.check.outputs.version, '-') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    environment: winget
+    permissions: {}
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      # The release binary is pinned by version and by the SHA-256 of its archive. To update:
+      # pick a release at https://github.com/russellbanks/Komac/releases, download the
+      # x86_64-unknown-linux-gnu archive, run `sha256sum` on it and change both lines.
+      KOMAC_VERSION: "2.17.2"
+      KOMAC_SHA256: "b03b020eec98acfb0b53e284a6e21815b884be33de6785b97e7a120f0e748966"
+    steps:
+      - name: Check the token is set
+        id: token
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if [[ -z "$WINGET_TOKEN" ]]; then
+            echo "::warning::WINGET_TOKEN is not set in the winget environment, so $VERSION was not sent to winget."
+            echo "set=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "set=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install komac (pinned release, checksum verified)
+        if: steps.token.outputs.set == 'true'
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/komac"
+          mkdir -p "$dir/bin"
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --retry 3 \
+            --output "$dir/komac.tar.gz" \
+            "https://github.com/russellbanks/Komac/releases/download/v${KOMAC_VERSION}/komac-${KOMAC_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${KOMAC_SHA256}  $dir/komac.tar.gz" | sha256sum --check --strict -
+          tar -xzf "$dir/komac.tar.gz" -C "$dir/bin" komac
+          echo "$dir/bin" >> "$GITHUB_PATH"
+      - name: Open the winget pull request
+        if: steps.token.outputs.set == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          set -euo pipefail
+          komac --version
+          komac update MurilloMaia.ClipCraft --version "$VERSION" \
+            --urls "https://github.com/MurilloMaia/clipcraft/releases/download/v${VERSION}/ClipCraft_${VERSION}_x64-setup.exe" \
+            --submit
