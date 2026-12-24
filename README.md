@@ -186,9 +186,10 @@ How detection, temporary items and secrets work, step by step:
 > [Releases page](https://github.com/MurilloMaia/clipcraft/releases); you can also
 > [build it from source](#build-from-source).
 >
-> The macOS app is signed only with the project's own certificate, not with an Apple
-> Developer ID ([#55](https://github.com/MurilloMaia/clipcraft/issues/55)), and the Windows installer is not code-signed ([#56](https://github.com/MurilloMaia/clipcraft/issues/56)), so your system
-> will warn you the first time you open them. The steps below show how to get past that
+> Since 0.24.0 the macOS app is signed with an Apple Developer ID and notarized by Apple
+> ([#55](https://github.com/MurilloMaia/clipcraft/issues/55)), so it opens without a warning. The
+> Windows installer is not code-signed yet ([#56](https://github.com/MurilloMaia/clipcraft/issues/56)),
+> so Windows warns you the first time you run it; the steps below show how to get past that
 > warning. Only do it for files you downloaded from this repository's Releases page, and
 > [verify them](#verifying-downloads) first.
 
@@ -203,21 +204,18 @@ brew install --cask murillomaia/tap/clipcraft
 ```
 
 This installs the same `.dmg` as below and puts `clipcraft-cli` on your `PATH`. ClipCraft
-updates itself, so `brew upgrade` skips it unless you add `--greedy`. Step 2 below still applies
-the first time you open it. Or by hand:
+updates itself, so `brew upgrade` skips it unless you add `--greedy`. Or by hand:
 
 1. Download `ClipCraft_<version>_universal.dmg` (Apple Silicon and Intel) and drag **ClipCraft** to **Applications**.
-2. Open it. macOS says it "cannot be checked for malicious software". Click **Done**, then go
-   to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to
-   ClipCraft. (On macOS 14 and earlier you can also Control-click the app and choose **Open**.)
+2. Open it. macOS asks once whether to open an app downloaded from the internet; click **Open**.
 3. To let ClipCraft paste for you, allow it under **System Settings → Privacy & Security →
    Accessibility** when it asks. Without this, choosing an item copies it and you paste it
    yourself with <kbd>⌘</kbd><kbd>V</kbd>.
 
-Since 0.8.2, releases are signed with the same project certificate
-([how to check it](docs/release/macos-signing.md#the-projects-release-identity)), so macOS should keep
-the Accessibility and keychain permissions across updates. The update from a version before
-that asks for them once more.
+Since 0.24.0, releases are signed with the same Developer ID
+([how to check it](docs/release/macos-signing.md#checking-a-build)), so macOS should keep the Accessibility and
+keychain permissions across updates. The update from 0.23.0 or earlier, which were signed with
+the project's own certificate, asks for them once more.
 
 ### Windows
 

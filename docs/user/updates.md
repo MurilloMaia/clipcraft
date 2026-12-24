@@ -208,15 +208,16 @@ app's signature (its designated requirement, see [macos-signing.md](../release/m
 
 Nothing is lost either way: the secrets stay in the keychain, they only need that permission
 again. If pasting stays blocked, see [Troubleshooting](../release/macos-signing.md#troubleshooting).
-Gatekeeper's first-open warning stays until releases are signed with a Developer ID and
-notarized (#55).
+Since 0.24.0, releases are signed with a Developer ID and notarized (#55), so Gatekeeper
+does not warn on first open. The update from 0.23.0 or earlier to a Developer ID release asks
+once more for both permissions.
 
 ### What only a real release can check
 
 - GitHub's real redirect target for asset downloads (the tests use a fake one on 127.0.0.1).
 - macOS: Gatekeeper on the swapped app. ClipCraft's own download carries no quarantine flag,
-  but a release that isn't signed with a Developer ID and notarized (#55) may still be
-  refused, and `codesign --verify` must pass on the published app.
+  and releases are signed with a Developer ID and notarized (#55) since 0.24.0, but
+  `codesign --verify` must pass on the published app.
 - macOS: that the Accessibility permission and keychain access really carry over from one
   release-signed version to the next (the certificate is self-signed and not trusted on
   users' Macs; see [macos-signing.md](../release/macos-signing.md#the-projects-release-identity)), and
