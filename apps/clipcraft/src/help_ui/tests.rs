@@ -261,6 +261,7 @@ fn the_help_dot_follows_news_and_tours_left_halfway() {
     );
 }
 
+#[cfg(not(feature = "app-store"))]
 #[test]
 fn release_notes_is_this_repositorys_releases_page() {
     assert!(crate::update::is_release_page(RELEASE_NOTES_URL));
@@ -389,6 +390,7 @@ fn help_tab_order_and_names() {
         "Reset tour progress…",
         "Keyboard shortcuts",
         "Show the welcome again",
+        #[cfg(not(feature = "app-store"))]
         "Release notes",
         "Help and tours",
         "Show keyboard shortcuts",
@@ -509,4 +511,38 @@ fn reset_tour_progress_asks_in_place() {
         "nothing left to reset"
     );
     node(&nodes, "Start: Welcome to ClipCraft");
+}
+
+/// The store edition updates through the store (App Review 2.4.5 vii): About has no update
+/// section, and Help no link to the releases page and its downloads.
+#[cfg(feature = "app-store")]
+#[test]
+fn the_store_edition_offers_no_update_and_no_download() {
+    english();
+    let ctx = crate::theme::tests::a11y_check::context();
+    let mut app = test_app(&ctx);
+    app.tab = Tab::Settings;
+    for (section, landmark, gone) in [
+        (
+            Section::About,
+            "What's new",
+            &[
+                "Updates",
+                "Check for updates",
+                "Check for updates automatically",
+            ][..],
+        ),
+        (
+            Section::Help,
+            "Show the welcome again",
+            &["Release notes"][..],
+        ),
+    ] {
+        app.settings.section = section;
+        let nodes = frames(&ctx, &mut app, 3);
+        node(&nodes, landmark);
+        for name in gone {
+            assert!(!nodes.iter().any(|n| n.1 == *name), "{name}");
+        }
+    }
 }

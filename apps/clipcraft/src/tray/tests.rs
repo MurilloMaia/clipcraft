@@ -263,7 +263,9 @@ fn tray_menu_items_are_present_on_every_system() {
                 SNIPPETS,
                 SECRETS,
                 SETTINGS,
+                #[cfg(not(feature = "app-store"))]
                 UPDATE,
+                #[cfg(not(feature = "app-store"))]
                 CHECK_UPDATES,
                 QUIT
             ],
@@ -431,6 +433,7 @@ fn an_empty_history_still_has_every_command() {
         SNIPPETS,
         SECRETS,
         SETTINGS,
+        #[cfg(not(feature = "app-store"))]
         CHECK_UPDATES,
         QUIT,
     ] {
@@ -440,4 +443,16 @@ fn an_empty_history_still_has_every_command() {
     if let Some(Line::Item { enabled, .. }) = find(&lines, CLEAR) {
         assert!(!enabled);
     }
+}
+
+/// The store updates the store edition (App Review 2.4.5 vii): its menu has no update item,
+/// not even when settings written by the other copy remember a newer version.
+#[cfg(feature = "app-store")]
+#[test]
+fn the_store_edition_menu_has_no_update_items() {
+    crate::i18n::set_language(crate::i18n::Language::English);
+    let s = Store::empty(None);
+    let ids = command_ids(&menu_lines(&s, Some("9.9.9"), Os::Mac));
+    assert!(ids.iter().any(|i| i == QUIT), "a whole menu");
+    assert!(!ids.iter().any(|i| i == CHECK_UPDATES || i == UPDATE));
 }
