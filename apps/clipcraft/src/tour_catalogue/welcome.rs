@@ -283,7 +283,7 @@ pub(super) fn pick_one(c: &Ctx) -> StepCopy {
             t("Done. Outside the tour, ClipCraft pastes it into the app you were in.")
         }
         PickResult::Blocked => t(
-            "Done. Outside the tour it's copied, and you press ⌘V. To let ClipCraft paste, allow it in Accessibility.",
+            "Done. Outside the tour it's copied, and you press ⌘V. To let ClipCraft paste, allow it in System Settings → Privacy & Security.",
         ),
         PickResult::Copies => t("Done. Outside the tour it's copied, so you can paste it yourself."),
     })

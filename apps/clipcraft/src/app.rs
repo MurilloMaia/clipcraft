@@ -1922,8 +1922,11 @@ impl ShelfApp {
             self.toasts.error(
                 ctx,
                 crate::i18n::tf(
-                    "Copied. To paste for you, allow “{}” under Accessibility",
-                    &[&platform::permission_app_name()],
+                    "Copied. To paste for you, allow “{}” under {}",
+                    &[
+                        &platform::permission_app_name(),
+                        &platform::permission_pane_name(),
+                    ],
                 ),
                 None,
             );

@@ -125,7 +125,60 @@ fn is_web_link(url: &str) -> bool {
     url.starts_with("https://")
 }
 
-/// The System Settings page where Accessibility (needed to paste) is switched on.
+/// What macOS calls the Privacy & Security pane that lets an app control other apps. Apple
+/// renamed it in macOS 27 and again in 27.3 (support.apple.com/en-us/149699).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "used on macOS only; the tests run it everywhere")
+)]
+pub(crate) enum PermissionPane {
+    /// macOS 26 and earlier.
+    Accessibility,
+    /// macOS 27.0 to 27.2.
+    DeviceControl,
+    /// macOS 27.3 and later.
+    ProtectionOverride,
+}
+
+impl PermissionPane {
+    #[cfg_attr(
+        not(target_os = "macos"),
+        allow(dead_code, reason = "used on macOS only; the tests run it everywhere")
+    )]
+    pub(crate) fn for_macos(major: isize, minor: isize) -> Self {
+        match (major, minor) {
+            (..=26, _) => Self::Accessibility,
+            (27, ..=2) => Self::DeviceControl,
+            _ => Self::ProtectionOverride,
+        }
+    }
+
+    /// The pane's English name, the key of its translation.
+    pub(crate) fn english_name(self) -> &'static str {
+        match self {
+            Self::Accessibility => "Accessibility",
+            Self::DeviceControl => "Device Control and Data Access",
+            Self::ProtectionOverride => "System & App Protection Override",
+        }
+    }
+}
+
+/// The pane's name on this computer, in the app's language. Only macOS has one; the check
+/// pictures of the other systems show the first name.
+pub fn permission_pane_name() -> &'static str {
+    #[cfg(target_os = "macos")]
+    let pane = {
+        let v = objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion();
+        PermissionPane::for_macos(v.majorVersion, v.minorVersion)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let pane = PermissionPane::Accessibility;
+    crate::i18n::t(pane.english_name())
+}
+
+/// The System Settings page where the permission to paste is switched on. The anchor keeps the
+/// pane's first name.
 #[cfg_attr(
     not(target_os = "macos"),
     allow(dead_code, reason = "used on macOS only; the tests run it everywhere")
