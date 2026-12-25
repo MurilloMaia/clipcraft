@@ -9,5 +9,8 @@ Files the installers are built from. How they are used is in
   [docs/release/macos-signing.md](../docs/release/macos-signing.md#the-projects-release-identity)
   shows how to check a copy of ClipCraft against it.
 
+- `aur/clipcraft-bin/`: the Arch Linux package (`PKGBUILD` and `.SRCINFO`) kept in step with
+  the AUR's copy; [aur/README.md](aur/README.md) says how to update, test and publish it.
+
 The installer settings for every system are in
 [`apps/clipcraft/Cargo.toml`](../apps/clipcraft/Cargo.toml) (`[package.metadata.packager]`).
