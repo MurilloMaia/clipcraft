@@ -34,6 +34,27 @@ cargo build --release && cargo packager --release --formats deb,appimage
 The build libraries are the ones listed in [CONTRIBUTING.md](../../CONTRIBUTING.md#linux) (and
 in `.github/workflows/ci.yml`).
 
+Fedora, openSUSE and RHEL-like systems (#305): `scripts/package-rpm.sh dist/clipcraft_<version>_amd64.deb`
+turns the `.deb` into `dist/clipcraft-<version>-1.x86_64.rpm`, with the same files plus the two
+licences, so the two packages cannot drift apart. The package's settings are in
+[packaging/rpm/clipcraft.spec](../../packaging/rpm/clipcraft.spec). It needs `rpmbuild` (on
+Ubuntu and Debian, `sudo apt-get install rpm`) and `dpkg-deb`, and downloads nothing.
+
+- rpmbuild finds the libraries the programs link against itself. The ones winit and eframe open
+  at run time are listed in the spec by library name (`libxkbcommon.so.0()(64bit)`), not by
+  package, so the same `.rpm` installs on Fedora and openSUSE.
+- A pre-release `0.25.0-rc.1` becomes `0.25.0~rc.1`, which rpm sorts before `0.25.0`.
+- The `.rpm` is not signed with GPG: `dnf install ./clipcraft-….rpm` installs it as it does any
+  local file, and `zypper install --allow-unsigned-rpm` on openSUSE. The release's signed
+  `SHA256SUMS.txt` covers it like every other installer.
+- The updater announces a new version to an `.rpm` install but does not install it: it handles the
+  AppImage and a `.deb` only (`update_install.rs`, `kind_for`).
+- Tested in Docker on the 0.24.0 `.deb`: built in `ubuntu:22.04` (the release runner), then
+  `rpmlint` (no errors), `dnf install`, `--screenshot` under Xvfb and `dnf remove` in Fedora 45.
+  On openSUSE Tumbleweed it installs and every dependency resolves; in a container the window
+  did not open (wgpu found no GL adapter under Xvfb). The program is the `.deb`'s, so this points
+  to the container's graphics drivers, not the package; it was not checked on an openSUSE desktop.
+
 Arch Linux: `packaging/aur/clipcraft-bin/` holds the AUR package `clipcraft-bin`, which
 repackages the release's `.deb` (#305). How to update, test and publish it is in
 [packaging/aur/README.md](../../packaging/aur/README.md).
