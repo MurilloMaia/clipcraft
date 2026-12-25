@@ -35,8 +35,10 @@ The build libraries are the ones listed in [CONTRIBUTING.md](../../CONTRIBUTING.
 in `.github/workflows/ci.yml`).
 
 Fedora, openSUSE and RHEL-like systems (#305): `scripts/package-rpm.sh dist/clipcraft_<version>_amd64.deb`
-turns the `.deb` into `dist/clipcraft-<version>-1.x86_64.rpm`, with the same files plus the two
-licences, so the two packages cannot drift apart. The package's settings are in
+turns the `.deb` into `dist/clipcraft-<version>-1.x86_64.rpm`. The Linux job of `package.yml`
+does this after the `.deb` passed its checks, then installs, starts and removes the `.rpm` in a
+Fedora container. The `.rpm` has the `.deb`'s files plus the two licences, so the two packages
+cannot drift apart. The package's settings are in
 [packaging/rpm/clipcraft.spec](../../packaging/rpm/clipcraft.spec). It needs `rpmbuild` (on
 Ubuntu and Debian, `sudo apt-get install rpm`) and `dpkg-deb`, and downloads nothing.
 
@@ -125,10 +127,11 @@ Notes on the parts that are easy to get wrong:
   `ClipCraft_<version>_x64-setup.exe`, `ClipCraft_<version>_x86_64.AppImage`,
   `clipcraft_<version>_amd64.deb`, `SHA256SUMS.txt`, `SHA256SUMS.txt.minisig` and
   `clipcraft-<version>.intoto.jsonl` (the build-provenance attestation as a file, whose
-  `.intoto.jsonl` suffix is what OpenSSF Scorecard looks for). The release also carries the four
-  installers again, byte for byte, as `Install-ClipCraft-macOS.dmg`,
-  `Install-ClipCraft-Windows-x64.exe`, `Install-ClipCraft-Linux-x86_64.AppImage` and
-  `Install-ClipCraft-Linux-amd64.deb`: the website links to
+  `.intoto.jsonl` suffix is what OpenSSF Scorecard looks for). `clipcraft-<version>-1.x86_64.rpm`
+  (#305) is there too, but it is not part of the contract: no updater rule matches a `.rpm`. The
+  release also carries the five installers again, byte for byte, as `Install-ClipCraft-macOS.dmg`,
+  `Install-ClipCraft-Windows-x64.exe`, `Install-ClipCraft-Linux-x86_64.AppImage`,
+  `Install-ClipCraft-Linux-amd64.deb` and `Install-ClipCraft-Linux-x86_64.rpm`: the website links to
   `releases/latest/download/<name>`, so it moves to a new version without a change of its own.
   They are in `SHA256SUMS.txt` and attested like the others, and they don't start with
   `clipcraft`, so the app's updater never takes one. How `SHA256SUMS.txt` is signed,
