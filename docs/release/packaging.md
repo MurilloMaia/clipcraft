@@ -34,6 +34,33 @@ cargo build --release && cargo packager --release --formats deb,appimage
 The build libraries are the ones listed in [CONTRIBUTING.md](../../CONTRIBUTING.md#linux) (and
 in `.github/workflows/ci.yml`).
 
+Fedora, openSUSE and RHEL-like systems (#305): `scripts/package-rpm.sh dist/clipcraft_<version>_amd64.deb`
+turns the `.deb` into `dist/clipcraft-<version>-1.x86_64.rpm`. The Linux job of `package.yml`
+does this after the `.deb` passed its checks, then installs, starts and removes the `.rpm` in a
+Fedora container. The `.rpm` has the `.deb`'s files plus the two licences, so the two packages
+cannot drift apart. The package's settings are in
+[packaging/rpm/clipcraft.spec](../../packaging/rpm/clipcraft.spec). It needs `rpmbuild` (on
+Ubuntu and Debian, `sudo apt-get install rpm`) and `dpkg-deb`, and downloads nothing.
+
+- rpmbuild finds the libraries the programs link against itself. The ones winit and eframe open
+  at run time are listed in the spec by library name (`libxkbcommon.so.0()(64bit)`), not by
+  package, so the same `.rpm` installs on Fedora and openSUSE.
+- A pre-release `0.25.0-rc.1` becomes `0.25.0~rc.1`, which rpm sorts before `0.25.0`.
+- The `.rpm` is not signed with GPG: `dnf install ./clipcraft-….rpm` installs it as it does any
+  local file, and `zypper install --allow-unsigned-rpm` on openSUSE. The release's signed
+  `SHA256SUMS.txt` covers it like every other installer.
+- The updater announces a new version to an `.rpm` install but does not install it: it handles the
+  AppImage and a `.deb` only (`update_install.rs`, `kind_for`).
+- Tested in Docker on the 0.24.0 `.deb`: built in `ubuntu:22.04` (the release runner), then
+  `rpmlint` (no errors), `dnf install`, `--screenshot` under Xvfb and `dnf remove` in Fedora 45.
+  On openSUSE Tumbleweed it installs and every dependency resolves; in a container the window
+  did not open (wgpu found no GL adapter under Xvfb). The program is the `.deb`'s, so this points
+  to the container's graphics drivers, not the package; it was not checked on an openSUSE desktop.
+
+Arch Linux: `packaging/aur/clipcraft-bin/` holds the AUR package `clipcraft-bin`, which
+repackages the release's `.deb` (#305). How to update, test and publish it is in
+[packaging/aur/README.md](../../packaging/aur/README.md).
+
 ## The command line in every package
 
 Every package also carries the command line, `clipcraft-cli` (`apps/clipcraft-cli`): it is the
@@ -93,17 +120,18 @@ Notes on the parts that are easy to get wrong:
   one waiting job per group: a second run for the same version replaces a waiting one.
 - **The tag is yours.** Nothing creates it for you: `git tag v<version> <release commit> && git push origin v<version>`.
   The tag job is not in the `release` environment and holds no secret; it needs only
-  `contents: write`.
+  `contents: write`. The winget job after it holds only `WINGET_TOKEN` (see below).
 - **Asset names, `SHA256SUMS.txt` and `SHA256SUMS.txt.minisig`** are the updater's contract
   (`apps/clipcraft/src/update.rs`, `update_install.rs`) and did not change; the comment at the
   top of `release.yml` is the reference. `ClipCraft_<version>_universal.dmg`,
   `ClipCraft_<version>_x64-setup.exe`, `ClipCraft_<version>_x86_64.AppImage`,
   `clipcraft_<version>_amd64.deb`, `SHA256SUMS.txt`, `SHA256SUMS.txt.minisig` and
   `clipcraft-<version>.intoto.jsonl` (the build-provenance attestation as a file, whose
-  `.intoto.jsonl` suffix is what OpenSSF Scorecard looks for). The release also carries the four
-  installers again, byte for byte, as `Install-ClipCraft-macOS.dmg`,
-  `Install-ClipCraft-Windows-x64.exe`, `Install-ClipCraft-Linux-x86_64.AppImage` and
-  `Install-ClipCraft-Linux-amd64.deb`: the website links to
+  `.intoto.jsonl` suffix is what OpenSSF Scorecard looks for). `clipcraft-<version>-1.x86_64.rpm`
+  (#305) is there too, but it is not part of the contract: no updater rule matches a `.rpm`. The
+  release also carries the five installers again, byte for byte, as `Install-ClipCraft-macOS.dmg`,
+  `Install-ClipCraft-Windows-x64.exe`, `Install-ClipCraft-Linux-x86_64.AppImage`,
+  `Install-ClipCraft-Linux-amd64.deb` and `Install-ClipCraft-Linux-x86_64.rpm`: the website links to
   `releases/latest/download/<name>`, so it moves to a new version without a change of its own.
   They are in `SHA256SUMS.txt` and attested like the others, and they don't start with
   `clipcraft`, so the app's updater never takes one. How `SHA256SUMS.txt` is signed,
@@ -123,6 +151,23 @@ Settings → Environments → `release` (only the repository owner can change it
 The secrets stay in the environment: `MACOS_SIGNING_P12_BASE64`, `MACOS_SIGNING_P12_PASSWORD`,
 `MINISIGN_SECRET_KEY` and `MINISIGN_PASSWORD`. Until the environment allows `main`, a release
 commit's run fails at the first job that enters it.
+
+### winget (#304)
+
+The Windows installer is in winget as `MurilloMaia.ClipCraft`
+([microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs)). After the **Publish
+release** job, `publish.yml`'s last job runs [komac](https://github.com/russellbanks/Komac)
+(pinned by version and checksum) to open the pull request that adds the new version, from the
+owner's fork `MurilloMaia/winget-pkgs`. Microsoft's pipeline installs it in a sandbox, and a
+moderator merges it, usually within a day or two; until then `winget install` gets the version
+before. A pre-release is not sent. If the job fails, the release is already public: re-run the
+job.
+
+One-time setup (owner): a classic token with only the `public_repo` scope (komac cannot open the
+pull request with a fine-grained one), saved as the secret `WINGET_TOKEN` of the environment
+`winget` (Settings → Environments; allow only tags `v*`). Without the secret the job only
+warns. The first time, Microsoft's CLA bot asks the owner, in the pull request, to agree to its
+Contributor License Agreement.
 
 ### When something goes wrong before the tag
 

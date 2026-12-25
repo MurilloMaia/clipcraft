@@ -27,8 +27,14 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
    publishes the draft. It builds nothing. If anything differs it fails and publishes nothing.
 5. Nothing to do for the website: its download links point at `releases/latest/download/`,
    so they move to the new version as soon as it is published.
+6. winget follows by itself: `publish.yml` then opens the pull request in
+   `microsoft/winget-pkgs` (#304; [packaging.md](docs/release/packaging.md#winget-304)).
 
 ## [Unreleased]
+
+### Added
+
+- Linux: each release has an `.rpm` for Fedora, openSUSE and RHEL-like systems, with the same files as the `.deb`; install it with `sudo dnf install ./clipcraft-<version>-1.x86_64.rpm`. The app tells you about a new version, and `dnf` installs it (#305).
 
 ### Fixed
 

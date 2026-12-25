@@ -28,13 +28,16 @@
 #   ClipCraft_<version>_x64-setup.exe     Windows x86_64, NSIS per-user installer
 #   ClipCraft_<version>_x86_64.AppImage   Linux x86_64, AppImage
 #   clipcraft_<version>_amd64.deb         Linux x86_64, Debian/Ubuntu package
-#   Install-ClipCraft-macOS.dmg           the same four files again, byte for byte, under
+#   clipcraft-<version>-1.x86_64.rpm      Linux x86_64, Fedora/openSUSE package (#305), built from
+#                                         the .deb by scripts/package-rpm.sh; the updater has no
+#                                         rule for .rpm, so it never picks it
+#   Install-ClipCraft-macOS.dmg           the same five files again, byte for byte, under
 #   Install-ClipCraft-Windows-x64.exe     names without the version: the website links to
 #   Install-ClipCraft-Linux-x86_64.AppImage  releases/latest/download/<name>, so it never needs
 #   Install-ClipCraft-Linux-amd64.deb     a change for a release. No "clipcraft" prefix, so the
-#                                         app's updater never picks one (clipcraft-update, NAME_PREFIX)
+#   Install-ClipCraft-Linux-x86_64.rpm    app's updater never picks one (clipcraft-update, NAME_PREFIX)
 #   SHA256SUMS.txt                        `sha256sum` format, one "<64 hex>  <name>" line for
-#                                         each of the eight installer files above (and nothing else)
+#                                         each of the ten installer files above (and nothing else)
 #   SHA256SUMS.txt.minisig                minisign signature of SHA256SUMS.txt by the release
 #                                         key, trusted comment
 #                                         "timestamp:<unix> file:SHA256SUMS.txt version:<version>"
@@ -213,12 +216,14 @@ jobs:
           take '*-setup.exe'  "ClipCraft_${VERSION}_x64-setup.exe"
           take '*.AppImage'   "ClipCraft_${VERSION}_x86_64.AppImage"
           take '*.deb'        "clipcraft_${VERSION}_amd64.deb"
+          take '*.rpm'        "clipcraft-${VERSION}-1.x86_64.rpm"
           # The same files under names without the version, for the website's
           # releases/latest/download/ links.
           cp -- "release/ClipCraft_${VERSION}_universal.dmg"    release/Install-ClipCraft-macOS.dmg
           cp -- "release/ClipCraft_${VERSION}_x64-setup.exe"    release/Install-ClipCraft-Windows-x64.exe
           cp -- "release/ClipCraft_${VERSION}_x86_64.AppImage"  release/Install-ClipCraft-Linux-x86_64.AppImage
           cp -- "release/clipcraft_${VERSION}_amd64.deb"        release/Install-ClipCraft-Linux-amd64.deb
+          cp -- "release/clipcraft-${VERSION}-1.x86_64.rpm"     release/Install-ClipCraft-Linux-x86_64.rpm
           (cd release && sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS.txt")
           mv "$RUNNER_TEMP/SHA256SUMS.txt" release/
           (cd release && sha256sum --check --strict SHA256SUMS.txt)
