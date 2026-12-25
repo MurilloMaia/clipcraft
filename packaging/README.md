@@ -9,6 +9,9 @@ Files the installers are built from. How they are used is in
   [docs/release/macos-signing.md](../docs/release/macos-signing.md#the-projects-release-identity)
   shows how to check a copy of ClipCraft against it.
 
+- `rpm/clipcraft.spec`: the `.rpm` for Fedora, openSUSE and RHEL-like systems, which
+  `scripts/package-rpm.sh` builds from the `.deb`
+  ([docs/release/packaging.md](../docs/release/packaging.md#linux)).
 - `aur/clipcraft-bin/`: the Arch Linux package (`PKGBUILD` and `.SRCINFO`) kept in step with
   the AUR's copy; [aur/README.md](aur/README.md) says how to update, test and publish it.
 
