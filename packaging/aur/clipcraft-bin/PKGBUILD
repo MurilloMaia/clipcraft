@@ -1,0 +1,52 @@
+# Maintainer: Murillo Maia <https://github.com/MurilloMaia>
+#
+# Repackages the release's .deb: the same programs, desktop entry and icons, checked against
+# the SHA-256 the release's signed SHA256SUMS.txt lists. How to update it for a new version:
+# packaging/aur/README.md in https://github.com/MurilloMaia/clipcraft.
+
+pkgname=clipcraft-bin
+pkgver=0.24.0
+pkgrel=1
+pkgdesc='A private, keyboard-first clipboard manager with history, snippets and secrets'
+arch=('x86_64')
+url='https://murillomaia.github.io/clipcraft/'
+license=('MIT OR Apache-2.0')
+# The libraries the .deb lists: winit and eframe open most of them at run time, so namcap
+# reports them as "may not be needed"; without them the window does not open.
+depends=(
+  'dbus'
+  'fontconfig'
+  'libgcc'
+  'glibc'
+  'hicolor-icon-theme'
+  'libglvnd'
+  'libx11'
+  'libxcursor'
+  'libxi'
+  'libxkbcommon'
+  'libxkbcommon-x11'
+  'libxrandr'
+  'wayland'
+)
+optdepends=('org.freedesktop.secrets: keep Secrets in the system keyring (GNOME Keyring, KeePassXC, KWallet)')
+provides=('clipcraft')
+conflicts=('clipcraft')
+options=('!strip' '!debug')
+_tag="v${pkgver}"
+source=(
+  "https://github.com/MurilloMaia/clipcraft/releases/download/${_tag}/clipcraft_${pkgver}_amd64.deb"
+  "LICENSE-MIT-${pkgver}::https://raw.githubusercontent.com/MurilloMaia/clipcraft/${_tag}/LICENSE-MIT"
+  "LICENSE-APACHE-${pkgver}::https://raw.githubusercontent.com/MurilloMaia/clipcraft/${_tag}/LICENSE-APACHE"
+)
+noextract=("clipcraft_${pkgver}_amd64.deb")
+sha256sums=(
+  'bcf6c34694559134f42d125e4a6e7767f9a91003aecb985008a9c35cde028d60'
+  '1f01d680a7d0511cd9b80f372a93e71af9b0f531a7c4ccfef9953f4fd57a88ce'
+  '0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594'
+)
+
+package() {
+  bsdtar -xOf "clipcraft_${pkgver}_amd64.deb" data.tar.gz | bsdtar -xf - -C "${pkgdir}"
+  install -Dm644 "LICENSE-MIT-${pkgver}" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-MIT"
+  install -Dm644 "LICENSE-APACHE-${pkgver}" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-APACHE"
+}

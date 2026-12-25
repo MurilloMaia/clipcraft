@@ -34,6 +34,10 @@ cargo build --release && cargo packager --release --formats deb,appimage
 The build libraries are the ones listed in [CONTRIBUTING.md](../../CONTRIBUTING.md#linux) (and
 in `.github/workflows/ci.yml`).
 
+Arch Linux: `packaging/aur/clipcraft-bin/` holds the AUR package `clipcraft-bin`, which
+repackages the release's `.deb` (#305). How to update, test and publish it is in
+[packaging/aur/README.md](../../packaging/aur/README.md).
+
 ## The command line in every package
 
 Every package also carries the command line, `clipcraft-cli` (`apps/clipcraft-cli`): it is the
