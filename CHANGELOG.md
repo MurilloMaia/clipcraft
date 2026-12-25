@@ -32,6 +32,10 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 ## [Unreleased]
 
+### Added
+
+- Linux: each release has an `.rpm` for Fedora, openSUSE and RHEL-like systems, with the same files as the `.deb`; install it with `sudo dnf install ./clipcraft-<version>-1.x86_64.rpm`. The app tells you about a new version, and `dnf` installs it (#305).
+
 ## [0.24.0] - 2026-12-23
 
 ### Added

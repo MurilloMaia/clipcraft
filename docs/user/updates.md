@@ -107,7 +107,9 @@ names can follow the release workflow:
 | signature | `SHA256SUMS.txt.minisig` | the checksum file's name plus `.minisig` |
 
 Names are matched without regard to case. A name for another processor is never taken. A copy
-built from source (Linux, neither AppImage nor `.deb`) gets no button, only the release page.
+built from source (Linux, neither AppImage nor `.deb`) gets no button, only the release page, and
+so does a copy installed from the `.rpm` (#305): no rule matches a `.rpm`, so it is never
+downloaded, and `dnf` or `zypper` installs the new one.
 
 ### Steps
 

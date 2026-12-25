@@ -225,10 +225,13 @@ PC", click **More info**, then **Run anyway**.
 
 ### Linux
 
-Download the `.deb` (Debian, Ubuntu and derivatives) or the `.AppImage` (anything else):
+Download the `.deb` (Debian, Ubuntu and derivatives), the `.rpm` (Fedora, openSUSE and
+RHEL-like systems, from 0.25.0) or the `.AppImage` (anything else):
 
 ```bash
 sudo apt install ./clipcraft_<version>_amd64.deb
+# or
+sudo dnf install ./clipcraft-<version>-1.x86_64.rpm   # openSUSE: sudo zypper install --allow-unsigned-rpm ./clipcraft-<version>-1.x86_64.rpm
 # or
 chmod +x ClipCraft_<version>_x86_64.AppImage && ./ClipCraft_<version>_x86_64.AppImage
 ```
