@@ -94,6 +94,7 @@ and [connecting an AI tool](../README.md#connect-an-ai-tool-mcp). Verifying a do
 | Document | What it is |
 | --- | --- |
 | [release/packaging.md](release/packaging.md) | Building the installers for each system, what CI and the release workflow do, the app icon |
+| [release/linux-stores.md](release/linux-stores.md) | Flathub and the Snap Store: what their sandboxes allow a clipboard manager, what would change, and the recommendation (#305) |
 | [release/macos-signing.md](release/macos-signing.md) | The four macOS signing modes, the project's release certificate and how to check it, the local identity, troubleshooting paste permission, Developer ID set-up |
 | [release/launch-plan.md](release/launch-plan.md) | The launch plan (#306): a pre-launch checklist checked against the repository, ready-to-post texts for Show HN, Reddit, Product Hunt, Mastodon, Bluesky and LinkedIn, and prepared answers (secrets, AI tools, the unsigned Windows installer, updates, telemetry); the owner posts |
 | [packaging/README.md](../packaging/README.md) | The files the installers are built from |
