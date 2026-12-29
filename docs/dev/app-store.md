@@ -99,6 +99,30 @@ what macOS asks. The release notes say that the paste permission has to be grant
 copy that skips the first release cannot update itself to the second and is downloaded once
 by hand. History and settings stay: the data folder is not named after the bundle id.
 
+## Build and upload (the owner does this)
+
+Once, in Xcode → Settings → Accounts → Manage Certificates (or on the developer portal):
+an **Apple Distribution** and a **Mac Installer Distribution** certificate, and on the portal a
+**Mac App Store Connect** provisioning profile for `br.com.zairon.clipcraft` with the Apple
+Distribution certificate. `security find-identity -v` lists the two identity names.
+
+```sh
+scripts/package-appstore.sh \
+  --app-identity "Apple Distribution: Zairon Tecnologia LTDA (7G847XD5U2)" \
+  --installer-identity "3rd Party Mac Developer Installer: Zairon Tecnologia LTDA (7G847XD5U2)" \
+  --profile ~/Downloads/ClipCraft_Mac_App_Store.provisionprofile
+```
+
+Upload `dist/appstore/ClipCraft_<version>_<build>.pkg` with the Transporter app. The version
+must be the one on the App Store Connect page. The script takes it from `Cargo.toml`, so build
+from a release's commit: About, the bundle and the store then say the same version.
+
+App Store processing refuses two things a plain build has, and the script takes care of both:
+private macOS APIs that winit 0.30 compiles in (it builds a patched copy of winit, for this
+edition only, and stops if any is left) and an icon that is only an `.icns` (it compiles
+`Assets.car`). `--copy-only` builds the edition without
+automatic paste, and `--unsigned` checks the build without certificates.
+
 ## App Store Connect (the owner does these)
 
 1. Bundle id (decided 2026-12-23): `br.com.zairon.clipcraft`, for both macOS copies (see

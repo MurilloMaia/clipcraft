@@ -1,0 +1,209 @@
+--- a/src/platform_impl/macos/cursor.rs
++++ b/src/platform_impl/macos/cursor.rs
+@@ -3,13 +3,9 @@
+ use std::sync::OnceLock;
+ 
+ use objc2::rc::Retained;
+-use objc2::runtime::Sel;
+-use objc2::{msg_send, msg_send_id, sel, ClassType};
++use objc2::ClassType;
+ use objc2_app_kit::{NSBitmapImageRep, NSCursor, NSDeviceRGBColorSpace, NSImage};
+-use objc2_foundation::{
+-    ns_string, NSData, NSDictionary, NSNumber, NSObject, NSObjectProtocol, NSPoint, NSSize,
+-    NSString,
+-};
++use objc2_foundation::{NSData, NSPoint, NSSize};
+ 
+ use crate::cursor::{CursorImage, OnlyCursorImageSource};
+ use crate::window::CursorIcon;
+@@ -64,105 +60,8 @@
+     NSCursor::arrowCursor()
+ }
+ 
+-unsafe fn try_cursor_from_selector(sel: Sel) -> Option<Retained<NSCursor>> {
+-    let cls = NSCursor::class();
+-    if msg_send![cls, respondsToSelector: sel] {
+-        let cursor: Retained<NSCursor> = unsafe { msg_send_id![cls, performSelector: sel] };
+-        Some(cursor)
+-    } else {
+-        tracing::warn!("cursor `{sel}` appears to be invalid");
+-        None
+-    }
+-}
+-
+-macro_rules! def_undocumented_cursor {
+-    {$(
+-        $(#[$($m:meta)*])*
+-        fn $name:ident();
+-    )*} => {$(
+-        $(#[$($m)*])*
+-        #[allow(non_snake_case)]
+-        fn $name() -> Retained<NSCursor> {
+-            unsafe { try_cursor_from_selector(sel!($name)).unwrap_or_else(|| default_cursor()) }
+-        }
+-    )*};
+-}
+-
+-def_undocumented_cursor!(
+-    // Undocumented cursors: https://stackoverflow.com/a/46635398/5435443
+-    fn _helpCursor();
+-    fn _zoomInCursor();
+-    fn _zoomOutCursor();
+-    fn _windowResizeNorthEastCursor();
+-    fn _windowResizeNorthWestCursor();
+-    fn _windowResizeSouthEastCursor();
+-    fn _windowResizeSouthWestCursor();
+-    fn _windowResizeNorthEastSouthWestCursor();
+-    fn _windowResizeNorthWestSouthEastCursor();
+-
+-    // While these two are available, the former just loads a white arrow,
+-    // and the latter loads an ugly deflated beachball!
+-    // pub fn _moveCursor();
+-    // pub fn _waitCursor();
+-
+-    // An even more undocumented cursor...
+-    // https://bugs.eclipse.org/bugs/show_bug.cgi?id=522349
+-    fn busyButClickableCursor();
+-);
+-
+-// Note that loading `busybutclickable` with this code won't animate
+-// the frames; instead you'll just get them all in a column.
+-unsafe fn load_webkit_cursor(name: &NSString) -> Retained<NSCursor> {
+-    // Snatch a cursor from WebKit; They fit the style of the native
+-    // cursors, and will seem completely standard to macOS users.
+-    //
+-    // https://stackoverflow.com/a/21786835/5435443
+-    let root = ns_string!(
+-        "/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/\
+-         HIServices.framework/Versions/A/Resources/cursors"
+-    );
+-    let cursor_path = root.stringByAppendingPathComponent(name);
+-
+-    let pdf_path = cursor_path.stringByAppendingPathComponent(ns_string!("cursor.pdf"));
+-    let image = NSImage::initByReferencingFile(NSImage::alloc(), &pdf_path).unwrap();
+-
+-    // TODO: Handle PLists better
+-    let info_path = cursor_path.stringByAppendingPathComponent(ns_string!("info.plist"));
+-    let info: Retained<NSDictionary<NSObject, NSObject>> = unsafe {
+-        msg_send_id![
+-            <NSDictionary<NSObject, NSObject>>::class(),
+-            dictionaryWithContentsOfFile: &*info_path,
+-        ]
+-    };
+-    let mut x = 0.0;
+-    if let Some(n) = info.get(&*ns_string!("hotx")) {
+-        if n.is_kind_of::<NSNumber>() {
+-            let ptr: *const NSObject = n;
+-            let ptr: *const NSNumber = ptr.cast();
+-            x = unsafe { &*ptr }.as_cgfloat()
+-        }
+-    }
+-    let mut y = 0.0;
+-    if let Some(n) = info.get(&*ns_string!("hotx")) {
+-        if n.is_kind_of::<NSNumber>() {
+-            let ptr: *const NSObject = n;
+-            let ptr: *const NSNumber = ptr.cast();
+-            y = unsafe { &*ptr }.as_cgfloat()
+-        }
+-    }
+-
+-    let hotspot = NSPoint::new(x, y);
+-    NSCursor::initWithImage_hotSpot(NSCursor::alloc(), &image, hotspot)
+-}
+-
+-fn webkit_move() -> Retained<NSCursor> {
+-    unsafe { load_webkit_cursor(ns_string!("move")) }
+-}
+-
+-fn webkit_cell() -> Retained<NSCursor> {
+-    unsafe { load_webkit_cursor(ns_string!("cell")) }
+-}
+-
++// The Mac App Store build: only AppKit's public cursors (the others are private selectors, and
++// WebKit's pictures are read from a private framework).
+ pub(crate) fn invisible_cursor() -> Retained<NSCursor> {
+     // 16x16 GIF data for invisible cursor
+     // You can reproduce this via ImageMagick.
+@@ -206,20 +105,20 @@
+         CursorIcon::SResize => NSCursor::resizeDownCursor(),
+         CursorIcon::EwResize | CursorIcon::ColResize => NSCursor::resizeLeftRightCursor(),
+         CursorIcon::NsResize | CursorIcon::RowResize => NSCursor::resizeUpDownCursor(),
+-        CursorIcon::Help => _helpCursor(),
+-        CursorIcon::ZoomIn => _zoomInCursor(),
+-        CursorIcon::ZoomOut => _zoomOutCursor(),
+-        CursorIcon::NeResize => _windowResizeNorthEastCursor(),
+-        CursorIcon::NwResize => _windowResizeNorthWestCursor(),
+-        CursorIcon::SeResize => _windowResizeSouthEastCursor(),
+-        CursorIcon::SwResize => _windowResizeSouthWestCursor(),
+-        CursorIcon::NeswResize => _windowResizeNorthEastSouthWestCursor(),
+-        CursorIcon::NwseResize => _windowResizeNorthWestSouthEastCursor(),
++        CursorIcon::Help => default_cursor(),
++        CursorIcon::ZoomIn => default_cursor(),
++        CursorIcon::ZoomOut => default_cursor(),
++        CursorIcon::NeResize => default_cursor(),
++        CursorIcon::NwResize => default_cursor(),
++        CursorIcon::SeResize => default_cursor(),
++        CursorIcon::SwResize => default_cursor(),
++        CursorIcon::NeswResize => default_cursor(),
++        CursorIcon::NwseResize => default_cursor(),
+         // This is the wrong semantics for `Wait`, but it's the same as
+         // what's used in Safari and Chrome.
+-        CursorIcon::Wait | CursorIcon::Progress => busyButClickableCursor(),
+-        CursorIcon::Move | CursorIcon::AllScroll => webkit_move(),
+-        CursorIcon::Cell => webkit_cell(),
++        CursorIcon::Wait | CursorIcon::Progress => default_cursor(),
++        CursorIcon::Move | CursorIcon::AllScroll => NSCursor::openHandCursor(),
++        CursorIcon::Cell => NSCursor::crosshairCursor(),
+         _ => default_cursor(),
+     }
+ }
+--- a/src/platform_impl/macos/ffi.rs
++++ b/src/platform_impl/macos/ffi.rs
+@@ -10,8 +10,6 @@
+ use core_foundation::uuid::CFUUIDRef;
+ use core_graphics::base::CGError;
+ use core_graphics::display::{CGDirectDisplayID, CGDisplayConfigRef};
+-use objc2::ffi::NSInteger;
+-use objc2::runtime::AnyObject;
+ 
+ pub type CGDisplayFadeInterval = f32;
+ pub type CGDisplayReservationInterval = f32;
+@@ -116,14 +114,6 @@
+     pub fn CGDisplayModeCopyPixelEncoding(mode: CGDisplayModeRef) -> CFStringRef;
+     pub fn CGDisplayModeRetain(mode: CGDisplayModeRef);
+     pub fn CGDisplayModeRelease(mode: CGDisplayModeRef);
+-
+-    // Wildly used private APIs; Apple uses them for their Terminal.app.
+-    pub fn CGSMainConnectionID() -> *mut AnyObject;
+-    pub fn CGSSetWindowBackgroundBlurRadius(
+-        connection_id: *mut AnyObject,
+-        window_id: NSInteger,
+-        radius: i64,
+-    ) -> i32;
+ }
+ 
+ mod core_video {
+--- a/src/platform_impl/macos/window_delegate.rs
++++ b/src/platform_impl/macos/window_delegate.rs
+@@ -887,19 +887,8 @@
+         self.window().setBackgroundColor(Some(&color));
+     }
+ 
+-    pub fn set_blur(&self, blur: bool) {
+-        // NOTE: in general we want to specify the blur radius, but the choice of 80
+-        // should be a reasonable default.
+-        let radius = if blur { 80 } else { 0 };
+-        let window_number = unsafe { self.window().windowNumber() };
+-        unsafe {
+-            ffi::CGSSetWindowBackgroundBlurRadius(
+-                ffi::CGSMainConnectionID(),
+-                window_number,
+-                radius,
+-            );
+-        }
+-    }
++    /// The blur behind a window is a private API: not in the Mac App Store build.
++    pub fn set_blur(&self, _blur: bool) {}
+ 
+     pub fn set_visible(&self, visible: bool) {
+         match visible {
