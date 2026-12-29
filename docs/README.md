@@ -61,6 +61,7 @@ and [connecting an AI tool](../README.md#connect-an-ai-tool-mcp). Verifying a do
 | [dev/text-rules.md](dev/text-rules.md) | Adding a ready-made text rule: the entry's fields, the default action, the check digits, the boundary rule, the two examples, the translations, the fuzz corpus, and the bar a rule must pass |
 | [dev/lint.md](dev/lint.md) | ClipCraft's own ast-grep source rules (`args-os`, `string-error`, `no-script-host`, `no-shell-c`): run them locally, add a rule |
 | [dev/performance.md](dev/performance.md) | How to measure idle CPU and memory on macOS, the December 2026 measurements, and what has already been tried |
+| [dev/app-store.md](dev/app-store.md) | The plan for a Mac App Store edition (#475): what the sandbox and App Review allow, the features, the phases and the owner's steps in App Store Connect |
 | [dev/symbols.md](dev/symbols.md) | The pop-up's Symbols tab (#428): how emoji are drawn and why in one colour, the sizes, where the names come from (CLDR, Emoji 15.1), the fonts, the keys, what is kept |
 | [dev/mcp.md](dev/mcp.md) | The MCP server (`clipcraft-cli mcp`, built in 0.13.0): the owner's decisions, the 20 tools and their scopes, what each phase built and left undone, and the survey behind it |
 | [specs/slate.md](specs/slate.md) | The "Slate" interface: tokens, components, layout and accessibility rules (built in 0.6) |
