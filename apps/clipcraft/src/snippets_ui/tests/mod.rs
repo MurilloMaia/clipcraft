@@ -781,15 +781,18 @@ fn click_double_click_and_right_click_are_unchanged() {
         ],
     );
     let nodes = frame_mods(&ctx, &mut app, t + 0.7, M::NONE, vec![]);
-    for item in [
-        "Paste",
-        "Copy only",
+    let uses: &[&str] = if crate::platform::PASTES {
+        &["Paste", "Copy only"]
+    } else {
+        &["Copy"]
+    };
+    for item in uses.iter().copied().chain([
         "Move up",
         "Move down",
         "Move to top",
         "Move to bottom",
         "Move to folder",
-    ] {
+    ]) {
         assert!(
             has(&nodes, crate::i18n::t(item)),
             "the menu lacks {item}: {}",
@@ -1792,7 +1795,12 @@ fn the_snippet_panel_follows_the_shared_anatomy() {
             .unwrap_or_else(|| panic!("{label} has no place"))
             .y0
     };
-    let order = ["Paste", "Show as", "Description", "Text", "Title", "Folder"];
+    let main = if crate::platform::PASTES {
+        "Paste"
+    } else {
+        "Copy"
+    };
+    let order = [main, "Show as", "Description", "Text", "Title", "Folder"];
     for pair in order.windows(2) {
         assert!(y(pair[0]) < y(pair[1]), "{} before {}", pair[0], pair[1]);
     }

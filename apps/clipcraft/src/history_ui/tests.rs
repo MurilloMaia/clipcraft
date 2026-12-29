@@ -1000,16 +1000,23 @@ fn history_tab_order_is_reading_order() {
         order[1].1, "Unpin",
         "then the first row's pin (it is pinned)"
     );
-    let paste = at("Paste");
+    // The copy-only edition's main button is "Copy".
+    let paste = at(if crate::platform::PASTES {
+        "Paste"
+    } else {
+        "Copy"
+    });
     let keyboard = at("Show keyboard shortcuts");
     assert!(
         rows.iter().all(|&r| r < paste),
         "every row before the detail panel's Paste: {order:#?}"
     );
-    assert!(
-        paste < at("Copy only") && at("Copy only") < at("More actions"),
-        "the action row in its order"
-    );
+    // That edition has no second button: nothing sits between the main one and More actions.
+    if crate::platform::PASTES {
+        assert!(paste < at("Copy only") && at("Copy only") < at("More actions"));
+    } else {
+        assert!(paste < at("More actions"), "the action row in its order");
+    }
     assert!(
         paste < keyboard,
         "the status bar's button after the detail panel"
