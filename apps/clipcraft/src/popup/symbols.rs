@@ -490,8 +490,8 @@ impl ShelfApp {
         self.popup_strip(
             ctx,
             whole,
-            strip_lines(st.auto_paste),
-            st.auto_paste,
+            strip_lines(crate::app::pastes_on_choosing(st.auto_paste)),
+            crate::app::pastes_on_choosing(st.auto_paste),
             footer,
             &mut ask,
         );
@@ -651,7 +651,7 @@ impl ShelfApp {
                 how = ui
                     .horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = GAP;
-                        crate::app::use_buttons(ui, st.auto_paste)
+                        crate::app::use_buttons(ui, crate::app::pastes_on_choosing(st.auto_paste))
                     })
                     .inner;
             });
@@ -675,7 +675,9 @@ impl ShelfApp {
             return;
         }
         let paste = match how {
-            How::Use => self.store.lock_or_recover().settings.auto_paste,
+            How::Use => {
+                crate::app::pastes_on_choosing(self.store.lock_or_recover().settings.auto_paste)
+            }
             How::CopyOnly => false,
             How::Paste => true,
         };

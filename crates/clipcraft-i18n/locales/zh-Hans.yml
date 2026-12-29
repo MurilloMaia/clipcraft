@@ -102,6 +102,8 @@
 "Keep it (not temporary)": "保留（非临时）"
 "Temporary items delete themselves after the time set in Settings": "临时项目会在设置中指定的时间后自动删除"
 "Copied": "已复制"
+"Copied. Press ⌘V to paste.": "已复制。按 ⌘V 粘贴。"
+"Copies. Press ⌘V to paste.": "复制。按 ⌘V 粘贴。"
 "Copied to clipboard": "已复制到剪贴板"
 "Pasted": "已粘贴"
 "Copied. Pictures, files, secrets and hidden items can't go into a text field.": "已复制。图像、文件、Secret 和隐藏的项目无法放入文本框。"

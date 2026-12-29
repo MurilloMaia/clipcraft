@@ -460,7 +460,7 @@ impl ShelfApp {
                 s.vault.place(),
                 s.settings.sensitive_ttl_secs as u64,
                 s.settings.clear_clipboard_on_expire,
-                s.settings.auto_paste,
+                crate::app::pastes_on_choosing(s.settings.auto_paste),
             )
         };
         if self
@@ -937,7 +937,8 @@ impl ShelfApp {
             .as_ref()
             .filter(|(id, _)| *id == sid)
             .map(|(_, v)| v.clone());
-        let auto_paste = self.store.lock_or_recover().settings.auto_paste;
+        let auto_paste =
+            crate::app::pastes_on_choosing(self.store.lock_or_recover().settings.auto_paste);
         let mut open = false;
         let opts = crate::detail::RowOptions {
             pin: Some(c.pinned),

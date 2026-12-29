@@ -103,6 +103,8 @@
 "Keep it (not temporary)": "残す（一時的にしない）"
 "Temporary items delete themselves after the time set in Settings": "一時的な項目は、設定で指定した時間が過ぎると自動で削除されます"
 "Copied": "コピーしました"
+"Copied. Press ⌘V to paste.": "コピーしました。⌘V で貼り付けます。"
+"Copies. Press ⌘V to paste.": "コピーします。⌘V で貼り付けます。"
 "Copied to clipboard": "クリップボードにコピーしました"
 "Pasted": "ペーストしました"
 "Copied. Pictures, files, secrets and hidden items can't go into a text field.": "コピーしました。画像、ファイル、Secret、非表示の項目はテキストフィールドに入力できません。"

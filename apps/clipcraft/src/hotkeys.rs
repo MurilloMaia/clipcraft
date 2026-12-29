@@ -513,7 +513,8 @@ impl ShelfApp {
         if target == Some(HotTarget::Action(HotAction::QueueNext)) {
             // "Paste next" while pasting one by one (#257): paste this one and move on, or only
             // move on when pasting isn't automatic.
-            let paste = self.store.lock_or_recover().settings.auto_paste;
+            let paste =
+                crate::app::pastes_on_choosing(self.store.lock_or_recover().settings.auto_paste);
             self.queue_next(ctx, paste);
             return;
         }

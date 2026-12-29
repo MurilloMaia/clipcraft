@@ -32,12 +32,14 @@ Two Cargo features on `apps/clipcraft`, both off by default:
 | `app-store-paste` | That edition may post ⌘V. Building without it is the answer to a rejection. |
 
 Without `app-store-paste`, choosing an item copies it and ClipCraft says plainly
-"Copied. Press ⌘V to paste." No post-event call is compiled in.
+"Copied. Press ⌘V to paste." No post-event call is compiled in. The paste queue stays there,
+since it pastes nothing by itself: each press of its shortcut puts the next item on the
+clipboard, as it does when "Paste automatically" is off.
 
 | Feature of ClipCraft | In the store edition |
 |---|---|
 | History, search, snippets, secrets, shortcuts, menu bar | Stays; each is checked in the sandbox |
-| Automatic paste, paste queue, cursor position in a snippet | Only with `app-store-paste` |
+| Automatic paste (the paste queue included), cursor position in a snippet | Only with `app-store-paste` |
 | Text selected in another app (`{selection}`, #375) | Removed |
 | Update check and in-app update | Removed (2.4.5 vii); with it goes all network use |
 | Start at login (LaunchAgent) | `SMAppService`, macOS 13 or later |
@@ -64,7 +66,8 @@ goes into the four locale files.
 3. **Paste.** In `platform.rs`, `can_paste` and `ask_paste_permission` use
    `CGPreflightPostEventAccess` and `CGRequestPostEventAccess` in this edition. Check the
    callers and their wording in `app.rs`, `views.rs`, `about_ui.rs`, `history_ui.rs` and
-   `tour_ui.rs`. Add `app-store-paste`, and the copy notice for when it is off.
+   `tour_ui.rs`. Add `app-store-paste`, and the copy notice for when it is off. Which
+   Privacy & Security list shows the permission is checked on the first packaged build.
 4. **Leave out what cannot work.** Selection reading, the AI tools screens and the control
    channel; replace the LaunchAgent with `SMAppService` (a new dependency: check its licence).
 5. **Folders the person picks.** Security-scoped bookmarks for the backup and screenshot

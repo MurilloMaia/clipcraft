@@ -1882,8 +1882,8 @@ impl ShelfApp {
         self.popup_strip(
             ctx,
             whole,
-            strip_lines(st.auto_paste),
-            st.auto_paste,
+            strip_lines(crate::app::pastes_on_choosing(st.auto_paste)),
+            crate::app::pastes_on_choosing(st.auto_paste),
             footer,
             &mut ask,
         );
@@ -2357,7 +2357,7 @@ impl ShelfApp {
                                     *image,
                                     *lang,
                                     description,
-                                    st.auto_paste,
+                                    crate::app::pastes_on_choosing(st.auto_paste),
                                 );
                             }
                         }

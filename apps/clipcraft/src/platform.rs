@@ -1143,16 +1143,34 @@ pub fn force_paste_blocked() {
     FORCE_NO_PASTE.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Whether this app may press keys in other apps (macOS: Accessibility permission).
-#[allow(unsafe_code, reason = "calls the macOS Accessibility API (FFI)")]
+/// Whether this edition presses keys in other apps at all. Only the Mac App Store edition
+/// built without `app-store-paste` does not (#475): there, choosing an item copies it.
+pub const PASTES: bool = cfg!(any(not(feature = "app-store"), feature = "app-store-paste"));
+
+/// Whether this app may press keys in other apps (macOS: Accessibility permission; in the
+/// Mac App Store edition, the permission to post key events).
+#[allow(unsafe_code, reason = "calls the macOS permission APIs (FFI)")]
 pub fn can_paste() -> bool {
-    if FORCE_NO_PASTE.load(std::sync::atomic::Ordering::Relaxed) {
+    if !PASTES || FORCE_NO_PASTE.load(std::sync::atomic::Ordering::Relaxed) {
         return false;
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", not(feature = "app-store")))]
     {
         // SAFETY: AXIsProcessTrusted takes no arguments and only reads the process's trust.
         unsafe { AXIsProcessTrusted() }
+    }
+    #[cfg(all(target_os = "macos", feature = "app-store-paste"))]
+    {
+        // SAFETY: CGPreflightPostEventAccess takes no arguments and only reads the permission.
+        unsafe { CGPreflightPostEventAccess() }
+    }
+    #[cfg(all(
+        target_os = "macos",
+        feature = "app-store",
+        not(feature = "app-store-paste")
+    ))]
+    {
+        false
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -1161,9 +1179,17 @@ pub fn can_paste() -> bool {
 }
 
 /// Ask macOS to show its "allow this app to control your computer" prompt.
-#[allow(unsafe_code, reason = "calls the macOS Accessibility API (FFI)")]
+#[allow(unsafe_code, reason = "calls the macOS permission APIs (FFI)")]
 pub fn ask_paste_permission() {
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", feature = "app-store-paste"))]
+    {
+        // SAFETY: CGRequestPostEventAccess takes no arguments; it shows the system prompt
+        // once and returns the permission as it is now.
+        unsafe {
+            CGRequestPostEventAccess();
+        }
+    }
+    #[cfg(all(target_os = "macos", not(feature = "app-store")))]
     {
         use core_foundation::base::TCFType;
         use core_foundation::boolean::CFBoolean;
@@ -1189,7 +1215,18 @@ pub fn open_paste_permission_settings() -> bool {
     true
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "app-store-paste"))]
+#[link(name = "CoreGraphics", kind = "framework")]
+#[allow(
+    unsafe_code,
+    reason = "declares the two post-event permission functions from CoreGraphics"
+)]
+unsafe extern "C" {
+    fn CGPreflightPostEventAccess() -> bool;
+    fn CGRequestPostEventAccess() -> bool;
+}
+
+#[cfg(all(target_os = "macos", not(feature = "app-store")))]
 #[link(name = "ApplicationServices", kind = "framework")]
 #[allow(
     unsafe_code,
@@ -1205,7 +1242,8 @@ unsafe extern "C" {
 pub fn permission_app_name() -> String {
     static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     NAME.get_or_init(|| {
-        #[cfg(unix)]
+        // The sandbox does not run `ps`, and the store's copy is started by the system.
+        #[cfg(all(unix, not(feature = "app-store")))]
         {
             let ppid = std::os::unix::process::parent_id();
             if ppid > 1

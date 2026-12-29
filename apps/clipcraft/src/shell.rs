@@ -1571,7 +1571,7 @@ impl ShelfApp {
                         self.tab,
                         &s.last_copy,
                         crate::store::now_secs(),
-                        s.settings.auto_paste,
+                        crate::app::pastes_on_choosing(s.settings.auto_paste),
                     )
                 },
                 hotkey: s.settings.hotkey_history.clone(),
@@ -1634,7 +1634,10 @@ impl ShelfApp {
         }
         let (auto_paste, shift_deletes) = {
             let s = self.store.lock_or_recover();
-            (s.settings.auto_paste, s.settings.shift_paste_deletes)
+            (
+                crate::app::pastes_on_choosing(s.settings.auto_paste),
+                s.settings.shift_paste_deletes,
+            )
         };
         // The list screens' note: the number keys paste the rows (whose keycaps show now).
         let note = (self.tab != Tab::Settings).then(|| strip_note(auto_paste));

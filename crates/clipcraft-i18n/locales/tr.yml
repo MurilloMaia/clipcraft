@@ -104,6 +104,8 @@
 "Keep it (not temporary)": "Sakla (geçici olmasın)"
 "Temporary items delete themselves after the time set in Settings": "Geçici öğeler, Ayarlar'da belirlenen süre sonunda kendini siler"
 "Copied": "Kopyalandı"
+"Copied. Press ⌘V to paste.": "Kopyalandı. Yapıştırmak için ⌘V tuşlarına basın."
+"Copies. Press ⌘V to paste.": "Kopyalar. Yapıştırmak için ⌘V tuşlarına basın."
 "Copied to clipboard": "Panoya kopyalandı"
 "Pasted": "Yapıştırıldı"
 "Copied. Pictures, files, secrets and hidden items can't go into a text field.": "Kopyalandı. Görseller, dosyalar, secrets ve gizli öğeler metin alanına yapıştırılamaz."
