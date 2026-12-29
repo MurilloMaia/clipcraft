@@ -174,6 +174,7 @@ static BACKUPS_STEPS: [Step; 4] = [
 /// `updates`: Updates (real, 2 steps, Look). It never checks for updates itself: the check is
 /// asked only by the person (About, the menu) or the daily schedule. Nothing is downloaded or
 /// installed by ClipCraft at all (#75).
+#[cfg(not(feature = "app-store"))]
 pub static UPDATES: Tour = Tour {
     id: TourId::Updates,
     title: || t("New versions"),
@@ -183,6 +184,7 @@ pub static UPDATES: Tour = Tour {
     steps: &UPDATES_STEPS,
 };
 
+#[cfg(not(feature = "app-store"))]
 static UPDATES_STEPS: [Step; 2] = [
     Step {
         key: "new-versions",

@@ -57,6 +57,8 @@ Ubuntu and Debian, `sudo apt-get install rpm`) and `dpkg-deb`, and downloads not
   did not open (wgpu found no GL adapter under Xvfb). The program is the `.deb`'s, so this points
   to the container's graphics drivers, not the package; it was not checked on an openSUSE desktop.
 
+Flathub and the Snap Store are evaluated in [linux-stores.md](linux-stores.md).
+
 Arch Linux: `packaging/aur/clipcraft-bin/` holds the AUR package `clipcraft-bin`, which
 repackages the release's `.deb` (#305). How to update, test and publish it is in
 [packaging/aur/README.md](../../packaging/aur/README.md).

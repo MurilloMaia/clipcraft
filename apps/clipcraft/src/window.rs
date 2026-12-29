@@ -244,6 +244,7 @@ impl ShelfApp {
                 }
                 // Both open Settings → About, where the answer shows (never a pop-up).
                 Action::ShowUpdate | Action::CheckUpdates => {
+                    #[cfg(not(feature = "app-store"))]
                     if matches!(action, Action::CheckUpdates) {
                         self.check_for_updates(ctx);
                     }

@@ -363,3 +363,20 @@ fn the_last_welcome_page_is_one_row_or_a_planned_two() {
     set_language(Language::English);
     assert!(two_rows_seen, "a long language takes the two-row layout");
 }
+
+/// The store edition checks for nothing, and the welcome says so instead of the daily check.
+#[cfg(feature = "app-store")]
+#[test]
+fn the_store_edition_welcome_says_it_never_connects() {
+    crate::i18n::set_language(crate::i18n::Language::English);
+    for check_updates in [true, false] {
+        let st = Settings {
+            check_updates,
+            ..Settings::default()
+        };
+        assert_eq!(
+            updates_line(&st),
+            "ClipCraft never connects to the internet."
+        );
+    }
+}

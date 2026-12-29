@@ -39,6 +39,7 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 ### Fixed
 
 - macOS 27 and later: the messages about allowing ClipCraft to paste name the list System Settings really shows, "Device Control and Data Access" on 27.0 to 27.2 and "System & App Protection Override" on 27.3 and later, instead of "Accessibility".
+- Japanese and Simplified Chinese: a few words follow what the app does (#458, #459). In Japanese, the Paste button's tip says the window is hidden, not closed; and Reveal on a file says 場所を表示, no longer the same word as Show. In Chinese, a count of texts uses 条, and "picture" is 图像 in every text.
 
 ## [0.24.0] - 2026-12-23
 

@@ -552,14 +552,20 @@ pub(crate) fn menu_lines(store: &Store, newer: Option<&str>, os: crate::theme::O
     out.push(Line::Separator);
     // The quiet indicator (#74, #91): one line when a newer version is out (it opens About),
     // and the manual check.
-    if let Some(v) = newer {
-        out.push(item(
-            UPDATE,
-            &crate::i18n::tf("Version {} is available…", &[&v]),
-            None,
-        ));
+    #[cfg(not(feature = "app-store"))]
+    {
+        if let Some(v) = newer {
+            out.push(item(
+                UPDATE,
+                &crate::i18n::tf("Version {} is available…", &[&v]),
+                None,
+            ));
+        }
+        out.push(item(CHECK_UPDATES, t("Check for updates"), None));
     }
-    out.push(item(CHECK_UPDATES, t("Check for updates"), None));
+    // The store updates the store edition.
+    #[cfg(feature = "app-store")]
+    let _ = newer;
     out.push(Line::Separator);
     let quit_key = (os == crate::theme::Os::Mac).then_some("CmdOrCtrl+Q");
     out.push(item(QUIT, t("Quit ClipCraft"), quit_key));

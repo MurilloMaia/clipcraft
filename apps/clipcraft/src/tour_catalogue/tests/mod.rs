@@ -876,3 +876,14 @@ fn show_me_around_starts_the_welcome_tour() {
     app.dialogs.open_welcome();
     assert!(app.dialogs.welcome.as_ref().unwrap().offer_tour);
 }
+
+/// The store edition has no update check, so no tour about it.
+#[cfg(feature = "app-store")]
+#[test]
+fn the_store_edition_has_no_tour_of_the_update_check() {
+    assert!(
+        !crate::tour_catalogue::tours()
+            .iter()
+            .any(|t| t.id == crate::tours::TourId::Updates)
+    );
+}

@@ -114,6 +114,7 @@ fn update_settings_load_from_old_files_and_round_trip() {
     let st: store::Settings = serde_json::from_value(old.clone()).unwrap();
     assert!(st.check_updates, "on by default");
     assert_eq!((st.update_last_check, st.update_known.clone()), (0, None));
+    #[cfg(not(feature = "app-store"))]
     assert!(
         crate::update::due(st.check_updates, st.update_last_check, store::now_secs()),
         "checks soon after the upgrade"
@@ -132,6 +133,7 @@ fn update_settings_load_from_old_files_and_round_trip() {
     let again: store::Settings =
         serde_json::from_str(&serde_json::to_string(&st).unwrap()).unwrap();
     assert_eq!(again.update_known, st.update_known);
+    #[cfg(not(feature = "app-store"))]
     assert!(
         !crate::update::due(again.check_updates, 0, store::now_secs()),
         "off stays off"

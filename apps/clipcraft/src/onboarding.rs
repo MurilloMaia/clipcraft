@@ -878,6 +878,7 @@ pub(crate) fn privacy_line(st: &Settings) -> String {
 }
 
 /// The welcome's line on the update check (#74), true to the setting.
+#[cfg(not(feature = "app-store"))]
 fn updates_line(st: &Settings) -> &'static str {
     if st.check_updates {
         t(
@@ -886,6 +887,12 @@ fn updates_line(st: &Settings) -> &'static str {
     } else {
         t("Automatic update checks are off. You can turn them on in Settings → About.")
     }
+}
+
+/// The store edition's line: it checks for nothing, whatever the setting says.
+#[cfg(feature = "app-store")]
+fn updates_line(_: &Settings) -> &'static str {
+    t("ClipCraft never connects to the internet.")
 }
 
 /// Where ClipCraft went when its window closed: the menu bar (macOS) or the tray, and the
