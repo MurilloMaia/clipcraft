@@ -139,7 +139,8 @@ fn sidebar_filter_visibility_and_groups() {
         s.iter()
             .filter(|e| matches!(e.target, NavTarget::Section(_)))
             .count(),
-        14
+        // The store edition has no AI tools page.
+        Section::ALL.len()
     );
     // The sections sit under four headings (docs/specs/settings-ia.md §2): each heading is
     // on the first section of its group, in the list's order, and nowhere else.

@@ -164,6 +164,8 @@ fn the_list_is_the_pickers_entries() {
             "{time}",
             "{time:long}",
             "{clipboard}",
+            // The store edition reads no selection, so it does not offer it.
+            #[cfg(not(feature = "app-store"))]
             "{selection}",
             "{ask:Name}",
             "{cursor}",
@@ -208,7 +210,12 @@ fn filtering_keeps_the_entries_that_start_with_what_was_typed() {
     assert_eq!(codes(&matching("DATE:L", &all)), ["{date:long}"]);
     assert_eq!(codes(&matching("ti", &all)), ["{time}", "{time:long}"]);
     assert_eq!(codes(&matching("c", &all)), ["{clipboard}", "{cursor}"]);
-    assert_eq!(codes(&matching("sel", &all)), ["{selection}"]);
+    let selection: &[&str] = if cfg!(feature = "app-store") {
+        &[]
+    } else {
+        &["{selection}"]
+    };
+    assert_eq!(codes(&matching("sel", &all)), selection);
     assert_eq!(codes(&matching("ask", &all)), ["{ask:Name}"]);
     assert_eq!(codes(&matching("ask:", &all)), ["{ask:Name}"]);
     // The name, in the language of the app, finds it too.

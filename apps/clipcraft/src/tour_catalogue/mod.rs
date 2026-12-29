@@ -25,7 +25,7 @@ pub use data_care::{BACKUPS, HEALTH, IMPORT_EXPORT, RESET, START_FRESH};
 pub use everyday::{HISTORY, PINS, POPUP, SEARCH, TEMPORARY};
 pub use keeping::{DELETE, DETAIL, FILES, PICTURES, SECRETS, SNIPPETS};
 pub use put_back::put_back_fields;
-#[cfg(any(not(feature = "app-store"), test))]
+#[cfg(not(feature = "app-store"))]
 pub use settings::AI_TOOLS;
 pub use settings::{APPEARANCE, MENU, ORDER, POPUP_OPTIONS, PRIVACY, SHORTCUTS, TRAY, TYPES};
 pub use welcome::WELCOME;

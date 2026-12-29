@@ -172,6 +172,7 @@ fn tour_keys_are_stable() {
                 "hide-from-sharing",
             ],
         ),
+        #[cfg(not(feature = "app-store"))]
         (
             "ai-tools",
             &[

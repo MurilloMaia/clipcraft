@@ -319,7 +319,15 @@ fn every_section_name_old_and_new_opens_a_section() {
         ("exclude", Section::Exclude),
         ("shortcuts", Section::Shortcuts),
         ("privacy", Section::Privacy),
-        ("aitools", Section::AiTools),
+        // The store edition has no AI tools page: the name opens General.
+        (
+            "aitools",
+            if cfg!(feature = "app-store") {
+                Section::General
+            } else {
+                Section::AiTools
+            },
+        ),
         ("data", Section::Data),
         ("advanced", Section::Data),
         ("help", Section::Help),

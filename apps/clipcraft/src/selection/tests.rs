@@ -15,6 +15,15 @@ fn target(id: &str) -> FrontTarget {
     }
 }
 
+/// The store edition reads no selection: whatever the settings say, the system is not asked.
+#[cfg(feature = "app-store")]
+#[test]
+fn the_store_edition_never_asks_for_the_selection() {
+    let (got, asked) = step(SelectionRead::Text("text".into()), false, true);
+    assert_eq!(got, Step::Done(Found::Empty(Gap::NotInThisEdition)));
+    assert_eq!(asked, 0);
+}
+
 /// A system whose reading is fixed, and that counts how often it was asked.
 struct Fake {
     read: SelectionRead,
@@ -45,6 +54,7 @@ fn step(read: SelectionRead, excluded: bool, copy: bool) -> (Step, usize) {
     (got, asked.load(std::sync::atomic::Ordering::SeqCst))
 }
 
+#[cfg(not(feature = "app-store"))]
 #[test]
 fn an_excluded_app_is_never_asked_and_gives_an_empty_result() {
     let (got, asked) = step(SelectionRead::Text("secret".into()), true, true);
@@ -55,6 +65,7 @@ fn an_excluded_app_is_never_asked_and_gives_an_empty_result() {
     );
 }
 
+#[cfg(not(feature = "app-store"))]
 #[test]
 fn the_accessibility_step_gives_the_text_or_says_why_not() {
     let text = |t: &str| step(SelectionRead::Text(t.into()), false, false).0;
@@ -125,6 +136,7 @@ fn linux_uses_a_fresh_front_app_and_never_a_stale_one() {
 
 /// #387: the PRIMARY selection belongs to the system, so on Linux it is read only for an app
 /// that is known and was checked against Exclusions; an unknown app gives its own gap.
+#[cfg(not(feature = "app-store"))]
 #[test]
 fn the_primary_selection_is_read_only_for_a_known_app() {
     use crate::platform::primary_selection_read as read;
@@ -515,6 +527,7 @@ fn app_with(
     (ctx, app, id)
 }
 
+#[cfg(not(feature = "app-store"))]
 #[test]
 fn a_snippet_is_filled_with_the_selection_and_the_cursor_still_works() {
     let (ctx, mut app, id) = app_with(
@@ -532,6 +545,7 @@ fn a_snippet_is_filled_with_the_selection_and_the_cursor_still_works() {
     assert_eq!(app.clipboard.last_text.as_deref(), Some("> quoted <"));
 }
 
+#[cfg(not(feature = "app-store"))]
 #[test]
 fn nothing_selected_fills_nothing_and_says_so() {
     let (ctx, mut app, id) = app_with(
@@ -568,6 +582,7 @@ fn a_snippet_without_selection_never_reads_it() {
     assert_eq!(app.clipboard.last_text.as_deref(), Some("plain "));
 }
 
+#[cfg(not(feature = "app-store"))]
 #[test]
 fn the_fallback_runs_only_when_the_setting_is_on() {
     let found = Copied {
@@ -592,6 +607,7 @@ fn the_fallback_runs_only_when_the_setting_is_on() {
 
 /// #373 with #375: the history keeps the paste with the selection it was filled with, and
 /// using that item later acts as the snippet, so the selection is read again then.
+#[cfg(not(feature = "app-store"))]
 #[test]
 fn a_kept_paste_holds_its_text_and_using_it_reads_the_selection_again() {
     let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -639,6 +655,7 @@ impl System for Fixed {
     }
 }
 
+#[cfg(not(feature = "app-store"))]
 #[test]
 fn joined_snippets_share_one_selection() {
     let ctx = crate::theme::tests::a11y_check::context();
