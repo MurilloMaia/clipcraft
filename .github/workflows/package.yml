@@ -30,7 +30,7 @@ on:
         type: boolean
         default: true
       linux:
-        description: Build the Linux .deb and AppImage
+        description: Build the Linux .deb, .rpm and AppImage
         type: boolean
         default: true
     # Passed one by one by release.yml (never `secrets: inherit`). All optional here.
@@ -84,6 +84,8 @@ jobs:
       # packaging/macos/clipcraft-release-signing.crt). Pinned in scripts/package-macos.sh and
       # apps/clipcraft/src/update_install.rs too: change all three together.
       RELEASE_REQUIREMENT: identifier "io.github.murillomaia.clipcraft" and certificate root = H"41301fbbab6d139c1cedf91ce7f0417ae85ece30"
+      # The publisher's Developer ID team (#55; it is in every signature it makes, not a secret).
+      APPLE_TEAM: 7G847XD5U2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -152,7 +154,21 @@ jobs:
           app=dist/ClipCraft.app
           dr=$(codesign -d -r- "$app" 2>/dev/null)
           echo "$dr"
-          if ! codesign -dv "$app" 2>&1 | grep -q '^Authority=Developer ID Application:'; then
+          # The `Authority=` lines are printed by `-dvv` only (not `-dv`), and are read into a
+          # variable first: `codesign … | grep -q` under pipefail fails when grep stops reading
+          # early (codesign gets SIGPIPE). Both sent Developer ID builds down the self-signed
+          # check (0.24.0's first Release run).
+          info=$(codesign -dvv "$app" 2>&1)
+          if grep -q "^Authority=Developer ID Application: .*($APPLE_TEAM)\$" <<<"$info"; then
+            # Developer ID (#55): the app and the command line inside it carry the publisher's
+            # team, each under its own identifier.
+            devid="anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = \"$APPLE_TEAM\""
+            codesign --verify --strict --verbose=2 -R "=identifier \"io.github.murillomaia.clipcraft\" and $devid" "$app"
+            codesign --verify --strict --verbose=2 -R "=identifier \"io.github.murillomaia.clipcraft.cli\" and $devid" "$app/Contents/MacOS/clipcraft-cli"
+          elif grep -q '^Authority=Developer ID Application:' <<<"$info"; then
+            echo "::error::signed with a Developer ID that isn't the publisher's team ($APPLE_TEAM)"
+            exit 1
+          else
             [[ "$dr" == "designated => $RELEASE_REQUIREMENT" ]] || { echo "::error::unexpected designated requirement"; exit 1; }
             codesign --verify --strict --verbose=2 -R "=$RELEASE_REQUIREMENT" "$app"
             # The command line inside the app: same certificate, its own identifier.
@@ -245,7 +261,7 @@ jobs:
           retention-days: 14
 
   linux:
-    name: Linux (.deb, AppImage)
+    name: Linux (.deb, .rpm, AppImage)
     if: ${{ format('{0}', inputs.linux) != 'false' }}
     # Deliberately NOT ubuntu-26.04 (#82): a binary links against the build machine's glibc,
     # so packages built on 26.04 would not start on Debian 12 or Ubuntu 22.04/24.04. This is
@@ -281,7 +297,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ !inputs.release }}
       - name: Linux libraries
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libdbus-1-dev libxkbcommon-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl-dev libegl-dev libwayland-dev libxkbcommon-x11-0 libwayland-cursor0 libwayland-egl1 libfuse2 file
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libdbus-1-dev libxkbcommon-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl-dev libegl-dev libwayland-dev libxkbcommon-x11-0 libwayland-cursor0 libwayland-egl1 libfuse2 file rpm
       - name: Install cargo-packager
         run: cargo install cargo-packager --locked --version "$CARGO_PACKAGER_VERSION"
       - name: Build
@@ -357,6 +373,20 @@ jobs:
           # does for packages other tools build, so accept both.
           grep -Eq ' (\./)?usr/bin/clipcraft-cli$' <<< "$contents" \
             || { echo "::error::the .deb has no /usr/bin/clipcraft-cli"; exit 1; }
+      # The .rpm is the .deb's files repackaged (#305), so it is made only after the .deb passed.
+      - name: Make and check the .rpm
+        run: |
+          mapfile -t debs < <(find dist -maxdepth 1 -type f -name '*.deb')
+          [[ ${#debs[@]} -eq 1 ]] || { echo "::error::expected one .deb in dist, found ${#debs[@]}"; exit 1; }
+          scripts/package-rpm.sh "${debs[0]}" dist
+          rpm=$(ls dist/*.rpm)
+          rpm -qpi "$rpm"
+          rpm -qpR "$rpm"
+          files=$(rpm -qpl "$rpm")
+          echo "$files"
+          for f in /usr/bin/clipcraft /usr/bin/clipcraft-cli /usr/share/applications/clipcraft.desktop; do
+            grep -Fxq "$f" <<< "$files" || { echo "::error::the .rpm has no $f"; exit 1; }
+          done
       - name: Start the AppImage and the installed .deb once
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
@@ -368,11 +398,28 @@ jobs:
           sudo apt-get install -y ./dist/*.deb
           xvfb-run -a clipcraft --screenshot "$RUNNER_TEMP/deb.png"
           clipcraft-cli --help
+      # In Fedora: install the .rpm with dnf, start it once and remove it, with a fresh HOME and
+      # data folder. The image is pinned by digest and updated by hand (the regex manager in
+      # renovate.json reads versions, not digests): `docker buildx imagetools inspect fedora:<n>`.
+      - name: Install and start the .rpm in Fedora
+        env:
+          FEDORA_IMAGE: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+        run: |
+          docker run --rm --init -v "$GITHUB_WORKSPACE/dist:/dist:ro" "$FEDORA_IMAGE" bash -euo pipefail -c '
+            dnf install -y -q /dist/*.rpm xorg-x11-server-Xvfb xauth mesa-dri-drivers
+            rpm -q clipcraft
+            clipcraft-cli --version
+            HOME=$(mktemp -d) CLIPCRAFT_DATA_DIR=$(mktemp -d) xvfb-run -a clipcraft --screenshot /tmp/rpm.png
+            test -s /tmp/rpm.png
+            dnf remove -y -q clipcraft
+            test ! -e /usr/bin/clipcraft
+          '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: clipcraft-linux
           path: |
             dist/*.deb
+            dist/*.rpm
             dist/*.AppImage
           if-no-files-found: error
           retention-days: 14

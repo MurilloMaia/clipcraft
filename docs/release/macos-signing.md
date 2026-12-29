@@ -2,11 +2,12 @@
 
 Without a Developer ID signature, macOS warns that ClipCraft "cannot be checked for
 malicious software" on other Macs, and an ad-hoc signed build makes it forget the
-Accessibility permission and the keychain access every time the app changes. Releases are
-therefore signed with the **project's own release certificate** (self-signed, below): every
-release then has the same designated requirement, so macOS can keep both permissions from
-one version to the next. The first-open warning stays until releases are signed with a
-Developer ID and notarized by Apple (#55); the scripts are ready for that too.
+Accessibility permission and the keychain access every time the app changes. Since 0.24.0,
+releases are signed with the project's **Developer ID** (team `7G847XD5U2`) and notarized by
+Apple (#55), so they open without that warning, and every release has the same designated
+requirement, so macOS can keep both permissions from one version to the next. Releases 0.8.2
+to 0.23.0 were signed with the **project's own release certificate** (self-signed, below);
+the update from one of them to 0.24.0 or later asks for both permissions once more.
 
 `scripts/package-macos.sh` does everything; it reads the credentials below from the
 environment and skips the steps whose credentials are missing.
@@ -23,7 +24,7 @@ script prints a WARNING with the commands.
 | Mode | When | Use it for |
 | --- | --- | --- |
 | **Developer ID** | `APPLE_SIGNING_IDENTITY` is set | Builds for other people, once there is an Apple Developer account (#55). Signed, notarized (with the notary credentials), no Gatekeeper warning. This always wins. |
-| **Project identity** | `MACOS_SIGNING_P12_BASE64` and `MACOS_SIGNING_P12_PASSWORD` are set (the release workflow) | Published releases. Hardened runtime, no timestamp, a fixed designated requirement, not notarized. |
+| **Project identity** | `MACOS_SIGNING_P12_BASE64` and `MACOS_SIGNING_P12_PASSWORD` are set | Published releases 0.8.2 to 0.23.0. Hardened runtime, no timestamp, a fixed designated requirement, not notarized. |
 | **Local identity** | A code-signing identity named `LOCAL_SIGNING_IDENTITY` (default `ClipCraft Local Signing`) is in the keychain | Builds you install on your own Mac. Hardened runtime, no timestamp, not notarized. |
 | **Ad-hoc** | None of the above (CI builds from main, or a Mac without the local identity) | A quick build on this Mac. Hardened runtime, not notarized. |
 
@@ -36,8 +37,8 @@ script prints a WARNING with the commands.
 | Public certificate | [`packaging/macos/clipcraft-release-signing.crt`](../../packaging/macos/clipcraft-release-signing.crt) |
 | Designated requirement | `identifier "io.github.murillomaia.clipcraft" and certificate root = H"41301fbbab6d139c1cedf91ce7f0417ae85ece30"` |
 
-Releases from 0.8.2 on are signed with it, so you can check that a copy of ClipCraft is
-one the project published:
+Releases 0.8.2 to 0.23.0 are signed with it, so you can check that a copy of one of them is
+one the project published (for 0.24.0 and later, see [Checking a build](#checking-a-build)):
 
 ```bash
 codesign -d -r- /Applications/ClipCraft.app
@@ -90,6 +91,16 @@ How releases use it:
   after 0.23.0, and copies older than 0.23.0 refuse it in the app: they update by hand from the
   website. At that switch macOS asks for the Accessibility permission and the keychain access
   once more; say so in that release's notes.
+- **The publisher's bundle identifier (#475).** macOS releases are to move from
+  `io.github.murillomaia.clipcraft` to `br.com.zairon.clipcraft` (the App Store plan,
+  [#475](https://github.com/MurilloMaia/clipcraft/issues/475)). From 0.24.0 on, the updater takes an app with
+  the new identifier, but only signed with the team's Developer ID
+  (`update_install::DEVELOPER_ID_REQUIREMENT_NEW`, the same requirement with the new
+  identifier): never self-signed, ad-hoc, or another team's, and this holds for every copy,
+  a local or CI build too (`check_identity`, and `codesign -R` against that requirement
+  alone). An Info.plist with one identifier and a signature for the other is refused. So the
+  release that changes the identifier must come after 0.24.0; copies older than 0.24.0 refuse
+  it and update by hand.
 
 **The certificate is not trusted on users' Macs**, and that is fine for signing: `codesign`
 and the update check only compare the certificate's hash. Whether macOS's privacy system keeps
@@ -241,15 +252,16 @@ Gatekeeper check (`spctl`).
 
 The release workflow (`.github/workflows/release.yml`, on the release commit on `main`; see
 [packaging.md](packaging.md#how-a-release-works-356)) runs the same script through
-`package.yml`, in the `release` environment. Today it signs with the project's release identity: the `release`
-environment's `MACOS_SIGNING_P12_BASE64` and `MACOS_SIGNING_P12_PASSWORD` (see above). A
-release fails if no signing identity is available, rather than shipping an ad-hoc app.
-
-For a Developer ID (#55), add these secrets (Settings → Secrets and variables → Actions)
-and pass them through `release.yml`; they take precedence over the project identity:
+`package.yml`, in the `release` environment. Since 0.24.0 it signs with the Developer ID and
+notarizes, from these secrets of the `release` environment, which take precedence over the
+project identity:
 
 `APPLE_SIGNING_IDENTITY`, `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`,
 `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_P8` (the text of the `.p8` file).
+
+The project identity's `MACOS_SIGNING_P12_BASE64` and `MACOS_SIGNING_P12_PASSWORD` stay as a
+fallback. A release fails if no signing identity is available, rather than shipping an ad-hoc
+app, and `package.yml` checks that a Developer ID signature is the project's team.
 
 CI builds from main (`macos.yml`, which calls `package.yml`) are always ad-hoc, and say so in
 the job log.

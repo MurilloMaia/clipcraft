@@ -101,3 +101,4 @@ text.cut
 text.paste
 text.undo
 text.redo
+files.preview

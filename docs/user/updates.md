@@ -107,7 +107,9 @@ names can follow the release workflow:
 | signature | `SHA256SUMS.txt.minisig` | the checksum file's name plus `.minisig` |
 
 Names are matched without regard to case. A name for another processor is never taken. A copy
-built from source (Linux, neither AppImage nor `.deb`) gets no button, only the release page.
+built from source (Linux, neither AppImage nor `.deb`) gets no button, only the release page, and
+so does a copy installed from the `.rpm` (#305): no rule matches a `.rpm`, so it is never
+downloaded, and `dnf` or `zypper` installs the new one.
 
 ### Steps
 
@@ -136,14 +138,16 @@ built from source (Linux, neither AppImage nor `.deb`) gets no button, only the 
    never installed or opened.
 4. **Prepare** it:
    - **macOS:** the `.dmg` is mounted read-only (`hdiutil attach -nobrowse -readonly`), its
-     `ClipCraft.app` is checked (bundle id `io.github.murillomaia.clipcraft`, the expected
-     version) and copied with `ditto` to a hidden `.ClipCraft.app.update` beside the running
+     `ClipCraft.app` is checked (bundle id `io.github.murillomaia.clipcraft`, or from 0.24.0
+     the publisher's `br.com.zairon.clipcraft`, which must carry the team's Developer ID
+     signature whatever this copy is; and the expected version) and copied with `ditto` to a hidden `.ClipCraft.app.update` beside the running
      app, checked again with `codesign --verify --strict`, and the image is unmounted. If the
      running copy is signed with the project's release certificate (its designated
      requirement is `RELEASE_REQUIREMENT` in `apps/clipcraft/src/update_install.rs`, see
      [macos-signing.md](../release/macos-signing.md#the-projects-release-identity)), the staged app must
      satisfy that same requirement or the Developer ID one of ClipCraft's publisher
-     (`DEVELOPER_ID_REQUIREMENT`, from 0.23.0; a Developer ID copy accepts only Developer ID)
+     (`DEVELOPER_ID_REQUIREMENT`, from 0.23.0, or `DEVELOPER_ID_REQUIREMENT_NEW` for the new
+     identifier, from 0.24.0; a Developer ID copy accepts only Developer ID)
      (`codesign --verify --strict -R =<requirement>`), or
      the update stops with "Couldn't get the update ready": an update can't swap a
      release-signed ClipCraft for an ad-hoc or differently signed one. A copy that isn't
@@ -206,15 +210,16 @@ app's signature (its designated requirement, see [macos-signing.md](../release/m
 
 Nothing is lost either way: the secrets stay in the keychain, they only need that permission
 again. If pasting stays blocked, see [Troubleshooting](../release/macos-signing.md#troubleshooting).
-Gatekeeper's first-open warning stays until releases are signed with a Developer ID and
-notarized (#55).
+Since 0.24.0, releases are signed with a Developer ID and notarized (#55), so Gatekeeper
+does not warn on first open. The update from 0.23.0 or earlier to a Developer ID release asks
+once more for both permissions.
 
 ### What only a real release can check
 
 - GitHub's real redirect target for asset downloads (the tests use a fake one on 127.0.0.1).
 - macOS: Gatekeeper on the swapped app. ClipCraft's own download carries no quarantine flag,
-  but a release that isn't signed with a Developer ID and notarized (#55) may still be
-  refused, and `codesign --verify` must pass on the published app.
+  and releases are signed with a Developer ID and notarized (#55) since 0.24.0, but
+  `codesign --verify` must pass on the published app.
 - macOS: that the Accessibility permission and keychain access really carry over from one
   release-signed version to the next (the certificate is self-signed and not trusted on
   users' Macs; see [macos-signing.md](../release/macos-signing.md#the-projects-release-identity)), and

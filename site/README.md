@@ -4,6 +4,8 @@ The source of <https://murillomaia.github.io/clipcraft/>. It is not part of the 
 
 - `src/`: the page, hand-written HTML, CSS and JavaScript. `index.html` and `404.html` hold
   `{{key}}` where a text goes.
+  `mac-app-store-privacy.html` is the privacy policy of the Mac App Store edition (its address
+  is in App Store Connect, so do not rename it). It is English only, with its text in the page.
 - `locales/`: the texts, one file per language (`en`, `pt-BR`, `es`, `de`, `fr`), all with the
   same keys. English is the source.
 - `media/`: the rendered films, their posters and their text tracks in each language; and the

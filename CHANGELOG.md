@@ -27,12 +27,27 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
    publishes the draft. It builds nothing. If anything differs it fails and publishes nothing.
 5. Nothing to do for the website: its download links point at `releases/latest/download/`,
    so they move to the new version as soon as it is published.
+6. winget follows by itself: `publish.yml` then opens the pull request in
+   `microsoft/winget-pkgs` (#304; [packaging.md](docs/release/packaging.md#winget-304)).
 
 ## [Unreleased]
 
 ### Added
 
+- Linux: each release has an `.rpm` for Fedora, openSUSE and RHEL-like systems, with the same files as the `.deb`; install it with `sudo dnf install ./clipcraft-<version>-1.x86_64.rpm`. The app tells you about a new version, and `dnf` installs it (#305).
+
+## [0.24.0] - 2026-12-23
+
+### Added
+
+- History: copied files show what they are from their name (PDF, picture, document, spreadsheet, archive, audio, video, app), and a copied picture or PDF can be previewed in the side panel (a PDF's first page on macOS and Windows) with Show preview (⌘Y; Ctrl+Shift+P on Windows and Linux) or Check files. The file is read only then, and the preview stays in memory (#461).
+- Search: `is:link`, `is:color` and `is:code` narrow History and the pop-up to links, colour codes or code, as chips like `app:` and the dates, with the words translated (#462).
 - macOS: install with Homebrew, `brew install --cask murillomaia/tap/clipcraft`, from the project's own tap, which follows each release once its signed checksums check out (#303).
+
+### Changed
+
+- **macOS: ClipCraft is now signed with Apple's Developer ID and notarized (#55).** macOS no longer warns that it "cannot be checked for malicious software" when you first open it. Because the signature changed, macOS asks once more for the paste permission (Accessibility, or Device Control and Data Access on newer systems) and for access to ClipCraft's keychain items after this update: allow both, and ClipCraft works as before. Copies older than 0.23.0 don't take this update in the app; download it from the website.
+- macOS: updates can now come under the publisher's bundle identifier, `br.com.zairon.clipcraft`, signed with its Developer ID only, the step before a later version moves to it (#475).
 
 ## [0.23.0] - 2026-12-22
 

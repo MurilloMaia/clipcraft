@@ -93,6 +93,68 @@ pub fn title(paths: &[String]) -> String {
     }
 }
 
+/// What a copied file is, worked out from its name's extension alone (#461): nothing is opened or
+/// tested. A folder can't be told from its name, so it is [`FileKind::Other`] here; the app says
+/// "Folder" only after the person checks the files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FileKind {
+    Picture,
+    Pdf,
+    Document,
+    Spreadsheet,
+    Presentation,
+    Archive,
+    Audio,
+    Video,
+    /// A program or an app bundle (`.app`, `.exe`, …).
+    App,
+    /// Anything else, and a name with no extension.
+    Other,
+}
+
+impl FileKind {
+    /// Can the app show a preview of it (#461)? Pictures and PDFs, after the person asks.
+    pub fn previewable(self) -> bool {
+        matches!(self, FileKind::Picture | FileKind::Pdf)
+    }
+}
+
+/// The extension of a path's last part, lowercased: what comes after its last dot, when that dot
+/// is neither the first character (`.bashrc`) nor the last.
+fn extension(path: &str) -> Option<String> {
+    let name = name(path.trim_end_matches(['/', '\\']));
+    let dot = name.rfind('.')?;
+    (dot > 0 && dot + 1 < name.len()).then(|| name[dot + 1..].to_ascii_lowercase())
+}
+
+/// What the file at `path` is, by its extension (#461).
+pub fn kind(path: &str) -> FileKind {
+    let Some(ext) = extension(path) else {
+        return FileKind::Other;
+    };
+    match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "heic" | "heif"
+        | "avif" | "svg" | "ico" => FileKind::Picture,
+        "pdf" => FileKind::Pdf,
+        "doc" | "docx" | "odt" | "rtf" | "pages" | "txt" | "md" => FileKind::Document,
+        "xls" | "xlsx" | "ods" | "csv" | "tsv" | "numbers" => FileKind::Spreadsheet,
+        "ppt" | "pptx" | "odp" | "key" => FileKind::Presentation,
+        "zip" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "7z" | "rar" | "zst" | "dmg" | "iso" => {
+            FileKind::Archive
+        }
+        "mp3" | "m4a" | "aac" | "wav" | "flac" | "ogg" | "opus" | "aiff" | "aif" => FileKind::Audio,
+        "mp4" | "m4v" | "mov" | "mkv" | "webm" | "avi" | "wmv" => FileKind::Video,
+        "app" | "exe" | "msi" | "appimage" | "deb" | "rpm" | "pkg" => FileKind::App,
+        _ => FileKind::Other,
+    }
+}
+
+/// The one kind every path has, if they all have the same; None for an empty list.
+pub fn common_kind(paths: &[String]) -> Option<FileKind> {
+    let first = kind(paths.first()?);
+    paths.iter().all(|p| kind(p) == first).then_some(first)
+}
+
 /// The folder every file is in, if it is one folder; None when they are in several (or when
 /// there is no folder: a root).
 pub fn common_folder(paths: &[String]) -> Option<&str> {

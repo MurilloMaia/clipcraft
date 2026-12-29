@@ -61,7 +61,9 @@ INSTALLERS = {
 LANGS = ["en", "pt-BR", "es", "de", "fr"]
 OG_LOCALE = {"en": "en_US", "pt-BR": "pt_BR", "es": "es_ES", "de": "de_DE", "fr": "fr_FR"}
 PER_LANGUAGE = ["index.html"]
-ONCE = ["404.html"]
+# Written once: 404.html carries every language; the Mac App Store privacy policy is English
+# only (site/check.py lists such pages in ENGLISH_ONLY).
+ONCE = ["404.html", "mac-app-store-privacy.html"]
 
 TEXT = re.compile(r"\{\{(?:([A-Za-z-]+):)?([a-z0-9_.]+)(\|text)?\}\}")
 VARIABLE = re.compile(r"\{\{@([a-z_]+)(?::([A-Za-z-]+))?\}\}")
