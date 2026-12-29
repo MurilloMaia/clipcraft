@@ -51,6 +51,8 @@ pub(crate) struct HistoryState {
     /// What "Check files" found for a Files item (#221), by item and in the order of its paths.
     /// Kept only while the app runs: a check is a look at that moment, never saved.
     pub(crate) files_checked: std::collections::HashMap<u64, Vec<crate::files_ui::Found>>,
+    /// Previews of copied files the person asked for (#461), in memory only.
+    pub(crate) file_previews: crate::file_preview::Previews,
     /// Which texts matched the search, kept while it and the history stay as they are (#234).
     pub(crate) hits: std::cell::RefCell<crate::text_index::HitsCache>,
     /// The history as the list shows it, kept while the history and its order stay as they are,
@@ -78,6 +80,7 @@ impl Default for HistoryState {
             then_delete: false,
             ocr: crate::ocr::OnDemand::default(),
             files_checked: std::collections::HashMap::new(),
+            file_previews: crate::file_preview::Previews::default(),
             hits: std::cell::RefCell::default(),
             snapshot: None,
         }
@@ -411,10 +414,16 @@ fn row_icon_button(
 }
 
 impl ShelfApp {
-    fn matching(&self, c: &Clip, query: &str, active: &clipcraft_search::filter::Active) -> bool {
+    fn matching(
+        &self,
+        c: &Clip,
+        query: &str,
+        active: &clipcraft_search::filter::Active,
+        colors: clipcraft_color::Options,
+    ) -> bool {
         // The cheap tests first: the kind, the date and the app, then the text.
         self.history.filter.matches(c)
-            && crate::search_filters::passes(active, c)
+            && crate::search_filters::passes(active, c, colors)
             && self.query_match_in(c, query, true)
     }
 
@@ -914,6 +923,7 @@ impl ShelfApp {
         let split = crate::search_filters::split(&self.history.search, &self.history.chips);
         let query = split.text.clone();
         let active = split.active();
+        let colors = settings.color_options();
         self.history.hits.borrow_mut().refresh(
             index.as_deref(),
             &clips,
@@ -923,7 +933,7 @@ impl ShelfApp {
         );
         let shown: Vec<&Clip> = clips
             .iter()
-            .filter(|c| self.matching(c, &query, &active))
+            .filter(|c| self.matching(c, &query, &active, colors))
             .collect();
         // A filter takes items out of the list: the detail panel must not go on showing one of
         // them (#424).
@@ -1397,7 +1407,9 @@ impl ShelfApp {
         let tile = match &c.data {
             ClipData::Image { .. } => Tile::Icon(Icon::Image, TileKind::Neutral),
             ClipData::Secret { .. } => Tile::Icon(Icon::Lock, TileKind::Secret),
-            ClipData::Files { .. } => Tile::Icon(Icon::File, TileKind::Neutral),
+            ClipData::Files { paths } => {
+                Tile::Icon(crate::files_ui::paths_icon(paths), TileKind::Neutral)
+            }
             ClipData::Text(_) => crate::detail::text_tile(c, st),
         };
         let (icon, tile_kind) = match tile {

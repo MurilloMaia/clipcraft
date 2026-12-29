@@ -45,7 +45,7 @@ describe one crate or folder live next to it as its `README.md`.
 | Document | What it is |
 | --- | --- |
 | [user/privacy.md](user/privacy.md) | How passwords, card numbers and keys are spotted, what temporary items and secrets are, what is left on disk, text from pictures, what a paired AI tool (MCP) and a script can and cannot reach |
-| [user/search.md](user/search.md) | Narrowing the search by app and by date (`app:Safari`, `today`, `7d`, `since:2026-12-01`): the words, the chips under the box, how to remove one, and what a filter never shows |
+| [user/search.md](user/search.md) | Narrowing the search by app, by date and by kind (`app:Safari`, `today`, `7d`, `since:2026-12-01`, `is:link`): the words, the chips under the box, how to remove one, and what a filter never shows |
 | [user/updates.md](user/updates.md) | The update check and "Download and install": what is sent, what is verified, the release signing keys and how they are rotated |
 
 Installing, the shortcuts, the data folder, backup and import are in the
@@ -95,6 +95,7 @@ and [connecting an AI tool](../README.md#connect-an-ai-tool-mcp). Verifying a do
 | Document | What it is |
 | --- | --- |
 | [release/packaging.md](release/packaging.md) | Building the installers for each system, what CI and the release workflow do, the app icon |
+| [release/linux-stores.md](release/linux-stores.md) | Flathub and the Snap Store: what their sandboxes allow a clipboard manager, what would change, and the recommendation (#305) |
 | [release/macos-signing.md](release/macos-signing.md) | The four macOS signing modes, the project's release certificate and how to check it, the local identity, troubleshooting paste permission, Developer ID set-up |
 | [release/launch-plan.md](release/launch-plan.md) | The launch plan (#306): a pre-launch checklist checked against the repository, ready-to-post texts for Show HN, Reddit, Product Hunt, Mastodon, Bluesky and LinkedIn, and prepared answers (secrets, AI tools, the unsigned Windows installer, updates, telemetry); the owner posts |
 | [packaging/README.md](../packaging/README.md) | The files the installers are built from |

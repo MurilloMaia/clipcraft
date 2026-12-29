@@ -774,7 +774,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "ab_glyph",
  "arboard",
@@ -833,7 +833,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-bridge"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -842,7 +842,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-cli"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "clipcraft-bridge",
  "dirs 7.0.0",
@@ -857,11 +857,11 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-color"
-version = "0.23.0"
+version = "0.24.0"
 
 [[package]]
 name = "clipcraft-i18n"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "rust-i18n",
  "serde",
@@ -871,7 +871,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-import"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "base64",
  "clipcraft-i18n",
@@ -886,7 +886,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-keymap"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "clipcraft-model",
  "serde_json",
@@ -894,7 +894,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-model"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "base64",
  "clipcraft-color",
@@ -911,7 +911,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-search"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "clipcraft-model",
  "jiff",
@@ -920,7 +920,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-selection"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -928,7 +928,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-snippets"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "clipcraft-i18n",
  "clipcraft-model",
@@ -941,7 +941,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-text"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "base64",
  "jiff",
@@ -955,7 +955,7 @@ dependencies = [
 
 [[package]]
 name = "clipcraft-update"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "base64",
  "clipcraft-model",
@@ -1001,6 +1001,12 @@ checksum = "2ec7c5eb7a16992b1904d76c517d170ab353b0e0b3d5a0c81a8a0cd1037893cf"
 dependencies = [
  "bytemuck",
 ]
+
+[[package]]
+name = "color_quant"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3d7b894f5411737b7867f4827955924d7c254fc9f4d91a6aad6b097804b1018b"
 
 [[package]]
 name = "combine"
@@ -2001,6 +2007,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gif"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee8cfcc411d9adbbaba82fb72661cc1bcca13e8bba98b364e62b2dba8f960159"
+dependencies = [
+ "color_quant",
+ "weezl",
+]
+
+[[package]]
 name = "gl_generator"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2434,10 +2450,25 @@ checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
 dependencies = [
  "bytemuck",
  "byteorder-lite",
+ "color_quant",
+ "gif",
+ "image-webp",
  "moxcms",
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "image-webp"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c8d2831f3eb9706eeac62164959a288f12c047a3c53b353c6c00d5d60eb5c7f"
+dependencies = [
+ "byteorder-lite",
+ "quick-error",
 ]
 
 [[package]]

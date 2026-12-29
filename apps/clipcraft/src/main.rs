@@ -50,6 +50,7 @@ mod db;
 mod detail;
 mod duplicate;
 mod feedback;
+mod file_preview;
 mod files_ui;
 mod fonts;
 #[cfg(any(fuzzing, test))]

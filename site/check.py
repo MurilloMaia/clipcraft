@@ -20,7 +20,8 @@ It fails (exit 1) on:
 - a page whose `<html lang>` is not the language of its folder, or a `lang` or `hreflang` that
   names no language of the site;
 - a page without its canonical link, or without the `hreflang` alternate of every language and
-  `x-default`, and a `sitemap.xml` that does not list every language with the same alternates;
+  `x-default` (a page in `ENGLISH_ONLY` has no alternates at all), and a `sitemap.xml` that
+  does not list every language with the same alternates;
 - a link into another language. Only a link that says so with `hreflang` may cross (the
   language menu, the language hint and the 404 page), and it must go to that language's home;
 - a translated page that differs from the English one in what is not text: its element ids, its
@@ -60,6 +61,8 @@ SITE_URL = "https://murillomaia.github.io/clipcraft/"
 SITE_PATH = "/clipcraft/"
 REPO_URL = "https://github.com/MurilloMaia/clipcraft"
 DEFAULT_LANG = "en"  # the language at the root of the site; every other one has its folder
+# Pages at the root with no translation: they name their own address and no alternates.
+ENGLISH_ONLY = {"mac-app-store-privacy.html"}
 
 
 class Page(html.parser.HTMLParser):
@@ -358,6 +361,8 @@ def main():
             if page.og_url != own:
                 errors.append(f"{rel}: og:url is {page.og_url!r}, expected {own}")
             expected = {tag: language_url(tag) for tag in languages} | {"x-default": language_url(DEFAULT_LANG)}
+            if rel.as_posix() in ENGLISH_ONLY:
+                expected = {}
             for tag, href in expected.items():
                 if page.alternates.get(tag) != href:
                     errors.append(f"{rel}: no <link rel=\"alternate\" hreflang={tag!r}> to {href}")

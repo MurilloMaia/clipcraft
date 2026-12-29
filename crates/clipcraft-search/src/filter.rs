@@ -1,4 +1,5 @@
-//! Filters typed in the search box (#424): `app:Safari`, `today`, `7d`, `since:2026-12-01`.
+//! Filters typed in the search box (#424): `app:Safari`, `today`, `7d`, `since:2026-12-01`,
+//! `is:link` (#462).
 //!
 //! The search text is read twice by the screens. [`commit`] takes the filters that are finished
 //! (followed by a space) out of the box, so they can sit as chips under it; [`parse`] reads what
@@ -14,14 +15,17 @@
 //!   calendar days, today included.
 //! - `since:YYYY-MM-DD`, `until:YYYY-MM-DD`: from the start of that day, up to the end of that
 //!   day. A date that does not exist (`2026-02-30`) or is written another way is text.
+//! - `is:link`, `is:color` (or `is:colour`), `is:code`: the item is that [`Kind`]. What an item
+//!   is, the caller says ([`Active::matches`]); any other word after `is:` is text.
 //!
 //! The English words work in every language; [`Keywords`] adds the translated ones. A word on
 //! its own (`today`, `7d`) is a filter only once it is followed by a space, so "today" typed as
 //! the first letters of a longer word never hides the list. To search for the word itself, put
 //! it in quotes: `"today"`.
 //!
-//! Several `app:` filters let an item through when it matches any of them; every other kind
-//! narrows (two dates give the days they share).
+//! Several `app:` filters let an item through when it matches any of them, and so do several
+//! `is:` filters (an item is one kind at most); every other filter narrows (two dates give the
+//! days they share).
 
 use jiff::civil::{Date, DateTime};
 use jiff::tz::TimeZone;
@@ -30,6 +34,31 @@ use std::ops::Range;
 
 /// The most days `7d` can name (ten years): a bound, so the arithmetic below cannot overflow.
 const MAX_DAYS: u32 = 3650;
+
+/// What a text item is, for `is:` (#462). The caller works it out; this crate only compares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Kind {
+    /// One web address and nothing else.
+    Link,
+    /// A colour code.
+    Color,
+    /// Shown as code in a language.
+    Code,
+}
+
+impl Kind {
+    /// Every kind, in the order the words are listed.
+    pub const ALL: [Kind; 3] = [Kind::Link, Kind::Color, Kind::Code];
+
+    /// The English word after `is:`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Kind::Link => "link",
+            Kind::Color => "color",
+            Kind::Code => "code",
+        }
+    }
+}
 
 /// One filter.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +73,8 @@ pub enum Filter {
     Since(Date),
     /// Up to the end of this day.
     Until(Date),
+    /// The item is this kind (`is:link`).
+    Is(Kind),
 }
 
 impl Filter {
@@ -59,6 +90,7 @@ impl Filter {
             Filter::LastDays(n) => format!("{n}d"),
             Filter::Since(d) => format!("since:{}", iso(*d)),
             Filter::Until(d) => format!("until:{}", iso(*d)),
+            Filter::Is(k) => format!("is:{}", k.word()),
         }
     }
 }
@@ -77,6 +109,19 @@ pub struct Keywords {
     since: Vec<String>,
     until: Vec<String>,
     day: Vec<String>,
+    is: Vec<String>,
+    /// The words for each kind, in the order of [`Kind::ALL`].
+    kinds: [Vec<String>; 3],
+}
+
+/// Add `word`, folded, to `list`, unless it is blank, has a space or a colon in it (it could never
+/// be one token), or is there already.
+fn add_word(list: &mut Vec<String>, word: &str) {
+    let w = word.trim().to_lowercase();
+    let usable = !w.is_empty() && !w.chars().any(|c| c.is_whitespace() || c == ':');
+    if usable && !list.contains(&w) {
+        list.push(w);
+    }
 }
 
 impl Keywords {
@@ -88,6 +133,12 @@ impl Keywords {
             since: vec!["since".into()],
             until: vec!["until".into()],
             day: vec!["d".into()],
+            is: vec!["is".into()],
+            kinds: [
+                vec!["link".into()],
+                vec!["color".into(), "colour".into()],
+                vec!["code".into()],
+            ],
         }
     }
 
@@ -102,19 +153,32 @@ impl Keywords {
         until: &str,
         day: &str,
     ) -> Self {
-        fn add(list: &mut Vec<String>, word: &str) {
-            let w = word.trim().to_lowercase();
-            let usable = !w.is_empty() && !w.chars().any(|c| c.is_whitespace() || c == ':');
-            if usable && !list.contains(&w) {
-                list.push(w);
-            }
-        }
-        add(&mut self.today, today);
-        add(&mut self.yesterday, yesterday);
-        add(&mut self.since, since);
-        add(&mut self.until, until);
-        add(&mut self.day, day);
+        add_word(&mut self.today, today);
+        add_word(&mut self.yesterday, yesterday);
+        add_word(&mut self.since, since);
+        add_word(&mut self.until, until);
+        add_word(&mut self.day, day);
         self
+    }
+
+    /// The English words and these for `is:` (#462): the word before the colon, and the words for
+    /// a link, a colour and code. Left out like in [`Keywords::with`].
+    pub fn with_kinds(mut self, is: &str, link: &str, color: &str, code: &str) -> Self {
+        add_word(&mut self.is, is);
+        let [l, c, k] = &mut self.kinds;
+        add_word(l, link);
+        add_word(c, color);
+        add_word(k, code);
+        self
+    }
+
+    /// The kind a word after `is:` names.
+    fn kind(&self, word: &str) -> Option<Kind> {
+        let w = word.to_lowercase();
+        Kind::ALL
+            .into_iter()
+            .zip(&self.kinds)
+            .find_map(|(kind, words)| words.contains(&w).then_some(kind))
     }
 }
 
@@ -271,6 +335,9 @@ fn classify(word: &str, kw: &Keywords) -> Option<(Filter, bool)> {
             .trim();
             return (!name.is_empty()).then(|| (Filter::App(name.to_string()), false));
         }
+        if kw.is.contains(&key) {
+            return kw.kind(value).map(|k| (Filter::Is(k), false));
+        }
         let date = strict_date(value)?;
         if kw.since.contains(&key) {
             return Some((Filter::Since(date), false));
@@ -334,6 +401,8 @@ pub struct Active {
     from: Option<i64>,
     /// Items copied before this second.
     until: Option<i64>,
+    /// The kinds an item may be. Empty: any kind, or none.
+    kinds: Vec<Kind>,
 }
 
 impl Active {
@@ -377,6 +446,11 @@ impl Active {
                 }
                 Filter::Since(d) => narrow(day_start(*d), None),
                 Filter::Until(d) => narrow(None, d.tomorrow().ok().and_then(day_start)),
+                Filter::Is(k) => {
+                    if !active.kinds.contains(k) {
+                        active.kinds.push(*k);
+                    }
+                }
             }
         }
         active
@@ -384,26 +458,35 @@ impl Active {
 
     /// No filter: everything passes.
     pub fn is_empty(&self) -> bool {
-        self.apps.is_empty() && self.from.is_none() && self.until.is_none()
+        self.apps.is_empty() && self.from.is_none() && self.until.is_none() && self.kinds.is_empty()
     }
 
     /// Does an item pass? `app`: the name of the app it was copied from, if known; `at`: when it
-    /// was copied (Unix seconds); `hidden`: a hidden item or a saved secret, which no app filter
-    /// ever lets through, so a filter cannot be used to tell where it came from.
-    pub fn matches(&self, app: Option<&str>, at: u64, hidden: bool) -> bool {
+    /// was copied (Unix seconds); `hidden`: a hidden item or a saved secret, which no app or `is:`
+    /// filter ever lets through, so a filter cannot be used to tell where it came from or what it
+    /// holds; `kind`: what the item is, asked only when an `is:` filter is in force (working it out
+    /// reads the text).
+    pub fn matches(
+        &self,
+        app: Option<&str>,
+        at: u64,
+        hidden: bool,
+        kind: impl FnOnce() -> Option<Kind>,
+    ) -> bool {
         let at = i64::try_from(at).unwrap_or(i64::MAX);
         if self.from.is_some_and(|f| at < f) || self.until.is_some_and(|u| at >= u) {
             return false;
         }
-        if self.apps.is_empty() {
-            return true;
+        if (!self.apps.is_empty() || !self.kinds.is_empty()) && hidden {
+            return false;
         }
-        !hidden
-            && app.is_some_and(|name| {
+        let app_ok = self.apps.is_empty()
+            || app.is_some_and(|name| {
                 self.apps
                     .iter()
                     .any(|prefix| starts_with_folded(name, prefix))
-            })
+            });
+        app_ok && (self.kinds.is_empty() || kind().is_some_and(|k| self.kinds.contains(&k)))
     }
 }
 

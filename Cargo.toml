@@ -9,7 +9,7 @@ members = ["apps/*", "crates/*"]
 exclude = ["crates/*/fuzz"]
 
 [workspace.package]
-version = "0.23.0"
+version = "0.24.0"
 edition = "2024"
 # Lowest Rust that builds ClipCraft (a choice: the current stable; eframe/egui 0.38 need only
 # 1.95). Clippy's incompatible_msrv lint checks our own code against it.
