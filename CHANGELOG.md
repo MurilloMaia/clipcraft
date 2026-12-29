@@ -36,6 +36,10 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 - Linux: each release has an `.rpm` for Fedora, openSUSE and RHEL-like systems, with the same files as the `.deb`; install it with `sudo dnf install ./clipcraft-<version>-1.x86_64.rpm`. The app tells you about a new version, and `dnf` installs it (#305).
 
+### Fixed
+
+- Japanese and Simplified Chinese: a few words follow what the app does (#458, #459). In Japanese, the Paste button's tip says the window is hidden, not closed; and Reveal on a file says 場所を表示, no longer the same word as Show. In Chinese, a count of texts uses 条, and "picture" is 图像 in every text.
+
 ## [0.24.0] - 2026-12-23
 
 ### Added
