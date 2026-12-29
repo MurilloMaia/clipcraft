@@ -944,6 +944,7 @@ pub fn text_size(text: &str, with_lines: bool) -> String {
 /// The quiet "a new version is out" dot (#74), on the Settings tab and beside About: the 6-point
 /// `accent_fill` dot (`widgets::update_dot`), ringed in the bar's colour so it stays a separate
 /// dot on the tab's pill.
+#[cfg(not(feature = "app-store"))]
 pub(crate) fn update_dot_at(p: &egui::Painter, center: egui::Pos2, pal: &crate::theme::Pal) {
     p.circle_filled(center, 4.5, pal.surface);
     crate::widgets::update_dot(p, center);

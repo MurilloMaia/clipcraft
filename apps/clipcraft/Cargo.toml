@@ -11,6 +11,11 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+# The Mac App Store edition (#475): what the App Sandbox or App Review do not
+# allow is left out. macOS only.
+app-store = []
+
 [dependencies]
 # The parts of ClipCraft that need no window (crates/).
 clipcraft-bridge.workspace = true

@@ -19,7 +19,9 @@ mod settings;
 mod shared;
 mod welcome;
 
-pub use data_care::{BACKUPS, HEALTH, IMPORT_EXPORT, RESET, START_FRESH, UPDATES};
+#[cfg(not(feature = "app-store"))]
+pub use data_care::UPDATES;
+pub use data_care::{BACKUPS, HEALTH, IMPORT_EXPORT, RESET, START_FRESH};
 pub use everyday::{HISTORY, PINS, POPUP, SEARCH, TEMPORARY};
 pub use keeping::{DELETE, DETAIL, FILES, PICTURES, SECRETS, SNIPPETS};
 pub use put_back::put_back_fields;
@@ -34,7 +36,7 @@ use crate::tours::{Tour, TourId};
 pub(crate) mod tests;
 
 /// Every tour of the catalogue, in the §2.1 rank.
-pub static TOURS: [&Tour; 27] = [
+pub static TOURS: [&Tour; if cfg!(feature = "app-store") { 26 } else { 27 }] = [
     &WELCOME,
     &POPUP,
     &HISTORY,
@@ -55,6 +57,7 @@ pub static TOURS: [&Tour; 27] = [
     &IMPORT_EXPORT,
     &BACKUPS,
     &POPUP_OPTIONS,
+    #[cfg(not(feature = "app-store"))]
     &UPDATES,
     &HEALTH,
     &RESET,

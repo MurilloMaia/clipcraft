@@ -12,8 +12,10 @@ use crate::shortcuts::RecKey;
 use crate::store::Store;
 use crate::sync::LockExt;
 use eframe::egui;
+use std::sync::Arc;
+#[cfg(not(feature = "app-store"))]
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// A `--screenshot` run's progress, and the hooks it keeps applying.
@@ -1256,10 +1258,13 @@ impl ShelfApp {
             // that update-check state, with no network (#74).
             // The install phases (#75: downloading|verifying|ready|manual|install-failed|
             // cancelled) show the newer version with "Download and install" at that point.
+            #[cfg(not(feature = "app-store"))]
             let update = crate::hooks::var("CLIPCRAFT_UPDATE");
+            #[cfg(not(feature = "app-store"))]
             if let Some(st) = update.as_deref().and_then(crate::update::demo_state) {
                 self.updates = Arc::new(Mutex::new(st));
             }
+            #[cfg(not(feature = "app-store"))]
             if let Some(phase) = update
                 .as_deref()
                 .and_then(crate::update_install::demo_phase)

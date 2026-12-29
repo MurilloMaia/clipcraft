@@ -1630,10 +1630,14 @@ fn old_data_report() -> String {
         st.update_last_check,
         shown_date_seen_at(st.update_last_check, now)
     );
-    out += &format!(
-        "update due at {now}: {}\n",
-        crate::update::due(st.check_updates, st.update_last_check, now)
-    );
+    // The store edition has no update check, so no such line (see `pinned_dates`).
+    #[cfg(not(feature = "app-store"))]
+    {
+        out += &format!(
+            "update due at {now}: {}\n",
+            crate::update::due(st.check_updates, st.update_last_check, now)
+        );
+    }
     for x in &s.secrets {
         out += &format!(
             "secret {} created={} last_used={} shown={}\n",
@@ -1778,7 +1782,13 @@ fn pinned_dates(zone: &str) -> String {
         return String::new();
     };
     let rest = &all[i + start.len()..];
-    rest[..rest.find("===\n").unwrap_or(rest.len())].to_string()
+    let text = rest[..rest.find("===\n").unwrap_or(rest.len())].to_string();
+    #[cfg(feature = "app-store")]
+    let text: String = text
+        .split_inclusive('\n')
+        .filter(|l| !l.starts_with("update due at "))
+        .collect();
+    text
 }
 
 #[test]
@@ -2804,7 +2814,7 @@ struct Settings044 {
     pub popup_desc_secs: u32,
     pub check_updates: bool,
     pub update_last_check: u64,
-    pub update_known: Option<crate::update::Release>,
+    pub update_known: Option<clipcraft_model::update::Release>,
 }
 
 /// Slate §3.5 test 5: a settings.json written by this version (with `color_theme`, here for

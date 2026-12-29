@@ -483,6 +483,8 @@
 "ClipCraft doesn't start by itself when you log in.": ""
 "Everything stays on this computer: no account and no sync. ClipCraft goes online only to check for updates once a day, sending just its version and your system's name.": ""
 "Everything stays on this computer: no account, no sync, and ClipCraft connects to the internet only when you press “Check for updates”.": ""
+"Everything stays on this computer: no account and no sync. ClipCraft never connects to the internet.": ""
+"ClipCraft never connects to the internet.": ""
 "Passwords, card numbers and keys it spots are hidden and delete themselves; they are never written to disk.": ""
 "Secret values live only in your system's vault. ClipCraft's files hold just their names.": ""
 "What you copy in the apps on your Exclude list is never saved.": ""

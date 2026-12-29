@@ -209,6 +209,7 @@ fn tour_keys_are_stable() {
             "popup-options",
             &["where-it-opens", "what-it-shows", "popup-or-window"],
         ),
+        #[cfg(not(feature = "app-store"))]
         ("updates", &["new-versions", "your-choice"]),
         ("health", &["is-it-working", "fix-it", "support-details"]),
         ("reset", &["a-little-or-a-lot", "keep-a-copy", "everything"]),

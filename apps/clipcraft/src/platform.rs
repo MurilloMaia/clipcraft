@@ -121,6 +121,7 @@ fn mac_open_url(url: &str) -> bool {
 }
 
 /// Only https links are ever opened from the app.
+#[cfg(any(not(feature = "app-store"), test))]
 fn is_web_link(url: &str) -> bool {
     url.starts_with("https://")
 }
@@ -135,6 +136,7 @@ const ACCESSIBILITY_SETTINGS_URL: &str =
 
 /// Open a web page in the default browser. Only https links: nothing else is ever opened.
 /// Returns false when the page could not be opened.
+#[cfg(any(not(feature = "app-store"), test))]
 pub fn open_url(url: &str) -> bool {
     if !is_web_link(url) {
         return false;
@@ -2175,7 +2177,7 @@ pub fn set_launch_at_login(on: bool) -> Result<(), LaunchAtLoginError> {
     // Inside an AppImage the program runs from a temporary mount that changes every start;
     // the AppImage file itself is the thing to start at login (only ClipCraft's own: see
     // `own_appimage_from`).
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", not(feature = "app-store")))]
     let exe = crate::update_install::own_appimage().unwrap_or(exe);
     let launcher = auto_launch::AutoLaunchBuilder::new()
         .set_app_name("ClipCraft")

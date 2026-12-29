@@ -1,5 +1,6 @@
 /// #280: the release-notes link pattern compiles, and a pattern that does not is `None`
 /// (links stay as written) rather than a panic.
+#[cfg(not(feature = "app-store"))]
 #[test]
 fn the_link_pattern_never_panics() {
     assert_eq!(
@@ -27,6 +28,7 @@ fn platform_in_plain_words() {
     assert_eq!(platform_label("freebsd", "riscv64"), "freebsd, riscv64");
 }
 
+#[cfg(not(feature = "app-store"))]
 #[test]
 fn release_notes_read_as_plain_text() {
     let md = "### Added\n- Check for a new version ([#74](https://github.com/x/y/issues/74)).\n* **Bold** and `code`\n\nPlain line";
@@ -38,6 +40,7 @@ fn release_notes_read_as_plain_text() {
 
 /// #74: an automatic check that fails says nothing; one that was asked for says so; 404
 /// (nothing published yet) is information, not an error.
+#[cfg(not(feature = "app-store"))]
 #[test]
 fn update_line_is_quiet_about_automatic_failures() {
     use crate::update::{Failure, Outcome, State};
@@ -92,6 +95,7 @@ fn update_line_is_quiet_about_automatic_failures() {
 /// #75: every install phase has its line (none before it starts), a failure is a danger
 /// line that says nothing was installed or the current version is unchanged, and the
 /// buttons picked from two labels are translated.
+#[cfg(not(feature = "app-store"))]
 #[test]
 fn every_install_phase_has_its_line() {
     use crate::update_install::{Error, Phase, demo_phase};
@@ -155,6 +159,9 @@ fn privacy_lines_about_going_online_are_translated() {
     for en in [
         "Everything stays on this computer: no account and no sync. ClipCraft goes online only to check for updates once a day, sending just its version and your system's name.",
         "Everything stays on this computer: no account, no sync, and ClipCraft connects to the internet only when you press “Check for updates”.",
+        // The store edition's two (#475).
+        "Everything stays on this computer: no account and no sync. ClipCraft never connects to the internet.",
+        "ClipCraft never connects to the internet.",
     ] {
         assert!(crate::i18n::translated_in_every_language(en), "{en}");
     }
@@ -170,6 +177,7 @@ fn sizes_read_well() {
 /// Every `CLIPCRAFT_UPDATE` state gets its status line (04-11): a check when up to date, a
 /// warning when a check that was asked for failed, information for checking, nothing
 /// published yet and checks switched off.
+#[cfg(not(feature = "app-store"))]
 #[test]
 fn every_update_state_has_its_status_line() {
     use crate::widgets::StatusKind;

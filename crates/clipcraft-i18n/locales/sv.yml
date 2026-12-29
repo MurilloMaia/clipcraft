@@ -486,6 +486,8 @@
 "ClipCraft doesn't start by itself when you log in.": "ClipCraft startar inte av sig självt när du loggar in."
 "Everything stays on this computer: no account and no sync. ClipCraft goes online only to check for updates once a day, sending just its version and your system's name.": "Allt stannar på den här datorn: inget konto och ingen synkning. ClipCraft går bara online för att söka efter uppdateringar en gång om dagen och skickar bara sin version och namnet på ditt system."
 "Everything stays on this computer: no account, no sync, and ClipCraft connects to the internet only when you press “Check for updates”.": "Allt stannar på den här datorn: inget konto, ingen synkning, och ClipCraft ansluter till internet bara när du trycker på “Sök efter uppdateringar”."
+"Everything stays on this computer: no account and no sync. ClipCraft never connects to the internet.": "Allt stannar på den här datorn: inget konto och ingen synkning. ClipCraft ansluter aldrig till internet."
+"ClipCraft never connects to the internet.": "ClipCraft ansluter aldrig till internet."
 "Passwords, card numbers and keys it spots are hidden and delete themselves; they are never written to disk.": "Lösenord, kortnummer och nycklar som upptäcks döljs och raderar sig själva; de skrivs aldrig till disk."
 "Secret values live only in your system's vault. ClipCraft's files hold just their names.": "Värden för secrets finns bara i systemets valv. ClipCrafts filer innehåller bara deras namn."
 "What you copy in the apps on your Exclude list is never saved.": "Det du kopierar i apparna på din ignoreringslista sparas aldrig."

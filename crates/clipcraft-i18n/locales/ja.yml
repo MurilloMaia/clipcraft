@@ -486,6 +486,8 @@
 "ClipCraft doesn't start by itself when you log in.": "ClipCraftはログイン時に自動では起動しません。"
 "Everything stays on this computer: no account and no sync. ClipCraft goes online only to check for updates once a day, sending just its version and your system's name.": "すべてこのコンピュータ内に保存されます。アカウントも同期もありません。ClipCraftがインターネットに接続するのは1日1回アップデートを確認するときだけで、送信するのはバージョンとシステム名のみです。"
 "Everything stays on this computer: no account, no sync, and ClipCraft connects to the internet only when you press “Check for updates”.": "すべてこのコンピュータ内に保存されます。アカウントも同期もなく、ClipCraftがインターネットに接続するのは「アップデートを確認」を押したときだけです。"
+"Everything stays on this computer: no account and no sync. ClipCraft never connects to the internet.": "すべてこのコンピュータ内に保存されます。アカウントも同期もありません。ClipCraftがインターネットに接続することはありません。"
+"ClipCraft never connects to the internet.": "ClipCraftがインターネットに接続することはありません。"
 "Passwords, card numbers and keys it spots are hidden and delete themselves; they are never written to disk.": "検出したパスワード、カード番号、キーは隠され、自動で削除されます。ディスクに書き込まれることはありません。"
 "Secret values live only in your system's vault. ClipCraft's files hold just their names.": "Secretの値はシステムの保管庫にのみ保存されます。ClipCraftのファイルには名前だけが保存されます。"
 "What you copy in the apps on your Exclude list is never saved.": "除外リストにあるアプリでコピーした内容は保存されません。"

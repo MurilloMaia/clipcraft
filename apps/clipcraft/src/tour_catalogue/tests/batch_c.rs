@@ -2,7 +2,7 @@ use super::*;
 
 // -------------------------------------------------------------- batch C (T9)
 
-pub(super) const BATCH_C: [&Tour; 15] = [
+pub(super) const BATCH_C: [&Tour; if cfg!(feature = "app-store") { 14 } else { 15 }] = [
     &PRIVACY,
     &AI_TOOLS,
     &APPEARANCE,
@@ -11,6 +11,7 @@ pub(super) const BATCH_C: [&Tour; 15] = [
     &IMPORT_EXPORT,
     &BACKUPS,
     &POPUP_OPTIONS,
+    #[cfg(not(feature = "app-store"))]
     &UPDATES,
     &HEALTH,
     &RESET,
@@ -27,11 +28,12 @@ pub(super) const REV_3: [&Tour; 5] = [&FILES, &AI_TOOLS, &BACKUPS, &IMPORT_EXPOR
 /// The tours that only point at buttons that export, import, reset or set data aside
 /// (§4.1: "Real, Look only"), `updates`, which points at the update check, and `ai-tools`,
 /// which points at the switch and the grants and changes none of them.
-pub(super) const LOOK_ONLY: [&Tour; 6] = [
+pub(super) const LOOK_ONLY: [&Tour; if cfg!(feature = "app-store") { 5 } else { 6 }] = [
     &IMPORT_EXPORT,
     &BACKUPS,
     &RESET,
     &START_FRESH,
+    #[cfg(not(feature = "app-store"))]
     &UPDATES,
     &AI_TOOLS,
 ];
@@ -99,6 +101,7 @@ fn the_batch_c_tours_are_the_specs() {
         (&IMPORT_EXPORT, "import-export", 5, None, 3),
         (&BACKUPS, "backups", 4, None, 3),
         (&POPUP_OPTIONS, "popup-options", 3, None, 2),
+        #[cfg(not(feature = "app-store"))]
         (&UPDATES, "updates", 2, None, 2),
         (&HEALTH, "health", 3, None, 2),
         (&RESET, "reset", 3, None, 2),
@@ -192,6 +195,7 @@ fn every_flow_has_a_tour() {
         "import-export",
         "backups",
         "popup-options",
+        #[cfg(not(feature = "app-store"))]
         "updates",
         "health",
         "reset",
@@ -202,7 +206,11 @@ fn every_flow_has_a_tour() {
     ];
     let got: Vec<&str> = TOURS.iter().map(|t| t.key()).collect();
     assert_eq!(got, flows);
-    let all: Vec<&str> = TourId::ALL.iter().map(|t| t.key()).collect();
+    #[allow(unused_mut, reason = "the store edition takes one out")]
+    let mut all: Vec<&str> = TourId::ALL.iter().map(|t| t.key()).collect();
+    // The id stays, since settings.json keeps its progress; there is no tour behind it.
+    #[cfg(feature = "app-store")]
+    all.retain(|k| *k != "updates");
     assert_eq!(all, flows, "TourId::ALL");
 }
 
@@ -362,6 +370,7 @@ fn every_popup_options_step_anchor_is_drawn() {
     every_step_anchor_is_drawn(&POPUP_OPTIONS);
 }
 
+#[cfg(not(feature = "app-store"))]
 #[test]
 fn every_updates_step_anchor_is_drawn() {
     every_step_anchor_is_drawn(&UPDATES);
@@ -1024,7 +1033,14 @@ fn put_back_lists_and_restores_only_its_fields() {
 /// still unread, no reset or "Start fresh?" dialog opened, no update check asked.
 #[test]
 fn the_look_only_tours_never_touch_data() {
-    for tour in [&IMPORT_EXPORT, &RESET, &START_FRESH, &UPDATES, &HEALTH] {
+    for tour in [
+        &IMPORT_EXPORT,
+        &RESET,
+        &START_FRESH,
+        #[cfg(not(feature = "app-store"))]
+        &UPDATES,
+        &HEALTH,
+    ] {
         let key = tour.key();
         let (dir, mut real) = real_store(&format!("{key}-look-only"));
         real.unreadable
@@ -1114,10 +1130,13 @@ fn a_tours_own_code_cannot_reset_set_aside_import_export_or_check() {
         setup: |app, ctx| {
             app.factory_reset(ctx, crate::onboarding::ResetLevel::Everything);
             app.ask_set_history_aside();
-            app.check_for_updates(ctx);
-            app.download_update(ctx);
-            app.restart_to_update();
-            app.open_update_file(ctx, std::path::Path::new("x.deb"));
+            #[cfg(not(feature = "app-store"))]
+            {
+                app.check_for_updates(ctx);
+                app.download_update(ctx);
+                app.restart_to_update();
+                app.open_update_file(ctx, std::path::Path::new("x.deb"));
+            }
             let imported = app.import_snippets(None);
             let exported = app.export_snippets(&[], "snippets.json");
             assert_eq!(imported, Some(crate::practice::blocked_toast()), "import");
@@ -1163,31 +1182,37 @@ fn a_tours_own_code_cannot_reset_set_aside_import_export_or_check() {
         "no update downloaded, restarted into or opened"
     );
     app.leave_tour(&ctx);
-    // In practice mode the person can't either (#75).
-    app.enter_practice(&ctx, None);
-    app.download_update(&ctx);
-    app.restart_to_update();
-    assert_eq!(
-        crate::app::UPDATE_DOWNLOADS.with(std::cell::Cell::get),
-        downloads
-    );
-    app.leave_practice_keeping_place();
-    // As the person, outside a tour, each goes through (a test app never downloads).
-    app.download_update(&ctx);
-    app.restart_to_update();
-    app.open_update_file(&ctx, std::path::Path::new("x.deb"));
-    assert_eq!(
-        crate::app::UPDATE_DOWNLOADS.with(std::cell::Cell::get),
-        downloads + 3
-    );
+    #[cfg(not(feature = "app-store"))]
+    {
+        // In practice mode the person can't either (#75).
+        app.enter_practice(&ctx, None);
+        app.download_update(&ctx);
+        app.restart_to_update();
+        assert_eq!(
+            crate::app::UPDATE_DOWNLOADS.with(std::cell::Cell::get),
+            downloads
+        );
+        app.leave_practice_keeping_place();
+        // As the person, outside a tour, each goes through (a test app never downloads).
+        app.download_update(&ctx);
+        app.restart_to_update();
+        app.open_update_file(&ctx, std::path::Path::new("x.deb"));
+        assert_eq!(
+            crate::app::UPDATE_DOWNLOADS.with(std::cell::Cell::get),
+            downloads + 3
+        );
+    }
     // The person's own presses go through.
     app.ask_set_history_aside();
     assert!(app.dialogs.confirm_set_aside.is_some(), "the person may");
-    app.check_for_updates(&ctx);
-    assert_eq!(
-        crate::app::UPDATE_CHECKS.with(std::cell::Cell::get),
-        checks + 1
-    );
+    #[cfg(not(feature = "app-store"))]
+    {
+        app.check_for_updates(&ctx);
+        assert_eq!(
+            crate::app::UPDATE_CHECKS.with(std::cell::Cell::get),
+            checks + 1
+        );
+    }
     // Import… and Export… as the person: each asks for its dialog (none opens in tests).
     assert_eq!(app.import_snippets(None), None);
     assert_eq!(app.export_snippets(&[], "snippets.json"), None);
