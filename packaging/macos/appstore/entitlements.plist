@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements of the Mac App Store edition (scripts/package-appstore.sh). There is no network
+  entitlement: the edition sends and fetches nothing. Posting ⌘V needs no entitlement, only the
+  permission the person gives. Add a key here only with a reason next to it.
+-->
+<plist version="1.0">
+<dict>
+	<!-- Required by the Mac App Store. -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<!-- The files and folders the person picks in the open panel: imports, backups, pictures. -->
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+	<!-- Keeping the picked backup and screenshot folders after a restart. -->
+	<key>com.apple.security.files.bookmarks.app-scope</key>
+	<true/>
+	<!-- Which app this is; both must agree with the provisioning profile. -->
+	<key>com.apple.application-identifier</key>
+	<string>7G847XD5U2.br.com.zairon.clipcraft</string>
+	<key>com.apple.developer.team-identifier</key>
+	<string>7G847XD5U2</string>
+</dict>
+</plist>
