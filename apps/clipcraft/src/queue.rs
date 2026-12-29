@@ -761,7 +761,10 @@ impl ShelfApp {
         }
         let (auto_paste, key) = {
             let s = self.store.lock_or_recover();
-            (s.settings.auto_paste, s.settings.hotkey_queue.clone())
+            (
+                crate::app::pastes_on_choosing(s.settings.auto_paste),
+                s.settings.hotkey_queue.clone(),
+            )
         };
         let key = if self.screenshot.is_some()
             || self

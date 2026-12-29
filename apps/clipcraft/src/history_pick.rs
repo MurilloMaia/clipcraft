@@ -234,7 +234,9 @@ impl ShelfApp {
         };
         if !linked.is_empty() {
             let paste = match how {
-                How::Use => self.store.lock_or_recover().settings.auto_paste,
+                How::Use => {
+                    crate::app::pastes_on_choosing(self.store.lock_or_recover().settings.auto_paste)
+                }
                 How::CopyOnly => false,
                 How::Paste => true,
             };
@@ -292,7 +294,9 @@ impl ShelfApp {
             return;
         }
         let paste = match how {
-            How::Use => self.store.lock_or_recover().settings.auto_paste,
+            How::Use => {
+                crate::app::pastes_on_choosing(self.store.lock_or_recover().settings.auto_paste)
+            }
             How::CopyOnly => false,
             How::Paste => true,
         };
@@ -561,7 +565,7 @@ impl ShelfApp {
         let mut folder: Option<Option<u64>> = None;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            use_how = crate::app::use_buttons(ui, st.auto_paste);
+            use_how = crate::app::use_buttons(ui, crate::app::pastes_on_choosing(st.auto_paste));
         });
         let all_pinned = ids
             .iter()

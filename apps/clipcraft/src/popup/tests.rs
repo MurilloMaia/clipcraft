@@ -1090,7 +1090,9 @@ mod in_app {
         // The panel is the window's: Paste, the second use button and Show.
         assert!(has(
             &nodes,
-            crate::i18n::t(crate::app::enter_label(st.auto_paste))
+            crate::i18n::t(crate::app::enter_label(crate::app::pastes_on_choosing(
+                st.auto_paste
+            )))
         ));
         assert!(has(&nodes, crate::i18n::t("Show")));
         assert!(

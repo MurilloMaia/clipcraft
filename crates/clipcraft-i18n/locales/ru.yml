@@ -112,6 +112,8 @@
 "Keep it (not temporary)": "Оставить (не временный)"
 "Temporary items delete themselves after the time set in Settings": "Временные элементы удаляются сами через время, заданное в настройках"
 "Copied": "Скопировано"
+"Copied. Press ⌘V to paste.": "Скопировано. Нажмите ⌘V, чтобы вставить."
+"Copies. Press ⌘V to paste.": "Копирует. Нажмите ⌘V, чтобы вставить."
 "Copied to clipboard": "Скопировано в буфер обмена"
 "Pasted": "Вставлено"
 "Copied. Pictures, files, secrets and hidden items can't go into a text field.": "Скопировано. Изображения, файлы, secrets и скрытые элементы нельзя вставить в текстовое поле."

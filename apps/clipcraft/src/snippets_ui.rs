@@ -82,7 +82,7 @@ impl ShelfApp {
             (
                 s.folders.clone(),
                 s.settings.hotkey_snippets.clone(),
-                s.settings.auto_paste,
+                crate::app::pastes_on_choosing(s.settings.auto_paste),
             )
         };
         if !self.snippets.all

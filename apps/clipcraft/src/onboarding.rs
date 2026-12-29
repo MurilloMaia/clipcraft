@@ -29,7 +29,8 @@ impl WelcomePage {
     /// The pages shown on this system: macOS asks for the paste permission, Windows and Linux
     /// need none, so their welcome has two pages.
     pub fn all(mac: bool) -> Vec<WelcomePage> {
-        if mac {
+        // The page about the permission to paste only where the edition can paste (#475).
+        if mac && crate::platform::PASTES {
             vec![WelcomePage::Start, WelcomePage::Paste, WelcomePage::Privacy]
         } else {
             vec![WelcomePage::Start, WelcomePage::Privacy]

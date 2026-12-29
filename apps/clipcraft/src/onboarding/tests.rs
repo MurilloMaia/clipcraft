@@ -89,6 +89,16 @@ fn privacy_line_follows_the_settings() {
 
 /// Spec §6.6: three pages on a Mac (the paste permission is page 2), two on Windows and
 /// Linux, which need no permission.
+#[cfg(all(feature = "app-store", not(feature = "app-store-paste")))]
+#[test]
+fn a_copy_only_edition_has_no_paste_page() {
+    assert_eq!(
+        WelcomePage::all(true),
+        vec![WelcomePage::Start, WelcomePage::Privacy]
+    );
+}
+
+#[cfg(any(not(feature = "app-store"), feature = "app-store-paste"))]
 #[test]
 fn welcome_has_three_pages_on_a_mac_and_two_elsewhere() {
     assert_eq!(
@@ -153,7 +163,7 @@ fn enter_walks_the_pages_and_never_applies_clipy() {
         w.back();
         assert_eq!(
             w.page(mac),
-            if mac {
+            if mac && crate::platform::PASTES {
                 WelcomePage::Paste
             } else {
                 WelcomePage::Start

@@ -156,6 +156,12 @@ pub fn enter_label(auto_paste: bool) -> &'static str {
     if auto_paste { "Paste" } else { "Copy" }
 }
 
+/// Whether choosing an item pastes it: the "Paste automatically" setting, in an edition that
+/// can paste at all (`platform::PASTES`). The saved setting is not changed.
+pub(crate) fn pastes_on_choosing(auto_paste: bool) -> bool {
+    platform::PASTES && auto_paste
+}
+
 /// The two buttons that use an item, the same on every screen (#27): the main one does what
 /// Enter does ("Paste" ⏎, or "Copy" ⏎ when pasting isn't automatic, Primary); the other is
 /// "Copy only" (⌘⏎), or "Paste" when Enter only copies (Secondary).
@@ -171,28 +177,32 @@ pub fn use_buttons(ui: &mut egui::Ui, auto_paste: bool) -> Option<How> {
     {
         how = Some(How::Use);
     }
-    let (label, second) = second_use(auto_paste);
-    let r = button(ui, Kind::Secondary, label);
-    let r = if auto_paste {
-        r.hint_action("list.copy_only")
-            .on_hover_text(crate::i18n::t("Copy it without pasting"))
-    } else {
-        r.on_hover_text(crate::i18n::t(
-            "Copy, step aside and paste into the app you were using",
-        ))
-    };
-    if r.clicked() {
-        how = Some(second);
+    if let Some((label, second)) = second_use(auto_paste) {
+        let r = button(ui, Kind::Secondary, label);
+        let r = if auto_paste {
+            r.hint_action("list.copy_only")
+                .on_hover_text(crate::i18n::t("Copy it without pasting"))
+        } else {
+            r.on_hover_text(crate::i18n::t(
+                "Copy, step aside and paste into the app you were using",
+            ))
+        };
+        if r.clicked() {
+            how = Some(second);
+        }
     }
     how
 }
 
-/// The second use button: "Copy only" when Enter pastes, "Paste" when it only copies.
-pub(crate) fn second_use(auto_paste: bool) -> (&'static str, How) {
-    if auto_paste {
-        ("Copy only", How::CopyOnly)
+/// The second use button: "Copy only" when Enter pastes, "Paste" when it only copies. None in
+/// an edition that cannot paste: its one button copies.
+pub(crate) fn second_use(auto_paste: bool) -> Option<(&'static str, How)> {
+    if !platform::PASTES {
+        None
+    } else if auto_paste {
+        Some(("Copy only", How::CopyOnly))
     } else {
-        ("Paste", How::Paste)
+        Some(("Paste", How::Paste))
     }
 }
 
@@ -201,14 +211,15 @@ pub fn use_menu(ui: &mut egui::Ui) -> Option<How> {
     use crate::widgets::{MenuFlags, menu_item};
     let mut how = None;
     ui.spacing_mut().item_spacing.y = 0.0;
-    if menu_item(
-        ui,
-        Some(crate::icons::Icon::Paste),
-        "Paste",
-        None,
-        MenuFlags::default(),
-    )
-    .clicked()
+    if platform::PASTES
+        && menu_item(
+            ui,
+            Some(crate::icons::Icon::Paste),
+            "Paste",
+            None,
+            MenuFlags::default(),
+        )
+        .clicked()
     {
         how = Some(How::Paste);
         ui.close();
@@ -216,7 +227,11 @@ pub fn use_menu(ui: &mut egui::Ui) -> Option<How> {
     if menu_item(
         ui,
         Some(crate::icons::Icon::Copy),
-        "Copy only",
+        if platform::PASTES {
+            "Copy only"
+        } else {
+            "Copy"
+        },
         None,
         MenuFlags::default(),
     )
@@ -1286,7 +1301,9 @@ impl ShelfApp {
             return self.practice_pick(ctx, item, how);
         }
         let paste = match how {
-            How::Use => self.store.lock_or_recover().settings.auto_paste,
+            How::Use => {
+                crate::app::pastes_on_choosing(self.store.lock_or_recover().settings.auto_paste)
+            }
             How::CopyOnly => false,
             How::Paste => true,
         };
@@ -1613,7 +1630,9 @@ impl ShelfApp {
             return;
         }
         let paste = match how {
-            How::Use => self.store.lock_or_recover().settings.auto_paste,
+            How::Use => {
+                crate::app::pastes_on_choosing(self.store.lock_or_recover().settings.auto_paste)
+            }
             How::CopyOnly => false,
             How::Paste => true,
         };
@@ -1668,7 +1687,9 @@ impl ShelfApp {
             return;
         }
         let paste = match how {
-            How::Use => self.store.lock_or_recover().settings.auto_paste,
+            How::Use => {
+                crate::app::pastes_on_choosing(self.store.lock_or_recover().settings.auto_paste)
+            }
             How::CopyOnly => false,
             How::Paste => true,
         };
@@ -1918,6 +1939,15 @@ impl ShelfApp {
             return;
         }
         let hide = self.store.lock_or_recover().settings.hide_after_use;
+        // The edition that cannot paste says what is left to do (#475).
+        if !platform::PASTES && self.screenshot.is_none() {
+            self.toasts
+                .success(ctx, crate::i18n::t("Copied. Press ⌘V to paste."));
+            if hide {
+                self.hide_window(ctx);
+            }
+            return;
+        }
         if paste && self.screenshot.is_none() && !platform::can_paste() {
             // Without the system permission the key press would silently do nothing.
             if !self.clipboard.asked_permission {

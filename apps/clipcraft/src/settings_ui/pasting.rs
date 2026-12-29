@@ -12,14 +12,17 @@ use eframe::egui;
 impl ShelfApp {
     pub(super) fn pasting(&mut self, ui: &mut egui::Ui, st: &mut store::Settings) {
         group(ui, "After choosing an item");
-        checkbox(
-            ui,
-            &mut st.auto_paste,
-            "Paste automatically after choosing an item",
-            None,
-        );
-        if cfg!(target_os = "macos") && st.auto_paste {
-            nested(ui, true, paste_permission_row);
+        // An edition that cannot paste has nothing to switch on (#475).
+        if crate::platform::PASTES {
+            checkbox(
+                ui,
+                &mut st.auto_paste,
+                "Paste automatically after choosing an item",
+                None,
+            );
+            if cfg!(target_os = "macos") && st.auto_paste {
+                nested(ui, true, paste_permission_row);
+            }
         }
         checkbox(
             ui,
@@ -45,14 +48,16 @@ impl ShelfApp {
         });
 
         group(ui, "Snippets");
-        checkbox(
-            ui,
-            &mut st.snippet_cursor,
-            "Move the cursor to {cursor} after pasting a snippet",
-            Some(
-                "After the paste, ClipCraft presses the left arrow to put the cursor back where the snippet has {cursor}. It needs the same permission as pasting for you, and a few apps ignore it. Off: the cursor stays at the end.",
-            ),
-        );
+        if crate::platform::PASTES {
+            checkbox(
+                ui,
+                &mut st.snippet_cursor,
+                "Move the cursor to {cursor} after pasting a snippet",
+                Some(
+                    "After the paste, ClipCraft presses the left arrow to put the cursor back where the snippet has {cursor}. It needs the same permission as pasting for you, and a few apps ignore it. Off: the cursor stays at the end.",
+                ),
+            );
+        }
         checkbox(
             ui,
             &mut st.snippet_selection_copy,

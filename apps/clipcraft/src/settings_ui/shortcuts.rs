@@ -194,19 +194,27 @@ impl ShelfApp {
             note(ui, what);
             ui.add_space(4.0);
         };
-        row(ui, crate::app::enter_label(st.auto_paste), |ui| {
-            keys_and_what(
-                ui,
-                &tf(
-                    "{} · double-click · a click in the pop-up or the menu · {} · its own shortcut",
-                    &[
-                        &crate::keymap::key_or_none("list.use"),
-                        &crate::keymap::quick_or_none(),
-                    ],
-                ),
-                "Copies, and pastes if “Paste automatically” is on. The Paste button always pastes.",
-            );
-        });
+        row(
+            ui,
+            crate::app::enter_label(crate::app::pastes_on_choosing(st.auto_paste)),
+            |ui| {
+                keys_and_what(
+                    ui,
+                    &tf(
+                        "{} · double-click · a click in the pop-up or the menu · {} · its own shortcut",
+                        &[
+                            &crate::keymap::key_or_none("list.use"),
+                            &crate::keymap::quick_or_none(),
+                        ],
+                    ),
+                    if crate::platform::PASTES {
+                        "Copies, and pastes if “Paste automatically” is on. The Paste button always pastes."
+                    } else {
+                        "Copies. Press ⌘V to paste."
+                    },
+                );
+            },
+        );
         row(ui, "Copy only", |ui| {
             keys_and_what(
                 ui,
@@ -257,6 +265,10 @@ impl ShelfApp {
             ui,
             "Every key in ClipCraft as it is now, by screen. The ones that can be changed are in the list above.",
         );
-        crate::keys::shortcut_reference(ui, st.auto_paste, st.shift_paste_deletes);
+        crate::keys::shortcut_reference(
+            ui,
+            crate::app::pastes_on_choosing(st.auto_paste),
+            st.shift_paste_deletes,
+        );
     }
 }

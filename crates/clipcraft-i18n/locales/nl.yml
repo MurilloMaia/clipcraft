@@ -102,6 +102,8 @@
 "Keep it (not temporary)": "Bewaren (niet tijdelijk)"
 "Temporary items delete themselves after the time set in Settings": "Tijdelijke items verwijderen zichzelf na de tijd die in Instellingen staat"
 "Copied": "Gekopieerd"
+"Copied. Press ⌘V to paste.": "Gekopieerd. Druk op ⌘V om te plakken."
+"Copies. Press ⌘V to paste.": "Kopieert. Druk op ⌘V om te plakken."
 "Copied to clipboard": "Naar klembord gekopieerd"
 "Pasted": "Geplakt"
 "Copied. Pictures, files, secrets and hidden items can't go into a text field.": "Gekopieerd. Afbeeldingen, bestanden, secrets en verborgen items kunnen niet in een tekstveld."

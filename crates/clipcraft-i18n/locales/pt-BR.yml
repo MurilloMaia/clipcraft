@@ -106,6 +106,8 @@
 "Keep it (not temporary)": "Manter (não temporário)"
 "Temporary items delete themselves after the time set in Settings": "Itens temporários se apagam depois do tempo definido nas Configurações"
 "Copied": "Copiado"
+"Copied. Press ⌘V to paste.": "Copiado. Pressione ⌘V para colar."
+"Copies. Press ⌘V to paste.": "Copia. Pressione ⌘V para colar."
 "Copied to clipboard": "Copiado para a área de transferência"
 "Pasted": "Colado"
 "Copied. Pictures, files, secrets and hidden items can't go into a text field.": "Copiado. Imagens, arquivos, Secrets e itens ocultos não entram em um campo de texto."

@@ -796,7 +796,7 @@ impl ShelfApp {
             };
             status(ui, kind, &s.text, None);
         }
-        if cfg!(target_os = "macos") {
+        if cfg!(target_os = "macos") && crate::platform::PASTES {
             let ok = crate::platform::can_paste();
             let who = crate::platform::permission_app_name();
             if ok {

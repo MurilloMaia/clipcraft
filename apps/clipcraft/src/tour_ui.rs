@@ -739,7 +739,7 @@ pub(crate) fn copy_ctx(app: &ShelfApp) -> tours::Ctx {
         (
             st.hotkey_history.clone(),
             st.open_mode == crate::store::OpenMode::Window,
-            st.auto_paste,
+            crate::app::pastes_on_choosing(st.auto_paste),
             st.sensitive_ttl_secs,
             (!default_privacy).then(|| crate::onboarding::privacy_line(st)),
         )

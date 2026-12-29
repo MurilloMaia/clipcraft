@@ -157,7 +157,8 @@ impl RowFit {
 /// What fits in `room` points of the action row, measured with the fonts the buttons use.
 pub fn row_fit_in(ui: &Ui, room: f32, auto_paste: bool, pin: bool) -> RowFit {
     let main = widgets::button_width(ui, enter_label(auto_paste));
-    let second = widgets::button_width(ui, second_use(auto_paste).0);
+    // No second button: neither it nor its gap takes room.
+    let second = second_use(auto_paste).map_or(-GAP, |(label, _)| widgets::button_width(ui, label));
     RowFit::for_room(
         room,
         pin.then_some(tok::CONTROL_H),
@@ -216,8 +217,9 @@ pub(crate) fn action_row(
         {
             press.how = Some(How::Use);
         }
-        if fit >= RowFit::NoDelete {
-            let (label, how) = second_use(auto_paste);
+        if fit >= RowFit::NoDelete
+            && let Some((label, how)) = second_use(auto_paste)
+        {
             let r = widgets::button(ui, Kind::Secondary, label);
             let r = if auto_paste {
                 r.hint_action("list.copy_only")
@@ -296,8 +298,9 @@ fn more_menu(
         .show(|ui| {
             ui.set_min_width(232.0);
             ui.spacing_mut().item_spacing.y = 0.0;
-            if fit == RowFit::Tight {
-                let (label, second) = second_use(auto_paste);
+            if fit == RowFit::Tight
+                && let Some((label, second)) = second_use(auto_paste)
+            {
                 let keys = auto_paste
                     .then(|| crate::keymap::shown("list.copy_only"))
                     .flatten();
@@ -1026,7 +1029,7 @@ impl ShelfApp {
         }
 
         // One row, the same for every item: the buttons never move.
-        let press = self.history_actions(ui, ctx, c, st.auto_paste);
+        let press = self.history_actions(ui, ctx, c, crate::app::pastes_on_choosing(st.auto_paste));
         if press.more_opened {
             self.tours.observe(crate::tours::TourEvent::MoreMenuOpened);
         }

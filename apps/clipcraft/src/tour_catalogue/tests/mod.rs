@@ -589,7 +589,12 @@ fn w4_follows_the_mode_and_the_paste_permission() {
     assert!(words(PickResult::Copies).contains("paste it yourself"));
     // A check picture follows the paste-blocked hook.
     app.clipboard.paste_blocked = true;
-    assert_eq!(crate::tour_ui::copy_ctx(&app).pick, PickResult::Blocked);
+    let blocked = if crate::platform::PASTES {
+        PickResult::Blocked
+    } else {
+        PickResult::Copies
+    };
+    assert_eq!(crate::tour_ui::copy_ctx(&app).pick, blocked);
 }
 
 thread_local! {

@@ -103,6 +103,8 @@
 "Keep it (not temporary)": "Behåll (inte tillfällig)"
 "Temporary items delete themselves after the time set in Settings": "Tillfälliga poster raderas av sig själva efter tiden i Inställningar"
 "Copied": "Kopierad"
+"Copied. Press ⌘V to paste.": "Kopierat. Tryck på ⌘V för att klistra in."
+"Copies. Press ⌘V to paste.": "Kopierar. Tryck på ⌘V för att klistra in."
 "Copied to clipboard": "Kopierad till urklipp"
 "Pasted": "Inklistrad"
 "Copied. Pictures, files, secrets and hidden items can't go into a text field.": "Kopierad. Bilder, filer, secrets och dolda poster kan inte läggas i ett textfält."

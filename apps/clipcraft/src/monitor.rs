@@ -597,7 +597,10 @@ const CARET_WAIT_MS: u64 = 250;
 
 /// macOS: post `n` bare left arrows (no ⌘, no ⇧: a held key must not turn them into a selection
 /// or a jump to the start of the line).
-#[cfg(target_os = "macos")]
+#[cfg(all(
+    target_os = "macos",
+    any(not(feature = "app-store"), feature = "app-store-paste")
+))]
 fn press_left(n: usize) {
     use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation};
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
@@ -644,7 +647,10 @@ enum Letter {
 /// macOS: post ⌘+letter straight to the system. Uses the fixed key position of the letter, so it
 /// never asks for the keyboard layout (that lookup may only run on the main thread and crashed
 /// the app).
-#[cfg(target_os = "macos")]
+#[cfg(all(
+    target_os = "macos",
+    any(not(feature = "app-store"), feature = "app-store-paste")
+))]
 fn press_command_key(letter: Letter) {
     use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation};
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
@@ -682,6 +688,13 @@ fn press_command_key(letter: Letter) {
     );
     let _ = enigo.key(Key::Control, Direction::Release);
 }
+
+/// The store edition that only copies posts no key (`platform::PASTES`): nothing is pressed.
+#[cfg(all(feature = "app-store", not(feature = "app-store-paste")))]
+fn press_left(_: usize) {}
+
+#[cfg(all(feature = "app-store", not(feature = "app-store-paste")))]
+fn press_command_key(_: Letter) {}
 
 fn press_paste() {
     press_command_key(Letter::V);

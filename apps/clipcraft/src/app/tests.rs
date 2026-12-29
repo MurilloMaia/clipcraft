@@ -2,12 +2,13 @@ use super::*;
 use eframe::egui::{Key, Modifiers, pos2, vec2};
 
 /// #27: the main button is named after what Enter does.
+#[cfg(any(not(feature = "app-store"), feature = "app-store-paste"))]
 #[test]
 fn main_button_is_what_enter_does() {
     assert_eq!(enter_label(true), "Paste");
     assert_eq!(enter_label(false), "Copy");
-    assert_eq!(second_use(true), ("Copy only", How::CopyOnly));
-    assert_eq!(second_use(false), ("Paste", How::Paste));
+    assert_eq!(second_use(true), Some(("Copy only", How::CopyOnly)));
+    assert_eq!(second_use(false), Some(("Paste", How::Paste)));
 }
 
 #[test]
@@ -757,4 +758,16 @@ fn the_narrow_settings_page_names_its_section_once() {
         }
     }
     crate::i18n::set_language(crate::i18n::Language::English);
+}
+
+#[cfg(all(feature = "app-store", not(feature = "app-store-paste")))]
+#[test]
+fn an_edition_that_cannot_paste_offers_only_copy() {
+    assert_eq!(second_use(true), None);
+    assert_eq!(second_use(false), None);
+    assert!(!pastes_on_choosing(true));
+    assert!(!crate::platform::can_paste());
+    assert!(
+        !crate::onboarding::WelcomePage::all(true).contains(&crate::onboarding::WelcomePage::Paste)
+    );
 }
