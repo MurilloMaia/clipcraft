@@ -138,6 +138,7 @@ static PRIVACY_STEPS: [Step; 5] = [
 /// Settings → AI tools opens (§3.6). It points at the switch, the apps, the paired tools and the
 /// activity log, and changes nothing: no step has a Show me, so the tour never turns AI tools
 /// on, pairs a tool or changes a grant.
+#[cfg(not(feature = "app-store"))]
 pub static AI_TOOLS: Tour = Tour {
     id: TourId::AiTools,
     title: || t("AI tools, on your terms"),
@@ -147,6 +148,7 @@ pub static AI_TOOLS: Tour = Tour {
     steps: &AI_TOOLS_STEPS,
 };
 
+#[cfg(not(feature = "app-store"))]
 static AI_TOOLS_STEPS: [Step; 5] = [
     Step {
         key: "off-until-you-say",

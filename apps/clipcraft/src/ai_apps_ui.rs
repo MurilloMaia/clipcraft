@@ -9,6 +9,14 @@
 //! machine, never starts a program and never opens a link: it uses sample results (docs/dev/
 //! testing.md, `CLIPCRAFT_AI_GALLERY`).
 
+#![cfg_attr(
+    feature = "app-store",
+    allow(
+        dead_code,
+        reason = "the store edition serves no control channel and shows no AI tools (#475)"
+    )
+)]
+
 use crate::ai_apps::{self, App, BlockKind, Format, Kind as AppKind, Note, Os, Restart};
 use crate::ai_apps_detect::{self as detect, Detection, Env, Found, Primary, ProgramFound};
 use crate::ai_apps_run::{self as run, End, Finished, Running};

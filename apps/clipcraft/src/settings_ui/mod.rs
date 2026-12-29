@@ -152,8 +152,9 @@ impl SectionGroup {
 }
 
 impl Section {
-    /// In the order the sidebar lists them: each heading's sections together.
-    pub const ALL: [Section; 14] = [
+    /// In the order the sidebar lists them: each heading's sections together. The store
+    /// edition has no AI tools page (#475).
+    pub const ALL: [Section; if cfg!(feature = "app-store") { 13 } else { 14 }] = [
         Section::General,
         Section::Appearance,
         Section::Popup,
@@ -164,6 +165,7 @@ impl Section {
         Section::Pasting,
         Section::Privacy,
         Section::Exclude,
+        #[cfg(not(feature = "app-store"))]
         Section::AiTools,
         Section::Data,
         Section::Help,

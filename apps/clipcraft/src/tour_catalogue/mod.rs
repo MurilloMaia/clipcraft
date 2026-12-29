@@ -25,9 +25,9 @@ pub use data_care::{BACKUPS, HEALTH, IMPORT_EXPORT, RESET, START_FRESH};
 pub use everyday::{HISTORY, PINS, POPUP, SEARCH, TEMPORARY};
 pub use keeping::{DELETE, DETAIL, FILES, PICTURES, SECRETS, SNIPPETS};
 pub use put_back::put_back_fields;
-pub use settings::{
-    AI_TOOLS, APPEARANCE, MENU, ORDER, POPUP_OPTIONS, PRIVACY, SHORTCUTS, TRAY, TYPES,
-};
+#[cfg(not(feature = "app-store"))]
+pub use settings::AI_TOOLS;
+pub use settings::{APPEARANCE, MENU, ORDER, POPUP_OPTIONS, PRIVACY, SHORTCUTS, TRAY, TYPES};
 pub use welcome::WELCOME;
 
 use crate::tours::{Tour, TourId};
@@ -36,7 +36,7 @@ use crate::tours::{Tour, TourId};
 pub(crate) mod tests;
 
 /// Every tour of the catalogue, in the §2.1 rank.
-pub static TOURS: [&Tour; if cfg!(feature = "app-store") { 26 } else { 27 }] = [
+pub static TOURS: [&Tour; if cfg!(feature = "app-store") { 25 } else { 27 }] = [
     &WELCOME,
     &POPUP,
     &HISTORY,
@@ -50,6 +50,7 @@ pub static TOURS: [&Tour; if cfg!(feature = "app-store") { 26 } else { 27 }] = [
     &PICTURES,
     &FILES,
     &PRIVACY,
+    #[cfg(not(feature = "app-store"))]
     &AI_TOOLS,
     &APPEARANCE,
     &SHORTCUTS,

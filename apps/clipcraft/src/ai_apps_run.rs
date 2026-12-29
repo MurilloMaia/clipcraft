@@ -4,6 +4,14 @@
 //! thread of its own, so the page stays live; it has a time limit and can be stopped. What it
 //! printed is cleaned of control characters and shown as it is, never logged or kept.
 
+#![cfg_attr(
+    feature = "app-store",
+    allow(
+        dead_code,
+        reason = "the store edition serves no control channel and shows no AI tools (#475)"
+    )
+)]
+
 use std::ffi::OsString;
 use std::io::Read;
 use std::path::PathBuf;

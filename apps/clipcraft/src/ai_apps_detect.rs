@@ -7,6 +7,14 @@
 //! installer puts one. A window app is started from Finder or the Start menu with a short
 //! `PATH` (`/usr/bin:/bin:…`), so the `PATH` alone would miss `~/.local/bin/claude`.
 
+#![cfg_attr(
+    feature = "app-store",
+    allow(
+        dead_code,
+        reason = "the store edition serves no control channel and shows no AI tools (#475)"
+    )
+)]
+
 use crate::ai_apps::{App, Command, Os, What, link_scheme};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

@@ -12,6 +12,14 @@
 //!
 //! Exit status: 0 told to stop, 1 the channel could not be made, 3 the timeout ended it.
 
+#![cfg_attr(
+    feature = "app-store",
+    allow(
+        dead_code,
+        reason = "the store edition has no --headless; its tests still use the executor (#475)"
+    )
+)]
+
 use crate::ai_bridge;
 use crate::control::{self, ListenError, ops};
 use crate::store::Store;

@@ -1639,6 +1639,7 @@
 "After the paste, ClipCraft presses the left arrow to put the cursor back where the snippet has {cursor}. It needs the same permission as pasting for you, and a few apps ignore it. Off: the cursor stays at the end.": "粘贴后，ClipCraft 会按左箭头键，把光标移回 Snippet 中 {cursor} 所在的位置。它需要与代为粘贴相同的权限，少数 App 会忽略它。关闭时：光标停留在末尾。"
 "The text selected in the app you were in, read when the snippet is pasted. Empty when nothing is selected.": "你之前所在 App 中选中的文本，在粘贴 Snippet 时读取。未选中任何内容时为空。"
 "No text is selected in the app in front, so {selection} is empty.": "前台 App 中没有选中文本，因此 {selection} 为空。"
+"The Mac App Store edition can't read another app's selection, so {selection} is empty.": "Mac App Store 版本无法读取其他 App 中的所选内容，因此 {selection} 为空。"
 "The app in front is excluded, so {selection} is empty.": "前台 App 已被排除，因此 {selection} 为空。"
 "ClipCraft can't tell which app is in front on this system, so it can't check Exclusions and did not read the selection. {selection} is empty.": "在此系统上，ClipCraft 无法判断哪个 App 在前台，因此无法检查排除列表，也未读取所选内容。{selection} 为空。"
 "The selection is marked confidential, so {selection} is empty.": "所选内容被标记为机密，因此 {selection} 为空。"

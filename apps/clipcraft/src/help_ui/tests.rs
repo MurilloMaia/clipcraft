@@ -287,14 +287,16 @@ fn f1_opens_help_and_the_sections_are_fourteen() {
     );
     let am = egui::Modifiers::ALT | egui::Modifiers::COMMAND;
     let mut seen = vec![app.settings.section];
-    for _ in 0..14 {
+    // The store edition has one section less (no AI tools).
+    let n = Section::ALL.len();
+    for _ in 0..n {
         frame(&ctx, &mut app, SIZE, vec![key(egui::Key::ArrowDown, am)]);
         seen.push(app.settings.section);
     }
     assert_eq!(seen[1], Section::About, "Help is just before About");
-    assert_eq!(seen[14], Section::Help, "round in 14");
+    assert_eq!(seen[n], Section::Help, "round all of them");
     let distinct: std::collections::HashSet<_> = seen.iter().collect();
-    assert_eq!(distinct.len(), 14);
+    assert_eq!(distinct.len(), n);
     if cfg!(target_os = "macos") {
         app.tab = Tab::History;
         frame(

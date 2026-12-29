@@ -1424,6 +1424,10 @@ pub(crate) fn selection_target(
 
 /// What reading the selection of the app in front found (#375).
 #[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "app-store"),
+    allow(dead_code, reason = "the store edition reads no selection (#475)")
+)]
 pub enum SelectionRead {
     /// The selected text (never empty).
     Text(String),
@@ -1482,7 +1486,8 @@ pub(crate) fn primary_selection_read(
 ///
 /// Slow or stuck apps are why callers read on their own thread (`selection.rs`).
 pub fn read_selected_text(target: Option<&FrontTarget>) -> SelectionRead {
-    #[cfg(target_os = "macos")]
+    // The store edition has no Accessibility API to read with: nothing is found.
+    #[cfg(all(target_os = "macos", not(feature = "app-store")))]
     {
         return mac_selection::read(target);
     }
@@ -1504,7 +1509,7 @@ pub fn read_selected_text(target: Option<&FrontTarget>) -> SelectionRead {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(feature = "app-store")))]
 #[allow(
     unsafe_code,
     reason = "reads the focused element's selected text through the Accessibility API (FFI)"
@@ -2270,10 +2275,17 @@ pub fn set_launch_at_login(on: bool) -> Result<(), LaunchAtLoginError> {
     // `own_appimage_from`).
     #[cfg(all(target_os = "linux", not(feature = "app-store")))]
     let exe = crate::update_install::own_appimage().unwrap_or(exe);
+    // A sandboxed app cannot write a LaunchAgent: the store edition registers itself with
+    // SMAppService (macOS 13 or later, the edition's minimum).
+    let mode = if cfg!(feature = "app-store") {
+        auto_launch::MacOSLaunchMode::SMAppService
+    } else {
+        auto_launch::MacOSLaunchMode::LaunchAgent
+    };
     let launcher = auto_launch::AutoLaunchBuilder::new()
         .set_app_name("ClipCraft")
         .set_app_path(&exe.to_string_lossy())
-        .set_macos_launch_mode(auto_launch::MacOSLaunchMode::LaunchAgent)
+        .set_macos_launch_mode(mode)
         .set_args(&["--hidden"])
         .build()?;
     if on {
@@ -2282,6 +2294,41 @@ pub fn set_launch_at_login(on: bool) -> Result<(), LaunchAtLoginError> {
         launcher.disable()?;
     }
     Ok(())
+}
+
+/// Did macOS start this run because the person logged in? A login item gets no `--hidden`
+/// argument, so the store edition asks the event that launched it.
+#[cfg(all(target_os = "macos", feature = "app-store"))]
+#[allow(
+    unsafe_code,
+    reason = "reads the launch Apple event (Objective-C messages)"
+)]
+pub fn launched_at_login() -> bool {
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    const OPEN_APPLICATION: u32 = u32::from_be_bytes(*b"oapp");
+    const PROPERTY_DATA: u32 = u32::from_be_bytes(*b"prdt");
+    const LOGIN_ITEM: u32 = u32::from_be_bytes(*b"lgit");
+    // SAFETY: `sharedAppleEventManager` returns a shared object; `currentAppleEvent` and
+    // `paramDescriptorForKeyword:` return an object or nil, held as an `Option`; `eventID` and
+    // `enumCodeValue` return a FourCharCode. Called on the main thread while launching.
+    unsafe {
+        let manager: Retained<AnyObject> =
+            msg_send![class!(NSAppleEventManager), sharedAppleEventManager];
+        let event: Option<Retained<AnyObject>> = msg_send![&manager, currentAppleEvent];
+        let Some(event) = event else {
+            return false;
+        };
+        let id: u32 = msg_send![&event, eventID];
+        let param: Option<Retained<AnyObject>> =
+            msg_send![&event, paramDescriptorForKeyword: PROPERTY_DATA];
+        let Some(param) = param else {
+            return false;
+        };
+        let code: u32 = msg_send![&param, enumCodeValue];
+        id == OPEN_APPLICATION && code == LOGIN_ITEM
+    }
 }
 
 /// Ask the person to pick apps (macOS: from Applications; Windows: programs), for the Exclude list.

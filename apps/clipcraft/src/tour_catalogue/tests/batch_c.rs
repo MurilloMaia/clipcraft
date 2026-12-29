@@ -2,8 +2,9 @@ use super::*;
 
 // -------------------------------------------------------------- batch C (T9)
 
-pub(super) const BATCH_C: [&Tour; if cfg!(feature = "app-store") { 14 } else { 15 }] = [
+pub(super) const BATCH_C: [&Tour; if cfg!(feature = "app-store") { 13 } else { 15 }] = [
     &PRIVACY,
+    #[cfg(not(feature = "app-store"))]
     &AI_TOOLS,
     &APPEARANCE,
     &SHORTCUTS,
@@ -23,18 +24,26 @@ pub(super) const BATCH_C: [&Tour; if cfg!(feature = "app-store") { 14 } else { 1
 
 /// What revision 3 added or gave a step (0.15.0): three tours, and a step each in
 /// `import-export` and `detail`.
-pub(super) const REV_3: [&Tour; 5] = [&FILES, &AI_TOOLS, &BACKUPS, &IMPORT_EXPORT, &DETAIL];
+pub(super) const REV_3: [&Tour; if cfg!(feature = "app-store") { 4 } else { 5 }] = [
+    &FILES,
+    #[cfg(not(feature = "app-store"))]
+    &AI_TOOLS,
+    &BACKUPS,
+    &IMPORT_EXPORT,
+    &DETAIL,
+];
 
 /// The tours that only point at buttons that export, import, reset or set data aside
 /// (§4.1: "Real, Look only"), `updates`, which points at the update check, and `ai-tools`,
 /// which points at the switch and the grants and changes none of them.
-pub(super) const LOOK_ONLY: [&Tour; if cfg!(feature = "app-store") { 5 } else { 6 }] = [
+pub(super) const LOOK_ONLY: [&Tour; if cfg!(feature = "app-store") { 4 } else { 6 }] = [
     &IMPORT_EXPORT,
     &BACKUPS,
     &RESET,
     &START_FRESH,
     #[cfg(not(feature = "app-store"))]
     &UPDATES,
+    #[cfg(not(feature = "app-store"))]
     &AI_TOOLS,
 ];
 
@@ -82,6 +91,7 @@ pub(super) fn names(ctx: &egui::Context, app: &mut ShelfApp) -> Vec<String> {
 fn the_batch_c_tours_are_the_specs() {
     for (tour, key, steps, offer, rev) in [
         (&PRIVACY, "privacy", 5, None, 2),
+        #[cfg(not(feature = "app-store"))]
         (
             &AI_TOOLS,
             "ai-tools",
@@ -188,6 +198,7 @@ fn every_flow_has_a_tour() {
         "pictures",
         "files",
         "privacy",
+        #[cfg(not(feature = "app-store"))]
         "ai-tools",
         "appearance",
         "shortcuts",
@@ -210,7 +221,7 @@ fn every_flow_has_a_tour() {
     let mut all: Vec<&str> = TourId::ALL.iter().map(|t| t.key()).collect();
     // The id stays, since settings.json keeps its progress; there is no tour behind it.
     #[cfg(feature = "app-store")]
-    all.retain(|k| *k != "updates");
+    all.retain(|k| *k != "updates" && *k != "ai-tools");
     assert_eq!(all, flows, "TourId::ALL");
 }
 
@@ -294,7 +305,15 @@ fn revision_3_is_new_for_everyone_and_offered_by_its_triggers() {
             st.help_news(&REV_3, None),
             "start_rev {start}: the Help dot"
         );
+        #[cfg_attr(
+            feature = "app-store",
+            allow(
+                clippy::single_element_loop,
+                reason = "the store edition has no AI tools tour"
+            )
+        )]
         for (trigger, tour) in [
+            #[cfg(not(feature = "app-store"))]
             (Trigger::SectionOpened(Section::AiTools), &AI_TOOLS),
             (Trigger::FirstFiles, &FILES),
         ] {
@@ -330,6 +349,7 @@ fn revision_3_is_new_for_everyone_and_offered_by_its_triggers() {
     assert!(st.is_updated(&DETAIL));
 }
 
+#[cfg(not(feature = "app-store"))]
 #[test]
 fn every_ai_tools_step_anchor_is_drawn() {
     every_step_anchor_is_drawn(&AI_TOOLS);

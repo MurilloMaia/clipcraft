@@ -12,6 +12,14 @@
 //! hour (`Store::ai_housekeeping`), by writing the file again through a temporary file. A file
 //! that is there but can't be read is never written over this session.
 
+#![cfg_attr(
+    feature = "app-store",
+    allow(
+        dead_code,
+        reason = "the store edition serves no control channel and shows no AI tools (#475)"
+    )
+)]
+
 use clipcraft_model::ai_tools::activity::{self, Entry};
 use std::path::{Path, PathBuf};
 

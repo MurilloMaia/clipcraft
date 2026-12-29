@@ -1641,6 +1641,7 @@
 "After the paste, ClipCraft presses the left arrow to put the cursor back where the snippet has {cursor}. It needs the same permission as pasting for you, and a few apps ignore it. Off: the cursor stays at the end.": "Yapıştırmadan sonra ClipCraft, imleci snippet'te {cursor} olan yere geri koymak için sol oka basar. Senin yerine yapıştırmayla aynı izne ihtiyaç duyar ve birkaç uygulama bunu yok sayar. Kapalı: imleç sonda kalır."
 "The text selected in the app you were in, read when the snippet is pasted. Empty when nothing is selected.": "Bulunduğun uygulamada seçili metin, snippet yapıştırıldığında okunur. Hiçbir şey seçili değilse boştur."
 "No text is selected in the app in front, so {selection} is empty.": "Öndeki uygulamada seçili metin yok, bu yüzden {selection} boş."
+"The Mac App Store edition can't read another app's selection, so {selection} is empty.": "Mac App Store sürümü başka bir uygulamadaki seçimi okuyamaz, bu yüzden {selection} boş kalır."
 "The app in front is excluded, so {selection} is empty.": "Öndeki uygulama hariç tutulmuş, bu yüzden {selection} boş."
 "ClipCraft can't tell which app is in front on this system, so it can't check Exclusions and did not read the selection. {selection} is empty.": "ClipCraft bu sistemde hangi uygulamanın önde olduğunu söyleyemez, bu yüzden Hariç tutma'yı denetleyemez ve seçimi okumadı. {selection} boş."
 "The selection is marked confidential, so {selection} is empty.": "Seçim gizli olarak işaretlenmiş, bu yüzden {selection} boş."

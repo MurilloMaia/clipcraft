@@ -15,6 +15,13 @@
 //!
 //! The reading runs on its own thread (an app that does not answer must not freeze the window);
 //! [`ShelfApp::poll_selection`] picks the result up and goes on with the snippet.
+#![cfg_attr(
+    feature = "app-store",
+    allow(
+        dead_code,
+        reason = "the store edition reads no selection (#475); the types stay for the snippet flow"
+    )
+)]
 
 use crate::app::{How, ShelfApp};
 use crate::platform::{FrontTarget, SelectionRead};
@@ -42,6 +49,9 @@ pub(crate) enum Gap {
     /// The clipboard holds a picture or files, which ClipCraft could not put back after a
     /// copy, so the fallback did not press the key.
     BusyClipboard,
+    /// The Mac App Store edition, which cannot read another app's selection (#475).
+    #[cfg(feature = "app-store")]
+    NotInThisEdition,
 }
 
 impl Gap {
@@ -68,6 +78,11 @@ impl Gap {
             .to_string(),
             Gap::BusyClipboard => t(
                 "The clipboard holds a picture or files, so ClipCraft did not press copy to read the selection. {selection} is empty.",
+            )
+            .to_string(),
+            #[cfg(feature = "app-store")]
+            Gap::NotInThisEdition => t(
+                "The Mac App Store edition can't read another app's selection, so {selection} is empty.",
             )
             .to_string(),
         }
@@ -103,7 +118,19 @@ pub(crate) trait System: Send {
     fn copy_selection(&mut self, store: &Mutex<Store>) -> Copied;
 }
 
+/// The store edition cannot read another app's selection (#475): the system is never asked.
+#[cfg(feature = "app-store")]
+pub(crate) fn plan(
+    _excluded: bool,
+    _copy_allowed: bool,
+    _target: Option<&FrontTarget>,
+    _system: &mut dyn System,
+) -> Step {
+    Step::Done(Found::Empty(Gap::NotInThisEdition))
+}
+
 /// The accessibility step. An excluded app is never asked.
+#[cfg(not(feature = "app-store"))]
 pub(crate) fn plan(
     excluded: bool,
     copy_allowed: bool,

@@ -56,6 +56,7 @@ mod fonts;
 #[cfg(any(fuzzing, test))]
 pub mod fuzz_api;
 mod guard;
+#[cfg(any(not(feature = "app-store"), test))]
 mod headless;
 mod help_ui;
 mod history_pick;
@@ -163,8 +164,15 @@ fn main() -> eframe::Result {
         eprintln!("{e}");
         std::process::exit(2);
     }
+    #[cfg(not(feature = "app-store"))]
     if cli.headless {
         std::process::exit(headless::run(cli.headless_timeout));
+    }
+    // The store edition serves no control channel, so there is nothing to run headless.
+    #[cfg(feature = "app-store")]
+    if cli.headless {
+        eprintln!("ClipCraft: the Mac App Store edition has no --headless");
+        std::process::exit(2);
     }
     let screenshot: Option<PathBuf> = cli.screenshot;
     let start_hidden = cli.hidden;
@@ -212,6 +220,9 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             startup::mark("creation callback");
+            // A login item is started with no arguments (#475): ask the system why we run.
+            #[cfg(all(target_os = "macos", feature = "app-store"))]
+            let start_hidden = start_hidden || platform::launched_at_login();
             let mut app = app::ShelfApp::new(cc, screenshot, start_hidden);
             // A real --screenshot run fails instead of hanging (#150); tests never arm it (#166).
             app.arm_watchdog();
