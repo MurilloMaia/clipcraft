@@ -137,6 +137,9 @@ pub fn read_backup(path: &Path) -> Result<Backup, ImportError> {
 /// Settings that belong to this computer or this install, never carried over by a restore.
 const KEEP_HERE: &[&str] = &[
     "backup_folder",
+    "backup_folder_bookmark",
+    "screenshot_folder",
+    "screenshot_folder_bookmark",
     "last_backup",
     // Whether this computer makes automatic backups, how, and when the last one was made (#328):
     // a backup never switches them on or off (the default is not written, so the key may be

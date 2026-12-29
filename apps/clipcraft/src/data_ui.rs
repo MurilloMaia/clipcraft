@@ -223,12 +223,14 @@ impl ShelfApp {
                 && !crate::snippets_ui::no_file_dialog_in_tests()
                 && let Some(p) = rfd::FileDialog::new().pick_folder()
             {
+                st.backup_folder_bookmark = crate::chosen_folders::bookmark(&p);
                 st.backup_folder = p.to_string_lossy().into_owned();
             }
             if !st.backup_folder.is_empty()
                 && w::button(ui, Kind::Secondary, "Use the default folder").clicked()
             {
                 st.backup_folder.clear();
+                st.backup_folder_bookmark.clear();
             }
             if let Some(d) = &dir
                 && w::button(ui, Kind::Secondary, "Show folder").clicked()

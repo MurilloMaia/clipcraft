@@ -117,13 +117,19 @@ impl Watcher {
         };
         // Automatic backups (#328): a pass is the app's tick; this only looks at the clock.
         crate::auto_backup::poll(&self.store, ctx);
+        // The store edition cannot ask the system where screenshots go: the person picks.
+        #[cfg(feature = "app-store")]
+        let folder =
+            || std::path::PathBuf::from(&self.store.lock_or_recover().settings.screenshot_folder);
+        #[cfg(not(feature = "app-store"))]
+        let folder = crate::screen_capture::current_folder;
         // Screenshots saved as files (#427): looked at every few seconds, and only when on.
         if self.shots.due(std::time::Instant::now())
             && crate::screen_capture::poll_store(
                 &self.store,
                 &mut self.shots,
                 crate::screen_capture::SUPPORTED,
-                crate::screen_capture::current_folder,
+                folder,
                 std::time::SystemTime::now(),
             )
         {

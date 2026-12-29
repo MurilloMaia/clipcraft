@@ -35,6 +35,17 @@ pub(super) fn types(ui: &mut egui::Ui, st: &mut store::Settings, ocr: Option<&cr
             "Add screenshots saved as files",
             None,
         );
+        // The store edition is told the folder (#475): it cannot ask the system for it.
+        #[cfg(feature = "app-store")]
+        if st.watch_screenshots {
+            screenshot_folder(ui, st);
+        }
+        #[cfg(feature = "app-store")]
+        note(
+            ui,
+            "Off by default. When on, ClipCraft looks only at the folder you choose, and adds each new screenshot saved there from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above.",
+        );
+        #[cfg(not(feature = "app-store"))]
         note(
             ui,
             "Off by default. When on, ClipCraft looks only at the folder where your system saves screenshots, and adds each new screenshot taken from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above. macOS may ask whether ClipCraft can open that folder.",
@@ -143,6 +154,33 @@ pub(super) fn types(ui: &mut egui::Ui, st: &mut store::Settings, ocr: Option<&cr
 }
 
 /// "Search": one setting for History, Snippets and the pop-up, in plain words (#29).
+/// The store edition's screenshot folder (#475): where it is, and the button that picks it.
+#[cfg(feature = "app-store")]
+fn screenshot_folder(ui: &mut egui::Ui, st: &mut store::Settings) {
+    if st.screenshot_folder.is_empty() {
+        w::status(
+            ui,
+            StatusKind::Warning,
+            t("Choose the folder where your screenshots are saved."),
+        );
+    } else {
+        note(ui, &st.screenshot_folder);
+    }
+    if w::button_icon(
+        ui,
+        w::Kind::Secondary,
+        Some(crate::icons::Icon::Folder),
+        "Choose folder…",
+    )
+    .clicked()
+        && !crate::snippets_ui::no_file_dialog_in_tests()
+        && let Some(folder) = rfd::FileDialog::new().pick_folder()
+    {
+        st.screenshot_folder_bookmark = crate::chosen_folders::bookmark(&folder);
+        st.screenshot_folder = folder.to_string_lossy().into_owned();
+    }
+}
+
 pub(super) fn search_mode(ui: &mut egui::Ui, st: &mut store::Settings) {
     use store::SearchMode;
     named(ui, "Search", |ui| {

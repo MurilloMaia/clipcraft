@@ -71,7 +71,9 @@ goes into the four locale files.
 4. **Leave out what cannot work.** Selection reading, the AI tools screens and the control
    channel; replace the LaunchAgent with `SMAppService` (a new dependency: check its licence).
 5. **Folders the person picks.** Security-scoped bookmarks for the backup and screenshot
-   folders and for imports; new settings fields default to empty.
+   folders (`chosen_folders.rs`); new settings fields default to empty. An import is one file
+   from the open panel, so it needs no bookmark. Bringing Clipy's settings over is left out:
+   the sandbox does not let the app read them.
 6. **Packaging.** `packaging/macos/appstore/` (sandbox entitlements: `app-sandbox`,
    `files.user-selected.read-write`, `files.bookmarks.app-scope`; no network) and
    `scripts/package-appstore.sh`: universal build, `.app`, embedded provisioning profile,

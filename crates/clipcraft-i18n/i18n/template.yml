@@ -2557,6 +2557,8 @@
 "Screenshot files": ""
 "Add screenshots saved as files": ""
 "Off by default. When on, ClipCraft looks only at the folder where your system saves screenshots, and adds each new screenshot taken from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above. macOS may ask whether ClipCraft can open that folder.": ""
+"Choose the folder where your screenshots are saved.": ""
+"Off by default. When on, ClipCraft looks only at the folder you choose, and adds each new screenshot saved there from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above.": ""
 
 # Filters in the search box (#424)
 "search word: today": ""

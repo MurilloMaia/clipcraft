@@ -2622,6 +2622,8 @@
 "Screenshot files": "Файли знімків екрана"
 "Add screenshots saved as files": "Додавати знімки екрана, збережені як файли"
 "Off by default. When on, ClipCraft looks only at the folder where your system saves screenshots, and adds each new screenshot taken from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above. macOS may ask whether ClipCraft can open that folder.": "Типово вимкнено. Коли ввімкнено, ClipCraft дивиться лише в теку, куди система зберігає знімки екрана, і додає як зображення кожен новий знімок, зроблений відтоді, як скопійований. Старіші файли ніколи не читаються, нічого іншого в теці не переглядається, і нічого нікуди не надсилається. Потрібен пункт «Зображення і знімки екрана» вище. macOS може запитати, чи може ClipCraft відкривати цю теку."
+"Choose the folder where your screenshots are saved.": "Виберіть теку, куди зберігаються знімки екрана."
+"Off by default. When on, ClipCraft looks only at the folder you choose, and adds each new screenshot saved there from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above.": "Типово вимкнено. Коли ввімкнено, ClipCraft дивиться лише у вибрану вами теку й додає як зображення кожен новий знімок, збережений у ній відтоді, як скопійований. Старіші файли ніколи не читаються, нічого іншого в теці не переглядається, і нічого нікуди не надсилається. Потрібен пункт «Зображення і знімки екрана» вище."
 
 # Filters in the search box (#424)
 "search word: today": "сьогодні"

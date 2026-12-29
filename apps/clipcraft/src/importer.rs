@@ -23,7 +23,8 @@ pub use clipcraft_import::snippets_file::parse_snippets;
 
 /// Where Clipy's settings file would be, if Clipy was ever used on this computer.
 pub fn clipy_prefs_path() -> Option<PathBuf> {
-    if !cfg!(target_os = "macos") {
+    // The sandbox does not let the store edition read another app's preferences (#475).
+    if !cfg!(target_os = "macos") || cfg!(feature = "app-store") {
         return None;
     }
     let p = dirs::home_dir()?.join("Library/Preferences/com.clipy-app.Clipy.plist");
