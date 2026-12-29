@@ -39,6 +39,10 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 - Mac App Store edition (#475): what the sandbox does not allow is left out (the `{selection}` placeholder, AI tools and `clipcraft-cli`), and starting at login goes through the system's login items (macOS 13 or later).
 - Mac App Store edition (#475): you choose its backup and screenshot folders, and it keeps access to them after a restart.
 
+### Changed
+
+- The copyright line in the installers and in the app's file information reads "Copyright © 2026 ClipCraft", the same as the store listings (#507). The licence files still name the copyright holders.
+
 ### Fixed
 
 - macOS 27 and later: the messages about allowing ClipCraft to paste name the list System Settings really shows, "Device Control and Data Access" on 27.0 to 27.2 and "System & App Protection Override" on 27.3 and later, instead of "Accessibility".
