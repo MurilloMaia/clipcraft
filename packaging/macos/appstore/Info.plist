@@ -10,8 +10,11 @@
 	<string>ClipCraft</string>
 	<key>CFBundleExecutable</key>
 	<string>clipcraft</string>
+	<!-- AppIcon.icns and Assets.car are made from assets/icons/clipcraft.icns by the script. -->
 	<key>CFBundleIconFile</key>
-	<string>clipcraft.icns</string>
+	<string>AppIcon</string>
+	<key>CFBundleIconName</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>br.com.zairon.clipcraft</string>
 	<key>CFBundleInfoDictionaryVersion</key>

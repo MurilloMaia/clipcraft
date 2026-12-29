@@ -115,7 +115,12 @@ scripts/package-appstore.sh \
 ```
 
 Upload `dist/appstore/ClipCraft_<version>_<build>.pkg` with the Transporter app. The version
-must be the one on the App Store Connect page. `--copy-only` builds the edition without
+must be the one on the App Store Connect page.
+
+App Store processing refuses two things a plain build has, and the script takes care of both:
+private macOS APIs that winit 0.30 compiles in (it builds a patched copy of winit, for this
+edition only, and stops if any is left) and an icon that is only an `.icns` (it compiles
+`Assets.car`). `--copy-only` builds the edition without
 automatic paste, and `--unsigned` checks the build without certificates.
 
 ## App Store Connect (the owner does these)
