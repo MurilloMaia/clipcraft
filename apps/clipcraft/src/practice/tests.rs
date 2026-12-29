@@ -1744,6 +1744,12 @@ const ALLOWED: &[(&str, &str, usize, &str)] = &[
         "only from Export history… in `export_history_button`, after its file dialog",
     ),
     (
+        "settings_ui/types.rs",
+        "screenshot_folder",
+        1,
+        "the store edition's button in Content types (#475); Settings is read-only (disabled) while practising",
+    ),
+    (
         "snippets_ui/transfer.rs",
         "export_to",
         1,
