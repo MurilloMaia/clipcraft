@@ -36,6 +36,7 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 - Linux: each release has an `.rpm` for Fedora, openSUSE and RHEL-like systems, with the same files as the `.deb`; install it with `sudo dnf install ./clipcraft-<version>-1.x86_64.rpm`. The app tells you about a new version, and `dnf` installs it (#305).
 - macOS: the groundwork of a Mac App Store edition (#475), a sandboxed ClipCraft that pastes with the permission macOS gives for sending ⌘V, or copies only and says to press it.
+- Mac App Store edition (#475): what the sandbox does not allow is left out (the `{selection}` placeholder, AI tools and `clipcraft-cli`), and starting at login goes through the system's login items (macOS 13 or later).
 
 ### Fixed
 
