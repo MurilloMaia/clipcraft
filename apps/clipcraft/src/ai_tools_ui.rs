@@ -3,6 +3,14 @@
 //! `clipcraft_model::ai_tools`; the file of the log is `ai_activity.rs`. What feeds the queue
 //! and answers a tool's calls is `ai_bridge.rs` (#315), through `clipcraft-cli mcp`.
 
+#![cfg_attr(
+    feature = "app-store",
+    allow(
+        dead_code,
+        reason = "the store edition serves no control channel and shows no AI tools (#475)"
+    )
+)]
+
 use crate::app::ShelfApp;
 use crate::i18n::{t, tf, tn};
 use crate::settings_ui::{group, note, row};

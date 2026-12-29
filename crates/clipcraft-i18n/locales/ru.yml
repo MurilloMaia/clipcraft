@@ -1679,6 +1679,7 @@
 "After the paste, ClipCraft presses the left arrow to put the cursor back where the snippet has {cursor}. It needs the same permission as pasting for you, and a few apps ignore it. Off: the cursor stays at the end.": "После вставки ClipCraft нажимает стрелку влево, чтобы вернуть курсор туда, где в snippet стоит {cursor}. Нужно то же разрешение, что и для вставки за тебя, а некоторые приложения это игнорируют. Если выключено, курсор остаётся в конце."
 "The text selected in the app you were in, read when the snippet is pasted. Empty when nothing is selected.": "Текст, выделенный в предыдущем приложении, читается при вставке snippet. Пусто, если ничего не выделено."
 "No text is selected in the app in front, so {selection} is empty.": "В активном приложении не выделен текст, поэтому {selection} пуст."
+"The Mac App Store edition can't read another app's selection, so {selection} is empty.": "Версия из Mac App Store не может прочитать выделение в другом приложении, поэтому {selection} остаётся пустым."
 "The app in front is excluded, so {selection} is empty.": "Активное приложение игнорируется, поэтому {selection} пуст."
 "ClipCraft can't tell which app is in front on this system, so it can't check Exclusions and did not read the selection. {selection} is empty.": "В этой системе ClipCraft не может узнать, какое приложение активно, поэтому не может проверить игнорирование и не стал читать выделение. {selection} пуст."
 "The selection is marked confidential, so {selection} is empty.": "Выделение помечено как конфиденциальное, поэтому {selection} пуст."

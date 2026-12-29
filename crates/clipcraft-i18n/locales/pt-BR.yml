@@ -1643,6 +1643,7 @@
 "After the paste, ClipCraft presses the left arrow to put the cursor back where the snippet has {cursor}. It needs the same permission as pasting for you, and a few apps ignore it. Off: the cursor stays at the end.": "Depois de colar, o ClipCraft aperta a seta para a esquerda para levar o cursor até o {cursor} do snippet. Precisa da mesma permissão de colar por você, e alguns apps ignoram. Desligado: o cursor fica no fim."
 "The text selected in the app you were in, read when the snippet is pasted. Empty when nothing is selected.": "O texto selecionado no app em que você estava, lido quando o snippet é colado. Vazio se nada estiver selecionado."
 "No text is selected in the app in front, so {selection} is empty.": "Nenhum texto está selecionado no app da frente, então {selection} fica vazio."
+"The Mac App Store edition can't read another app's selection, so {selection} is empty.": "A edição da Mac App Store não consegue ler a seleção de outro app, então {selection} fica vazio."
 "The app in front is excluded, so {selection} is empty.": "O app da frente está excluído, então {selection} fica vazio."
 "ClipCraft can't tell which app is in front on this system, so it can't check Exclusions and did not read the selection. {selection} is empty.": "O ClipCraft não consegue saber qual app está na frente neste sistema, então não pode verificar as Exclusões e não leu a seleção. {selection} fica vazio."
 "The selection is marked confidential, so {selection} is empty.": "A seleção está marcada como confidencial, então {selection} fica vazio."

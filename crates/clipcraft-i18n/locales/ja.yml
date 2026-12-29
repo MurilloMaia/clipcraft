@@ -1640,6 +1640,7 @@
 "After the paste, ClipCraft presses the left arrow to put the cursor back where the snippet has {cursor}. It needs the same permission as pasting for you, and a few apps ignore it. Off: the cursor stays at the end.": "ペーストしたあと、ClipCraftが左矢印キーを押して、Snippetの{cursor}の位置にカーソルを戻します。代わりにペーストするときと同じ許可が必要で、一部のアプリでは無視されます。オフ：カーソルは末尾に残ります。"
 "The text selected in the app you were in, read when the snippet is pasted. Empty when nothing is selected.": "直前に使っていたアプリで選択されているテキスト。Snippetをペーストするときに読み取ります。何も選択されていなければ空です。"
 "No text is selected in the app in front, so {selection} is empty.": "最前面のアプリでテキストが選択されていないため、{selection}は空です。"
+"The Mac App Store edition can't read another app's selection, so {selection} is empty.": "Mac App Store 版は他のアプリの選択範囲を読み取れないため、{selection} は空になります。"
 "The app in front is excluded, so {selection} is empty.": "最前面のアプリが除外されているため、{selection}は空です。"
 "ClipCraft can't tell which app is in front on this system, so it can't check Exclusions and did not read the selection. {selection} is empty.": "このシステムではClipCraftが最前面のアプリを判別できないため、除外を確認できず、選択範囲を読み取りませんでした。{selection}は空です。"
 "The selection is marked confidential, so {selection} is empty.": "選択範囲が機密としてマークされているため、{selection}は空です。"

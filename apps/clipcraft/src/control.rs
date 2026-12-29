@@ -24,6 +24,14 @@
 //! snippets, and history items only under the history grant and the sharing rule of
 //! `ai_bridge::history`; never a secret's value.
 
+#![cfg_attr(
+    feature = "app-store",
+    allow(
+        dead_code,
+        reason = "the store edition serves no control channel and shows no AI tools (#475)"
+    )
+)]
+
 use crate::ai_bridge;
 use crate::store::{Store, hash_text, now_secs};
 use crate::sync::LockExt;

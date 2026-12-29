@@ -12,6 +12,14 @@
 //! checked (`checked`). Facts that could not be read on an official page are marked "U" in a
 //! comment beside them; a real install has to confirm those before they are relied on.
 
+#![cfg_attr(
+    feature = "app-store",
+    allow(
+        dead_code,
+        reason = "the store edition serves no control channel and shows no AI tools (#475)"
+    )
+)]
+
 use crate::ai_tools_ui::{quoted, servers_json};
 use crate::icons::Icon;
 use base64::Engine as _;

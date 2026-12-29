@@ -8,6 +8,14 @@
 //! person's shortcut). `the_clipboard_tools_cannot_reach_a_key_press` follows the calls to prove
 //! it. Each shows the person a toast that names the tool.
 
+#![cfg_attr(
+    feature = "app-store",
+    allow(
+        dead_code,
+        reason = "the store edition serves no control channel and shows no AI tools (#475)"
+    )
+)]
+
 use crate::ai_bridge::{
     ClipboardPlan, Who, clipboard_limits, clipboard_note, clipboard_plan, keep_all, keep_text,
     pin_item,

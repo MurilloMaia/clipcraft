@@ -1637,6 +1637,7 @@
 "After the paste, ClipCraft presses the left arrow to put the cursor back where the snippet has {cursor}. It needs the same permission as pasting for you, and a few apps ignore it. Off: the cursor stays at the end.": ""
 "The text selected in the app you were in, read when the snippet is pasted. Empty when nothing is selected.": ""
 "No text is selected in the app in front, so {selection} is empty.": ""
+"The Mac App Store edition can't read another app's selection, so {selection} is empty.": ""
 "The app in front is excluded, so {selection} is empty.": ""
 "ClipCraft can't tell which app is in front on this system, so it can't check Exclusions and did not read the selection. {selection} is empty.": ""
 "The selection is marked confidential, so {selection} is empty.": ""

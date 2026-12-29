@@ -476,16 +476,20 @@ impl ShelfApp {
             }
             // Scripts reach the running app through the control channel (#233); not in a check
             // picture, whose data is sample data.
-            let (link, failed) = crate::control::start(&store, &ctx);
-            app.control = link;
-            if let Some(e) = failed {
-                app.toasts.error(
-                    &ctx,
-                    crate::i18n::t(
-                        "Couldn't open the channel for clipcraft-cli. Scripts can't reach ClipCraft until you restart it.",
-                    ),
-                    Some(e.to_string()),
-                );
+            // The store edition has no clipcraft-cli and serves nothing (#475).
+            #[cfg(not(feature = "app-store"))]
+            {
+                let (link, failed) = crate::control::start(&store, &ctx);
+                app.control = link;
+                if let Some(e) = failed {
+                    app.toasts.error(
+                        &ctx,
+                        crate::i18n::t(
+                            "Couldn't open the channel for clipcraft-cli. Scripts can't reach ClipCraft until you restart it.",
+                        ),
+                        Some(e.to_string()),
+                    );
+                }
             }
             if let Err(e) = crate::monitor::spawn(store, ctx.clone()) {
                 app.clipboard_watcher_failed(&ctx, &e);
@@ -575,6 +579,7 @@ impl ShelfApp {
         #[cfg(not(feature = "app-store"))]
         crate::update_install::forget_unused(&self.install, &crate::update_install::System);
         // The channel's file goes with the app (a crash leaves it; the next start finds out).
+        #[cfg(not(feature = "app-store"))]
         crate::control::cleanup();
         // Before a clear on quit takes the temporary items with it.
         self.wipe_clipboard_on_quit();

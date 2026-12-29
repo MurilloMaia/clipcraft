@@ -25,6 +25,14 @@
 //! is only ever put in `content`, `text`, `title`, `description` and `preview` fields, and what
 //! reaches a preview is cleaned of control, direction and invisible characters.
 
+#![cfg_attr(
+    feature = "app-store",
+    allow(
+        dead_code,
+        reason = "the store edition serves no control channel and shows no AI tools (#475)"
+    )
+)]
+
 mod deletes;
 mod files;
 pub(crate) mod window;

@@ -32,6 +32,14 @@
 //! (`ConfirmQueue::trust`), for what it asks from then on: the rows already on screen stay to be
 //! answered. It is shown in Settings → AI tools with its end and can be ended there.
 
+#![cfg_attr(
+    feature = "app-store",
+    allow(
+        dead_code,
+        reason = "the store edition serves no control channel and shows no AI tools (#475)"
+    )
+)]
+
 use crate::ai_bridge::{AskKind, Draft};
 use crate::app::ShelfApp;
 use crate::i18n::{t, tf, tn};

@@ -77,23 +77,25 @@ pub(super) fn when_entries() -> [Entry; 6] {
 }
 
 /// What comes from the computer when the snippet is pasted.
-pub(super) fn computer_entries() -> [Entry; 2] {
-    [
-        Entry {
-            code: "{clipboard}",
-            title: t("Clipboard"),
-            what: t("What is on the clipboard when the snippet is pasted"),
-            shows_value: false,
-        },
-        Entry {
+pub(super) fn computer_entries() -> Vec<Entry> {
+    let mut entries = vec![Entry {
+        code: "{clipboard}",
+        title: t("Clipboard"),
+        what: t("What is on the clipboard when the snippet is pasted"),
+        shows_value: false,
+    }];
+    // The store edition cannot read another app's selection (#475): it offers no `{selection}`.
+    if !cfg!(feature = "app-store") {
+        entries.push(Entry {
             code: "{selection}",
             title: t("Selected text"),
             what: t(
                 "The text selected in the app you were in, read when the snippet is pasted. Empty when nothing is selected.",
             ),
             shows_value: false,
-        },
-    ]
+        });
+    }
+    entries
 }
 
 /// Where the cursor goes back to after pasting.

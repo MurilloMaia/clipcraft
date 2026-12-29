@@ -1640,6 +1640,7 @@
 "After the paste, ClipCraft presses the left arrow to put the cursor back where the snippet has {cursor}. It needs the same permission as pasting for you, and a few apps ignore it. Off: the cursor stays at the end.": "Efter inklistringen trycker ClipCraft på vänsterpilen för att sätta markören där snippet har {cursor}. Det kräver samma tillstånd som att klistra in åt dig, och några appar ignorerar det. Av: markören stannar i slutet."
 "The text selected in the app you were in, read when the snippet is pasted. Empty when nothing is selected.": "Texten som var markerad i appen du var i, läst när snippet klistras in. Tom när inget är markerat."
 "No text is selected in the app in front, so {selection} is empty.": "Ingen text är markerad i appen i förgrunden, så {selection} är tomt."
+"The Mac App Store edition can't read another app's selection, so {selection} is empty.": "Versionen i Mac App Store kan inte läsa markeringen i en annan app, så {selection} är tom."
 "The app in front is excluded, so {selection} is empty.": "Appen i förgrunden är undantagen, så {selection} är tomt."
 "ClipCraft can't tell which app is in front on this system, so it can't check Exclusions and did not read the selection. {selection} is empty.": "ClipCraft kan inte se vilken app som är i förgrunden på det här systemet, så det kan inte kontrollera Ignorera och läste inte markeringen. {selection} är tomt."
 "The selection is marked confidential, so {selection} is empty.": "Markeringen är märkt som konfidentiell, så {selection} är tomt."
