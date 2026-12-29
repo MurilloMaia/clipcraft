@@ -36,6 +36,10 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 
 - Linux: each release has an `.rpm` for Fedora, openSUSE and RHEL-like systems, with the same files as the `.deb`; install it with `sudo dnf install ./clipcraft-<version>-1.x86_64.rpm`. The app tells you about a new version, and `dnf` installs it (#305).
 
+### Changed
+
+- The copyright line in the installers and in the app's file information reads "Copyright © 2026 ClipCraft", the same as the store listings (#507). The licence files still name the copyright holders.
+
 ### Fixed
 
 - macOS 27 and later: the messages about allowing ClipCraft to paste name the list System Settings really shows, "Device Control and Data Access" on 27.0 to 27.2 and "System & App Protection Override" on 27.3 and later, instead of "Accessibility".
