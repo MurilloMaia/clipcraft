@@ -48,18 +48,157 @@ fn the_release_requirement_is_matched_exactly() {
     assert!(RELEASE_REQUIREMENT.contains(r#"H"41301fbbab6d139c1cedf91ce7f0417ae85ece30""#));
 }
 
+/// `codesign -d -r-` of a Developer ID copy: how codesign prints [`DEVELOPER_ID_REQUIREMENT`].
+const DEVELOPER_ID_DR: &str = r#"identifier "io.github.murillomaia.clipcraft" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = "7G847XD5U2""#;
+
+#[test]
+fn the_developer_id_requirement_is_matched_however_codesign_spells_it() {
+    assert!(is_developer_id_requirement(DEVELOPER_ID_REQUIREMENT));
+    assert!(is_developer_id_requirement(DEVELOPER_ID_DR));
+    // An unquoted team id, as codesign prints one that starts with a letter.
+    assert!(is_developer_id_requirement(
+        &DEVELOPER_ID_DR.replace(r#""7G847XD5U2""#, "7G847XD5U2")
+    ));
+    assert!(DEVELOPER_ID_REQUIREMENT.ends_with(r#"certificate leaf[subject.OU] = "7G847XD5U2""#));
+    // Another team, another app, or no Apple anchor is not ClipCraft's Developer ID.
+    for other in [
+        DEVELOPER_ID_DR.replace("7G847XD5U2", "EQHXZ8M8AV"),
+        DEVELOPER_ID_DR.replace("io.github.murillomaia.clipcraft", "com.example.other"),
+        DEVELOPER_ID_DR.replace("anchor apple generic and ", ""),
+        format!("{DEVELOPER_ID_DR} or {ADHOC_DR}"),
+    ] {
+        assert!(!is_developer_id_requirement(&other), "{other}");
+        assert_eq!(Signer::of(&other), None, "{other}");
+    }
+    assert!(!is_developer_id_requirement(RELEASE_REQUIREMENT));
+    assert!(!is_release_requirement(DEVELOPER_ID_DR));
+}
+
 #[test]
 fn a_release_signed_copy_only_takes_a_release_signed_update() {
     let own = Some(RELEASE_REQUIREMENT);
-    assert_eq!(required_signer(own), Some(RELEASE_REQUIREMENT));
+    assert_eq!(required_signer(own), Some(Signer::Project));
     assert_eq!(check_signer(own, Some(RELEASE_REQUIREMENT)), Ok(()));
     for staged in [Some(ADHOC_DR), Some(LOCAL_DR), Some(""), None] {
         let err = check_signer(own, staged).unwrap_err();
+        assert!(err.to_string().contains("publisher"), "{staged:?}: {err}");
+    }
+}
+
+/// The move to Developer ID (#55): a project-signed copy takes a Developer ID update, and a
+/// Developer ID copy takes only Developer ID, never the project certificate again.
+#[test]
+fn releases_can_move_to_developer_id_but_not_back() {
+    let project = Some(RELEASE_REQUIREMENT);
+    assert_eq!(check_signer(project, Some(DEVELOPER_ID_DR)), Ok(()));
+    for own in [Some(DEVELOPER_ID_DR), Some(DEVELOPER_ID_REQUIREMENT)] {
+        assert_eq!(required_signer(own), Some(Signer::DeveloperId));
+        assert_eq!(check_signer(own, Some(DEVELOPER_ID_DR)), Ok(()));
+        for staged in [
+            Some(RELEASE_REQUIREMENT),
+            Some(ADHOC_DR),
+            Some(LOCAL_DR),
+            None,
+        ] {
+            assert!(check_signer(own, staged).is_err(), "{own:?} -> {staged:?}");
+        }
+    }
+    // What codesign checks the staged copy against says the same.
+    assert_eq!(
+        Signer::Project.requirement(),
+        format!(
+            "({RELEASE_REQUIREMENT}) or ({DEVELOPER_ID_REQUIREMENT}) or ({DEVELOPER_ID_REQUIREMENT_NEW})"
+        )
+    );
+    assert_eq!(
+        Signer::DeveloperId.requirement(),
+        format!("({DEVELOPER_ID_REQUIREMENT}) or ({DEVELOPER_ID_REQUIREMENT_NEW})")
+    );
+}
+
+// ------------------------------------------------------------------ the publisher's bundle id
+
+/// `DEVELOPER_ID_DR` under the publisher's bundle identifier, as codesign prints it.
+fn new_id_dr() -> String {
+    DEVELOPER_ID_DR.replace("io.github.murillomaia.clipcraft", NEW_BUNDLE_ID)
+}
+
+/// The publisher's identifier (#475) is taken with the team's Developer ID only: from a copy
+/// signed with the project certificate or with Developer ID.
+#[test]
+fn the_new_bundle_id_is_taken_with_the_teams_developer_id() {
+    let new = new_id_dr();
+    assert!(is_developer_id_requirement(&new));
+    assert!(is_developer_id_requirement(DEVELOPER_ID_REQUIREMENT_NEW));
+    assert_eq!(Signer::of(&new), Some(Signer::DeveloperId));
+    for own in [
+        Some(RELEASE_REQUIREMENT),
+        Some(DEVELOPER_ID_REQUIREMENT),
+        Some(new.as_str()),
+    ] {
+        assert_eq!(check_signer(own, Some(&new)), Ok(()), "{own:?}");
+    }
+    assert_eq!(check_identity(NEW_BUNDLE_ID, Some(&new)), Ok(()));
+    // A copy that already has the new identifier still takes the old one from the same team.
+    assert_eq!(check_signer(Some(&new), Some(DEVELOPER_ID_DR)), Ok(()));
+}
+
+/// The new identifier with another team, the project's self-signed certificate, an ad-hoc
+/// signature, the local identity or none is refused, whoever this copy is; so is a third
+/// identifier, and an Info.plist that says one identifier with the other's signature.
+#[test]
+fn the_new_bundle_id_is_refused_any_other_way() {
+    let new = new_id_dr();
+    let other_team = new.replace("7G847XD5U2", "EQHXZ8M8AV");
+    let self_signed = RELEASE_REQUIREMENT.replace("io.github.murillomaia.clipcraft", NEW_BUNDLE_ID);
+    let local = LOCAL_DR.replace("io.github.murillomaia.clipcraft", NEW_BUNDLE_ID);
+    let third = DEVELOPER_ID_DR.replace("io.github.murillomaia.clipcraft", "com.example.other");
+    for staged in [
+        Some(other_team.as_str()),
+        Some(self_signed.as_str()),
+        Some(local.as_str()),
+        Some(ADHOC_DR),
+        Some(third.as_str()),
+        None,
+    ] {
         assert!(
-            err.to_string().contains("release certificate"),
-            "{staged:?}: {err}"
+            check_identity(NEW_BUNDLE_ID, staged).is_err(),
+            "identity: {staged:?}"
+        );
+        for own in [Some(RELEASE_REQUIREMENT), Some(DEVELOPER_ID_REQUIREMENT)] {
+            assert!(check_signer(own, staged).is_err(), "{own:?} -> {staged:?}");
+        }
+    }
+    // An old-identifier Info.plist with the new signature, and the other way round.
+    assert!(check_identity(BUNDLE_ID, Some(&new)).is_err());
+    assert!(check_identity(NEW_BUNDLE_ID, Some(DEVELOPER_ID_DR)).is_err());
+    // The old identifier keeps today's rules.
+    assert_eq!(check_identity(BUNDLE_ID, Some(DEVELOPER_ID_DR)), Ok(()));
+    assert_eq!(check_identity(BUNDLE_ID, Some(RELEASE_REQUIREMENT)), Ok(()));
+    assert_eq!(check_identity(BUNDLE_ID, Some(ADHOC_DR)), Ok(()));
+}
+
+/// codesign checks a staged copy with the new identifier against its Developer ID requirement
+/// alone, even from a copy that would otherwise get only `--verify --strict` (a local build).
+#[test]
+fn codesign_checks_the_new_bundle_id_against_its_developer_id_alone() {
+    for signer in [None, Some(Signer::Project), Some(Signer::DeveloperId)] {
+        assert_eq!(
+            staged_requirement(NEW_BUNDLE_ID, signer).as_deref(),
+            Some(DEVELOPER_ID_REQUIREMENT_NEW),
+            "{signer:?}"
         );
     }
+    assert_eq!(staged_requirement(BUNDLE_ID, None), None);
+    assert_eq!(
+        staged_requirement(BUNDLE_ID, Some(Signer::Project)),
+        Some(Signer::Project.requirement())
+    );
+    // The two Developer ID requirements differ in the identifier only.
+    assert_eq!(
+        DEVELOPER_ID_REQUIREMENT_NEW,
+        DEVELOPER_ID_REQUIREMENT.replace("io.github.murillomaia.clipcraft", NEW_BUNDLE_ID)
+    );
 }
 
 /// The texts of the macOS preparation errors are the strings they replaced (#281): they end
@@ -92,7 +231,7 @@ fn prepare_errors_read_as_the_strings_they_replaced() {
     );
     assert_eq!(
         PrepareError::WrongSigner("no signature".into()).to_string(),
-        "it isn't signed with ClipCraft's release certificate, like this copy is (no signature)"
+        "it isn't signed by ClipCraft's publisher, like this copy is (no signature)"
     );
     assert_eq!(
         PrepareError::Tool {
@@ -157,6 +296,7 @@ fn other_copies_keep_todays_check() {
         assert_eq!(required_signer(own), None, "{own:?}");
         for staged in [
             Some(RELEASE_REQUIREMENT),
+            Some(DEVELOPER_ID_DR),
             Some(ADHOC_DR),
             Some(LOCAL_DR),
             None,
@@ -414,8 +554,14 @@ fn mac_bundle_and_helper_pieces() {
             .unwrap();
     };
     info(BUNDLE_ID, "0.8.0");
-    assert_eq!(check_bundle(&app, "0.8.0"), Ok(()));
+    assert_eq!(check_bundle(&app, "0.8.0"), Ok(BUNDLE_ID));
     assert!(check_bundle(&app, "0.9.0").is_err(), "another version");
+    info(NEW_BUNDLE_ID, "0.8.0");
+    assert_eq!(
+        check_bundle(&app, "0.8.0"),
+        Ok(NEW_BUNDLE_ID),
+        "the publisher's identifier"
+    );
     info("com.example.other", "0.8.0");
     assert!(check_bundle(&app, "0.8.0").is_err(), "another app");
     assert!(writable(&tmp));

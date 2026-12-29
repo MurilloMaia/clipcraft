@@ -1,6 +1,6 @@
 # ClipCraft roadmap
 
-**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.22.0 (2026-12-15). **Last updated:** 2026-12-15 (0.22.0 released).
+**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.24.0 (2026-12-23). **Last updated:** 2026-12-23 (0.24.0 released).
 
 The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the [project board](https://github.com/users/MurilloMaia/projects/3), where each item has a Priority (P0 to P3, or Maintenance). This file is the readable summary of it. What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). The design and usability review that started the work is [docs/archive/ux-review-2026-11.md](docs/archive/ux-review-2026-11.md); the "Slate" interface is in [docs/wireframes/](docs/wireframes/README.md) and [docs/specs/slate.md](docs/specs/slate.md).
 
@@ -14,12 +14,18 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 ## Open work
 
-### Next version
+### Next version: 0.25.0
 
-Not planned yet; the next items come from the backlog below, in its order.
+Milestone [0.25.0](https://github.com/MurilloMaia/clipcraft/milestone/25), to plan with the owner. What is known so far:
 
-**Waiting for the owner:**
-- [#303](https://github.com/MurilloMaia/clipcraft/issues/303) Homebrew, which needs the `homebrew-tap` repository and a token scoped to it. It helps the launch plan most.
+| Item | Why | Effort |
+|---|---|---|
+| [#304](https://github.com/MurilloMaia/clipcraft/issues/304) winget | Carried over from 0.24.0: it needs the owner's fork of `winget-pkgs` and a token for it | S |
+| [#475](https://github.com/MurilloMaia/clipcraft/issues/475) the Mac App Store, and macOS moving to the bundle identifier `br.com.zairon.clipcraft` | 0.24.0's updater already takes the new identifier (Developer ID only); the plan is in the draft [#487](https://github.com/MurilloMaia/clipcraft/pull/487) | L |
+
+**Open pull requests:** [#471](https://github.com/MurilloMaia/clipcraft/pull/471) (a contributor's review of the Polish translation, #434), [#470](https://github.com/MurilloMaia/clipcraft/pull/470) (Renovate's non-breaking updates; Build and test on Windows fails) and [#372](https://github.com/MurilloMaia/clipcraft/pull/372) (the 0.14 film for the website; conflicts with `main` since 2026-12-09, to update or close).
+
+**Next after it:** [#463](https://github.com/MurilloMaia/clipcraft/issues/463) tables, [#465](https://github.com/MurilloMaia/clipcraft/issues/465) e-mail, phone and date marks, [#466](https://github.com/MurilloMaia/clipcraft/issues/466) JSON on copy and [#305](https://github.com/MurilloMaia/clipcraft/issues/305) Linux packages; [#432](https://github.com/MurilloMaia/clipcraft/issues/432) shared snippets and then [#430](https://github.com/MurilloMaia/clipcraft/issues/430) sync after them; [#467](https://github.com/MurilloMaia/clipcraft/issues/467) PDF data only if #461 is not enough.
 
 ### P3: backlog
 
@@ -30,8 +36,11 @@ Not planned yet; the next items come from the backlog below, in its order.
 | [#431](https://github.com/MurilloMaia/clipcraft/issues/431) | AI suggestions that run on the computer (needs a decision) | L |
 | [#432](https://github.com/MurilloMaia/clipcraft/issues/432) | Shared snippet folders for teams (needs a decision) | L |
 | [#433](https://github.com/MurilloMaia/clipcraft/issues/433) | Recorded macros (needs a decision) | L |
-| [#303](https://github.com/MurilloMaia/clipcraft/issues/303), [#304](https://github.com/MurilloMaia/clipcraft/issues/304) | Homebrew tap and winget, updated by the release workflow (the owner creates the tap, the fork and their tokens) | S + S |
-| [#305](https://github.com/MurilloMaia/clipcraft/issues/305) | Linux packages: AUR (`clipcraft-bin`), and evaluate Flathub | M |
+| [#305](https://github.com/MurilloMaia/clipcraft/issues/305) | Linux packages: AUR (`clipcraft-bin`) and `.rpm`, and evaluate Flathub and Snap | M |
+| [#463](https://github.com/MurilloMaia/clipcraft/issues/463) | Tables copied from spreadsheets: recognise, preview, paste as Markdown (investigate) | M |
+| [#465](https://github.com/MurilloMaia/clipcraft/issues/465) | E-mail, phone and date marks in the history list (investigate) | S |
+| [#466](https://github.com/MurilloMaia/clipcraft/issues/466) | Recognise JSON when copied, opt-in (investigate) | S |
+| [#467](https://github.com/MurilloMaia/clipcraft/issues/467) | Keep PDF data copied from apps, not only its picture (investigate; only if #461 is not enough) | L |
 | [#267](https://github.com/MurilloMaia/clipcraft/issues/267) | Right-to-left languages (Arabic, Hebrew, Persian): research and prototype (needs a decision) | L |
 
 ### Maintenance and tech debt
@@ -47,7 +56,7 @@ Native-speaker review of the Spanish ([#260](https://github.com/MurilloMaia/clip
 ## Decisions already taken
 
 - **The Windows installer stays unsigned for now** ([#56](https://github.com/MurilloMaia/clipcraft/issues/56), closed as not planned): a certificate or Azure Trusted Signing account is the only missing piece, and the README explains the SmartScreen step. Reopen it when one is chosen.
-- **macOS builds are signed with the project's own certificate**, not an Apple Developer ID, so the first launch still shows a warning ([docs/release/macos-signing.md](docs/release/macos-signing.md)). Updates are signed and checked against keys built into the app.
+- **macOS builds are signed with an Apple Developer ID and notarized** since 0.24.0 (#55), so the first launch shows no warning ([docs/release/macos-signing.md](docs/release/macos-signing.md)). Updates are signed and checked against keys built into the app.
 - **Cyrillic and Greek are covered by the bundled font, Japanese and Chinese by the system's fonts (#266, 0.22.0); right-to-left languages still wait for layout** (#267). The Inter subset (`scripts/make-inter-fonts.sh`) now keeps U+0370-03FF (Greek: 121 of 144 code points in Inter 3.019) and U+0400-04FF (Cyrillic: 254 of 256); Cyrillic Supplement (U+0500-052F) is left out because Inter has one glyph there. The three `.otf` files grew from 67,408 / 68,476 / 68,644 bytes (Regular / Medium / Semi Bold) to 100,272 / 102,072 / 101,972, and the release binary from 26,241,104 to 26,340,176 bytes (+99,072, about 97 KB, 0.4 %). The website's WOFF2 copies grew by 17 to 19 KB each (`site/assets.sh`). Ukrainian and Russian are the first Cyrillic languages (#265).
 - **Scripts control, AI tools ask.** `clipcraft-cli` has control commands only (#233): no command prints the history or a secret. Reading is offered only to an AI tool the person paired, through `clipcraft-cli mcp`, under a grant for each thing it may do; AI tools are off by default, a secret's value never goes through MCP, and no tool presses the paste key. The 13 decisions are at the top of [docs/dev/mcp.md](docs/dev/mcp.md).
 - **MCP works only while ClipCraft runs**, and only in the current MCP revision (2026-07-28). The `rmcp` SDK and `tokio` are in `clipcraft-cli` only; the app keeps no async runtime.
@@ -58,6 +67,8 @@ Releases ([CHANGELOG.md](CHANGELOG.md) has the full notes):
 
 | Version | Date | What |
 |---|---|---|
+| 0.24.0 | 2026-12-23 | macOS signed with the publisher's Developer ID and notarized (#55); copied files show their kind, with a preview of pictures and PDFs (#461); search words `is:link`, `is:color`, `is:code` (#462); Homebrew tap (#303); the updater takes the publisher's new bundle identifier (#475) |
+| 0.23.0 | 2026-12-22 | macOS: the in-app update accepts a version signed with the publisher's Developer ID (#55), the step before notarized releases |
 | 0.22.0 | 2026-12-15 | ClipCraft in Japanese and Simplified Chinese (fourteen languages), drawn with the system's fonts; What's new in Settings → About, read from the changelog built in; less memory while hidden on macOS (#348); egui and eframe 0.38 and the other held-back dependencies; the welcome page's last buttons in two planned rows |
 | 0.21.0 | 2026-12-14 | ClipCraft in Polish, Turkish, Swedish, Ukrainian and Russian (twelve languages), with Cyrillic and Greek in the interface font; a Symbols tab in the pop-up (emoji and symbols by name); Paste as ▸ Search and replace and converters (Base64, URL, SHA-256); History search by app and by date; screenshots saved as files into the history (macOS, off by default); the hidden pop-up no longer resized (#348) |
 | 0.20.0 | 2026-12-13 | ClipCraft in Italian and Dutch (seven languages); German says *du* everywhere, with a test; a launch plan with ready-to-post texts (docs/release/launch-plan.md); the GPU surface options measured with the screen unlocked (#348: the drawable route is the candidate) |

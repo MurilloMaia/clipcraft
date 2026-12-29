@@ -483,7 +483,7 @@ fn dni_nie(s: &str) -> bool {
     };
     // A NIE starts with X, Y or Z (0, 1, 2 in the sum); a DNI is eight digits.
     let (prefix, number) = match body.split_first() {
-        Some((&p @ ('X' | 'Y' | 'Z'), rest)) => (Some(p), rest),
+        Some((&p @ 'X'..='Z', rest)) => (Some(p), rest),
         _ => (None, body),
     };
     let d: Vec<u32> = number.iter().filter_map(|c| c.to_digit(10)).collect();

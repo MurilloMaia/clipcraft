@@ -31,14 +31,14 @@ State on 2026-12-13, checked against the repository and the public GitHub page. 
 | [x] | Translations | Done | App: English, Portuguese (Brazil), Spanish, German, French, Italian, Dutch (`crates/clipcraft-i18n/locales/`; Italian and Dutch are on `release/0.20.0`, unreleased). Site: five languages. Spanish, German, French, Italian and Dutch have not been read by a native speaker yet (#260, #261, #262 and the review issues of #264): say so if asked |
 | [x] | Honest limits written down | Done | README "Install" (warnings), "Project status", ROADMAP "Decisions already taken" |
 | [ ] | **Release 0.20.0 published** | Open | The posts should point to a build that has Italian and Dutch if they mention seven languages; otherwise say "five languages in the latest release" (see 2.0) |
-| [ ] | **Homebrew tap (#303)** | Not done | Open issue. Until it ships the install line is "download from Releases" |
+| [x] | **Homebrew tap (#303)** | Done 2026-12-23 | `brew install --cask murillomaia/tap/clipcraft` ([MurilloMaia/homebrew-tap](https://github.com/MurilloMaia/homebrew-tap)) |
 | [ ] | **winget (#304)** | Not done | Open issue |
 | [ ] | **Linux packages: AUR, Flathub evaluation (#305)** | Not done | Open issue; `.deb` and AppImage only |
 | [ ] | Decide whether to wait for #303 and #304 | Owner | The issue asks to launch after Homebrew and winget, so installing is one command. The texts below work without them; each has an optional install line to add when they exist |
 | [x] | README "Install" note no longer names a version | Done | `README.md` Install: "ClipCraft is young (version 0.x)" (fixed with this plan, 0.20.0) |
 | [x] | README, SECURITY.md and docs/user/updates.md agree on where the update-check switch is | Done | Settings → About (`apps/clipcraft/src/about_ui.rs`); README fixed with this plan (0.20.0) |
 | [ ] | Social preview image set in the repository's settings | Check on the day | `docs/images/social-preview.png` exists; the GitHub setting is not visible from the repository |
-| [ ] | Try the install on a clean machine of each system, from the website's links | Owner | macOS first-run steps ("Open Anyway"), Windows SmartScreen steps, Linux `.deb` and AppImage. The posts promise a first-run warning on macOS and Windows; make sure the steps in the README match what you see |
+| [ ] | Try the install on a clean machine of each system, from the website's links | Owner | macOS first open (Developer ID and notarized since 0.24.0: no warning expected), Windows SmartScreen steps, Linux `.deb` and AppImage. The posts promise a first-run warning on Windows only; make sure the steps in the README match what you see |
 | [ ] | Make a throwaway profile or machine to answer "does it work on X" | Optional | Windows and Linux see less daily use (README "Project status") |
 
 ### 1.2 Decisions to take before you post
@@ -76,7 +76,7 @@ Order matters: put the plainest, most technical audience first, and spread the r
 | Traffic and clones | Repository → Insights → Traffic (kept 14 days: note the numbers each day or lose them) | Which post sent people |
 | Release downloads | `gh release view v<version> --json assets -q '.assets[]\|[.name,.downloadCount]'` | Downloads by system. At the time of the issue: about 50 installer downloads and a few stars |
 | Stars and forks | Insights → Forks, the star count | |
-| First-run problems | Reports mentioning "Open Anyway", SmartScreen, Accessibility permission, Wayland | These are known and documented; if they repeat, improve the README steps, not the post |
+| First-run problems | Reports mentioning a macOS first-open warning, SmartScreen, Accessibility permission, Wayland | These are known and documented; if they repeat, improve the README steps, not the post |
 | Translation reviews | #260, #261, #262, and the Italian and Dutch review issues | A launch is when native speakers show up: link them |
 | Packaging requests | Comments asking for Homebrew, winget, AUR, Flatpak | Add a thumbs-up count to #303, #304 and #305 |
 | One week later | Write down what worked and what did not (a comment on #306 is enough), then close #306 | |
@@ -96,7 +96,7 @@ Facts used, each checked in the repository:
 - Seven app languages in the next release, five on the website. <!-- README "Features"; site/README.md -->
 - Free and open source, MIT or Apache-2.0. <!-- Cargo.toml license -->
 
-Honest limits, repeated in every post that has room: developed and used daily on macOS; Windows and Linux are tested in CI but see less daily use; the macOS build is signed with the project's own certificate, not an Apple Developer ID, so macOS warns on first open; the Windows installer is not code-signed; on Wayland some features are limited (README "Linux"); version 0.x. <!-- ROADMAP "Decisions already taken"; README "Install", "Project status" -->
+Honest limits, repeated in every post that has room: developed and used daily on macOS; Windows and Linux are tested in CI but see less daily use; the macOS build is signed with an Apple Developer ID and notarized; the Windows installer is not code-signed, so Windows warns on first run; on Wayland some features are limited (README "Linux"); version 0.x. <!-- ROADMAP "Decisions already taken"; README "Install", "Project status" -->
 
 ### 2.0 Choosing the language count
 
@@ -128,7 +128,7 @@ What I care about most is what it does not keep:
 - Nothing is sent anywhere. There is no sync, analytics or crash reporting. The one request it makes is an update check to GitHub at most once a day, with the version and the OS name; it can be switched off. Updates are verified against minisign keys built into the app.
 - There is an MCP server (clipcraft-cli mcp) for AI tools, but it is off until you turn it on, each tool has to be approved in the app, each thing it may do is Always, Never or for a limited time, and a secret's value never goes through it. It cannot press paste or type for you. docs/dev/mcp.md has the decisions, and I'd like to hear where you think they are wrong.
 
-Limits, so you don't have to find them: I use it every day on macOS; Windows and Linux are covered by the same CI tests but get less daily use. The macOS build is signed with the project's own certificate, not an Apple Developer ID, so macOS warns the first time; the Windows installer is not code-signed, so SmartScreen warns too. On Wayland, apps can't see which window is in front, so per-app exclusions only work under X11. Idle memory is higher than that of small native clipboard apps (docs/dev/performance.md has my measurements). It is version 0.x.
+Limits, so you don't have to find them: I use it every day on macOS; Windows and Linux are covered by the same CI tests but get less daily use. The macOS build is signed with an Apple Developer ID and notarized, so it opens without a warning; the Windows installer is not code-signed, so SmartScreen warns. On Wayland, apps can't see which window is in front, so per-app exclusions only work under X11. Idle memory is higher than that of small native clipboard apps (docs/dev/performance.md has my measurements). It is version 0.x.
 
 It was built with coding agents under the rules in AGENTS.md; the commits say so, and the checks (tests, clippy with unwrap and panic denied, cargo-deny, CodeQL, fuzzing of the parsers) run on every pull request.
 
@@ -174,7 +174,7 @@ What it does about privacy
 
 Honest limits
 - It is free, open source (MIT or Apache-2.0) and version 0.x
-- It is signed with the project's own certificate, not an Apple Developer ID, so macOS says it cannot check it the first time: System Settings → Privacy & Security → Open Anyway. Every download has a signed checksum and a build attestation
+- Since 0.24.0 it is signed with an Apple Developer ID and notarized, so macOS opens it without a warning. Every download has a signed checksum and a build attestation
 - To paste for you it needs the Accessibility permission; without it, it copies and you press ⌘V
 - It is a Rust app (egui), not an AppKit one, so idle memory is higher than a small native app's
 - macOS 11 or later, Apple Silicon and Intel
@@ -365,13 +365,13 @@ Signing it needs a code-signing certificate or an Azure Trusted Signing account,
 
 <!-- ROADMAP "Decisions already taken"; README Install, Windows, "Verifying downloads". -->
 
-### 3.5 And macOS? Why does it warn?
+### 3.5 And macOS? Does it warn?
 
 ```
-The macOS app is signed with the project's own certificate, not an Apple Developer ID, and it is not notarized, so Gatekeeper warns the first time: System Settings → Privacy & Security → Open Anyway. The stable certificate keeps the Accessibility permission and keychain access across updates. Details and how to check the certificate: docs/release/macos-signing.md.
+Not since 0.24.0: the macOS app is signed with an Apple Developer ID and notarized by Apple, so it opens without a Gatekeeper warning. Every release has the same signature, which keeps the Accessibility permission and keychain access across updates; the update from 0.23.0 or earlier asks for them once more. Details and how to check the signature: docs/release/macos-signing.md.
 ```
 
-<!-- ROADMAP; README Install (macOS); docs/release/macos-signing.md. Issue #55 is closed, but ROADMAP and README still say Developer ID is not in place: confirm before you post. -->
+<!-- README Install (macOS); docs/release/macos-signing.md; #55. -->
 
 ### 3.6 How are updates verified?
 
@@ -448,7 +448,7 @@ It is before 1.0, so things may change, but existing data files keep loading (a 
 ### 3.15 Can I get it with brew or winget?
 
 ```
-Not yet: they are planned (issues #303 and #304 on GitHub). For now, download from the Releases page or build from source.
+On macOS, yes: brew install --cask murillomaia/tap/clipcraft. winget is planned (issue #304 on GitHub); on Windows, download from the Releases page for now.
 ```
 
 ## Where each claim comes from
@@ -471,7 +471,7 @@ Not yet: they are planned (issues #303 and #304 on GitHub). For now, download fr
 | Import from Clipy and Maccy | README "Backup, restore and import"; `ATTRIBUTION.md` |
 | Film: 35 s, 1080p, no sound | `site/video/README.md` |
 | Built with coding agents | `AGENTS.md`; commit trailers (`git log --grep "Co-Authored-By: Claude"`) |
-| Homebrew, winget, AUR not done | `ROADMAP.md` P3 (#303, #304, #305), open on GitHub |
+| Homebrew tap; winget and AUR not done | [MurilloMaia/homebrew-tap](https://github.com/MurilloMaia/homebrew-tap); `ROADMAP.md` (#304, #305), open on GitHub |
 
 ### Left out because it could not be checked
 

@@ -1446,3 +1446,24 @@ html.motion .hero-lights i:last-child {
     display: none !important;
   }
 }
+
+/* A page of running text (the Mac App Store privacy policy). */
+.doc {
+  padding-block: clamp(2.5rem, 7vw, 5rem);
+}
+.doc h1 {
+  font-size: clamp(2.2rem, 1.5rem + 3vw, 3.5rem);
+}
+.doc h2 {
+  margin-top: 2.25rem;
+  font-size: 1.45rem;
+}
+.doc ul {
+  padding-left: 1.25rem;
+}
+.doc li {
+  margin-bottom: 0.5rem;
+}
+.doc-meta {
+  color: var(--muted);
+}
