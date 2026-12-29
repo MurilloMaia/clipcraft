@@ -235,10 +235,11 @@ pub fn queue_error(ctx: &egui::Context, msg: impl Into<String>) {
     ctx.request_repaint();
 }
 
-/// The error shown when System Settings would not open on the Accessibility page.
-pub fn settings_open_failed() -> &'static str {
-    crate::i18n::t(
-        "Couldn't open System Settings. Open it yourself and go to Privacy & Security → Accessibility.",
+/// The error shown when System Settings would not open on the paste permission's page.
+pub fn settings_open_failed() -> String {
+    crate::i18n::tf(
+        "Couldn't open System Settings. Open it yourself and go to Privacy & Security → {}.",
+        &[&crate::platform::permission_pane_name()],
     )
 }
 

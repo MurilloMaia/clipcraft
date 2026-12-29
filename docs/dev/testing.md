@@ -187,8 +187,8 @@ a real option listed in `hooks::OPTIONS` (today `CLIPCRAFT_DATA_DIR`, `CLIPCRAFT
   (#328), for `CLIPCRAFT_START_TAB=settings:data`: `on` is weekly, keep 5, everything ticked, with
   the last one two days ago; `failed` is the same with the last attempt failed. Without the hook
   the page shows its default: off. Nothing is written.
-- `CLIPCRAFT_PASTE_BLOCKED=1|open` acts as if macOS has not allowed pasting (no Accessibility
-  permission), as after choosing an item without it: the History banner, Settings → Pasting
+- `CLIPCRAFT_PASTE_BLOCKED=1|open` acts as if macOS has not allowed pasting (no permission to
+  paste), as after choosing an item without it: the History banner, Settings → Pasting
   (with "Paste automatically" on) and About show the "Not allowed to paste yet" texts (`open`:
   the banner opened by "Fix…").
 - `CLIPCRAFT_QUEUE=1` starts "Paste one by one" with the first five History items and moves to the

@@ -34,7 +34,7 @@ pub(crate) enum Gap {
     Excluded,
     /// A password field, or a copy its app marked confidential.
     Confidential,
-    /// macOS: Accessibility is not allowed for ClipCraft.
+    /// macOS: the permission to control other apps is not granted.
     NoPermission,
     /// Linux: the app in front can't be told (Wayland, or no window information), so it can't
     /// be checked against Exclusions and the selection is not read (#387).
@@ -58,10 +58,10 @@ impl Gap {
             Gap::Confidential => {
                 t("The selection is marked confidential, so {selection} is empty.").to_string()
             }
-            Gap::NoPermission => t(
-                "ClipCraft needs the Accessibility permission to read the selection, so {selection} is empty.",
-            )
-            .to_string(),
+            Gap::NoPermission => crate::i18n::tf(
+                "ClipCraft isn't allowed to read the selection (Privacy & Security → {}), so {selection} is empty.",
+                &[&crate::platform::permission_pane_name()],
+            ),
             Gap::UnknownApp => t(
                 "ClipCraft can't tell which app is in front on this system, so it can't check Exclusions and did not read the selection. {selection} is empty.",
             )

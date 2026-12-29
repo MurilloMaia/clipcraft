@@ -585,7 +585,7 @@ fn w4_follows_the_mode_and_the_paste_permission() {
         .unwrap()
     };
     assert!(words(PickResult::Pastes).contains("pastes it into the app you were in"));
-    assert!(words(PickResult::Blocked).contains("Accessibility"));
+    assert!(words(PickResult::Blocked).contains("Privacy & Security"));
     assert!(words(PickResult::Copies).contains("paste it yourself"));
     // A check picture follows the paste-blocked hook.
     app.clipboard.paste_blocked = true;
