@@ -2558,6 +2558,8 @@
 "Screenshot files": "スクリーンショットファイル"
 "Add screenshots saved as files": "ファイルとして保存されたスクリーンショットを追加"
 "Off by default. When on, ClipCraft looks only at the folder where your system saves screenshots, and adds each new screenshot taken from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above. macOS may ask whether ClipCraft can open that folder.": "初期設定ではオフです。オンにすると、ClipCraftはシステムがスクリーンショットを保存するフォルダだけを確認し、それ以降に撮った新しいスクリーンショットを、コピーした画像と同じように画像として追加します。古いファイルを読むことはなく、フォルダ内のほかのものは確認せず、どこにも何も送信しません。上の「画像とスクリーンショット」が必要です。macOSから、ClipCraftがそのフォルダを開いてよいか尋ねられることがあります。"
+"Choose the folder where your screenshots are saved.": "スクリーンショットが保存されるフォルダを選んでください。"
+"Off by default. When on, ClipCraft looks only at the folder you choose, and adds each new screenshot saved there from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above.": "初期設定ではオフです。オンにすると、ClipCraftは選んだフォルダだけを確認し、それ以降にそこへ保存された新しいスクリーンショットを、コピーした画像と同じように画像として追加します。古いファイルを読むことはなく、フォルダ内のほかのものは確認せず、どこにも何も送信しません。上の「画像とスクリーンショット」が必要です。"
 
 # Filters in the search box (#424)
 "search word: today": "今日"

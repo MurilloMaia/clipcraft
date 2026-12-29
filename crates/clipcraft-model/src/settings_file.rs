@@ -206,6 +206,19 @@ pub struct Settings {
     /// Where "Back up now" saves (#217): empty means the `backups` folder in the data folder.
     /// Added after 0.9: older settings files get empty. Not carried over by a restore.
     pub backup_folder: String,
+    /// The Mac App Store edition's permission to reach `backup_folder` again after a restart
+    /// (a security-scoped bookmark, base64; #475). Empty elsewhere and not written then. Not
+    /// carried over by a restore.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub backup_folder_bookmark: String,
+    /// The screenshot folder the person picked in the Mac App Store edition, which cannot ask
+    /// the system where screenshots go (#475). Empty: nothing is watched there. Not carried
+    /// over by a restore.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub screenshot_folder: String,
+    /// The security-scoped bookmark of `screenshot_folder`, as for the backup folder.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub screenshot_folder_bookmark: String,
     /// When the last backup was made (`now_secs`; 0: never). Added after 0.9. Not carried over
     /// by a restore.
     pub last_backup: u64,
@@ -543,6 +556,9 @@ impl Default for Settings {
             recent_symbols: Vec::new(),
             show_marks: false,
             backup_folder: String::new(),
+            backup_folder_bookmark: String::new(),
+            screenshot_folder: String::new(),
+            screenshot_folder_bookmark: String::new(),
             last_backup: 0,
             blink_on_copy: false,
             sound_on_copy: false,

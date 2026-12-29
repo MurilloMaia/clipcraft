@@ -2296,6 +2296,52 @@ pub fn set_launch_at_login(on: bool) -> Result<(), LaunchAtLoginError> {
     Ok(())
 }
 
+/// A security-scoped bookmark of a folder the person picked in the open panel: what lets the
+/// sandboxed edition reach it again after a restart. None when macOS refuses.
+#[cfg(all(target_os = "macos", feature = "app-store"))]
+pub fn folder_bookmark(folder: &std::path::Path) -> Option<Vec<u8>> {
+    use objc2_foundation::{NSString, NSURL, NSURLBookmarkCreationOptions};
+    let url = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(folder.to_str()?), true);
+    url.bookmarkDataWithOptions_includingResourceValuesForKeys_relativeToURL_error(
+        NSURLBookmarkCreationOptions::WithSecurityScope,
+        None,
+        None,
+    )
+    .ok()
+    .map(|d| d.to_vec())
+}
+
+/// Open the folder of a bookmark and start using it, for as long as the app runs. Returns
+/// where it is now and, when the bookmark is out of date (the folder moved), that it should be
+/// made again. None when the folder is gone or macOS refuses.
+#[cfg(all(target_os = "macos", feature = "app-store"))]
+#[allow(
+    unsafe_code,
+    reason = "resolves a security-scoped bookmark (Foundation)"
+)]
+pub fn open_folder_bookmark(data: &[u8]) -> Option<(std::path::PathBuf, bool)> {
+    use objc2::runtime::Bool;
+    use objc2_foundation::{NSData, NSURL, NSURLBookmarkResolutionOptions};
+    let mut stale = Bool::NO;
+    // SAFETY: `stale` is a valid pointer for the call, which only writes it.
+    let url = unsafe {
+        NSURL::URLByResolvingBookmarkData_options_relativeToURL_bookmarkDataIsStale_error(
+            &NSData::with_bytes(data),
+            NSURLBookmarkResolutionOptions::WithSecurityScope,
+            None,
+            &raw mut stale,
+        )
+    }
+    .ok()?;
+    // SAFETY: the URL came from a security-scoped bookmark. Access is never stopped: the
+    // app uses the folder for as long as it runs.
+    if !unsafe { url.startAccessingSecurityScopedResource() } {
+        return None;
+    }
+    let path = url.path()?.to_string();
+    Some((std::path::PathBuf::from(path), stale.as_bool()))
+}
+
 /// Did macOS start this run because the person logged in? A login item gets no `--hidden`
 /// argument, so the store edition asks the event that launched it.
 #[cfg(all(target_os = "macos", feature = "app-store"))]

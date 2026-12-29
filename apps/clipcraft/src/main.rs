@@ -41,6 +41,7 @@ mod app_picker;
 mod ask_ui;
 mod auto_backup;
 mod backup;
+mod chosen_folders;
 mod cli;
 mod clip_rich;
 mod code;

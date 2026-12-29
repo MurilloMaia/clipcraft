@@ -104,6 +104,13 @@ pub(crate) fn location_preference() -> Option<String> {
 }
 
 /// The folder to look at now.
+#[cfg_attr(
+    feature = "app-store",
+    allow(
+        dead_code,
+        reason = "the store edition watches the folder the person picked (#475)"
+    )
+)]
 pub(crate) fn current_folder() -> PathBuf {
     let home = dirs::home_dir().unwrap_or_default();
     resolve_location(location_preference().as_deref(), &home)

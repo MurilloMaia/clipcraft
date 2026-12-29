@@ -476,6 +476,14 @@ impl ShelfApp {
             }
             // Scripts reach the running app through the control channel (#233); not in a check
             // picture, whose data is sample data.
+            // The store edition opens the folders the person picked again (#475).
+            #[cfg(feature = "app-store")]
+            {
+                let mut s = store.lock_or_recover();
+                if crate::chosen_folders::reopen(&mut s.settings) {
+                    s.dirty = true;
+                }
+            }
             // The store edition has no clipcraft-cli and serves nothing (#475).
             #[cfg(not(feature = "app-store"))]
             {

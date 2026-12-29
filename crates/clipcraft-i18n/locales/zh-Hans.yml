@@ -2557,6 +2557,8 @@
 "Screenshot files": "截图文件"
 "Add screenshots saved as files": "添加保存为文件的截图"
 "Off by default. When on, ClipCraft looks only at the folder where your system saves screenshots, and adds each new screenshot taken from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above. macOS may ask whether ClipCraft can open that folder.": "默认关闭。打开后，ClipCraft 只查看系统保存截图的文件夹，并将此后拍摄的每张新截图像复制的图像一样添加进来。不会读取较早的文件，不会查看该文件夹中的其他任何内容，也不会向任何地方发送内容。需要打开上方的“图像和截图”。macOS 可能会询问 ClipCraft 是否可以打开该文件夹。"
+"Choose the folder where your screenshots are saved.": "请选择保存截图的文件夹。"
+"Off by default. When on, ClipCraft looks only at the folder you choose, and adds each new screenshot saved there from then on as a picture, like a copied one. Older files are never read, nothing else in the folder is looked at, and nothing is sent anywhere. Needs “Pictures and screenshots” above.": "默认关闭。打开后，ClipCraft 只查看你选择的文件夹，并将此后保存到其中的每张新截图像复制的图像一样添加进来。不会读取较早的文件，不会查看该文件夹中的其他任何内容，也不会向任何地方发送内容。需要打开上方的“图像和截图”。"
 
 # Filters in the search box (#424)
 "search word: today": "今天"
