@@ -1,13 +1,13 @@
 # ClipCraft roadmap
 
-**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.25.0 (2026-12-29). **Last updated:** 2026-12-29 (0.25.0 released).
+**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.25.0 (2026-12-29). **Last updated:** 2026-12-30 (backlog put in order).
 
 The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the [project board](https://github.com/users/MurilloMaia/projects/3), where each item has a Priority (P0 to P3, or Maintenance). This file is the readable summary of it. What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). The design and usability review that started the work is [docs/archive/ux-review-2026-11.md](docs/archive/ux-review-2026-11.md); the "Slate" interface is in [docs/wireframes/](docs/wireframes/README.md) and [docs/specs/slate.md](docs/specs/slate.md).
 
 ## How work is ordered
 
 1. **P0, P1, P2 first, in that order.** P0 is anything that deletes data or leaves a secret on screen; P1 is a broken first impression or an error that looks like success; P2 is consistency and fine accessibility. All P0, P1 and P2 items on the board are done; the last P2 item, #348, closed in 0.22.0 with the window's drawables let go while it is hidden ([docs/dev/performance.md](docs/dev/performance.md)).
-2. **P3 is the backlog:** features and reach that nobody is blocked on. They come from the Maccy and Clipy comparison of 2026-12-02 and from translation requests. Within P3, the issue's effort label (S, M, L) and the "Done when" in its body decide the order.
+2. **P3 is the backlog:** features and reach that nobody is blocked on. They come from the Maccy and Clipy comparison of 2026-12-02 and from translation requests. Within P3, the order is the one in the backlog table below (set with the owner on 2026-12-30): finish what is in flight, then small work that needs no decision, then reach, then the large features that each wait for a decision.
 3. **Maintenance** is upkeep of the project itself (CI and tooling).
 4. **Privacy bounds every feature.** Nothing is added that sends clipboard contents anywhere, reads history from a script without an explicit decision, or weakens how secrets and sensitive text are handled ([docs/user/privacy.md](docs/user/privacy.md)). The decision about AI tools was taken on 2026-12-07 ([docs/dev/mcp.md](docs/dev/mcp.md)): off by default, a grant for each tool and each thing it may do, and secrets never.
 5. **Needs a decision** means an owner call is open before work starts (labelled `needs-decision`).
@@ -16,38 +16,41 @@ The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issu
 
 ### Next version: 0.26.0
 
-To plan with the owner. What is known so far:
+Finishing what 0.25.0 started: each of these waits on App Review or on a step only the owner can take.
 
 | Item | Why | Effort |
 |---|---|---|
-| [#475](https://github.com/MurilloMaia/clipcraft/issues/475) the Mac App Store | 0.25.0 has the whole sandboxed edition (#503 to #506); what is left is the store build from `v0.25.0`, App Review, and moving the website copy to `br.com.zairon.clipcraft` | M |
+| [#475](https://github.com/MurilloMaia/clipcraft/issues/475) the Mac App Store | Build 0.25.0 (from `v0.25.0`) is waiting for App Review; after approval, the website points to the store listing and the issue closes | M |
 | [#304](https://github.com/MurilloMaia/clipcraft/issues/304) winget | The release workflow sends each version; the first package waits for the owner's CLA in `microsoft/winget-pkgs` | S |
 | [#305](https://github.com/MurilloMaia/clipcraft/issues/305) Linux packages | The `.rpm` ships from 0.25.0; the AUR package `clipcraft-bin` waits for the owner's first push | S |
-| [#501](https://github.com/MurilloMaia/clipcraft/issues/501) Flathub | Decided as go in [docs/release/linux-stores.md](docs/release/linux-stores.md), after the portal changes; Snap is no-go for now | L |
 
 **Open pull requests:** [#372](https://github.com/MurilloMaia/clipcraft/pull/372) (the 0.14 film for the website; left as it is by the owner).
 
-**Next after it:** [#463](https://github.com/MurilloMaia/clipcraft/issues/463) tables, [#465](https://github.com/MurilloMaia/clipcraft/issues/465) e-mail, phone and date marks, [#466](https://github.com/MurilloMaia/clipcraft/issues/466) JSON on copy; [#432](https://github.com/MurilloMaia/clipcraft/issues/432) shared snippets and then [#430](https://github.com/MurilloMaia/clipcraft/issues/430) sync after them; [#467](https://github.com/MurilloMaia/clipcraft/issues/467) PDF data only if #461 is not enough.
+### P3: backlog, in order
 
-### P3: backlog
+What comes after the 0.26.0 items above. Items marked *needs a decision* start only after the owner's go.
 
-| Issue | What | Effort |
-|---|---|---|
-| [#429](https://github.com/MurilloMaia/clipcraft/issues/429) | Text expansion by typing an abbreviation (needs a decision: reads every key) | L |
-| [#430](https://github.com/MurilloMaia/clipcraft/issues/430) | Sync snippets between computers, end-to-end encrypted and opt-in (decided: snippets only, after #432) | L |
-| [#431](https://github.com/MurilloMaia/clipcraft/issues/431) | AI suggestions that run on the computer (needs a decision) | L |
-| [#432](https://github.com/MurilloMaia/clipcraft/issues/432) | Shared snippet folders for teams (needs a decision) | L |
-| [#433](https://github.com/MurilloMaia/clipcraft/issues/433) | Recorded macros (needs a decision) | L |
-| [#463](https://github.com/MurilloMaia/clipcraft/issues/463) | Tables copied from spreadsheets: recognise, preview, paste as Markdown (investigate) | M |
-| [#465](https://github.com/MurilloMaia/clipcraft/issues/465) | E-mail, phone and date marks in the history list (investigate) | S |
-| [#466](https://github.com/MurilloMaia/clipcraft/issues/466) | Recognise JSON when copied, opt-in (investigate) | S |
-| [#467](https://github.com/MurilloMaia/clipcraft/issues/467) | Keep PDF data copied from apps, not only its picture (investigate; only if #461 is not enough) | L |
-| [#267](https://github.com/MurilloMaia/clipcraft/issues/267) | Right-to-left languages (Arabic, Hebrew, Persian): research and prototype (needs a decision) | L |
+| Order | Issue | What | Effort |
+|---|---|---|---|
+| 1 | [#481](https://github.com/MurilloMaia/clipcraft/issues/481) | RTF formatting on Windows and Linux: a copy offered only as RTF is kept, as on macOS | M |
+| 2 | [#465](https://github.com/MurilloMaia/clipcraft/issues/465) | E-mail, phone and date marks in the history list (needs a decision) | S |
+| 3 | [#466](https://github.com/MurilloMaia/clipcraft/issues/466) | Recognise JSON when copied, opt-in (needs a decision) | S |
+| 4 | [#463](https://github.com/MurilloMaia/clipcraft/issues/463) | Tables copied from spreadsheets: recognise, preview, paste as Markdown | M |
+| 5 | [#501](https://github.com/MurilloMaia/clipcraft/issues/501) | Flathub: decided as go in [docs/release/linux-stores.md](docs/release/linux-stores.md), after the portal changes; Snap is no-go for now | L |
+| 6 | [#476](https://github.com/MurilloMaia/clipcraft/issues/476) | The Microsoft Store: an installer signed through the store would end the SmartScreen step (needs a decision) | M |
+| 7 | [#432](https://github.com/MurilloMaia/clipcraft/issues/432) | Shared snippet folders: an external folder or a git repository | L |
+| 8 | [#430](https://github.com/MurilloMaia/clipcraft/issues/430) | Sync snippets between computers, end-to-end encrypted and opt-in (decided: snippets only, after #432) | L |
+| 9 | [#429](https://github.com/MurilloMaia/clipcraft/issues/429) | Text expansion by typing an abbreviation (needs a decision: reads every key) | L |
+| 10 | [#433](https://github.com/MurilloMaia/clipcraft/issues/433) | Recorded macros (needs a decision) | L |
+| 11 | [#431](https://github.com/MurilloMaia/clipcraft/issues/431) | AI suggestions that run on the computer (needs a decision) | L |
+| 12 | [#467](https://github.com/MurilloMaia/clipcraft/issues/467) | Keep PDF data copied from apps, not only its picture (only if #461 is not enough) | L |
+| 13 | [#267](https://github.com/MurilloMaia/clipcraft/issues/267) | Right-to-left languages (Arabic, Hebrew, Persian): research and prototype (needs a decision) | L |
 
 ### Maintenance and tech debt
 
 | Issue | What | Effort |
 |---|---|---|
+| [#510](https://github.com/MurilloMaia/clipcraft/issues/510) | Tests: skip files that are not crate folders when walking `crates/` (a Finder `.DS_Store` fails four tests locally) | S |
 | [#78](https://github.com/MurilloMaia/clipcraft/issues/78) | Dependency Dashboard (Renovate's own tracking issue) | |
 
 ### Help wanted
