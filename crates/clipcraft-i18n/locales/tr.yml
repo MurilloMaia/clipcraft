@@ -2638,3 +2638,5 @@
 "Reading the preview…": "Önizleme okunuyor…"
 "Show a preview of a copied picture or PDF": "Kopyalanan bir resmin veya PDF’nin önizlemesini göster"
 "Couldn't open this PDF. It may be damaged or locked with a password.": "Bu PDF açılamadı. Hasarlı veya parolayla korunuyor olabilir."
+"ClipCraft is already open": "ClipCraft zaten açık"
+"Another copy of ClipCraft is already running with the same data. Use that one: it is in the menu bar or the notification area.": "Aynı verilerle çalışan başka bir ClipCraft kopyası zaten açık. Onu kullanın: menü çubuğunda veya bildirim alanında bulabilirsiniz."

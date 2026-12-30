@@ -2634,3 +2634,5 @@
 "Reading the preview…": "正在读取预览…"
 "Show a preview of a copied picture or PDF": "显示已复制图像或 PDF 的预览"
 "Couldn't open this PDF. It may be damaged or locked with a password.": "无法打开此 PDF。它可能已损坏或受密码保护。"
+"ClipCraft is already open": "ClipCraft 已经打开"
+"Another copy of ClipCraft is already running with the same data. Use that one: it is in the menu bar or the notification area.": "另一个 ClipCraft 已在使用相同的数据运行。请使用那一个：它在菜单栏或通知区域中。"

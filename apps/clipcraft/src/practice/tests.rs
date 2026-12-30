@@ -1485,6 +1485,12 @@ const GUARDED: &[(&str, &str, usize)] = &[
 /// why.
 const ALLOWED: &[(&str, &str, usize, &str)] = &[
     (
+        "instance.rs",
+        "take",
+        1,
+        "the single-instance lock file (#512), opened by `main` before the window exists, so before practice mode can start",
+    ),
+    (
         "screenshot.rs",
         "check_store",
         1,

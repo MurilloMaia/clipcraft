@@ -2701,3 +2701,5 @@
 "Reading the preview…": "Чтение превью…"
 "Show a preview of a copied picture or PDF": "Показать превью скопированного изображения или PDF"
 "Couldn't open this PDF. It may be damaged or locked with a password.": "Не удалось открыть этот PDF. Возможно, он повреждён или защищён паролем."
+"ClipCraft is already open": "ClipCraft уже открыт"
+"Another copy of ClipCraft is already running with the same data. Use that one: it is in the menu bar or the notification area.": "Другая копия ClipCraft уже запущена с теми же данными. Используйте её: она в строке меню или в области уведомлений."

@@ -2636,3 +2636,5 @@
 "Reading the preview…": "Leyendo la vista previa…"
 "Show a preview of a copied picture or PDF": "Mostrar la vista previa de una imagen o un PDF copiado"
 "Couldn't open this PDF. It may be damaged or locked with a password.": "No se pudo abrir este PDF. Puede estar dañado o protegido con contraseña."
+"ClipCraft is already open": "ClipCraft ya está abierto"
+"Another copy of ClipCraft is already running with the same data. Use that one: it is in the menu bar or the notification area.": "Otra copia de ClipCraft ya está abierta con los mismos datos. Usa esa: está en la barra de menús o en el área de notificación."

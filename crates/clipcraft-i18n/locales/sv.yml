@@ -2637,3 +2637,5 @@
 "Reading the preview…": "Läser förhandsvisningen…"
 "Show a preview of a copied picture or PDF": "Visa en förhandsvisning av en kopierad bild eller pdf"
 "Couldn't open this PDF. It may be damaged or locked with a password.": "Kunde inte öppna den här pdf:en. Den kan vara skadad eller låst med lösenord."
+"ClipCraft is already open": "ClipCraft är redan öppet"
+"Another copy of ClipCraft is already running with the same data. Use that one: it is in the menu bar or the notification area.": "En annan kopia av ClipCraft körs redan med samma data. Använd den: den finns i menyraden eller i meddelandefältet."
