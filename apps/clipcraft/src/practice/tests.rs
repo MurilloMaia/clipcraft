@@ -1486,21 +1486,39 @@ const GUARDED: &[(&str, &str, usize)] = &[
 const ALLOWED: &[(&str, &str, usize, &str)] = &[
     (
         "shared_folder.rs",
+        "copy_into",
+        4,
+        "copies the website edition's data into a temporary folder next to the shared one and removes only that temporary copy if it fails, run by `main` before the window exists (#512), so before practice mode can start",
+    ),
+    (
+        "shared_folder.rs",
+        "copy_tree",
+        1,
+        "copies one file or folder of the website edition's data, leaving the original unchanged, run by `main` before the window exists (#512), so before practice mode can start",
+    ),
+    (
+        "shared_folder.rs",
+        "remove_copied",
+        2,
+        "removes from the shared folder only the copies just made when the step after them fails; the originals stay in the old folder, run by `main` before the window exists (#512), so before practice mode can start",
+    ),
+    (
+        "shared_folder.rs",
         "leave_note",
         1,
-        "the note left in the website edition's old data folder after its data moved, run by `main` before the window exists (#512), so before practice mode can start",
+        "the note left in the website edition's old data folder once its data was copied, run by `main` before the window exists (#512), so before practice mode can start",
     ),
     (
         "shared_folder.rs",
         "move_entries",
         2,
-        "moves the data into the shared folder and puts it back if a move fails, run by `main` before the window exists (#512), so before practice mode can start",
+        "puts a finished copy in place and keeps the store edition's data aside inside the shared folder, all or nothing, run by `main` before the window exists (#512), so before practice mode can start",
     ),
     (
         "shared_folder.rs",
         "settle",
         1,
-        "removes the empty folder a failed move leaves, run by `main` before the window exists (#512), so before practice mode can start",
+        "removes the empty aside folder after a failed copy, run by `main` before the window exists (#512), so before practice mode can start",
     ),
     (
         "instance.rs",

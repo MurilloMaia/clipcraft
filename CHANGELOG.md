@@ -35,7 +35,7 @@ To release (#356: the installers are built once, on `main`, and the tag only pub
 ### Changed
 
 - Only one ClipCraft runs on a data folder at a time. A second copy says that ClipCraft is already open and quits before it writes anything, so two copies can no longer save the history and settings over each other (#512).
-- macOS: the website edition and the Mac App Store edition use one data folder (#512). Once the store edition has run on a Mac, the website edition moves its data into the store edition's folder at start. If both editions already have data, it asks which to keep. The other data is put in a dated folder inside the data folder, and nothing is deleted.
+- macOS: the website edition and the Mac App Store edition use one data folder (#512). Once the store edition has run on a Mac, the website edition copies its data into the store edition's folder at start, and uses that folder from then on. If both editions already have data, it asks which to use. Nothing is deleted: the website edition's own folder is kept as it was, so an older ClipCraft still opens it, and App Store data you don't choose is kept in a dated folder.
 
 ## [0.25.0] - 2026-12-29
 

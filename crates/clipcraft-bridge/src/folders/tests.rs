@@ -30,7 +30,7 @@ fn without_the_store_edition_the_own_folder_stays() {
 }
 
 /// Once the store edition ran, a website edition with no data of its own uses the shared
-/// folder; one whose old folder still holds data keeps it until the data has moved.
+/// folder; one whose old folder still holds data keeps it until the data was copied.
 #[test]
 fn the_shared_folder_only_once_the_own_one_is_empty() {
     let home = Home::new("store");
@@ -40,14 +40,14 @@ fn the_shared_folder_only_once_the_own_one_is_empty() {
     std::fs::create_dir_all(&own).unwrap();
     std::fs::write(own.join("history.db"), "x").unwrap();
     assert_eq!(website_data_dir(&home.0), own);
-    // After the move only the note, a lock and a stale socket are left: not data.
+    // Once copied, the old folder keeps its data and the note says the shared folder is used.
+    std::fs::write(own.join(COPIED_NOTE), "").unwrap();
+    assert!(was_copied(&home.0));
+    assert_eq!(website_data_dir(&home.0), shared_dir(&home.0));
+    // With no data left, a lock, a stale socket or a .DS_Store is not data either.
     std::fs::remove_file(own.join("history.db")).unwrap();
-    for name in [
-        MOVED_NOTE,
-        LOCK_FILE,
-        crate::endpoint::SOCKET_FILE,
-        ".DS_Store",
-    ] {
+    std::fs::remove_file(own.join(COPIED_NOTE)).unwrap();
+    for name in [LOCK_FILE, crate::endpoint::SOCKET_FILE, ".DS_Store"] {
         std::fs::write(own.join(name), "").unwrap();
     }
     assert_eq!(website_data_dir(&home.0), shared_dir(&home.0));
