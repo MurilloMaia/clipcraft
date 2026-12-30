@@ -42,3 +42,31 @@ fn a_folder_without_a_bookmark_is_left_alone() {
     ));
     assert_eq!(s.backup_folder, "/picked-elsewhere");
 }
+
+/// The store edition can't open a chosen folder that has no bookmark (picked in the website
+/// edition, #512); the default folder, a folder with a bookmark, and every other edition can.
+#[test]
+fn a_folder_without_a_bookmark_is_unreachable_only_in_the_store_edition() {
+    assert!(!reachable_in(true, "/picked-in-website", ""));
+    assert!(reachable_in(true, "/picked-here", "bWFyaw=="));
+    assert!(reachable_in(true, "", ""));
+    assert!(reachable_in(false, "/picked-in-website", ""));
+}
+
+/// Picking the same folder again in an edition that makes no bookmark keeps the store
+/// edition's one; picking another folder drops it, since it names the old folder.
+#[test]
+fn choosing_keeps_a_bookmark_only_for_the_same_folder() {
+    let none = |_: &Path| String::new();
+    let mut path = "/same".to_owned();
+    let mut mark = "store-mark".to_owned();
+    choose_with(&mut path, &mut mark, Path::new("/same"), none);
+    assert_eq!((path.as_str(), mark.as_str()), ("/same", "store-mark"));
+    choose_with(&mut path, &mut mark, Path::new("/other"), none);
+    assert_eq!((path.as_str(), mark.as_str()), ("/other", ""));
+    // The store edition always takes the fresh bookmark it made.
+    choose_with(&mut path, &mut mark, Path::new("/other"), |_| {
+        "fresh".to_owned()
+    });
+    assert_eq!(mark, "fresh");
+}

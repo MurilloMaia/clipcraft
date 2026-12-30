@@ -184,9 +184,12 @@ impl ShelfApp {
             ui,
             "A backup holds your settings, snippets (with their pictures), the text in your history and the names of your secrets. The secrets' values stay in the system keychain and are not in the backup.",
         );
+        // A folder this edition can't open (picked in the other edition, #512) is not used.
+        let reachable =
+            crate::chosen_folders::reachable(&st.backup_folder, &st.backup_folder_bookmark);
         let dir = {
             let s = self.store.lock_or_recover();
-            backup::dir_for(&s, &st.backup_folder)
+            backup::dir_for(&s, if reachable { &st.backup_folder } else { "" })
         };
         let shown = dir
             .as_ref()
@@ -202,6 +205,17 @@ impl ShelfApp {
             )
             .wrap(),
         );
+        if !reachable {
+            ui.add_space(4.0);
+            w::status(
+                ui,
+                StatusKind::Warning,
+                &tf(
+                    "The backup folder {} was chosen in the website edition, and this edition can open it only once you choose it here. Until then, backups are saved in ClipCraft's own folder.",
+                    &[&st.backup_folder],
+                ),
+            );
+        }
         let last = if st.last_backup == 0 {
             t("No backup yet.").to_string()
         } else {
@@ -223,8 +237,11 @@ impl ShelfApp {
                 && !crate::snippets_ui::no_file_dialog_in_tests()
                 && let Some(p) = rfd::FileDialog::new().pick_folder()
             {
-                st.backup_folder_bookmark = crate::chosen_folders::bookmark(&p);
-                st.backup_folder = p.to_string_lossy().into_owned();
+                crate::chosen_folders::choose(
+                    &mut st.backup_folder,
+                    &mut st.backup_folder_bookmark,
+                    &p,
+                );
             }
             if !st.backup_folder.is_empty()
                 && w::button(ui, Kind::Secondary, "Use the default folder").clicked()

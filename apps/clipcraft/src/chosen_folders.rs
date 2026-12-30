@@ -29,6 +29,41 @@ pub(crate) fn bookmark(folder: &Path) -> String {
     }
 }
 
+/// Can this edition open the chosen folder `path`, kept with bookmark `mark`? The store edition
+/// needs the bookmark, and a folder picked in the website edition has none (that edition keeps
+/// no bookmark, #512): until it is picked again here, the store edition can't reach it. An empty
+/// path is the default folder, always reachable.
+pub(crate) fn reachable(path: &str, mark: &str) -> bool {
+    reachable_in(cfg!(feature = "app-store"), path, mark)
+}
+
+/// [`reachable`] for the store edition (`store`) or another one.
+fn reachable_in(store: bool, path: &str, mark: &str) -> bool {
+    !store || path.trim().is_empty() || !mark.trim().is_empty()
+}
+
+/// The person picked `folder`: set the path and its bookmark. An edition that makes no bookmark
+/// keeps the store edition's one when the folder is the same (both editions share the settings
+/// on macOS, #512), and drops it for another folder, which it would not name.
+pub(crate) fn choose(path: &mut String, mark: &mut String, folder: &Path) {
+    choose_with(path, mark, folder, bookmark);
+}
+
+/// [`choose`] with the bookmark maker given.
+fn choose_with(
+    path: &mut String,
+    mark: &mut String,
+    folder: &Path,
+    make: impl Fn(&Path) -> String,
+) {
+    let picked = folder.to_string_lossy().into_owned();
+    let fresh = make(folder);
+    if !fresh.is_empty() || picked != *path {
+        *mark = fresh;
+    }
+    *path = picked;
+}
+
 /// At startup: open the folders the bookmarks name. True when a path or a bookmark changed (a
 /// folder that moved), so the settings have to be saved.
 #[cfg(feature = "app-store")]

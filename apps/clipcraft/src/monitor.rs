@@ -119,8 +119,19 @@ impl Watcher {
         crate::auto_backup::poll(&self.store, ctx);
         // The store edition cannot ask the system where screenshots go: the person picks.
         #[cfg(feature = "app-store")]
-        let folder =
-            || std::path::PathBuf::from(&self.store.lock_or_recover().settings.screenshot_folder);
+        let folder = || {
+            let s = self.store.lock_or_recover();
+            let st = &s.settings;
+            // A folder picked in the website edition can't be opened here yet (#512).
+            if crate::chosen_folders::reachable(
+                &st.screenshot_folder,
+                &st.screenshot_folder_bookmark,
+            ) {
+                std::path::PathBuf::from(&st.screenshot_folder)
+            } else {
+                std::path::PathBuf::new()
+            }
+        };
         #[cfg(not(feature = "app-store"))]
         let folder = crate::screen_capture::current_folder;
         // Screenshots saved as files (#427): looked at every few seconds, and only when on.

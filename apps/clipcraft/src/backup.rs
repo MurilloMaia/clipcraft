@@ -44,7 +44,14 @@ pub enum BackupError {
 /// The folder backups go to: the one chosen in Settings, else `backups` in the data folder
 /// (None while running on sample data).
 pub fn backup_dir(store: &Store) -> Option<PathBuf> {
-    dir_for(store, &store.settings.backup_folder)
+    let st = &store.settings;
+    // A folder this edition can't open (picked in the other edition, #512): the default, and
+    // Settings → Data says so.
+    if crate::chosen_folders::reachable(&st.backup_folder, &st.backup_folder_bookmark) {
+        dir_for(store, &st.backup_folder)
+    } else {
+        dir_for(store, "")
+    }
 }
 
 /// [`backup_dir`] for a `backup_folder` setting (empty: the default).
