@@ -52,6 +52,7 @@ pub mod client;
 pub mod clipboard;
 pub mod endpoint;
 pub mod files;
+pub mod folders;
 pub mod frame;
 pub mod history;
 pub mod protocol;

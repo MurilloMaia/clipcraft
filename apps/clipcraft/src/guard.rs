@@ -110,13 +110,29 @@ pub fn data_guard(
 /// The guard for this process: reads the real environment and default folder (read-only:
 /// nothing is created).
 pub fn check(args: &[OsString]) -> Result<(), GuardError> {
-    data_guard(
-        cfg!(debug_assertions),
-        args,
-        std::env::var_os("CLIPCRAFT_DATA_DIR").as_deref(),
-        std::env::var_os("CLIPCRAFT_ALLOW_REAL_DATA").as_deref(),
-        crate::store::Store::default_dir_unset().as_deref(),
-    )
+    let data_dir = std::env::var_os("CLIPCRAFT_DATA_DIR");
+    let allow_real = std::env::var_os("CLIPCRAFT_ALLOW_REAL_DATA");
+    let real = crate::store::Store::real_dirs();
+    if real.is_empty() {
+        return data_guard(
+            cfg!(debug_assertions),
+            args,
+            data_dir.as_deref(),
+            allow_real.as_deref(),
+            None,
+        );
+    }
+    // Every real folder (on macOS the website edition's own and the shared one, #512).
+    for dir in &real {
+        data_guard(
+            cfg!(debug_assertions),
+            args,
+            data_dir.as_deref(),
+            allow_real.as_deref(),
+            Some(dir),
+        )?;
+    }
+    Ok(())
 }
 
 /// `path` as an absolute path with `.`/`..` removed and symlinks resolved, also when its end

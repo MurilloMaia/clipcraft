@@ -96,6 +96,8 @@ mod secrets;
 mod secrets_ui;
 mod selection;
 mod settings_ui;
+#[cfg(any(test, all(target_os = "macos", not(feature = "app-store"))))]
+mod shared_folder;
 mod shell;
 mod shortcuts;
 mod smart_ui;
@@ -219,6 +221,12 @@ fn main() -> eframe::Result {
 
     // One copy per data folder (#512), taken before anything in it is opened and held until the
     // process ends. A check picture runs on sample data and takes none.
+    // The website edition on macOS first moves its data into the folder it shares with the
+    // Mac App Store edition, when that edition has run (#512). Only the real folders.
+    #[cfg(all(target_os = "macos", not(feature = "app-store")))]
+    if screenshot.is_none() && std::env::var_os("CLIPCRAFT_DATA_DIR").is_none() {
+        shared_folder::run_at_start();
+    }
     let _instance = if screenshot.is_none() {
         instance::take_or_quit(store::Store::default_dir().as_deref())
     } else {

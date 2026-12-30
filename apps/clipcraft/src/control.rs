@@ -109,6 +109,13 @@ mod transport {
     pub(crate) fn listen(dir: &Path) -> Result<Listener, ListenError> {
         crate::private::dir(dir)?;
         let path = endpoint::socket_path(dir);
+        // A socket outside the data folder (its path would be too long, #512): its folder is
+        // owner-only too.
+        if let Some(parent) = path.parent()
+            && parent != dir
+        {
+            crate::private::dir(parent)?;
+        }
         if let Ok(meta) = std::fs::symlink_metadata(&path) {
             if !meta.file_type().is_socket() {
                 return Err(std::io::Error::new(
