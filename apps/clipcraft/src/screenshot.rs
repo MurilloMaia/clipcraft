@@ -585,6 +585,15 @@ pub(crate) fn check_store() -> Store {
     if let Some(v) = crate::hooks::var("CLIPCRAFT_SCALE").and_then(|v| v.parse::<f32>().ok()) {
         s.settings.ui_scale = v;
     }
+    // The backup and screenshot folders as if picked in the website edition: a path with no
+    // bookmark, which the Mac App Store edition can't open until it is picked there (#512).
+    if crate::hooks::is_set("CLIPCRAFT_FOLDERS_ELSEWHERE") {
+        s.settings.backup_folder = "/Users/sample/Documents/ClipCraft Backups".to_owned();
+        s.settings.backup_folder_bookmark.clear();
+        s.settings.screenshot_folder = "/Users/sample/Pictures/Screenshots".to_owned();
+        s.settings.screenshot_folder_bookmark.clear();
+        s.settings.watch_screenshots = true;
+    }
     // History as if history.db couldn't be read, or was saved by a newer ClipCraft: the
     // banner, the toast, Settings → Backup & data and "Set the old history aside…" (#137).
     match crate::hooks::var("CLIPCRAFT_HISTORY").as_deref() {

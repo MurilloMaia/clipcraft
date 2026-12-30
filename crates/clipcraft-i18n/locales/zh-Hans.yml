@@ -2646,3 +2646,5 @@
 "Since {}, ClipCraft uses the folder it shares with the Mac App Store edition: {}. This folder is kept as it was: an older ClipCraft still opens it, but this ClipCraft no longer does.": "自 {} 起，ClipCraft 使用它与 Mac App Store 版共用的文件夹：{}。此文件夹保持原样：较旧的 ClipCraft 仍会打开它，但此 ClipCraft 不再使用它。"
 "ClipCraft now uses one folder for both editions": "ClipCraft 现在为两个版本使用同一个文件夹"
 "ClipCraft now uses the folder it shares with the Mac App Store edition. Your earlier folder is kept as it was: an older ClipCraft still opens it, and what it saves there from now on stays there.": "ClipCraft 现在使用它与 Mac App Store 版共用的文件夹。你之前的文件夹保持原样：较旧的 ClipCraft 仍会打开它，从现在起它在那里保存的内容会留在那里。"
+"The backup folder {} was chosen in the website edition, and this edition can open it only once you choose it here. Until then, backups are saved in ClipCraft's own folder.": "备份文件夹 {} 是在网站版中选择的，此版本只有在你在这里重新选择后才能打开它。在此之前，备份保存在 ClipCraft 自己的文件夹中。"
+"This folder was chosen in the website edition, and this edition can open it only once you choose it here. Until then, screenshots saved there are not added.": "此文件夹是在网站版中选择的，此版本只有在你在这里重新选择后才能打开它。在此之前，保存在其中的截图不会被添加。"

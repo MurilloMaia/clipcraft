@@ -165,6 +165,17 @@ fn screenshot_folder(ui: &mut egui::Ui, st: &mut store::Settings) {
         );
     } else {
         note(ui, &st.screenshot_folder);
+        // Picked in the other edition (#512): this one can't open it yet.
+        if !crate::chosen_folders::reachable(&st.screenshot_folder, &st.screenshot_folder_bookmark)
+        {
+            w::status(
+                ui,
+                StatusKind::Warning,
+                t(
+                    "This folder was chosen in the website edition, and this edition can open it only once you choose it here. Until then, screenshots saved there are not added.",
+                ),
+            );
+        }
     }
     if w::button_icon(
         ui,
@@ -176,8 +187,11 @@ fn screenshot_folder(ui: &mut egui::Ui, st: &mut store::Settings) {
         && !crate::snippets_ui::no_file_dialog_in_tests()
         && let Some(folder) = rfd::FileDialog::new().pick_folder()
     {
-        st.screenshot_folder_bookmark = crate::chosen_folders::bookmark(&folder);
-        st.screenshot_folder = folder.to_string_lossy().into_owned();
+        crate::chosen_folders::choose(
+            &mut st.screenshot_folder,
+            &mut st.screenshot_folder_bookmark,
+            &folder,
+        );
     }
 }
 
