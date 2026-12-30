@@ -35,3 +35,26 @@ fn the_variable_wins_unless_it_is_empty() {
     assert_eq!(data_dir(None, default.clone()), default);
     assert_eq!(data_dir(None, None), None);
 }
+
+/// A data folder whose socket path would be too long for macOS (the folder shared with the
+/// Mac App Store edition, #512) gets a short socket in the home folder's caches, named after
+/// the folder: under the limit, the same every time, and different for another folder. A short
+/// folder keeps its socket inside.
+#[test]
+fn a_long_data_folder_gets_a_short_socket_on_macos() {
+    let home = Path::new("/Users/someone");
+    let long = home.join(
+        "Library/Containers/br.com.zairon.clipcraft/Data/Library/Application Support/ClipCraft",
+    );
+    let short = Path::new("/tmp/d");
+    assert_eq!(socket_path_in(short, Some(home)), short.join(SOCKET_FILE));
+    let path = socket_path_in(&long, Some(home));
+    if cfg!(target_os = "macos") {
+        assert!(path.as_os_str().len() <= MACOS_SOCKET_PATH_MAX);
+        assert!(path.starts_with(home.join("Library/Caches/ClipCraft")));
+        assert_eq!(path, socket_path_in(&long, Some(home)));
+        assert_ne!(path, socket_path_in(&long.join("x"), Some(home)));
+    } else {
+        assert_eq!(path, long.join(SOCKET_FILE));
+    }
+}
