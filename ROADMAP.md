@@ -1,6 +1,6 @@
 # ClipCraft roadmap
 
-**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.25.0 (2026-12-29). **Last updated:** 2026-12-30 (backlog put in order).
+**Stage:** released and used every day on macOS; Windows and Linux are supported and tested in CI but see less daily use. **Current version:** 0.25.0 (2026-12-29). **Last updated:** 2026-12-30 (backlog put in order; #512 first).
 
 The plan lives on GitHub: [issues](https://github.com/MurilloMaia/clipcraft/issues), [milestones](https://github.com/MurilloMaia/clipcraft/milestones) and the [project board](https://github.com/users/MurilloMaia/projects/3), where each item has a Priority (P0 to P3, or Maintenance). This file is the readable summary of it. What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). The design and usability review that started the work is [docs/archive/ux-review-2026-11.md](docs/archive/ux-review-2026-11.md); the "Slate" interface is in [docs/wireframes/](docs/wireframes/README.md) and [docs/specs/slate.md](docs/specs/slate.md).
 
@@ -32,19 +32,20 @@ What comes after the 0.26.0 items above. Items marked *needs a decision* start o
 
 | Order | Issue | What | Effort |
 |---|---|---|---|
-| 1 | [#481](https://github.com/MurilloMaia/clipcraft/issues/481) | RTF formatting on Windows and Linux: a copy offered only as RTF is kept, as on macOS | M |
-| 2 | [#465](https://github.com/MurilloMaia/clipcraft/issues/465) | E-mail, phone and date marks in the history list (needs a decision) | S |
-| 3 | [#466](https://github.com/MurilloMaia/clipcraft/issues/466) | Recognise JSON when copied, opt-in (needs a decision) | S |
-| 4 | [#463](https://github.com/MurilloMaia/clipcraft/issues/463) | Tables copied from spreadsheets: recognise, preview, paste as Markdown | M |
-| 5 | [#501](https://github.com/MurilloMaia/clipcraft/issues/501) | Flathub: decided as go in [docs/release/linux-stores.md](docs/release/linux-stores.md), after the portal changes; Snap is no-go for now | L |
-| 6 | [#476](https://github.com/MurilloMaia/clipcraft/issues/476) | The Microsoft Store: an installer signed through the store would end the SmartScreen step (needs a decision) | M |
-| 7 | [#432](https://github.com/MurilloMaia/clipcraft/issues/432) | Shared snippet folders: an external folder or a git repository | L |
-| 8 | [#430](https://github.com/MurilloMaia/clipcraft/issues/430) | Sync snippets between computers, end-to-end encrypted and opt-in (decided: snippets only, after #432) | L |
-| 9 | [#429](https://github.com/MurilloMaia/clipcraft/issues/429) | Text expansion by typing an abbreviation (needs a decision: reads every key) | L |
-| 10 | [#433](https://github.com/MurilloMaia/clipcraft/issues/433) | Recorded macros (needs a decision) | L |
-| 11 | [#431](https://github.com/MurilloMaia/clipcraft/issues/431) | AI suggestions that run on the computer (needs a decision) | L |
-| 12 | [#467](https://github.com/MurilloMaia/clipcraft/issues/467) | Keep PDF data copied from apps, not only its picture (only if #461 is not enough) | L |
-| 13 | [#267](https://github.com/MurilloMaia/clipcraft/issues/267) | Right-to-left languages (Arabic, Hebrew, Persian): research and prototype (needs a decision) | L |
+| 1 | [#512](https://github.com/MurilloMaia/clipcraft/issues/512) | macOS: the website and Mac App Store editions share one data folder, with a lock so only one runs | L |
+| 2 | [#481](https://github.com/MurilloMaia/clipcraft/issues/481) | RTF formatting on Windows and Linux: a copy offered only as RTF is kept, as on macOS | M |
+| 3 | [#465](https://github.com/MurilloMaia/clipcraft/issues/465) | E-mail, phone and date marks in the history list (needs a decision) | S |
+| 4 | [#466](https://github.com/MurilloMaia/clipcraft/issues/466) | Recognise JSON when copied, opt-in (needs a decision) | S |
+| 5 | [#463](https://github.com/MurilloMaia/clipcraft/issues/463) | Tables copied from spreadsheets: recognise, preview, paste as Markdown | M |
+| 6 | [#501](https://github.com/MurilloMaia/clipcraft/issues/501) | Flathub: decided as go in [docs/release/linux-stores.md](docs/release/linux-stores.md), after the portal changes; Snap is no-go for now | L |
+| 7 | [#476](https://github.com/MurilloMaia/clipcraft/issues/476) | The Microsoft Store: an installer signed through the store would end the SmartScreen step (needs a decision) | M |
+| 8 | [#432](https://github.com/MurilloMaia/clipcraft/issues/432) | Shared snippet folders: an external folder or a git repository | L |
+| 9 | [#430](https://github.com/MurilloMaia/clipcraft/issues/430) | Sync snippets between computers, end-to-end encrypted and opt-in (decided: snippets only, after #432) | L |
+| 10 | [#429](https://github.com/MurilloMaia/clipcraft/issues/429) | Text expansion by typing an abbreviation (needs a decision: reads every key) | L |
+| 11 | [#433](https://github.com/MurilloMaia/clipcraft/issues/433) | Recorded macros (needs a decision) | L |
+| 12 | [#431](https://github.com/MurilloMaia/clipcraft/issues/431) | AI suggestions that run on the computer (needs a decision) | L |
+| 13 | [#467](https://github.com/MurilloMaia/clipcraft/issues/467) | Keep PDF data copied from apps, not only its picture (only if #461 is not enough) | L |
+| 14 | [#267](https://github.com/MurilloMaia/clipcraft/issues/267) | Right-to-left languages (Arabic, Hebrew, Persian): research and prototype (needs a decision) | L |
 
 ### Maintenance and tech debt
 
