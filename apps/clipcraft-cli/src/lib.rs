@@ -64,16 +64,26 @@ pub fn run_process(args: &[OsString]) -> u8 {
             return USAGE;
         }
     };
-    let real = dirs::data_dir().map(|d| d.join("ClipCraft"));
+    let (real, real_dirs) = real_data_dirs();
     let env = std::env::var_os("CLIPCRAFT_DATA_DIR");
-    if let Err(e) = guard::data_guard(
-        cfg!(debug_assertions),
-        env.as_deref(),
-        std::env::var_os("CLIPCRAFT_ALLOW_REAL_DATA").as_deref(),
-        real.as_deref(),
-    ) {
-        complain(&e.to_string());
-        return FAILED;
+    let allow_real = std::env::var_os("CLIPCRAFT_ALLOW_REAL_DATA");
+    let mut checked = real_dirs
+        .iter()
+        .map(|d| Some(d.as_path()))
+        .collect::<Vec<_>>();
+    if checked.is_empty() {
+        checked.push(None);
+    }
+    for dir in checked {
+        if let Err(e) = guard::data_guard(
+            cfg!(debug_assertions),
+            env.as_deref(),
+            allow_real.as_deref(),
+            dir,
+        ) {
+            complain(&e.to_string());
+            return FAILED;
+        }
     }
     let Some(dir) = clipcraft_bridge::endpoint::data_dir(env, real) else {
         complain("could not find ClipCraft's data folder");
@@ -151,4 +161,20 @@ fn run_mcp(dir: std::path::PathBuf, args: &args::McpArgs) -> u8 {
             FAILED
         }
     }
+}
+
+/// The app's real data folder, as the app picks it, and every folder that holds the person's
+/// real data (the guard refuses them all). On macOS the website edition uses the folder it
+/// shares with the Mac App Store edition once its data moved there (#512).
+fn real_data_dirs() -> (Option<std::path::PathBuf>, Vec<std::path::PathBuf>) {
+    #[cfg(target_os = "macos")]
+    if let Some(h) = dirs::home_dir() {
+        use clipcraft_bridge::folders;
+        return (
+            Some(folders::website_data_dir(&h)),
+            vec![folders::website_dir(&h), folders::shared_dir(&h)],
+        );
+    }
+    let real = dirs::data_dir().map(|d| d.join("ClipCraft"));
+    (real.clone(), real.into_iter().collect())
 }

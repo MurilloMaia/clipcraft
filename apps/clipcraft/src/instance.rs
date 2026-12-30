@@ -12,7 +12,7 @@ use std::path::Path;
 
 /// The lock file's name in the data folder. Never rename it: copies of different versions must
 /// find the same file.
-pub(crate) const LOCK_FILE: &str = "clipcraft.lock";
+pub(crate) const LOCK_FILE: &str = clipcraft_bridge::folders::LOCK_FILE;
 
 /// The held lock: dropping it (or the process ending) frees the folder.
 #[derive(Debug)]

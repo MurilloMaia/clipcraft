@@ -1485,6 +1485,24 @@ const GUARDED: &[(&str, &str, usize)] = &[
 /// why.
 const ALLOWED: &[(&str, &str, usize, &str)] = &[
     (
+        "shared_folder.rs",
+        "leave_note",
+        1,
+        "the note left in the website edition's old data folder after its data moved, run by `main` before the window exists (#512), so before practice mode can start",
+    ),
+    (
+        "shared_folder.rs",
+        "move_entries",
+        2,
+        "moves the data into the shared folder and puts it back if a move fails, run by `main` before the window exists (#512), so before practice mode can start",
+    ),
+    (
+        "shared_folder.rs",
+        "settle",
+        1,
+        "removes the empty folder a failed move leaves, run by `main` before the window exists (#512), so before practice mode can start",
+    ),
+    (
         "instance.rs",
         "take",
         1,

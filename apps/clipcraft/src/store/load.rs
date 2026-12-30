@@ -138,7 +138,20 @@ impl Store {
     /// The real data folder: what [`Store::default_dir`] gives with `CLIPCRAFT_DATA_DIR` unset
     /// (the data guard compares against it, #288). Reads nothing and creates nothing.
     pub fn default_dir_unset() -> Option<PathBuf> {
-        dirs::data_dir().map(|d| d.join("ClipCraft"))
+        real_default_dir()
+    }
+
+    /// Every folder that holds the person's real data, whichever this run would pick: the data
+    /// guard refuses all of them (#288, #512). Reads nothing and creates nothing.
+    pub fn real_dirs() -> Vec<PathBuf> {
+        #[cfg(all(target_os = "macos", not(feature = "app-store")))]
+        if let Some(h) = dirs::home_dir() {
+            return vec![
+                clipcraft_bridge::folders::website_dir(&h),
+                clipcraft_bridge::folders::shared_dir(&h),
+            ];
+        }
+        Self::default_dir_unset().into_iter().collect()
     }
 
     /// The person's data, from [`Store::default_dir`].
@@ -456,4 +469,17 @@ impl Store {
             }
         }
     }
+}
+
+/// The website edition on macOS: its own folder, or the one it shares with the Mac App Store
+/// edition once its data moved there (#512).
+#[cfg(all(target_os = "macos", not(feature = "app-store")))]
+fn real_default_dir() -> Option<PathBuf> {
+    dirs::home_dir().map(|h| clipcraft_bridge::folders::website_data_dir(&h))
+}
+
+/// Every other build (the store edition's `data_dir` is already its container).
+#[cfg(not(all(target_os = "macos", not(feature = "app-store"))))]
+fn real_default_dir() -> Option<PathBuf> {
+    dirs::data_dir().map(|d| d.join("ClipCraft"))
 }
