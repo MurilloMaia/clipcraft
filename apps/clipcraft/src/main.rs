@@ -69,6 +69,7 @@ mod i18n;
 mod icon_render;
 mod icons;
 mod importer;
+mod instance;
 mod keymap;
 mod keys;
 #[cfg(target_os = "linux")]
@@ -215,6 +216,14 @@ fn main() -> eframe::Result {
     // The app installs the system font provider itself, for the Han forms of its own language
     // (`fonts::follow_language`, #266); eframe's would follow the system's locale.
     options.system_font_fallback = false;
+
+    // One copy per data folder (#512), taken before anything in it is opened and held until the
+    // process ends. A check picture runs on sample data and takes none.
+    let _instance = if screenshot.is_none() {
+        instance::take_or_quit(store::Store::default_dir().as_deref())
+    } else {
+        None
+    };
 
     eframe::run_native(
         "ClipCraft",

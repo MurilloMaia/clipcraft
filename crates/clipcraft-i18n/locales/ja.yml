@@ -2635,3 +2635,5 @@
 "Reading the preview…": "プレビューを読み込み中…"
 "Show a preview of a copied picture or PDF": "コピーした画像やPDFのプレビューを表示"
 "Couldn't open this PDF. It may be damaged or locked with a password.": "このPDFを開けませんでした。破損しているか、パスワードで保護されている可能性があります。"
+"ClipCraft is already open": "ClipCraft はすでに開いています"
+"Another copy of ClipCraft is already running with the same data. Use that one: it is in the menu bar or the notification area.": "同じデータで別の ClipCraft がすでに起動しています。そちらを使ってください。メニューバーまたは通知領域にあります。"
