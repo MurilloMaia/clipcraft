@@ -12,6 +12,6 @@
     "render": "./render.sh"
   },
   "devDependencies": {
-    "hyperframes": "0.10.9"
+    "hyperframes": "0.10.75"
   }
 }
